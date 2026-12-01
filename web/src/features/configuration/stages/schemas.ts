@@ -63,6 +63,9 @@ export interface StageSchemaContext {
   stages: readonly Stage[]
   stageId?: string
   texts: Pick<StageTexts, 'firstNotOpen' | 'noWon'>
+  // BR-F15 point 3: false when no read confirmed the list. The two rules that read it (repeated name
+  // and pipeline, BR-F3) do not decide then: the server answers 409 name_taken or invalid_state.
+  listConfirmed: boolean
 }
 
 // The name is compared and counted trimmed with trimSpace, the trim of the server (never .trim()).
@@ -71,8 +74,10 @@ export function stageFormSchema({
   stages,
   stageId,
   texts,
+  listConfirmed,
 }: StageSchemaContext) {
   const taken = (name: string) => {
+    if (!listConfirmed) return false
     const wanted = name.toLowerCase()
     return stages.some(
       (stage) => stage.id !== stageId && stage.name.toLowerCase() === wanted,
@@ -97,6 +102,7 @@ export function stageFormSchema({
       before: z.string(),
     })
     .superRefine((values, context) => {
+      if (!listConfirmed) return
       const initial = stages.find((stage) => stage.id === stageId)
       if (mode === 'edit' && initial?.type === values.type) return
       const result =

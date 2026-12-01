@@ -353,6 +353,8 @@ describe('Unconfirmed stage list', () => {
     'Puede que la lista no esté al día. Hasta que se actualice, no podés agregar, mover ni eliminar etapas.'
   const alertOf = (title: string) =>
     screen.getByText(title, { selector: 'p' }).closest('[role="alert"]')!
+  const row = (name: string) =>
+    screen.getByText(name, { selector: 'p' }).closest('li')!
   const retryButton = () => screen.getByRole('button', { name: 'Reintentar' })
   const writesOf = (stages: StagesServer, prefix: string) =>
     stages.writes.filter((write) => write.call.startsWith(prefix))
@@ -872,6 +874,208 @@ describe('Unconfirmed stage list', () => {
     await user.click(retryButton())
     await waitFor(() => expect(stageOrder()).toContain('Descartado'))
     expect(screen.queryByText(noticeTitle)).not.toBeInTheDocument()
+  })
+
+  // T-002-F302 (follow-up of T-002-F202, 002/BR-F15 point 3, BR-F3): editing a stage over an
+  // unconfirmed list sends the PATCH and lets the server decide the name and the pipeline rules.
+  describe('editing over an unconfirmed list', () => {
+    const patches = (stages: StagesServer) => writesOf(stages, 'PATCH')
+
+    /** "Aprobado" is deleted on the server and the reload fails: the screen still shows it. */
+    async function deleteAprobadoWithFailedReload(
+      user: UserEvent,
+      stages: StagesServer,
+    ) {
+      stages.failReads = true
+      await runRowAction(user, 'Aprobado', 'Eliminar')
+      await user.click(await screen.findByRole('button', { name: 'Eliminar' }))
+      await screen.findByText('Eliminaste la etapa «Aprobado».')
+      await screen.findByText(noticeTitle)
+      expect(stageOrder()).toContain('Aprobado')
+    }
+
+    async function renameEnCurso(user: UserEvent, name: string) {
+      await runRowAction(user, 'En curso', 'Editar')
+      const field = await screen.findByRole('textbox', { name: 'Nombre' })
+      await user.clear(field)
+      await user.type(field, name)
+      return field
+    }
+
+    /** "Entregada" was added before «Finalizado» on the server and the reload failed. */
+    async function addEntregadaWithFailedReload(
+      user: UserEvent,
+      stages: StagesServer,
+    ) {
+      stages.failReads = true
+      await user.click(
+        await screen.findByRole('button', { name: '+ Agregar etapa' }),
+      )
+      await user.type(
+        await screen.findByRole('textbox', { name: 'Nombre' }),
+        'Entregada',
+      )
+      await user.click(screen.getByRole('radio', { name: 'Cierre ganado' }))
+      await user.click(screen.getByRole('combobox', { name: 'Ubicación' }))
+      await user.click(
+        await screen.findByRole('option', { name: 'Antes de «Finalizado»' }),
+      )
+      await user.click(screen.getByRole('button', { name: 'Agregar etapa' }))
+      await screen.findByText('Agregaste la etapa «Entregada».')
+      await screen.findByText(noticeTitle)
+      expect(stageOrder()).not.toContain('Entregada')
+    }
+
+    async function openFinalizadoAsOpen(user: UserEvent) {
+      await runRowAction(user, 'Finalizado', 'Editar')
+      await user.click(await screen.findByRole('radio', { name: 'Abierta' }))
+    }
+
+    const nameTaken = () =>
+      server.use(
+        http.patch(`${base}/stages/:stageId`, () =>
+          problemResponse('name_taken', 409),
+        ),
+      )
+    const invalidState = () =>
+      server.use(
+        http.patch(`${base}/stages/:stageId`, () =>
+          problemResponse('invalid_state', 409),
+        ),
+      )
+
+    it('does not check the name against the old list: the PATCH goes out and the new list is read', async () => {
+      const { user, stages } = await renderGeneric()
+      await deleteAprobadoWithFailedReload(user, stages)
+      await renameEnCurso(user, 'Aprobado')
+      expect(screen.queryByText('Ya hay una etapa con ese nombre.')).toBeNull()
+      stages.failReads = false
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      await screen.findByText('Guardamos la etapa «Aprobado».')
+      expect(patches(stages)).toEqual([
+        {
+          call: `PATCH /stages/${gid('En curso')}`,
+          body: { name: 'Aprobado' },
+        },
+      ])
+      await waitFor(() =>
+        expect(screen.queryByText(noticeTitle)).not.toBeInTheDocument(),
+      )
+      expect(stageOrder()).toEqual([
+        'Presupuesto',
+        'Aprobado',
+        'Finalizado',
+        'Perdido',
+      ])
+    })
+
+    it('shows the server 409 name_taken in "Nombre" with the focus there and reads the list', async () => {
+      const { user, stages } = await renderGeneric()
+      await deleteAprobadoWithFailedReload(user, stages)
+      nameTaken()
+      const field = await renameEnCurso(user, 'Aprobado')
+      const readsBefore = stages.reads
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      expect(
+        await screen.findByText('Ya hay una etapa con ese nombre.'),
+      ).toBeVisible()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue('Aprobado')
+      await waitFor(() => expect(stages.reads).toBeGreaterThan(readsBefore))
+    })
+
+    it('still blocks a repeated name without a request when the list is confirmed', async () => {
+      const { user, stages } = await renderGeneric()
+      await renameEnCurso(user, 'presupuesto')
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      expect(
+        await screen.findByText('Ya hay una etapa con ese nombre.'),
+      ).toBeVisible()
+      expect(patches(stages)).toEqual([])
+    })
+
+    it('does not apply the pipeline rules of the old list to a type change: the PATCH goes out', async () => {
+      const { user, stages } = await renderGeneric()
+      await addEntregadaWithFailedReload(user, stages)
+      await openFinalizadoAsOpen(user)
+      expect(
+        screen.queryByText(
+          'Tiene que quedar al menos una etapa de cierre ganado.',
+        ),
+      ).toBeNull()
+      stages.failReads = false
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      await screen.findByText('Guardamos la etapa «Finalizado».')
+      expect(patches(stages)).toEqual([
+        { call: `PATCH /stages/${gid('Finalizado')}`, body: { type: 'open' } },
+      ])
+      await waitFor(() =>
+        expect(screen.queryByText(noticeTitle)).not.toBeInTheDocument(),
+      )
+      expect(stageOrder()).toContain('Entregada')
+      expect(row('Finalizado')).toHaveTextContent('Abierta')
+    })
+
+    it('shows the server 409 invalid_state in the dialog, keeps the choice and reads the list', async () => {
+      const { user, stages } = await renderGeneric()
+      await addEntregadaWithFailedReload(user, stages)
+      invalidState()
+      await openFinalizadoAsOpen(user)
+      const readsBefore = stages.reads
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Editar etapa' })
+      expect(
+        await within(dialog).findByText(
+          'No pudimos hacer ese cambio en las etapas.',
+        ),
+      ).toBeVisible()
+      expect(
+        within(dialog).getByRole('radio', { name: 'Abierta' }),
+      ).toBeChecked()
+      await waitFor(() => expect(stages.reads).toBeGreaterThan(readsBefore))
+    })
+
+    it('still blocks a type change that breaks the pipeline when the list is confirmed', async () => {
+      const { user, stages } = await renderGeneric()
+      await openFinalizadoAsOpen(user)
+      await user.click(screen.getByRole('button', { name: 'Guardar etapa' }))
+      expect(
+        await screen.findByText(
+          'Tiene que quedar al menos una etapa de cierre ganado.',
+        ),
+      ).toBeVisible()
+      expect(patches(stages)).toEqual([])
+    })
+
+    it('keeps "Agregar etapa" blocked over the old list and sends the POST with a name that the old list had', async () => {
+      const { user, stages } = await renderGeneric()
+      await deleteAprobadoWithFailedReload(user, stages)
+      await user.click(screen.getByRole('button', { name: '+ Agregar etapa' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Nueva etapa' })
+      await user.type(
+        within(dialog).getByRole('textbox', { name: 'Nombre' }),
+        'Aprobado',
+      )
+      const submit = within(dialog).getByRole('button', {
+        name: 'Agregar etapa',
+      })
+      expect(submit).toBeDisabled()
+      expect(writesOf(stages, 'POST')).toEqual([])
+      expect(
+        within(dialog).queryByText('Ya hay una etapa con ese nombre.'),
+      ).toBeNull()
+
+      stages.failReads = false
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Reintentar' }),
+      )
+      await waitFor(() => expect(submit).toBeEnabled())
+      await user.click(submit)
+      await screen.findByText('Agregaste la etapa «Aprobado».')
+      expect(writesOf(stages, 'POST /stages')[0]?.body).toEqual(
+        expect.objectContaining({ name: 'Aprobado' }),
+      )
+    })
   })
 
   it('shows no notice while the list reads again on return, and shows it if that read fails', async () => {
