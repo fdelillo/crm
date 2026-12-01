@@ -1104,10 +1104,15 @@ posiciones. Hay dos decisiones que no usan esa lista:
 
 1. Al elegir "Archivar" o "Restaurar", la pantalla guarda los ids de la sección de la fila en la
    lista que se ve: Ingresos o Egresos al archivar, Archivadas al restaurar.
-2. Cuando la mutación responde bien, registra el destino pendiente. Hay uno solo: el de la última
-   acción reemplaza al anterior. Renombrar también registra uno, con la misma categoría como destino.
-   Si la mutación falla, no se registra nada: rige §13.1 y el foco sigue en el `[⋮]` de la fila.
-3. El pendiente se resuelve con la primera lista confirmada desde que se registró, después de
+2. Al mandar la acción, su destino reemplaza al pendiente anterior. Hay uno solo: el de la última
+   acción. Queda armado cuando la mutación responde bien. Renombrar también registra uno, con la
+   misma categoría como destino. Si la mutación falla, se borra: rige §13.1 y el foco sigue en el
+   `[⋮]` de la fila. El reemplazo es al mandar y no al responder porque la mutación responde
+   después de que se pinta su lista: un pendiente viejo (el de una acción cuya relectura falló) se
+   resolvería con la lista de la acción nueva y le ganaría el foco. Por ejemplo, con [A, B, C, D, E],
+   archivar B con la relectura fallida y después D llevaba el foco a C (el destino de B) en lugar
+   de a E (revisión del implementador durante T-002-F302).
+3. El pendiente se resuelve con la primera lista confirmada desde que quedó armado, después de
    pintarla (como `whenListSettled` en S-13). Si la relectura de la mutación terminó bien, es esa
    lista. Si falló, es la próxima lectura que termine bien: el refetch al enfocar la pestaña o al
    reconectar, o la relectura de otra escritura.
