@@ -47,6 +47,9 @@ interface PendingFocus {
   section: SectionKey
   order: readonly string[]
   rename: boolean
+  // Set when the write answered well. Until then it is only the intention of the last action, so that
+  // an older destination cannot take the list that this one's read brings.
+  armed: boolean
 }
 
 // 002/§13.1: a failed row action is a toast with the title and, if there is one, the description.
@@ -116,7 +119,7 @@ export function CategoriesPage() {
   // the previous one (the observer notifies a moment after the cache changes) waits for the next.
   useLayoutEffect(() => {
     const pending = pendingFocus.current
-    if (!pending || !categories || unconfirmed) return
+    if (!pending?.armed || !categories || unconfirmed) return
     if (client.getQueryData(queryKeys.settings.categories) !== categories)
       return
     pendingFocus.current = null
@@ -159,9 +162,23 @@ export function CategoriesPage() {
     }
   }
 
-  function registerFocus(pending: PendingFocus) {
-    pendingFocus.current = pending
-    setRegistered((count) => count + 1)
+  // §14.3 step 2: the last action replaces the previous destination as soon as it is sent; it counts
+  // when the write answers well, and a write that fails leaves none (the focus stays on the [⋮]).
+  async function withFocusAfter<T>(
+    pending: Omit<PendingFocus, 'armed'>,
+    run: () => Promise<T>,
+  ) {
+    const mine: PendingFocus = { ...pending, armed: false }
+    pendingFocus.current = mine
+    try {
+      const result = await run()
+      mine.armed = true
+      setRegistered((count) => count + 1)
+      return result
+    } catch (error) {
+      if (pendingFocus.current === mine) pendingFocus.current = null
+      throw error
+    }
   }
 
   async function runArchiveOrRestore(
@@ -173,23 +190,20 @@ export function CategoriesPage() {
     const section: SectionKey = category.archived ? 'archived' : category.type
     const order = sections[section].map((item) => item.id)
     try {
-      await withRowPending(category.id, action, () =>
-        action === 'archive'
-          ? archive.mutateAsync({ categoryId: category.id })
-          : restore.mutateAsync({ categoryId: category.id }),
+      await withFocusAfter(
+        { id: category.id, type: category.type, section, order, rename: false },
+        () =>
+          withRowPending(category.id, action, () =>
+            action === 'archive'
+              ? archive.mutateAsync({ categoryId: category.id })
+              : restore.mutateAsync({ categoryId: category.id }),
+          ),
       )
       toast(
         action === 'archive'
           ? `Archivaste «${category.name}». La encontrás en Archivadas.`
           : `Restauraste «${category.name}».`,
       )
-      registerFocus({
-        id: category.id,
-        type: category.type,
-        section,
-        order,
-        rename: false,
-      })
     } catch (error) {
       toastError(error, action === 'restore')
     }
@@ -205,18 +219,21 @@ export function CategoriesPage() {
     }
     const target = categories?.find((item) => item.id === dialog.categoryId)
     if (!target) return
-    const renamed = await withRowPending(target.id, 'rename', () =>
-      rename.mutateAsync({ categoryId: target.id, name }),
+    const renamed = await withFocusAfter(
+      {
+        id: target.id,
+        type: target.type,
+        section: target.archived ? 'archived' : target.type,
+        order: [],
+        rename: true,
+      },
+      () =>
+        withRowPending(target.id, 'rename', () =>
+          rename.mutateAsync({ categoryId: target.id, name }),
+        ),
     )
     toast(`Cambiaste el nombre a «${renamed.name}».`)
     setDialog(null)
-    registerFocus({
-      id: target.id,
-      type: target.type,
-      section: target.archived ? 'archived' : target.type,
-      order: [],
-      rename: true,
-    })
   }
 
   function onAction(

@@ -745,6 +745,66 @@ describe('CategoriesPage', () => {
       expect(rowNames('Egresos')).not.toContain('Combustible')
     })
 
+    it('lets the last action choose the focus: an older destination does not take the list that the newer read brings', async () => {
+      const { user, categories } = await renderCategories({
+        categories: [
+          ...screenCategories(),
+          buildCategory({ name: 'Neumáticos', type: 'expense' }),
+          buildCategory({ name: 'Seguros', type: 'expense' }),
+        ],
+      })
+      await archiveWithFailedReload(user, categories, 'Combustible')
+      categories.failReads = false
+      await runRowAction(user, 'Neumáticos', 'Archivar')
+      await screen.findByText(archivedToast('Neumáticos'))
+      // Combustible's next one would be Materiales; the last action says Seguros.
+      await waitFor(() => expect(trigger('Seguros')).toHaveFocus())
+    })
+
+    it('keeps an archive or a restore pending until the reload that follows ends (INV-F13)', async () => {
+      const held = gate()
+      const { user, categories } = await renderCategories({
+        holdReadAfterWrite: held.opened,
+      })
+      await runRowAction(user, 'Combustible', 'Archivar')
+      await waitFor(() => expect(categories.writes).toHaveLength(1))
+      await waitFor(() => expect(categories.reads.length).toBeGreaterThan(1))
+      expect(row('Combustible')).toHaveTextContent('Archivando…')
+      expect(screen.queryByText(archivedToast('Combustible'))).toBeNull()
+      held.open()
+      await screen.findByText(archivedToast('Combustible'))
+      expect(screen.queryByText('Archivando…')).toBeNull()
+    })
+
+    it('keeps a restore pending until the reload that follows ends (INV-F13)', async () => {
+      const held = gate()
+      const { user, categories } = await renderCategories({
+        holdReadAfterWrite: held.opened,
+      })
+      await user.click(archivedToggle(1))
+      await runRowAction(user, 'Peajes', 'Restaurar')
+      await waitFor(() => expect(categories.writes).toHaveLength(1))
+      await waitFor(() => expect(categories.reads.length).toBeGreaterThan(1))
+      expect(row('Peajes')).toHaveTextContent('Restaurando…')
+      expect(screen.queryByText('Restauraste «Peajes».')).toBeNull()
+      held.open()
+      await screen.findByText('Restauraste «Peajes».')
+    })
+
+    it('keeps a rename pending until the reload that follows ends (INV-F13)', async () => {
+      const held = gate()
+      const { user, categories } = await renderCategories({
+        holdReadAfterWrite: held.opened,
+      })
+      await renameCategory(user, 'Materiales', 'Aceites')
+      await waitFor(() => expect(categories.writes).toHaveLength(1))
+      await waitFor(() => expect(categories.reads.length).toBeGreaterThan(1))
+      expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled()
+      expect(screen.queryByText('Cambiaste el nombre a «Aceites».')).toBeNull()
+      held.open()
+      await screen.findByText('Cambiaste el nombre a «Aceites».')
+    })
+
     it('does not take the focus from the control the person chose while the list was not confirmed', async () => {
       const view = await renderCategories()
       const { user, categories } = view
