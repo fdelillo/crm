@@ -695,6 +695,29 @@ describe('Unconfirmed stage list', () => {
     expect(retry).toHaveFocus()
   })
 
+  it('does not take the focus from the field the person chose inside the dialog while the list is read', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    await user.click(
+      await screen.findByRole('button', { name: '+ Agregar etapa' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Nueva etapa' })
+    stages.failReads = false
+    stages.stages = withNueva()
+    stages.holdNextRead = heldRead.opened
+    await user.click(within(dialog).getByRole('button', { name: 'Reintentar' }))
+    await within(dialog).findByRole('button', { name: 'Reintentando…' })
+    const name = within(dialog).getByRole('textbox', { name: 'Nombre' })
+    await act(async () => name.focus())
+    heldRead.open()
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument(),
+    )
+    expect(name).toHaveFocus()
+  })
+
   it('blocks "Mover" when the list stops being confirmed with the dialog open', async () => {
     const { user, stages, queryClient } = await renderGeneric()
     await runRowAction(user, 'En curso', 'Mover a otra posición…')
