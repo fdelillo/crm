@@ -6,6 +6,7 @@ import {
   serveSession,
 } from '@/test/configuration'
 import { renderApp } from '@/test/renderApp'
+import { preloadCategoriesModules } from '@/test/categoryScreen'
 import { preloadStagesModules } from '@/test/stageScreen'
 
 async function renderSettings() {
@@ -15,7 +16,10 @@ async function renderSettings() {
 
 // T-002-F202 (002/ui.md §14.1, FR-008, DD-F12): the "Configuración" section is for every role.
 describe('Settings page: Configuración section', () => {
-  beforeAll(preloadStagesModules)
+  beforeAll(async () => {
+    await preloadStagesModules()
+    await preloadCategoriesModules()
+  })
 
   it('links the administrator to the stages screen', async () => {
     serveSession(adminSession())
@@ -45,5 +49,27 @@ describe('Settings page: Configuración section', () => {
       screen.getByText('Podés consultarla; solo un administrador la cambia.'),
     ).toBeVisible()
     expect(screen.queryByRole('heading', { name: 'Tu empresa' })).toBeNull()
+  })
+
+  // T-002-F302
+  it('links every role to the categories screen from the "Configuración" section', async () => {
+    serveSession(adminSession())
+    await renderSettings()
+    const section = screen
+      .getByRole('heading', { level: 2, name: 'Configuración' })
+      .closest('section')!
+    expect(
+      within(section).getByRole('link', {
+        name: /Categorías de ingresos y egresos/,
+      }),
+    ).toHaveAttribute('href', '/settings/categories')
+  })
+
+  it('shows the operator the categories link too', async () => {
+    serveSession(operatorSession())
+    await renderSettings()
+    expect(
+      screen.getByRole('link', { name: /Categorías de ingresos y egresos/ }),
+    ).toHaveAttribute('href', '/settings/categories')
   })
 })
