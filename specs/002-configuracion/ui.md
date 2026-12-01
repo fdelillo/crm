@@ -36,6 +36,7 @@ de `research.md` para el frontend de 002).
 |---|---|---|
 | 2026-10-26 | Revisión 1 de Codex del PR #49 | **DD-F14, BR-F14 e INV-F11**: mientras hay una escritura de etapas pendiente, ninguna acción calcula una posición nueva ("Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" quedan deshabilitados hasta la respuesta). Antes, dos movimientos seguidos en filas distintas mandaban el segundo con una posición calculada sobre la lista vieja. Reordenar sigue siendo por menú y sin arrastre (P-F1 sin cambios). Se corrige además el texto de H-1 (§25): el checkpoint de la Fase 2 exige `make check-all`. |
 | 2026-12-01 | Revisión 2 de Codex del PR #79 | **DD-F15, BR-F15, INV-F12 y S-F8; cambian BR-F14, INV-F6, INV-F11 y DD-F14** (decisión del usuario: opción "Lista no confirmada"). Si la relectura de las etapas falla, o la lista quedó invalidada sin una lectura que termine bien, la pantalla muestra el aviso "No pudimos actualizar las etapas." con "Reintentar" y deshabilita "Subir", "Bajar", "Mover a otra posición…", "Eliminar" y el envío de "Nueva etapa" y de "Mover" hasta que una lectura termine bien; crear, mover o eliminar que salen de la cola con esa lista no se envían. Antes, con el `POST` confirmado y el `GET` fallido, "Eliminar" elegía el foco (y "Subir" o "Bajar" la posición) sobre la lista vieja. "Editar" sigue disponible, pero su respuesta ya no se escribe sobre una lista no confirmada: se relee. §16.4 documenta además el `onSend` de `useDeleteStage` (destino del foco elegido al salir de la cola), que llegó con la revisión 1 del mismo PR. Nueva §15.4 |
+| 2026-12-01 | Durante T-002-F302, antes de implementar (el `frontend-developer` frenó la tarea: el mismo caso de la revisión 2 de Codex del PR #79, en categorías) | **DD-F16, BR-F16, INV-F13 y RF-11; cambian INV-F6, INV-F12, S-F8, §11.1, §11.3, §11.4, §13.1, §14.3, §16.3, §16.4, §17.1, §18, §20 y §27; nueva §15.5** (decisión del usuario: "solución mínima", sin texto visible nuevo). Todas las escrituras de categorías terminan en `invalidateQueries(categories)`; si esa relectura falla, la lista vieja sigue a la vista, sin aviso. Con esa lista no confirmada (la misma condición que etapas, que pasa a definirse una sola vez por clave de query en `api/listConfirmation.ts`), el chequeo local de nombre repetido no bloquea: sale el request y decide el `409 name_taken`. El destino del foco tras archivar o restaurar se elige con la primera lista confirmada después de la respuesta, y no al mandar la acción. Antes, «Combustible» archivada con la relectura fallida bloqueaba sin request un alta de «Combustible» que el servidor acepta, y archivar una vecina mandaba el foco a la fila de «Combustible», que desaparecía con la lista nueva y dejaba el foco en `<body>`. Las cuatro escrituras de categorías esperan su relectura; `focusTargetAfterRemoval` suma `remainingIds` (opcional) y `CategoryListItem` suma `triggerRef` |
 
 ---
 
@@ -247,6 +248,7 @@ interna (`GuardedSession`), que no existe durante una salida de sesión, así qu
 | BR-F13 | Salir de S-16, S-17, S-18 o S-19 con cambios sin guardar pide confirmación (textos del aviso de S-11 de 001). Los diálogos de etapa y categoría no la piden. | DD-F32 de 001, DD-F6 |
 | BR-F14 | Mientras hay una escritura de etapas pendiente (crear, editar, mover o eliminar), "Subir", "Bajar" y "Mover a otra posición…" de **todas** las filas, y el botón de envío del diálogo "Nueva etapa", quedan deshabilitados; vuelven cuando la respuesta se escribió en la lista. "Editar" y "Eliminar" de las demás filas siguen disponibles (identifican la etapa por id y esperan en la cola), salvo "Eliminar" con la lista no confirmada (BR-F15). La región viva de la pantalla dice qué se está esperando ("Moviendo «{nombre}»…"). | DD-F14, revisión 1 de Codex del PR #49 |
 | BR-F15 | **Lista no confirmada.** Si la lista de etapas quedó invalidada sin una lectura posterior que terminara bien, o la última lectura falló teniendo datos (`useStageListUnconfirmed()`, §11.3), la pantalla sigue mostrando la lista que tiene y: (1) muestra el aviso N "No pudimos actualizar las etapas." con "Reintentar" (§14.2), al Administrador y al Operador, salvo mientras hay una escritura de etapas pendiente (rige BR-F14) o corre una lectura que todavía no falló; (2) para el Administrador, "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" de todas las filas, y el envío de "Nueva etapa" y de "Mover «{nombre}»", quedan deshabilitados hasta que una lectura termine bien; (3) "Editar" sigue disponible: no calcula posiciones ni elige vecinos, y nombre y tipo los decide el servidor (`409`). Crear, mover o eliminar que llegan a salir de la cola con la lista no confirmada no se envían, y la pantalla lo explica (§13.1) | DD-F15, revisión 2 de Codex del PR #79 (decisión del usuario, 2026-12-01) |
+| BR-F16 | **Nombre repetido con la lista de categorías no confirmada.** Si la lista de categorías no está confirmada (la misma condición que BR-F15: la query `['settings','categories']` tiene datos y `state.isInvalidated`, §11.3), el chequeo local de nombre repetido de C-04 no bloquea: el envío sale y, si el nombre está tomado, el servidor responde `409 name_taken` y el campo muestra el mismo texto (§13.1). Con la lista confirmada bloquea sin request, como siempre. S-14 no muestra aviso ni deshabilita nada por esto: en categorías nada depende de posiciones (DD-F16) | DD-F16, durante T-002-F302 (decisión del usuario, 2026-12-01: "solución mínima", sin texto visible nuevo) |
 
 ---
 
@@ -442,13 +444,14 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | INV-F3 | Las mutaciones de etapas (crear, editar, mover, eliminar) comparten la cola `STAGE_CHANGES_SCOPE` y la clave de mutación `STAGE_MUTATION_KEY`: cada una sale cuando terminó la anterior. Toda escritura de una respuesta en `['settings','stages']` cancela antes las lecturas en vuelo de esa clave (como DD-F33 de 001). Se rompe si una mutación de etapas pierde el `scope` o la clave, o escribe sin cancelar | `StagesOrder.test.tsx` (T-002-F202) |
 | INV-F4 | Las reglas del pipeline del cliente (`pipelineViolation` y las funciones `after*`) dan el mismo resultado que la tabla de T-002-B301 del backend para cada fila de esa tabla. Un cliente más estricto que el servidor impediría cambios válidos; uno más laxo solo produce un `409` explicado | `pipeline.test.ts` (T-002-F201) |
 | INV-F5 | Ningún importe pasa por punto flotante: el texto del usuario se convierte a centavos solo con `parseMoneyInput`, y los centavos se muestran solo con `formatMoney` y `formatMoneyInput` (`lib/money.ts`). Ningún archivo fuera de `lib/money.ts` llama a `parseFloat`, `Number()` ni divide por 100 sobre un importe | `money.test.ts` (2^53 − 1 exacto, T-002-F102) + revisión |
-| INV-F6 | Cuando el elemento con el foco desaparece por una acción del usuario (eliminar una etapa, archivar o restaurar una categoría o un ítem), el foco va a un destino definido: el disparador de acciones de la fila siguiente de la misma lista, o el de la anterior, o el botón de agregar de la sección (o el `<h1>` si no hay). Nunca queda en `<body>`. Al mover una etapa, el foco vuelve al disparador de esa misma etapa en su lugar nuevo, salvo que el usuario ya lo haya llevado a otro control mientras esperaba (no se le roba el foco). Al eliminar, el destino se elige cuando el `DELETE` sale de la cola y **solo sobre una lista confirmada** (BR-F15): si no lo está, el `DELETE` no sale y el foco vuelve al `[⋮]` de esa fila. Si el `DELETE` se confirmó pero la relectura falló, el foco, que quedó sin dueño al cerrarse la confirmación, va a "Reintentar" del aviso N; cuando una lectura confirma la lista, va al destino elegido. Si N desaparece con el foco en "Reintentar" y no hay un destino pendiente, el foco va a "+ Agregar etapa" (o al `<h1>`) | `removalFocus.test.ts` + tests de pantalla (T-002-F202, T-002-F302) |
+| INV-F6 | Cuando el elemento con el foco desaparece por una acción del usuario (eliminar una etapa, archivar o restaurar una categoría o un ítem), el foco va a un destino definido: el disparador de acciones de la fila siguiente de la misma lista, o el de la anterior, o el botón de agregar de la sección (o el `<h1>` si no hay). Nunca queda en `<body>`. Al mover una etapa, el foco vuelve al disparador de esa misma etapa en su lugar nuevo, salvo que el usuario ya lo haya llevado a otro control mientras esperaba (no se le roba el foco). Al eliminar, el destino se elige cuando el `DELETE` sale de la cola y **solo sobre una lista confirmada** (BR-F15): si no lo está, el `DELETE` no sale y el foco vuelve al `[⋮]` de esa fila. Si el `DELETE` se confirmó pero la relectura falló, el foco, que quedó sin dueño al cerrarse la confirmación, va a "Reintentar" del aviso N; cuando una lectura confirma la lista, va al destino elegido. Si N desaparece con el foco en "Reintentar" y no hay un destino pendiente, el foco va a "+ Agregar etapa" (o al `<h1>`). Al archivar o restaurar una categoría (S-14), el destino se elige **cuando llega la lista nueva**, no al mandar la acción: con la primera lista confirmada desde la respuesta (DD-F16), la siguiente del orden que tenía la sección de la fila al mandar la acción que siga estando en esa misma sección de la lista nueva; si no hay, la anterior; si no, "+ Agregar" de la sección de su tipo (o el `<h1>`). Si la relectura falla, la fila sigue a la vista y el foco se queda en su `[⋮]` hasta que una lectura confirma la lista. El destino se aplica solo si en ese momento el foco está en `<body>` o en el `[⋮]` de esa categoría (INV-F13, §14.3) | `removalFocus.test.ts` + tests de pantalla (T-002-F202, T-002-F302) |
 | INV-F7 | La UI nunca ramifica por el valor de `system_key` ni por el código de plantilla: solo por `category.system`. Una clave de sistema nueva (006) no necesita cambios en el cliente | `CategoriesPage.test.tsx` (fila con una clave desconocida para el cliente) (T-002-F302) |
 | INV-F8 | En las rutas de lectura de 002 el Operador nunca ve "Sin permiso": ve la pantalla en solo lectura. Un `403 forbidden` en una escritura deja la pantalla montada, refresca la sesión (manejador global de 001) y, si el permiso se perdió, la pantalla pasa a solo lectura | Tests de pantalla con sesión de Operador (T-002-F202, F302, F402, F502) |
 | INV-F9 | Un `PATCH` de etapa o de ítem lleva solo las claves que cambiaron, y nunca `null` en `name`, `type`, `color` ni `unit`; si nada cambió, no sale ningún request (el contrato responde `400` a `{}` y a esos `null`) | `stageChanges` y `catalogItemChanges` (T-002-F201, T-002-F401) |
 | INV-F10 | Los largos máximos del cliente se cuentan en *code points* (`countCodePoints`) y coinciden con los del contrato (etapa y categoría 60, ítem 120, descripción 1.000, unidad 20, nombres 40, condiciones 2.000) | `textLength.test.ts`, `schemas.test.ts` (T-002-F101, F401, F501) |
 | INV-F11 | Toda posición que la pantalla de etapas envía (`move` o `position` al crear), y todo destino de foco tras eliminar, se calculó con la lista que dejó la **última escritura confirmada** y que una lectura (o la respuesta de mover) **confirmó**. Mientras `useStageWritePending()` es verdadero, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" están deshabilitados, así ninguna posición se calcula sobre una lista que la cola todavía va a cambiar (DD-F14). Mientras `useStageListUnconfirmed()` es verdadero, esos mismos y "Eliminar" también, y la cola no deja salir crear, mover ni eliminar: ninguna posición ni ningún vecino se calcula sobre una lista que una lectura fallida o una invalidación sin lectura dejó vieja (DD-F15). Se rompe sin que falle la compilación si alguna de esas acciones se habilita con una escritura pendiente o con la lista no confirmada, si una mutación de etapas deja de llevar `STAGE_MUTATION_KEY`, o si crear, mover o eliminar salen de la cola sin comprobar la lista | `StagesOrder.test.tsx` (T-002-F202): dos movimientos seguidos en filas distintas; agregar con la relectura fallida y después "Subir" y "Eliminar"; un `DELETE` en cola cuando la relectura falla (revisión 2 de Codex del PR #79); cada uno con su mutación |
-| INV-F12 | La lista de etapas pasa a confirmada solo con una lectura completa que termina bien o con la respuesta de mover (la lista completa del servidor). Ninguna escritura parcial de la caché la confirma: con la lista no confirmada, la respuesta de editar **no** se escribe con `setQueryData` (eso pondría `isInvalidated` en `false` sobre un orden viejo, §11.3); la mutación relee la lista y espera esa lectura. La condición se calcula en un solo lugar (`isStageListUnconfirmed`, que usan el hook y las mutaciones). Se rompe sin que falle la compilación si alguien vuelve a escribir la etapa editada sobre una lista no confirmada o calcula la condición con otra señal (`isStale`, `isRefetchError`) | `StagesOrder.test.tsx` (T-002-F202): editar con la lista no confirmada y la relectura fallida, con su mutación (`setQueryData`) |
+| INV-F12 | La lista de etapas pasa a confirmada solo con una lectura completa que termina bien o con la respuesta de mover (la lista completa del servidor). Ninguna escritura parcial de la caché la confirma: con la lista no confirmada, la respuesta de editar **no** se escribe con `setQueryData` (eso pondría `isInvalidated` en `false` sobre un orden viejo, §11.3); la mutación relee la lista y espera esa lectura. La condición se calcula en un solo lugar para todas las listas (`isListUnconfirmed`, `api/listConfirmation.ts`, DD-F16); `isStageListUnconfirmed` y `useStageListUnconfirmed()` la aplican a `['settings','stages']`, y son las que usan el hook y las mutaciones de etapas. Se rompe sin que falle la compilación si alguien vuelve a escribir la etapa editada sobre una lista no confirmada o calcula la condición con otra señal (`isStale`, `isRefetchError`) | `StagesOrder.test.tsx` (T-002-F202): editar con la lista no confirmada y la relectura fallida, con su mutación (`setQueryData`) |
+| INV-F13 | S-14 no decide nada con una lista de categorías no confirmada (`isListUnconfirmed` sobre `['settings','categories']`, DD-F16). El chequeo de nombre repetido bloquea sin request solo con la lista confirmada (BR-F16). El destino del foco tras archivar o restaurar se elige con la primera lista confirmada desde la respuesta, sobre el orden que tenía la sección al mandar la acción (INV-F6). Las cuatro mutaciones de categorías esperan su `invalidateQueries`, y los `[⋮]` de las filas nunca se deshabilitan: con la relectura fallida, el foco espera en el de la fila. Se rompe sin que falle la compilación si el chequeo se consulta sin la condición, si el destino se elige al mandar la acción o sobre la lista vieja, si una mutación deja de esperar su relectura o si la condición se calcula fuera de `isListUnconfirmed` | `CategoriesPage.test.tsx` (T-002-F302): escenarios A y B del `frontend-developer`, la relectura que falla y sus mutaciones; `api/listConfirmation.test.ts` |
 
 ---
 
@@ -468,8 +471,10 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | ¿La acción rompe el pipeline? | Derivado | `pipelineViolation(after…(stages, …))` | No se guarda |
 | ¿Hay una escritura de etapas pendiente? | Derivado | `useStageWritePending()` = `useIsMutating({ mutationKey: STAGE_MUTATION_KEY }) > 0` | No se guarda; decide BR-F14 (DD-F14) |
 | ¿La lista de etapas está sin confirmar? | Derivado | `useStageListUnconfirmed()` = la query `['settings','stages']` tiene datos **y** su `state.isInvalidated` es `true` (§11.3). Se lee de la `QueryCache` (`getQueryState` + `getQueryCache().subscribe`), no de un estado propio ni del resultado del observer. Las mutaciones usan la misma función pura `isStageListUnconfirmed(client)` | No se guarda; decide BR-F15 (DD-F15). Junto con `query.isError` y `query.fetchStatus` decide si se ve el aviso N (§14.2) |
+| ¿La lista de categorías está sin confirmar? | Derivado | `useListUnconfirmed(queryKeys.settings.categories)`: la misma condición y la misma función que etapas (`api/listConfirmation.ts`, §11.3) | No se guarda; decide BR-F16 y cuándo se resuelve el destino de foco pendiente de S-14 (INV-F13). No muestra nada en pantalla |
 | ¿Puede editar? | Derivado | `useCan('settings.manage')` | |
 | Diálogo abierto (alta, edición, mover, eliminar, explicación) y fila de origen | Client local | `useState` de `StagesPage` / `CategoriesPage` | La fila de origen sirve para devolver el foco (INV-F6) |
+| Destino de foco pendiente de S-14 (la categoría, su sección y el orden de esa sección al mandar la acción) | Client local | Un `useRef` de `CategoriesPage`. Hay uno solo: la última acción reemplaza al anterior | Lo registra archivar, restaurar o renombrar cuando responden bien; se resuelve con la primera lista confirmada (INV-F6, INV-F13, §14.3) y se pierde al salir de la pantalla |
 | Sección "Archivadas" abierta | Client local | `ArchivedSection` | Se cierra al salir de la pantalla |
 | Valores de formularios y errores | Client local | React Hook Form | Valores iniciales copiados de la caché (permitido por INV-F01 de 001) |
 | Texto de la región viva de S-13 ("Moviendo «…»…", el resultado y "Actualizamos las etapas.") | Client local | Texto de la `LiveRegion` de S-13 | Cambia al empezar y al terminar cada movimiento, y cuando la lista sale de "no confirmada" (INV-F19 de 001, BR-F15) |
@@ -508,7 +513,7 @@ settings: {
 | Eliminar etapa | `DELETE /stages/{id}` | Cola. Al salir, si la lista no está confirmada, falla sin request y sin llamar a `onSend`; si lo está, `onSend` recibe ese orden (INV-F6). `invalidateQueries(stages)` y se espera |
 | `404` o `409 invalid_state` en etapas | — | `invalidateQueries(stages)` (la lista estaba vieja) |
 | `409 name_taken` (etapa o categoría) | — | `invalidateQueries` de la lista (otra persona pudo haber creado ese nombre) |
-| Crear, renombrar, archivar o restaurar categoría | `POST /categories`, `PATCH …`, `…/archive`, `…/restore` | `invalidateQueries(categories)` (el orden lo decide el servidor: tipo, sistema, nombre; no se reordena en el cliente) |
+| Crear, renombrar, archivar o restaurar categoría | `POST /categories`, `PATCH …`, `…/archive`, `…/restore` | `invalidateQueries(categories)` y se espera (el orden lo decide el servidor: tipo, sistema, nombre; no se reordena en el cliente). Si la relectura falla, la mutación igual termina bien y la lista queda no confirmada (DD-F16) |
 | `404` en categorías | — | `invalidateQueries(categories)` |
 | Crear ítem | `POST /catalog-items` | `invalidateQueries(catalogItems)`; `setQueryData(catalogItem(id), respuesta)` |
 | Editar, archivar o restaurar ítem | `PATCH …`, `…/archive`, `…/restore` | `setQueryData(catalogItem(id), respuesta)` + `invalidateQueries(catalogItems)` |
@@ -537,6 +542,15 @@ es `true`. Cómo cambia ese campo en TanStack Query 5.104.3 (`query-core/src/que
 No sirven las señales del observer: `isStale` es verdadero a los 30 s (`staleTime`) aunque nada
 haya fallado, e `isRefetchError` no ve la invalidación sin lectura ni la pausa sin red.
 
+**Categorías** (DD-F16). La tabla de arriba describe la query, no la pantalla: la misma condición
+rige para `['settings','categories']`, y la calcula la misma función (`isListUnconfirmed(client,
+queryKey)` en `api/listConfirmation.ts`, que etapas también usa). Las cuatro escrituras de categorías
+esperan su `invalidateQueries`, como las de etapas. Cuando responden, si la relectura terminó bien,
+la lista que hay en la caché ya es la confirmada; si falló, la lista queda sin confirmar y S-14 no la
+usa ni para decidir un nombre repetido (BR-F16) ni para elegir el destino del foco (INV-F13). A
+diferencia de S-13, no se bloquea nada y no hay aviso: ninguna escritura de categorías calcula
+posiciones.
+
 ### 11.4 Concurrencia
 
 - **Entre pestañas o Administradores**: el contrato no tiene versión ni `ETag` en la configuración.
@@ -554,7 +568,9 @@ haya fallado, e `isRefetchError` no ve la invalidación sin lectura ni la pausa 
   Tampoco sobre una lista que una lectura fallida dejó sin confirmar (DD-F15): la cola ordena las
   escrituras, pero si la relectura de una falla, la siguiente que depende del orden no sale.
   "Editar" y "Eliminar" usan el id de la etapa y pueden esperar en la cola. Las de categorías y del
-  catálogo no necesitan cola: cada una termina con una invalidación, y la última lectura gana.
+  catálogo no necesitan cola: cada una termina con una invalidación, y la última lectura gana. Si esa
+  lectura falla en S-14, la pantalla no decide nada con la lista vieja (DD-F16): el nombre repetido
+  lo decide el servidor y el foco espera una lista confirmada.
 - **Doble toque**: botones deshabilitados mientras la mutación está pendiente (BR-F12).
 
 ---
@@ -679,7 +695,7 @@ no cambia.
 |---|---|---|---|
 | `name_taken` | por defecto (T-002-F001) | "Ese nombre ya está en uso." / "Elegí otro nombre." | Error general |
 | `name_taken` | `stage` | "Ya hay una etapa con ese nombre." / "Elegí otro nombre." | En C-03: error en el campo "Nombre" (`setError`, tipo `server`) y foco ahí; se invalida la lista |
-| `name_taken` | `category` | "Ya hay otra categoría activa del mismo tipo con ese nombre." / "Elegí otro nombre." | En C-04: error en el campo "Nombre" y foco ahí; se invalida la lista |
+| `name_taken` | `category` | "Ya hay otra categoría activa del mismo tipo con ese nombre." / "Elegí otro nombre." | En C-04: error en el campo "Nombre" y foco ahí; se invalida la lista. Con la lista de categorías no confirmada es la única forma de detectar el repetido, porque el cliente no lo chequea (BR-F16) |
 | `name_taken` | `categoryRestore` | "No pudimos restaurarla: ya hay otra categoría activa del mismo tipo con ese nombre." / "Renombrá una de las dos y probá de nuevo." | Toast de error; la categoría sigue en Archivadas; se invalida la lista |
 | `invalid_state` | `stage` | "No pudimos hacer ese cambio en las etapas." / "La primera etapa tiene que ser abierta y tiene que quedar al menos una de cierre ganado. Puede que otra persona las haya cambiado: actualizamos la lista." | Diálogo cerrado (si era eliminar o mover) o error general en C-03; `invalidateQueries(stages)`. Con BR-F3 solo aparece con una lista vieja |
 | `invalid_state` | `category` | "Las categorías del sistema no se pueden archivar." | Toast; se invalida la lista. Con BR-F6 no debería ocurrir |
@@ -1036,28 +1052,76 @@ inicial) y "Eliminar" (destructivo, "Eliminando…").
   nombre). "+ Agregar" tiene nombre accesible "Agregar categoría de ingreso" / "…de egreso" (incluye
   el texto visible, WCAG 2.5.3).
 - `[⋮]` de una activa propia: "Renombrar", "Archivar". De una del sistema: solo "Renombrar"
-  (BR-F6). De una archivada: "Restaurar", "Renombrar".
+  (BR-F6). De una archivada: "Restaurar", "Renombrar". Los `[⋮]` nunca se deshabilitan, tampoco
+  mientras su fila tiene una operación pendiente (BR-F12 deshabilita los ítems del menú, no el
+  disparador): al elegir un ítem, el menú devuelve el foco al `[⋮]`, y ahí espera la respuesta
+  (INV-F13).
 - X: `ArchivedSection`, botón con `aria-expanded` y `aria-controls`, cerrado al entrar; se oculta
   si no hay archivadas. Dentro, una `<ul>` con el tipo de cada una en texto.
 
 **C-04 Nueva categoría / Renombrar**: `FormDialog` con un campo "Nombre" (obligatorio, ≤ 60). Al
 crear, título "Nueva categoría de ingreso" (o egreso) y ayuda "El tipo no se puede cambiar
 después." (BR-F7). Repetido con otra **activa del mismo tipo** en caché → "Ya hay otra categoría
-activa del mismo tipo con ese nombre." antes de enviar. Botones "Agregar categoría" / "Guardar
-nombre" y "Cancelar".
+activa del mismo tipo con ese nombre." antes de enviar, solo con la lista confirmada. Con la lista no
+confirmada el envío sale y el repetido lo decide el servidor: `409 name_taken`, con el mismo texto en
+el campo (BR-F16). El chequeo corre al enviar, con el estado que tiene la lista en ese momento.
+Botones "Agregar categoría" / "Guardar nombre" y "Cancelar".
 
 | Acción | Éxito | Foco |
 |---|---|---|
 | Agregar | Toast "Agregaste la categoría «{nombre}»." | Vuelve a "+ Agregar" de la sección |
-| Renombrar | Toast "Cambiaste el nombre a «{nombre}»." | Vuelve al `[⋮]` de la fila (la fila puede cambiar de lugar por el orden; se refocaliza por id) |
-| Archivar (sin confirmación, BR-F8) | Toast "Archivaste «{nombre}». La encontrás en Archivadas." | INV-F6 en la lista de su tipo |
-| Restaurar | Toast "Restauraste «{nombre}»." | INV-F6 en la lista de archivadas; si queda vacía, "+ Agregar" de la sección de su tipo |
+| Renombrar | Toast "Cambiaste el nombre a «{nombre}»." | Vuelve al `[⋮]` de la fila (la fila puede cambiar de lugar por el orden; se refocaliza por id). Si la relectura falla, la fila no se mueve y el foco ya está en su `[⋮]`; si después una lista confirmada la cambia de lugar, se refocaliza por id (destino pendiente, ver abajo) |
+| Archivar (sin confirmación, BR-F8) | Toast "Archivaste «{nombre}». La encontrás en Archivadas." | INV-F6 en la lista de su tipo, elegido cuando llega la lista nueva (INV-F13): la siguiente del orden que había al mandar la acción que siga en la sección; si no, la anterior; si no, "+ Agregar" de la sección. Si la relectura falla, el foco se queda en el `[⋮]` de la fila, que sigue a la vista |
+| Restaurar | Toast "Restauraste «{nombre}»." | INV-F6 en la lista de archivadas, con la misma regla; si no queda ninguna vecina (Archivadas vacía), "+ Agregar" de la sección de su tipo. Si la relectura falla, el foco se queda en el `[⋮]` de la fila, dentro de Archivadas |
+
+**Lista no confirmada** (DD-F16, BR-F16, INV-F13). Las escrituras de categorías esperan su
+relectura (§11.3). Si esa lectura falla, se sigue viendo la lista de antes, sin aviso (decisión del
+usuario: sin texto nuevo) y con todas las acciones disponibles, porque en categorías nada depende de
+posiciones. Hay dos decisiones que no usan esa lista:
+
+- *Nombre repetido* (escenario A del `frontend-developer`). Con «Alquiler», «Combustible» y
+  «Materiales» en Egresos, "Archivar" en «Combustible» responde `200` y el `GET` que sigue, `503`.
+  «Combustible» sigue a la vista entre las activas. "+ Agregar" de Egresos con «Combustible» manda
+  el `POST` (BR-F16) y el servidor lo acepta (`201`); si de verdad estuviera repetido, el `409
+  name_taken` pondría el mismo texto en el campo. Sin esta regla, el chequeo local bloqueaba sin
+  request un alta válida. Lo mismo después de renombrar «Combustible» a «Gasoil» con la relectura
+  fallida.
+- *Foco tras archivar o restaurar* (escenario B). Con esa lista sin confirmar, "Archivar" en
+  «Alquiler» → `200` → `GET` `200` (Egresos: las del sistema y «Materiales»): el foco va a
+  «Materiales», la siguiente de «Alquiler» en el orden que había al mandar la acción que sigue en
+  Egresos. Antes iba a «Combustible», que ya estaba archivada: su fila desaparecía con la lista
+  confirmada y el foco quedaba en `<body>`. Si la que se archiva es «Materiales», la anterior que
+  sigue es «Alquiler» («Combustible» se saltea).
+
+**Destino del foco, paso a paso** (INV-F6, INV-F13):
+
+1. Al elegir "Archivar" o "Restaurar", la pantalla guarda los ids de la sección de la fila en la
+   lista que se ve: Ingresos o Egresos al archivar, Archivadas al restaurar.
+2. Cuando la mutación responde bien, registra el destino pendiente. Hay uno solo: el de la última
+   acción reemplaza al anterior. Renombrar también registra uno, con la misma categoría como destino.
+   Si la mutación falla, no se registra nada: rige §13.1 y el foco sigue en el `[⋮]` de la fila.
+3. El pendiente se resuelve con la primera lista confirmada desde que se registró, después de
+   pintarla (como `whenListSettled` en S-13). Si la relectura de la mutación terminó bien, es esa
+   lista. Si falló, es la próxima lectura que termine bien: el refetch al enfocar la pestaña o al
+   reconectar, o la relectura de otra escritura.
+4. Si en ese momento el foco no está en `<body>` ni en el `[⋮]` de esa categoría, el pendiente se
+   descarta sin mover nada: la persona eligió otro control.
+5. Si es un renombre, o si la categoría sigue en la misma sección de la lista nueva (otra persona la
+   devolvió), el foco va a su `[⋮]`, buscado por id. Si no, va al `[⋮]` de
+   `focusTargetAfterRemoval(orden guardado, id, ids de esa sección en la lista nueva)`, es decir, a
+   la siguiente que sigue o, si no hay, a la anterior. Si tampoco hay, va a "+ Agregar" de la
+   sección del tipo de la categoría (o al `<h1>` si no hay botón).
+
+Mientras la lista no se confirma, la fila sigue a la vista y el foco, que el menú devolvió a su
+`[⋮]`, se queda ahí. Nunca queda en `<body>`.
 
 | Estado | Qué ve el usuario |
 |---|---|
 | Carga | "Cargando las categorías" con *skeletons* por sección |
 | Vacío por tipo | No ocurre para los tipos con categorías de sistema (siempre hay al menos una). Si una sección queda sin filas: "Todavía no hay categorías de {ingreso}." |
 | Error de carga | `ErrorState` "No pudimos cargar las categorías." + "Reintentar" |
+| Refetch | La lista sigue visible (dato *stale*), sin indicador. Si esa lectura falla, pasa a "Lista no confirmada" |
+| Lista no confirmada (BR-F16, DD-F16) | La lista que había, **sin aviso** y con todas las acciones disponibles (Administrador y Operador ven lo mismo que con la lista confirmada). Cambian dos cosas: el nombre repetido no se chequea en el cliente (lo decide el `409`) y el foco de un archivado, un restaurado o un renombre espera una lista confirmada, en el `[⋮]` de la fila. Se sale con la próxima lectura que termine bien (refetch al enfocar o al reconectar, otra escritura) |
 | Éxito (Operador) | Sin "+ Agregar" ni `[⋮]`; aviso "Solo un administrador puede cambiar las categorías."; la sección de archivadas se ve igual (lectura) |
 | Error de acción | `name_taken` (en el diálogo o, al restaurar, toast), `invalid_state` (archivar una de sistema con caché vieja), `not_found`, red, `5xx` (§13.1) |
 | Sin permiso / Sesión vencida | Como S-13 |
@@ -1425,6 +1489,73 @@ stateDiagram-v2
 Cada escritura que relee pasa por `NoConfirmada` mientras su lectura corre; ahí rige BR-F14 (la
 escritura sigue pendiente) y N no se muestra.
 
+### 15.5 Archivar una categoría con la relectura fallida y después agregar o archivar otra (Historia 3, DD-F16)
+
+Escenario A: nombre repetido con la lista no confirmada (BR-F16).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Administrador
+    participant P as CategoriesPage
+    participant Q as TanStack Query
+    participant API as /api/v1
+
+    A->>P: Archivar en Combustible
+    P->>P: guarda el orden de Egresos
+    P->>Q: mutate archive
+    Q->>API: POST /categories/{id}/archive
+    API-->>Q: 200 Category
+    Q->>API: GET /categories?include_archived=true (se espera)
+    API-->>Q: 503
+    Q->>Q: conserva la lista vieja, isInvalidated true
+    P-->>A: toast Archivaste Combustible, la fila sigue en Egresos, foco en su menú
+    Note over P: destino de foco pendiente, sin aviso
+    A->>P: + Agregar de Egresos, nombre Combustible, Agregar categoría
+    Note over P: lista no confirmada, el repetido no se chequea
+    P->>Q: mutate create
+    Q->>API: POST /categories
+    alt 201 Category
+        API-->>Q: la categoría nueva
+        Q->>API: GET /categories?include_archived=true (se espera)
+        API-->>Q: 200 CategoryList
+        P-->>A: toast Agregaste la categoría Combustible, foco en + Agregar de Egresos
+        Note over P: el pendiente se descarta, el foco no estaba en body
+    else 409 name_taken
+        API-->>Q: name_taken
+        P-->>A: error en Nombre con el foco ahí, lo escrito se conserva, lista releída
+    end
+```
+
+Escenario B: el destino del foco se elige con la lista confirmada (INV-F6, INV-F13). Egresos en
+pantalla: las del sistema, «Alquiler», «Combustible» y «Materiales»; «Combustible» ya está archivada
+en el servidor y su relectura falló.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Administrador
+    participant P as CategoriesPage
+    participant Q as TanStack Query
+    participant API as /api/v1
+
+    A->>P: Archivar en Alquiler
+    P->>P: guarda el orden de Egresos, Alquiler, Combustible, Materiales
+    P->>Q: mutate archive
+    Q->>API: POST /categories/{id}/archive
+    API-->>Q: 200 Category
+    Q->>API: GET /categories?include_archived=true (se espera)
+    alt 200 CategoryList
+        API-->>Q: Egresos sin Alquiler ni Combustible
+        Q->>Q: isInvalidated false
+        P-->>A: toast Archivaste Alquiler, foco en Acciones para Materiales
+    else red o 5xx
+        API-->>Q: error
+        P-->>A: toast Archivaste Alquiler, la fila sigue, foco en Acciones para Alquiler
+        Note over P: el destino se elige con la próxima lista confirmada
+    end
+```
+
 ---
 
 ## 16. Componentes
@@ -1547,8 +1678,14 @@ export interface CategoryListItemProps {
   canManage: boolean;
   pending: 'rename' | 'archive' | 'restore' | null;
   onAction: (action: 'rename' | 'archive' | 'restore', trigger: HTMLButtonElement) => void;
+  triggerRef?: React.Ref<HTMLButtonElement>;   // para devolver el foco por id (INV-F6, INV-F13); el [⋮] nunca se deshabilita
 }
 export const categoryTypeLabels: Record<CategoryType, { one: string; section: string }>; // Ingreso/Ingresos, Egreso/Egresos
+
+// features/configuration/categories/components/CategoryFormDialog.tsx (C-04). Entre sus props:
+//   duplicateCheckList: readonly Category[] | null;
+// La lista contra la que corre isDuplicateActiveName al enviar. CategoriesPage pasa null con la lista no
+// confirmada (BR-F16): el repetido lo decide el servidor (409 name_taken, mismo texto en el campo).
 
 // features/configuration/catalog/components/CatalogListItem.tsx
 export interface CatalogListItemProps {
@@ -1611,7 +1748,7 @@ export const STAGE_MUTATION_KEY: readonly ['settings', 'stages', 'write'];   // 
 export function useStageWritePending(): boolean;
 /** BR-F15, DD-F15, INV-F12: true si la query ['settings','stages'] tiene datos y state.isInvalidated es true
  *  (invalidada sin una lectura posterior que termine bien, o con la última lectura fallida; §11.3).
- *  Única definición de la condición: la usan las mutaciones al salir de la cola y el hook. */
+ *  Aplica isListUnconfirmed (api/listConfirmation.ts, DD-F16) a esa clave: la usan las mutaciones al salir de la cola y el hook. */
 export function isStageListUnconfirmed(client: QueryClient): boolean;
 /** La misma condición, reactiva: se suscribe a la QueryCache (getQueryCache().subscribe + getQueryState). */
 export function useStageListUnconfirmed(): boolean;
@@ -1629,7 +1766,21 @@ export function useMoveStage(): UseMutationResult<Stage[], ApiError | StageListU
  *  no se llama si la lista no está confirmada (la mutación falla antes). */
 export function useDeleteStage(): UseMutationResult<void, ApiError | StageListUnconfirmedError, { stageId: string; onSend?: (orderedIds: readonly string[]) => void }>;
 
+// api/listConfirmation.ts — DD-F15, DD-F16, INV-F12, INV-F13 (S-F8). La usan etapas y categorías.
+/** true si la query de `queryKey` (clave exacta) tiene datos y state.isInvalidated es true: invalidada sin una
+ *  lectura posterior que termine bien, o con la última lectura fallida (§11.3). Única definición de la condición. */
+export function isListUnconfirmed(client: QueryClient, queryKey: QueryKey): boolean;
+/** La misma condición, reactiva: se suscribe a la QueryCache (getQueryCache().subscribe + getQueryState). */
+export function useListUnconfirmed(queryKey: QueryKey): boolean;
+
+// features/configuration/categories/rules.ts — sin cambios (T-002-F301). CategoriesPage lo consulta solo con la
+// lista confirmada (BR-F16): le pasa a C-04 duplicateCheckList = null con la lista no confirmada.
+export function isDuplicateActiveName(categories: readonly Category[], name: string, type: CategoryType, exceptId?: string): boolean;
+
 // features/configuration/categories/api.ts
+// Las cuatro mutaciones devuelven en onSuccess la promesa de invalidateQueries(categories): siguen pendientes
+// hasta que la relectura termina, bien o mal (§11.3, INV-F13). Si falla, la lista queda no confirmada y la
+// mutación igual termina bien (la escritura se hizo).
 export function useCategories(): UseQueryResult<Category[], ApiError>;   // include_archived=true
 export function useCreateCategory(): UseMutationResult<Category, ApiError, CategoryCreate>;
 export function useRenameCategory(): UseMutationResult<Category, ApiError, { categoryId: string; name: string }>;
@@ -1671,8 +1822,10 @@ export function parseMoneyInput(text: string):
 export function countCodePoints(text: string): number;   // Array.from(text).length
 
 // lib/removalFocus.ts — INV-F6 (pura)
-/** Id de la fila que recibe el foco cuando desaparece `removedId`: la siguiente, si no la anterior, si no null. */
-export function focusTargetAfterRemoval(orderedIds: readonly string[], removedId: string): string | null;
+/** Id de la fila que recibe el foco cuando desaparece `removedId`: la siguiente, si no la anterior, si no null.
+ *  Con `remainingIds` (S-14, INV-F13), solo cuentan las que siguen ahí: la primera siguiente de `orderedIds` que
+ *  está en `remainingIds`; si no hay, la primera anterior que está; si no, null. Sin él, cuentan todas (etapas). */
+export function focusTargetAfterRemoval(orderedIds: readonly string[], removedId: string, remainingIds?: readonly string[]): string | null;
 
 // api/errorMessages.ts — cambia
 export type ErrorContext = /* los de 001 */ | 'stage' | 'category' | 'categoryRestore' | 'catalogItem' | 'configuration';
@@ -1691,7 +1844,7 @@ Ninguna regla vive solo en el cliente:
 | Formulario | Reglas del cliente | Solo el servidor decide |
 |---|---|---|
 | Etapa (C-03) | Nombre 1–60, no repetido en la lista en caché; tipo y color del enum; reglas del pipeline sobre la lista resultante (BR-F3) | Nombre repetido con datos nuevos (`name_taken`), pipeline con datos nuevos (`invalid_state`), posición válida (`422 position`) |
-| Categoría (C-04) | Nombre 1–60, no repetido entre las activas del mismo tipo en caché | `name_taken` (también al restaurar) |
+| Categoría (C-04) | Nombre 1–60, no repetido entre las activas del mismo tipo en caché, solo con la lista confirmada (BR-F16) | `name_taken` (también al restaurar; con la lista no confirmada, también el repetido que el cliente no chequeó) |
 | Ítem (S-16/S-17) | Nombre 1–120; descripción ≤ 1.000; unidad del enum; `unit_label` 1–20 con "Otra"; importe con `parseMoneyInput` | Rango del importe (`422`), consistencia unidad/etiqueta |
 | Nombres (S-18) | Singular y plural 1–40; género del enum | Todo lo anterior |
 | Condiciones (S-19) | Validez entera 1–365; texto ≤ 2.000 | Ídem |
@@ -1729,7 +1882,7 @@ Rige §18 de 001. Lo propio de 002:
 | Resultado de mover | `LiveRegion` de la pantalla (vacía desde el montaje): "Moviendo «{nombre}»…" al empezar y "«{nombre}» quedó en la posición {n} de {total}." al terminar | 4.1.3 |
 | Movimientos seguidos (BR-F14) | Mientras hay una escritura de etapas pendiente, los ítems "Subir", "Bajar" y "Mover a otra posición…" de todos los menús quedan deshabilitados (`disabled` de Radix: `aria-disabled` y sin activación), con su texto de siempre; el motivo lo da el anuncio "Moviendo «{nombre}»…" y el "Moviendo…" visible en la fila. Los disparadores `[⋮]` nunca se deshabilitan, así el foco no se pierde. La espera dura una respuesta del servidor (NFR-F7) | 3.3.2, 4.1.2 |
 | Lista no confirmada (BR-F15) | El aviso N es un `FormAlert` `error` con `role="alert"` (se anuncia al aparecer) y el motivo queda escrito en pantalla junto con la salida ("Reintentar"). Los ítems "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" quedan `disabled` de Radix, como en BR-F14. Dentro de C-03, el mismo aviso con su propio "Reintentar" (N y V quedan fuera del diálogo modal) y el envío descrito por su motivo. El foco nunca queda en `<body>` (INV-F6): sin dueño, va a "Reintentar"; si el aviso desaparece con el foco adentro, al destino pendiente o a "+ Agregar etapa" (en C-03, al botón de envío). Al recuperarse, V dice "Actualizamos las etapas."; un reintento que vuelve a fallar no se anuncia de nuevo (como `ErrorState` de 001) | 2.4.3, 3.3.1, 4.1.3 |
-| Foco tras mover o quitar | INV-F6: al disparador de la misma etapa en su lugar nuevo (si el foco seguía ahí o se perdió con el reordenamiento; nunca se le quita a otro control que el usuario eligió mientras esperaba); tras eliminar, archivar o restaurar, al de la fila vecina o al botón de agregar. Mover un nodo del DOM puede quitarle el foco: se vuelve a enfocar por id después de pintar la lista nueva | 2.4.3 |
+| Foco tras mover o quitar | INV-F6: al disparador de la misma etapa en su lugar nuevo (si el foco seguía ahí o se perdió con el reordenamiento; nunca se le quita a otro control que el usuario eligió mientras esperaba); tras eliminar, archivar o restaurar, al de la fila vecina o al botón de agregar (en S-14, elegido con la primera lista confirmada después de la respuesta; si la relectura falla, el foco espera en el `[⋮]` de la fila, que sigue a la vista: INV-F6, INV-F13). Mover un nodo del DOM puede quitarle el foco: se vuelve a enfocar por id después de pintar la lista nueva | 2.4.3 |
 | Posición | `<ol>` para etapas: el lector anuncia "1 de 5" | 1.3.1 |
 | Color | Nunca es el único dato: el tipo va en texto; en los selectores, cada color con su nombre | 1.4.1 |
 | Muestras de color | Contraste ≥ 3:1 contra el fondo de la tarjeta (§19.2) aunque sean decorativas | 1.4.11 (buena práctica) |
@@ -1804,6 +1957,7 @@ web/
     │   ├── generated/002.ts             # derivado (no se edita)
     │   ├── labels.ts                    # labelsQuery, useLabels, useTerminology (compartida, §9)
     │   ├── errorMessages.ts             # + name_taken, contextos y FieldScope (§13)
+    │   ├── listConfirmation.ts          # isListUnconfirmed, useListUnconfirmed (DD-F16)
     │   ├── queryKeys.ts                 # + settings.*
     │   ├── schema.ts                    # paths = Paths001 & Paths002
     │   └── types.ts                     # + alias de 002 y Money
@@ -1875,6 +2029,7 @@ fallaría con `onUnhandledRequest: 'error'`.
 | **DD-F13** | Las correcciones de los hallazgos 1, 2 y 3 de T-F705 de 001 se hacen en los componentes compartidos dentro de T-002-F103 (P-F2, aprobada): el radio no hereda el mínimo de 44 px (su objetivo es la tarjeta), los enlaces con aspecto de botón miden 44 px y el menú de acciones no pasa del ancho disponible | Las pantallas nuevas usan esos mismos componentes; corregirlos en un solo lugar no repite el defecto y arregla también las pantallas de 001 | (a) Variantes propias solo para 002 (dos versiones de cada componente hasta el rediseño); (b) dejarlo para el rediseño (las pantallas nuevas repetirían los defectos) | Cambia pantallas de 001 sin que sea su spec: T-002-F103 suma aserciones E2E sobre ellas (RF-7) |
 | **DD-F14** | *(Revisión 1 de Codex del PR #49, 2026-10-26)* **Ninguna posición se calcula sobre una lista que todavía va a cambiar.** Mientras hay una escritura de etapas pendiente (`useStageWritePending()`, sobre `STAGE_MUTATION_KEY`), "Subir", "Bajar" y "Mover a otra posición…" de todas las filas y el envío de "Nueva etapa" quedan deshabilitados; vuelven cuando la respuesta (o la relectura que la mutación espera) ya está en la lista. "Editar" y "Eliminar" siguen disponibles: usan el id y esperan en la cola. Los disparadores de los menús no se deshabilitan (el foco no se pierde); la región viva dice "Moviendo «{nombre}»…" al empezar y el resultado al terminar (BR-F14, INV-F11) | Con A, B, C y D, "Subir" en D manda la posición 3; si antes de la respuesta se pulsa "Subir" en C, se calculaba la posición 2 con la lista vieja y, en serie, C saltaba dos lugares. La cola (DD-F10) evita que una respuesta vieja pise a una nueva, pero no puede saber qué quiso decir una posición absoluta calculada antes. Deshabilitar es lo más simple y robusto: no hay intenciones guardadas, ni un segundo chequeo de las reglas del pipeline al ejecutar, ni una explicación C-05 que aparezca tarde; la espera dura una respuesta del servidor (NFR-F7: el servidor responde en < 100 ms p95, plan §13) | (b) Encolar acciones relativas ("subir una") y recalcular la posición con la lista confirmada al ejecutarlas: reordenar rápido sería más fluido, pero cada acción encolada necesita volver a evaluar las reglas del pipeline al salir, mostrar C-05 o un error después de que el usuario ya siguió con otra cosa, y anunciar varios resultados seguidos; "Mover a…" con una posición elegida sobre la lista vieja tendría el mismo problema. (c) Actualización optimista de la lista (el servidor puede rechazar por las reglas y habría que revertir varias). (d) Deshabilitar los disparadores de los menús (el foco quedaría sobre un botón deshabilitado y algunos navegadores lo pierden) | Reordenar rápido pide esperar una respuesta entre movimiento y movimiento; dos ítems deshabilitados sin motivo escrito en el menú durante ese lapso (lo dice la región viva; S-F6). No cambia P-F1: el reordenamiento sigue por menú, sin arrastre. DD-F15 extiende la regla a la lista que una lectura fallida dejó sin confirmar |
 | **DD-F15** | *(Revisión 2 de Codex del PR #79, 2026-12-01; opción "Lista no confirmada", elegida por el usuario)* **Ninguna acción que depende del orden usa una lista que una lectura no confirmó.** La lista no está confirmada si `['settings','stages']` tiene datos y `state.isInvalidated` (§11.3); la condición vive en un solo lugar (`isStageListUnconfirmed`, `useStageListUnconfirmed()`). Mientras tanto: aviso N con "Reintentar"; "Subir", "Bajar", "Mover a otra posición…", "Eliminar" y el envío de "Nueva etapa" y de "Mover" deshabilitados; crear, mover y eliminar que salen de la cola fallan sin request (`StageListUnconfirmedError`); editar sigue, pero su respuesta no se escribe sobre la lista sin confirmar: se relee (INV-F12). La respuesta de mover (lista completa) sí confirma (BR-F15, INV-F6, INV-F11) | `invalidateQueries` espera la lectura pero no rechaza si falla, y TanStack Query conserva los datos: con el `POST` confirmado y el `GET` fallido, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco (y "Subir" la posición) sobre ella. Con la query inactiva, la invalidación ni siquiera lee. `isInvalidated` dice exactamente "no hubo una lectura buena desde la última invalidación o lectura fallida", es parte del estado público de la query (`getQueryState`) y cubre con una sola condición los tres caminos: lectura fallida, invalidación sin lectura y pausa sin red. Bloquear también "Eliminar" (no solo arreglar el foco) evita que BR-F3 evalúe `afterDelete` sobre la lista vieja | (a) Que el servidor devuelva el orden (lista completa en `POST /stages` y en `DELETE`): cambio de contrato para un caso de red, y no cubre el refetch fallido sin escritura. (b) Que la mutación falle si falla la relectura (`throwOnError`): la escritura **sí** se hizo; decir que falló invita a repetirla (un `name_taken` o una etapa de más) y la lista sigue vieja. (c) Mantener la mutación pendiente y reintentar la lectura hasta que funcione: sin red, la cola y la pantalla quedan trabadas sin una salida visible. (d) Aplicar la escritura a la caché en el cliente (insertar la nueva, quitar la eliminada): replica el ordenamiento del servidor y no ve los cambios de otro Administrador. (e) Arreglar solo el foco del `DELETE` (lo mínimo del hallazgo): "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa" seguirían calculándose sobre la lista vieja (rompe INV-F11). (f) Usar `isStale` o `isRefetchError` del observer: `isStale` es verdadero cada 30 s (`staleTime`) y bloquearía sin motivo; `isRefetchError` no ve la invalidación sin lectura ni la pausa sin red | Un estado más en S-13, con su aviso y su "Reintentar". Con una red inestable, reordenar y eliminar quedan bloqueados hasta una lectura buena (los destraban el reintento automático de la query, el refetch al reconectar o al enfocar y "Reintentar"; RF-10). "Eliminar" deshabilitado es la segunda excepción a "no deshabilitar sin motivo" (§18), con el motivo escrito en N. Tras editar con la lista sin confirmar, la fila muestra el cambio recién con la relectura. Depende de la semántica de `isInvalidated` de TanStack Query (S-F8, matriz §27) |
+| **DD-F16** | *(Durante T-002-F302, 2026-12-01; "solución mínima", elegida por el usuario)* **S-14 no decide nada con una lista de categorías que una lectura no confirmó, y no agrega texto visible.** (1) La condición de DD-F15 se define una sola vez, por clave de query, en `api/listConfirmation.ts` (`isListUnconfirmed(client, queryKey)` y `useListUnconfirmed(queryKey)`); `isStageListUnconfirmed` y `useStageListUnconfirmed()` pasan a aplicarla a `['settings','stages']`, sin cambiar firma ni comportamiento. (2) Con la lista no confirmada, el chequeo de nombre repetido no bloquea: sale el request y decide el `409 name_taken` (BR-F16). (3) El destino del foco tras archivar o restaurar se elige con la primera lista confirmada desde la respuesta; si la relectura falla, el foco se queda en el `[⋮]` de la fila, que sigue a la vista (INV-F6, INV-F13). (4) Las cuatro mutaciones de categorías esperan su `invalidateQueries` | Las escrituras de categorías terminan en `invalidateQueries`, que no rechaza si la lectura falla (§11.3): la lista vieja sigue a la vista con `isInvalidated`. Sobre esa lista, «Combustible» archivada seguía contando como activa y bloqueaba sin request un alta que el servidor acepta (escenario A), y la vecina de una fila archivada podía ser otra ya archivada, cuya fila desaparecía con el foco adentro (escenario B, rompía INV-F6). En categorías nada depende de posiciones (el orden lo decide el servidor y no se envía): no hace falta bloquear acciones como en S-13; alcanza con no usar la lista vieja para las dos decisiones que la usan. **Compartir la condición**: codifica una semántica de TanStack Query (S-F8), que es la parte frágil; con una sola definición y una sola tabla de tests (`api/listConfirmation.test.ts`), hay un solo lugar que revisar al subir de versión. Ya la usan dos listas, y el catálogo (T-002-F402) archiva y restaura con el mismo patrón. Va en `api/` porque lee la `QueryCache` (`lib/` es puro). **Esperar la relectura**: la fila sigue con su operación pendiente hasta que la lista nueva está en pantalla, sin un momento en que la categoría archivada se vea activa y libre, y con la lectura buena el destino del foco se resuelve en cuanto se pinta, como en etapas | (a) El aviso N con "Reintentar" y acciones bloqueadas, como DD-F15: lo descartó el usuario (agrega texto visible en una pantalla donde nada depende de posiciones). (b) Duplicar la condición en `categories/api.ts`: dos definiciones de la misma semántica de TanStack Query que pueden divergir y dos lugares que revisar en la matriz §27. (c) No chequear nunca el repetido en el cliente: se pierde el error inmediato con la lista confirmada, que es el caso común. (d) Elegir el destino al mandar la acción, como el `onSend` de etapas: en categorías no hay una cola que asegure una lista confirmada al enviar, y la lista vieja puede tener vecinas ya archivadas (escenario B). (e) Aplicar la escritura a la caché, moviendo la fila a Archivadas en el cliente: `setQueryData` confirma la lista (§11.3) con un dato armado en el cliente y replica el orden del servidor. (f) Que la mutación falle si falla la relectura: la escritura se hizo (DD-F15, alternativa b) | Con la relectura fallida, S-14 muestra la lista vieja sin decirlo: la categoría archivada sigue entre las activas, aunque el toast diga que está en Archivadas, hasta una lectura buena (RF-11). Con la lista no confirmada, un nombre repetido de verdad cuesta un request, y el error llega del servidor (mismo texto, en el campo). Toca `stages/api.ts` desde la rama de categorías, sin cambiar su comportamiento: lo cubren los tests de T-002-F202. "Agregando…" y las operaciones pendientes de fila duran una lectura más |
 
 ---
 
@@ -1889,7 +2044,7 @@ fallaría con `onUnhandledRequest: 'error'`.
 | S-F5 | La regla de minúsculas de §9.2 cubre los nombres que van a usar las empresas (sustantivos comunes y siglas) | Se pide el campo de minúscula al backend (ADR-030, alternativa) |
 | S-F6 | Un ítem `disabled` del `DropdownMenu` de Radix se muestra con su texto, lleva `aria-disabled` y no se activa; si el recorrido con flechas lo incluye o lo saltea depende de la librería (**a validar** en T-002-F603 con un lector de pantalla) | En los dos casos el usuario escucha "Moviendo «{nombre}»…" y los ítems vuelven al terminar; si el lector no anuncia el estado, se agrega el motivo corto "(esperá)" al texto del ítem mientras dura la espera |
 | S-F7 | `useIsMutating` cuenta también las mutaciones que esperan en la cola de un `scope` (están `pending` desde el `mutate`, como en DD-F33 de 001) (**a validar** en T-002-F202) | `useStageWritePending()` se calcula con el estado de las cuatro mutaciones de la pantalla en lugar de `useIsMutating` |
-| S-F8 | En TanStack Query 5.104.3, `query.state.isInvalidated` pasa a `true` con `invalidate()` (aunque la query esté inactiva y no se lea) y con una lectura que falla (acción `error`, que conserva los datos), y vuelve a `false` solo con la acción `success`: una lectura que termina bien o un `setQueryData` (`manual`). `cancelQueries` con `revert` restaura el estado de antes de la lectura. **Verificado** el 2026-12-01 leyendo `@tanstack/query-core/src/query.ts` (reducer de `#dispatch`, `setData`, `fetch`) y `queryClient.ts` (`setQueryData`, `invalidateQueries`); lo confirman los tests de T-002-F202 | Si una versión nueva cambia esta semántica, `isStageListUnconfirmed` se calcula con eventos de la `QueryCache` (marca al invalidar o al fallar, desmarca con una lectura que termina bien) y se revisa DD-F15 (matriz §27) |
+| S-F8 | En TanStack Query 5.104.3, `query.state.isInvalidated` pasa a `true` con `invalidate()` (aunque la query esté inactiva y no se lea) y con una lectura que falla (acción `error`, que conserva los datos), y vuelve a `false` solo con la acción `success`: una lectura que termina bien o un `setQueryData` (`manual`). `cancelQueries` con `revert` restaura el estado de antes de la lectura. **Verificado** el 2026-12-01 leyendo `@tanstack/query-core/src/query.ts` (reducer de `#dispatch`, `setData`, `fetch`) y `queryClient.ts` (`setQueryData`, `invalidateQueries`); lo confirman los tests de T-002-F202 | Si una versión nueva cambia esta semántica, `isListUnconfirmed` (y con ella `isStageListUnconfirmed` y la condición de S-14) se calcula con eventos de la `QueryCache` (marca al invalidar o al fallar, desmarca con una lectura que termina bien) y se revisan DD-F15 y DD-F16 (matriz §27) |
 
 ---
 
@@ -1939,6 +2094,7 @@ aplican.
 | RF-8 | La lista del catálogo con 1.000 ítems es lenta en un Android medio | Baja | Medio | NFR-F6 se mide; salida: paginar en el cliente (decisión de 005) |
 | RF-9 | Con una red lenta, la espera de BR-F14 entre dos movimientos se nota (cada uno espera su respuesta) | Media | Bajo | "Moviendo…" desde el toque y el anuncio en la región viva; "Mover a otra posición…" resuelve en un solo pedido lo que serían varios "Subir". Si molesta en la práctica, la alternativa (b) de DD-F14 queda documentada |
 | RF-10 | Con una red inestable, S-13 queda seguido en "lista no confirmada" y reordenar o eliminar se bloquea (BR-F15) | Baja | Bajo | La query reintenta sola (2 veces, §10.2 de 001) y relee al reconectar y al enfocar la pestaña (una lista invalidada está *stale*); "Reintentar" en el aviso; "Editar" sigue disponible |
+| RF-11 | Con la relectura fallida, S-14 muestra la lista vieja sin aviso (DD-F16): una categoría archivada sigue entre las activas, o una renombrada sigue con el nombre viejo, aunque el toast diga lo contrario | Baja | Bajo | La query relee al enfocar la pestaña y al reconectar (una lista invalidada está *stale*) y con la próxima escritura; nada se decide con esa lista (BR-F16, INV-F13) y el servidor es la autoridad. Si molesta en la práctica, la salida es el aviso N de S-13 (DD-F16, alternativa a) |
 
 ---
 
@@ -1957,7 +2113,8 @@ La actualización va **en el mismo cambio** que el código.
 | Una pantalla o ruta de 002 | §4, §5, §6 + `SettingsLinkList` de S-08 |
 | Dónde vive una pieza de estado o una clave de caché | §11 + INV-F3 |
 | Una mutación nueva de etapas o una acción que calcula posiciones | `STAGE_CHANGES_SCOPE` y `STAGE_MUTATION_KEY` (INV-F3, INV-F11) + BR-F14 + BR-F15 (si depende del orden: se bloquea con la lista no confirmada y la mutación comprueba `isStageListUnconfirmed` al salir de la cola; si escribe en la caché, INV-F12) + la cola de T-002-F202 |
-| La versión de TanStack Query | Revisar DD-F10, DD-F14, INV-F3 e INV-F11 con la nota de DD-F33 de 001 sobre `cancelQueries` y S-F7 sobre `useIsMutating`; DD-F15, INV-F12 y S-F8 sobre `state.isInvalidated` (la tabla de §11.3) |
+| La versión de TanStack Query | Revisar DD-F10, DD-F14, INV-F3 e INV-F11 con la nota de DD-F33 de 001 sobre `cancelQueries` y S-F7 sobre `useIsMutating`; DD-F15, DD-F16, INV-F12, INV-F13 y S-F8 sobre `state.isInvalidated` (la tabla de §11.3 y `api/listConfirmation.test.ts`) |
+| Una mutación nueva de categorías, o una decisión de S-14 que usa la lista (repetidos, foco) | La mutación espera su `invalidateQueries` (§11.3); la decisión se toma solo con la lista confirmada, con `isListUnconfirmed` y nunca con otra definición de la condición (INV-F13, BR-F16) + la tabla "lista de categorías no confirmada" de T-002-F302 |
 | Un token de color de etapa | §19.2 + `colorTokens.test.ts` |
 | Una feature de 003 a 010 que consume configuración | Mover la query o el componente a `api/` o `components/` (§10.1) y actualizar §20 |
 | Un hallazgo de T-F705 de 001 que se corrige | `tasks.md` de 001 (estado de T-F705) + §18 de este documento |

@@ -938,6 +938,7 @@ Cambios posteriores a la aprobación (no cambian lo aprobado):
 |---|---|---|
 | 2026-10-26 | Revisión 1 de Codex del PR #49: dos movimientos seguidos en filas distintas mandaban el segundo con una posición calculada sobre la lista vieja | `ui.md` DD-F14, BR-F14 e INV-F11: mientras hay una escritura de etapas pendiente, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" quedan deshabilitados. T-002-F202 suma las filas de movimientos seguidos y la cola cambia de caso; T-002-F103 suma `submitBlockedReason` en `FormDialog`; T-002-F603 suma la verificación con lector de pantalla (S-F6). P-F1 sin cambios |
 | 2026-12-01 | Revisión 2 de Codex del PR #79: con el `POST` de una etapa confirmado y la relectura fallida, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco sobre ella (lo mismo "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa"); y el E2E del diálogo llegaba a "Cancelar" con `focus()` y su comentario prometía teclado y tacto | Decisión del usuario: opción "Lista no confirmada". `ui.md` DD-F15, BR-F15, INV-F12 y S-F8 (cambian BR-F14, INV-F6, INV-F11 y DD-F14): aviso "No pudimos actualizar las etapas." con "Reintentar", acciones que dependen del orden deshabilitadas y la cola que no deja salir crear, mover ni eliminar con esa lista. T-002-F202 suma "Red — lista no confirmada", "Red — E2E del diálogo en un viewport bajo" (recorrido con Tab, comentario sin tacto), Green y Refactor; T-002-F603 suma la lista no confirmada y el desplazamiento táctil del diálogo |
+| 2026-12-01 | Durante T-002-F302, antes de implementar: el `frontend-developer` frenó la tarea. Si falla la relectura que sigue a una escritura de categorías, la lista vieja bloqueaba sin request un alta que el servidor acepta (escenario A: «Combustible» archivada que sigue a la vista como activa) y el foco tras archivar podía ir a una fila ya archivada que después desaparecía (escenario B: foco en `<body>`, rompe INV-F6) | Decisión del usuario: "solución mínima", sin texto visible nuevo. `ui.md` DD-F16, BR-F16, INV-F13 y RF-11 (cambian INV-F6, INV-F12, S-F8, §11, §13.1, §14.3, §16, §17.1, §18 y §27; nueva §15.5). T-002-F302 suma "Red — lista de categorías no confirmada" y "Red — condición compartida y destino del foco", y cambian Green y Refactor: `api/listConfirmation.ts` (la condición de DD-F15 por clave de query; etapas pasa a usarla sin cambiar su comportamiento), las mutaciones de categorías esperan su relectura y `focusTargetAfterRemoval` suma `remainingIds` |
 
 ### Convenciones de esta sección
 
@@ -962,7 +963,9 @@ dependencias como en 001 (002 no agrega dependencias). Además:
   `lib/textLength.test.ts`, `lib/removalFocus.test.ts`, `features/configuration/stages/pipeline.test.ts`,
   `StagesPage.test.tsx`, `StagesOrder.test.tsx` (la cola de etapas, los movimientos seguidos y la lista
   no confirmada),
-  `CategoriesPage.test.tsx`, `catalog/schemas.test.ts`, `CatalogPage.test.tsx`,
+  `CategoriesPage.test.tsx` (incluida la lista de categorías no confirmada),
+  `api/listConfirmation.test.ts` (la condición de lista no confirmada, compartida),
+  `catalog/schemas.test.ts`, `CatalogPage.test.tsx`,
   `CatalogItemPage.test.tsx`, `LabelsPage.test.tsx`, `QuoteDefaultsPage.test.tsx`,
   `app/terminologyLoading.test.tsx`, `test/terminologyLiterals.test.ts`; E2E en
   `web/e2e/company-configuration.spec.ts`, `web/e2e/configuration-accessibility.spec.ts` y
@@ -1311,7 +1314,8 @@ DD-F7
 - **Green (implementación)**: `features/configuration/categories/rules.ts` y `labels.ts`.
 
 **T-002-F302 [T] — Pantalla de categorías** · Historia 3 (1 a 4), FR-003, FR-004, FR-008, BR-F1,
-BR-F6 a BR-F8, BR-F12, INV-F6, INV-F7, INV-F8, DD-F6, DD-F7, DD-F9, `ui.md` §14.3
+BR-F6 a BR-F8, BR-F12, BR-F16, INV-F6, INV-F7, INV-F8, INV-F13, DD-F6, DD-F7, DD-F9, DD-F16, `ui.md`
+§14.3 y §15.5
 - **Red**:
 
   | Interacción | Resultado observable |
@@ -1332,10 +1336,62 @@ BR-F6 a BR-F8, BR-F12, INV-F6, INV-F7, INV-F8, DD-F6, DD-F7, DD-F9, `ui.md` §14
   | "Archivar" → `409 invalid_state` (caché vieja: era del sistema) | toast "Las categorías del sistema no se pueden archivar."; lista releída |
   | Acción → `404` | toast "Esa categoría ya no está. Actualizamos la lista." |
   | Una categoría `system: true` con una clave nueva (006) | se muestra con "Del sistema" y solo "Renombrar"; ningún error (INV-F7) |
-- **Green (implementación)**: `CategoriesPage`, `CategoryListItem`, diálogo de categoría,
-  `features/configuration/categories/api.ts`; ruta `settings/categories`; enlace en S-08.
+- **Red — lista de categorías no confirmada** (`CategoriesPage.test.tsx`, BR-F16, INV-F6, INV-F13,
+  DD-F16; escenarios del `frontend-developer`). Fixture "categorías de prueba": Ingresos con las dos
+  del sistema y «Otros ingresos»; Egresos con las tres del sistema y «Alquiler», «Combustible» y
+  «Materiales» activas, en ese orden; Archivadas con «Peajes» (egreso). "Relectura fallida" = el
+  `GET /categories?include_archived=true` que sigue a la escritura responde `503`; `test/gate.ts`
+  retiene respuestas. Para una lectura sin escritura, el test llama a `queryClient.invalidateQueries`
+  sobre el `QueryClient` que él mismo creó (como en T-002-F202; no se sustituye nada):
+
+  | Caso | Esperado |
+  |---|---|
+  | "Archivar" en «Combustible» con el `POST …/archive` retenido | "Acciones para Combustible" sigue habilitado y con el foco (el menú se lo devolvió) mientras espera |
+  | Se libera: `200` con relectura fallida | sale un `GET` después del `POST`; toast "Archivaste «Combustible». La encontrás en Archivadas."; «Combustible» sigue en Egresos y "Ver archivadas (1)" no cambia (lista vieja); ningún aviso ni texto nuevo en la pantalla, fuera del toast; el foco sigue en "Acciones para Combustible" (nunca `<body>`) |
+  | **Escenario A**: después de la fila anterior, "+ Agregar" de Egresos → "Combustible" → "Agregar categoría" → `201` → `GET` `200` | ningún error en el cliente; sale `POST /categories {name: 'Combustible', type: 'expense'}`; toast "Agregaste la categoría «Combustible»."; Egresos con la nueva «Combustible» y la archivada en Archivadas; foco en "+ Agregar" de Egresos (el destino pendiente del archivado se descarta: el foco no estaba en `<body>`) |
+  | Lo mismo, el servidor responde `409 name_taken` | error "Ya hay otra categoría activa del mismo tipo con ese nombre." en "Nombre", con el foco ahí; "Combustible" sigue escrito; sale un `GET` (lista releída) |
+  | Escenario A, variante renombrar: "Renombrar" «Combustible» → "Gasoil" → `200` con relectura fallida; después "+ Agregar" de Egresos → "combustible" → "Agregar categoría" → `201` | toast "Cambiaste el nombre a «Gasoil»."; la fila sigue diciendo «Combustible»; el `POST` sale con `combustible`, sin error en el cliente |
+  | Con la lista confirmada (sin escrituras previas), "+ Agregar" de Egresos → "combustible" | error "Ya hay otra categoría activa del mismo tipo con ese nombre." sin request (BR-F16: con la lista confirmada, el chequeo sigue bloqueando) |
+  | Mutación: el chequeo de repetidos se consulta sin la condición (`duplicateCheckList` siempre con la lista) | no sale el `POST` del escenario A: falla esa fila |
+  | Mutación: `duplicateCheckList` siempre en `null` | sale un `POST` con "combustible" y la lista confirmada: falla la fila anterior a la primera mutación |
+  | **Escenario B**: "Archivar" en «Combustible» → `200` con relectura fallida; después "Archivar" en «Alquiler» → `200` → `GET` `200` (Egresos: las del sistema y «Materiales»; Archivadas: «Peajes», «Combustible» y «Alquiler») | el foco va a "Acciones para Materiales" (la siguiente de «Alquiler» en el orden al mandar que sigue en Egresos), **no** a "Acciones para Combustible" ni a `<body>` |
+  | Mutación: elegir el destino al mandar la acción (`focusTargetAfterRemoval` sin `remainingIds`, sobre la lista vieja) | el foco va a "Acciones para Combustible" y, cuando esa fila desaparece, queda en `<body>`: falla la fila anterior |
+  | "Archivar" en «Combustible» → `200` con relectura fallida; después "Archivar" en «Materiales» → `200` → `GET` `200` (Egresos: las del sistema y «Alquiler») | el foco va a "Acciones para Alquiler" (no hay siguiente; la anterior que sigue, salteando «Combustible») |
+  | **Relectura que falla, después una lectura buena**: "Archivar" en «Combustible» → `200` con relectura fallida (el foco queda en "Acciones para Combustible"); el test invalida la lista → `GET` `200` sin «Combustible» en Egresos | el foco va a "Acciones para Materiales" (la siguiente en el orden guardado al archivar) |
+  | Lo mismo, pero antes de la lectura la persona lleva el foco a "+ Agregar" de Ingresos | el foco se queda en "+ Agregar" de Ingresos |
+  | Lo mismo, la lectura vuelve a fallar (`503`) | «Combustible» sigue en Egresos y el foco sigue en "Acciones para Combustible" |
+  | "Restaurar" en «Peajes» (Archivadas abiertas) → `200` con relectura fallida; después el test invalida la lista → `GET` `200` (Archivadas vacía, «Peajes» en Egresos) | toast "Restauraste «Peajes»."; con la relectura fallida, «Peajes» sigue en Archivadas y el foco en "Acciones para Peajes"; con la lectura buena, la sección de archivadas desaparece y el foco va a "+ Agregar" de Egresos (nombre accesible "Agregar categoría de egreso") |
+  | "Renombrar" «Materiales» → "Aceites" → `200` con relectura fallida; después el test invalida la lista → `GET` `200` («Aceites» antes de «Alquiler») | con la relectura fallida, la fila sigue diciendo «Materiales» y el foco está en su `[⋮]`; con la lectura buena, la fila cambia de lugar y el foco está en "Acciones para Aceites" (misma categoría, por id) |
+  | "+ Agregar" de Egresos → "Fletes" → "Agregar categoría" → `201` con el `GET` posterior retenido | el botón sigue en "Agregando…" y el diálogo abierto hasta que el `GET` responde (la mutación espera su relectura, INV-F13); con la respuesta, toast y foco en "+ Agregar" de Egresos |
+  | Mutación: una mutación de categorías no espera su `invalidateQueries` | falla la fila anterior |
+- **Red — condición compartida y destino del foco** (unitarios; DD-F16, INV-F6, INV-F12, INV-F13):
+
+  | Función | Caso | Esperado |
+  |---|---|---|
+  | `isListUnconfirmed(client, key)` (`api/listConfirmation.test.ts`, con un `QueryClient` real) | query sin datos / primera lectura bien | `false` / `false` |
+  | ídem | `invalidateQueries` con la query inactiva (sin observer: no lee) | `true` |
+  | ídem | lectura que falla teniendo datos, sin invalidación previa | `true` |
+  | ídem | después, una lectura que termina bien / un `setQueryData` sobre la lista invalidada | `false` / `false` |
+  | ídem | invalidar `['settings','stages']` y mirar `['settings','categories']` | `false` (clave exacta) |
+  | `useListUnconfirmed(key)` | montado; el test invalida la query y después una lectura termina bien | devuelve `true` y después `false`, con un render en cada cambio |
+  | `focusTargetAfterRemoval(orderedIds, removedId, remainingIds)` (`lib/removalFocus.test.ts`) | `[a,b,c,d]` sin `b`, quedan `[a,d]` / `[a,b,c]` sin `c`, quedan `[a]` / `[a,b,c]` sin `b`, quedan `[]` / `[a,b,c]` sin `b`, quedan `[a,c]` | `d` / `a` / `null` / `c` |
+  | `focusTargetAfterRemoval` sin `remainingIds` | las filas de T-002-F101 | sin cambios |
+  | Regresión de etapas | `StagesOrder.test.tsx` y `StagesPage.test.tsx` sin tocarlos, con `isStageListUnconfirmed` y `useStageListUnconfirmed()` delegando en `isListUnconfirmed` | en verde |
+- **Green (implementación)**: `CategoriesPage`, `CategoryListItem` (con `triggerRef`; el `[⋮]`
+  nunca se deshabilita), diálogo de categoría (con `duplicateCheckList`, `ui.md` §16.3),
+  `features/configuration/categories/api.ts` (las cuatro mutaciones esperan su `invalidateQueries`,
+  §11.3); ruta `settings/categories`; enlace en S-08. Lista no confirmada (`ui.md` DD-F16, BR-F16,
+  INV-F13, §14.3, §15.5): `api/listConfirmation.ts` con `isListUnconfirmed(client, queryKey)` y
+  `useListUnconfirmed(queryKey)`, que es la condición que hoy está en `stages/api.ts`;
+  `isStageListUnconfirmed` y `useStageListUnconfirmed()` pasan a llamarla con
+  `['settings','stages']`, sin cambiar firma. `CategoriesPage` pasa `duplicateCheckList = null` con
+  la lista no confirmada y lleva el destino de foco pendiente (uno solo) con el algoritmo de §14.3;
+  `focusTargetAfterRemoval` suma `remainingIds` opcional (sin él, igual que antes).
 - **Refactor**: compartir con etapas el patrón de fila con menú (sin un componente genérico si
-  obliga a más de dos *props* de configuración).
+  obliga a más de dos *props* de configuración); una sola función de refoco por id que no le quita el
+  foco a un control que la persona eligió (como en `StagesPage`); la condición de lista no
+  confirmada leída una sola vez en `CategoriesPage`, y ninguna definición de la condición fuera de
+  `api/listConfirmation.ts`.
 
 **Checkpoint Fase F3**: `npm run check` en verde + prueba independiente.
 
@@ -1561,6 +1617,7 @@ reportes de T-002-F603 y T-002-F604 adjuntos.
 | INV-F3 / DD-F10 cola de etapas | T-002-F202 |
 | INV-F11 / DD-F14 / BR-F14 movimientos seguidos (revisión 1 de Codex del PR #49), S-F6, S-F7 | T-002-F103 (`submitBlockedReason`), T-002-F202, T-002-F603 |
 | INV-F12 / DD-F15 / BR-F15 lista no confirmada (revisión 2 de Codex del PR #79), S-F8, RF-10 | T-002-F202, T-002-F603 |
+| INV-F13 / DD-F16 / BR-F16 lista de categorías no confirmada (durante T-002-F302), RF-11 | T-002-F302 |
 | INV-F4 / DD-F5 reglas del pipeline en el cliente | T-002-F201, T-002-F202 |
 | INV-F6 foco tras quitar o mover | T-002-F101, T-002-F202, T-002-F302, T-002-F402, T-002-F602 |
 | INV-F7 sin ramificar por `system_key` | T-002-F301, T-002-F302 |
