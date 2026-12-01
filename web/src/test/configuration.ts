@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  Category,
   SessionInfo,
   Stage,
   StageColor,
@@ -57,6 +58,37 @@ export function genericStages(): Stage[] {
 /** The "cuatro etapas" variant, without Perdido. */
 export function fourStages(): Stage[] {
   return genericStages().slice(0, 4)
+}
+
+// T-002-F301: categories. Ids are consecutive per process, so two categories never share one.
+let nextCategoryId = 0
+export function buildCategory(overrides: Partial<Category> = {}): Category {
+  nextCategoryId += 1
+  return {
+    id: `00000000-0000-4000-8000-${String(nextCategoryId).padStart(12, '0')}`,
+    name: `Categoría ${nextCategoryId}`,
+    type: 'expense',
+    system: false,
+    system_key: null,
+    archived: false,
+    ...overrides,
+  }
+}
+
+/** The five system categories of the "Genérico" company, in the order the server lists them. */
+export function systemCategories(): Category[] {
+  const system = (
+    name: string,
+    type: Category['type'],
+    key: NonNullable<Category['system_key']>,
+  ) => buildCategory({ name, type, system: true, system_key: key })
+  return [
+    system('Cobros de clientes', 'income', 'customer_receipts'),
+    system('Aportes de socios', 'income', 'partner_contributions'),
+    system('Pagos a proveedores', 'expense', 'supplier_payments'),
+    system('Pagos a empleados', 'expense', 'employee_payments'),
+    system('Retiros de socios', 'expense', 'partner_withdrawals'),
+  ]
 }
 
 // T-002-F202: the session of each role and an in-memory /stages server, so the screens run against
