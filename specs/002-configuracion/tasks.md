@@ -882,7 +882,7 @@ Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por in
 completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) · ADR-030 (*Accepted*, 2026-10-26) · ADR-015
 a ADR-023 y ADR-027 de 001.
 
-### Estado (2026-11-25)
+### Estado (2026-12-01)
 
 **Fase F1 completa (2026-11-25)**: T-002-F101 (#75, `b70e0e6`), T-002-F102 (#76, `2a57ead`) y
 T-002-F103 (#77, `d43740c`) en `main`, cada una con "merge OK" de Codex. Ajustes de las revisiones:
@@ -903,6 +903,20 @@ rediseño (no bloquea): el menú de acciones queda pegado a los bordes y tapa la
 U+FEFF. Ejemplo (revisión 2 de Codex del PR #78): un `company_name` que es solo U+0085 pasa la validación
 del registro y el servidor lo rechaza con `required`. 002 recorta con `lib/trimSpace.ts` (T-002-F201,
 `028d887`); alinear 001 queda como tarea aparte (decisión del usuario: anotarlo y seguir).
+
+**Fase F2 completa (2026-12-01)**: T-002-F201 (#78, `028d887`) y T-002-F202 (#79, `a89fee2`) en
+`main`, cada una con "merge OK" de Codex (la revisión 4 del #79, corta y solo del foco, sin hallazgos de
+código). Ajustes de las revisiones: T-002-F201 recorta con `lib/trimSpace.ts` (el conjunto de
+`unicode.IsSpace` de Go); T-002-F202 suma la altura máxima y el scroll del `DialogContent` compartido
+(E2E `dialog-viewport.spec.ts`, que llega a «Cancelar» solo con Tab), el destino del foco elegido cuando
+el `DELETE` sale de la cola (`onSend`), y la lista no confirmada (DD-F15, BR-F15, INV-F12: aviso con
+"Reintentar" y acciones que dependen del orden deshabilitadas si la relectura falla) con
+`useFocusHandoff` siguiendo la pertenencia del foco por eventos. Con el #79 llegó también #80
+(`900778f`): dependencias del frontend actualizadas por advisories de `npm audit` del 2026-12-01.
+Checkpoint cumplido: `npm run check` en verde, los seis checks del CI (Playwright incluido) y la prueba
+independiente con teclado contra el backend (2026-11-25). Conocido (no bloquea): dos tests de
+`StagesPage.test.tsx` ("counts an emoji…", "marks the name as taken…") pueden pasar el timeout con la
+máquina cargada; en el CI pasan.
 
 **Aprobado (2026-10-26)** junto con `ui.md`: el usuario aprobó P-F1 a P-F4 con las opciones
 recomendadas ("ok sigamos con la recomendacion"; `ui.md` §24) y ADR-030 pasó a *Accepted*. Ninguna
