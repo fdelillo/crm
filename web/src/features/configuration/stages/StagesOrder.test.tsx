@@ -319,7 +319,32 @@ describe('Stage writes: queue and consecutive moves', () => {
 // that follows the write answers 503; the test that has no write invalidates the list itself.
 describe('Unconfirmed stage list', () => {
   beforeAll(preloadStagesModules)
-  afterEach(() => onlineManager.setOnline(true))
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    stopLosingFocusOnDisable?.()
+    stopLosingFocusOnDisable = undefined
+  })
+
+  // jsdom keeps the focus on a button that becomes disabled; a browser drops it at that moment (to
+  // <body>, or to the dialog container when a Radix FocusScope is around). This does the same and
+  // synchronously, so the order of events of a real browser does not depend on the timing of the run.
+  let stopLosingFocusOnDisable: (() => void) | undefined
+  function losesFocusWhenDisabled() {
+    const original = Element.prototype.setAttribute
+    Element.prototype.setAttribute = function (name: string, value: string) {
+      // Before the change: jsdom does not blur an element that is no longer focusable.
+      if (
+        name === 'disabled' &&
+        this instanceof HTMLButtonElement &&
+        document.activeElement === this
+      )
+        this.blur()
+      original.call(this, name, value)
+    }
+    stopLosingFocusOnDisable = () => {
+      Element.prototype.setAttribute = original
+    }
+  }
 
   const generic = genericStages()
   const gid = (name: string) => stageId(name, generic)
@@ -528,6 +553,7 @@ describe('Unconfirmed stage list', () => {
   })
 
   it('blocks "Agregar etapa" inside the dialog, keeps what was typed and places the stage with the new list', async () => {
+    losesFocusWhenDisabled()
     const { user, stages, queryClient } = await renderGeneric()
     await invalidateWithFailedRead(queryClient, stages)
     await user.click(
@@ -565,6 +591,108 @@ describe('Unconfirmed stage list', () => {
     expect(writesOf(stages, 'POST /stages')[0]?.body).toEqual(
       expect.objectContaining({ name: 'Instalación', position: 5 }),
     )
+  })
+
+  // T-002-F202 (INV-F6, §18 "Lista no confirmada"; PR #79 review 3): "Reintentar" is disabled while it
+  // reads, and a browser takes the focus away from a button that gets disabled.
+  it('moves the focus to "+ Agregar etapa" when "Reintentar" lost it while reading and the read worked', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    stages.failReads = false
+    stages.stages = withNueva()
+    stages.holdNextRead = heldRead.opened
+
+    await user.click(retryButton())
+    await screen.findByRole('button', { name: 'Reintentando…' })
+    await waitFor(() => expect(document.body).toHaveFocus())
+    heldRead.open()
+    await waitFor(() =>
+      expect(screen.queryByText(noticeTitle)).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '+ Agregar etapa' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('puts the focus back on "Reintentar" when it lost it while reading and the read failed again', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    stages.holdNextRead = heldRead.opened
+
+    await user.click(retryButton())
+    await screen.findByRole('button', { name: 'Reintentando…' })
+    await waitFor(() => expect(document.body).toHaveFocus())
+    heldRead.open()
+    await waitFor(() => expect(retryButton()).toBeEnabled())
+    expect(retryButton()).toHaveFocus()
+    expect(screen.getByText(noticeTitle)).toBeVisible()
+  })
+
+  it('does not take the focus from the control the person chose while the list is read', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    stages.failReads = false
+    stages.stages = withNueva()
+    stages.holdNextRead = heldRead.opened
+
+    await user.click(retryButton())
+    await screen.findByRole('button', { name: 'Reintentando…' })
+    const chosen = screen.getByRole('button', {
+      name: 'Acciones para Aprobado',
+      hidden: true,
+    })
+    await act(async () => chosen.focus())
+    heldRead.open()
+    await waitFor(() =>
+      expect(screen.queryByText(noticeTitle)).not.toBeInTheDocument(),
+    )
+    expect(chosen).toHaveFocus()
+  })
+
+  it('does not take the focus from the control the person chose after a failed read either', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    stages.holdNextRead = heldRead.opened
+
+    await user.click(retryButton())
+    await screen.findByRole('button', { name: 'Reintentando…' })
+    const chosen = screen.getByRole('button', {
+      name: '+ Agregar etapa',
+    })
+    await act(async () => chosen.focus())
+    heldRead.open()
+    await waitFor(() => expect(retryButton()).toBeEnabled())
+    expect(chosen).toHaveFocus()
+  })
+
+  it('puts the focus back on "Reintentar" inside the dialog when the read failed again', async () => {
+    losesFocusWhenDisabled()
+    const heldRead = gate()
+    const { user, stages, queryClient } = await renderGeneric()
+    await invalidateWithFailedRead(queryClient, stages)
+    await user.click(
+      await screen.findByRole('button', { name: '+ Agregar etapa' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Nueva etapa' })
+    stages.holdNextRead = heldRead.opened
+    await user.click(within(dialog).getByRole('button', { name: 'Reintentar' }))
+    await within(dialog).findByRole('button', { name: 'Reintentando…' })
+    heldRead.open()
+    const retry = await within(dialog).findByRole('button', {
+      name: 'Reintentar',
+    })
+    await waitFor(() => expect(retry).toBeEnabled())
+    expect(retry).toHaveFocus()
   })
 
   it('blocks "Mover" when the list stops being confirmed with the dialog open', async () => {
