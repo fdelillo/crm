@@ -35,6 +35,7 @@ de `research.md` para el frontend de 002).
 | Fecha | Origen | Cambio |
 |---|---|---|
 | 2026-10-26 | Revisión 1 de Codex del PR #49 | **DD-F14, BR-F14 e INV-F11**: mientras hay una escritura de etapas pendiente, ninguna acción calcula una posición nueva ("Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" quedan deshabilitados hasta la respuesta). Antes, dos movimientos seguidos en filas distintas mandaban el segundo con una posición calculada sobre la lista vieja. Reordenar sigue siendo por menú y sin arrastre (P-F1 sin cambios). Se corrige además el texto de H-1 (§25): el checkpoint de la Fase 2 exige `make check-all`. |
+| 2026-12-01 | Revisión 2 de Codex del PR #79 | **DD-F15, BR-F15, INV-F12 y S-F8; cambian BR-F14, INV-F6, INV-F11 y DD-F14** (decisión del usuario: opción "Lista no confirmada"). Si la relectura de las etapas falla, o la lista quedó invalidada sin una lectura que termine bien, la pantalla muestra el aviso "No pudimos actualizar las etapas." con "Reintentar" y deshabilita "Subir", "Bajar", "Mover a otra posición…", "Eliminar" y el envío de "Nueva etapa" y de "Mover" hasta que una lectura termine bien; crear, mover o eliminar que salen de la cola con esa lista no se envían. Antes, con el `POST` confirmado y el `GET` fallido, "Eliminar" elegía el foco (y "Subir" o "Bajar" la posición) sobre la lista vieja. "Editar" sigue disponible, pero su respuesta ya no se escribe sobre una lista no confirmada: se relee. §16.4 documenta además el `onSend` de `useDeleteStage` (destino del foco elegido al salir de la cola), que llegó con la revisión 1 del mismo PR. Nueva §15.4 |
 
 ---
 
@@ -244,7 +245,8 @@ interna (`GuardedSession`), que no existe durante una salida de sesión, así qu
 | BR-F11 | Los textos de toda pantalla con sesión que nombran a Proyecto, Cliente o Presupuesto usan los nombres personalizados con su concordancia (§9). Los **datos** que contienen esas palabras (la etapa "Presupuesto", la categoría "Cobros de clientes") no cambian solos: los renombra el Administrador (P-F4, aprobada). | Historia 2, P-3, ADR-030 |
 | BR-F12 | Todo botón de envío queda deshabilitado con texto de progreso mientras la operación está en curso; las acciones de una fila se deshabilitan mientras esa fila tiene una operación pendiente. | BR-F10 de 001 |
 | BR-F13 | Salir de S-16, S-17, S-18 o S-19 con cambios sin guardar pide confirmación (textos del aviso de S-11 de 001). Los diálogos de etapa y categoría no la piden. | DD-F32 de 001, DD-F6 |
-| BR-F14 | Mientras hay una escritura de etapas pendiente (crear, editar, mover o eliminar), "Subir", "Bajar" y "Mover a otra posición…" de **todas** las filas, y el botón de envío del diálogo "Nueva etapa", quedan deshabilitados; vuelven cuando la respuesta se escribió en la lista. "Editar" y "Eliminar" de las demás filas siguen disponibles (identifican la etapa por id y esperan en la cola). La región viva de la pantalla dice qué se está esperando ("Moviendo «{nombre}»…"). | DD-F14, revisión 1 de Codex del PR #49 |
+| BR-F14 | Mientras hay una escritura de etapas pendiente (crear, editar, mover o eliminar), "Subir", "Bajar" y "Mover a otra posición…" de **todas** las filas, y el botón de envío del diálogo "Nueva etapa", quedan deshabilitados; vuelven cuando la respuesta se escribió en la lista. "Editar" y "Eliminar" de las demás filas siguen disponibles (identifican la etapa por id y esperan en la cola), salvo "Eliminar" con la lista no confirmada (BR-F15). La región viva de la pantalla dice qué se está esperando ("Moviendo «{nombre}»…"). | DD-F14, revisión 1 de Codex del PR #49 |
+| BR-F15 | **Lista no confirmada.** Si la lista de etapas quedó invalidada sin una lectura posterior que terminara bien, o la última lectura falló teniendo datos (`useStageListUnconfirmed()`, §11.3), la pantalla sigue mostrando la lista que tiene y: (1) muestra el aviso N "No pudimos actualizar las etapas." con "Reintentar" (§14.2), al Administrador y al Operador, salvo mientras hay una escritura de etapas pendiente (rige BR-F14) o corre una lectura que todavía no falló; (2) para el Administrador, "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" de todas las filas, y el envío de "Nueva etapa" y de "Mover «{nombre}»", quedan deshabilitados hasta que una lectura termine bien; (3) "Editar" sigue disponible: no calcula posiciones ni elige vecinos, y nombre y tipo los decide el servidor (`409`). Crear, mover o eliminar que llegan a salir de la cola con la lista no confirmada no se envían, y la pantalla lo explica (§13.1) | DD-F15, revisión 2 de Codex del PR #79 (decisión del usuario, 2026-12-01) |
 
 ---
 
@@ -440,12 +442,13 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | INV-F3 | Las mutaciones de etapas (crear, editar, mover, eliminar) comparten la cola `STAGE_CHANGES_SCOPE` y la clave de mutación `STAGE_MUTATION_KEY`: cada una sale cuando terminó la anterior. Toda escritura de una respuesta en `['settings','stages']` cancela antes las lecturas en vuelo de esa clave (como DD-F33 de 001). Se rompe si una mutación de etapas pierde el `scope` o la clave, o escribe sin cancelar | `StagesOrder.test.tsx` (T-002-F202) |
 | INV-F4 | Las reglas del pipeline del cliente (`pipelineViolation` y las funciones `after*`) dan el mismo resultado que la tabla de T-002-B301 del backend para cada fila de esa tabla. Un cliente más estricto que el servidor impediría cambios válidos; uno más laxo solo produce un `409` explicado | `pipeline.test.ts` (T-002-F201) |
 | INV-F5 | Ningún importe pasa por punto flotante: el texto del usuario se convierte a centavos solo con `parseMoneyInput`, y los centavos se muestran solo con `formatMoney` y `formatMoneyInput` (`lib/money.ts`). Ningún archivo fuera de `lib/money.ts` llama a `parseFloat`, `Number()` ni divide por 100 sobre un importe | `money.test.ts` (2^53 − 1 exacto, T-002-F102) + revisión |
-| INV-F6 | Cuando el elemento con el foco desaparece por una acción del usuario (eliminar una etapa, archivar o restaurar una categoría o un ítem), el foco va a un destino definido: el disparador de acciones de la fila siguiente de la misma lista, o el de la anterior, o el botón de agregar de la sección (o el `<h1>` si no hay). Nunca queda en `<body>`. Al mover una etapa, el foco vuelve al disparador de esa misma etapa en su lugar nuevo, salvo que el usuario ya lo haya llevado a otro control mientras esperaba (no se le roba el foco) | `removalFocus.test.ts` + tests de pantalla (T-002-F202, T-002-F302) |
+| INV-F6 | Cuando el elemento con el foco desaparece por una acción del usuario (eliminar una etapa, archivar o restaurar una categoría o un ítem), el foco va a un destino definido: el disparador de acciones de la fila siguiente de la misma lista, o el de la anterior, o el botón de agregar de la sección (o el `<h1>` si no hay). Nunca queda en `<body>`. Al mover una etapa, el foco vuelve al disparador de esa misma etapa en su lugar nuevo, salvo que el usuario ya lo haya llevado a otro control mientras esperaba (no se le roba el foco). Al eliminar, el destino se elige cuando el `DELETE` sale de la cola y **solo sobre una lista confirmada** (BR-F15): si no lo está, el `DELETE` no sale y el foco vuelve al `[⋮]` de esa fila. Si el `DELETE` se confirmó pero la relectura falló, el foco, que quedó sin dueño al cerrarse la confirmación, va a "Reintentar" del aviso N; cuando una lectura confirma la lista, va al destino elegido. Si N desaparece con el foco en "Reintentar" y no hay un destino pendiente, el foco va a "+ Agregar etapa" (o al `<h1>`) | `removalFocus.test.ts` + tests de pantalla (T-002-F202, T-002-F302) |
 | INV-F7 | La UI nunca ramifica por el valor de `system_key` ni por el código de plantilla: solo por `category.system`. Una clave de sistema nueva (006) no necesita cambios en el cliente | `CategoriesPage.test.tsx` (fila con una clave desconocida para el cliente) (T-002-F302) |
 | INV-F8 | En las rutas de lectura de 002 el Operador nunca ve "Sin permiso": ve la pantalla en solo lectura. Un `403 forbidden` en una escritura deja la pantalla montada, refresca la sesión (manejador global de 001) y, si el permiso se perdió, la pantalla pasa a solo lectura | Tests de pantalla con sesión de Operador (T-002-F202, F302, F402, F502) |
 | INV-F9 | Un `PATCH` de etapa o de ítem lleva solo las claves que cambiaron, y nunca `null` en `name`, `type`, `color` ni `unit`; si nada cambió, no sale ningún request (el contrato responde `400` a `{}` y a esos `null`) | `stageChanges` y `catalogItemChanges` (T-002-F201, T-002-F401) |
 | INV-F10 | Los largos máximos del cliente se cuentan en *code points* (`countCodePoints`) y coinciden con los del contrato (etapa y categoría 60, ítem 120, descripción 1.000, unidad 20, nombres 40, condiciones 2.000) | `textLength.test.ts`, `schemas.test.ts` (T-002-F101, F401, F501) |
-| INV-F11 | Toda posición que la pantalla de etapas envía (`move` o `position` al crear) se calculó con la lista que dejó la **última escritura confirmada**: mientras `useStageWritePending()` es verdadero, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" están deshabilitados, así ninguna posición se calcula sobre una lista que la cola todavía va a cambiar (DD-F14). Se rompe sin que falle la compilación si alguna de esas acciones se habilita con una escritura pendiente o si una mutación de etapas deja de llevar `STAGE_MUTATION_KEY` | `StagesOrder.test.tsx` (T-002-F202): dos movimientos seguidos en filas distintas, con su mutación |
+| INV-F11 | Toda posición que la pantalla de etapas envía (`move` o `position` al crear), y todo destino de foco tras eliminar, se calculó con la lista que dejó la **última escritura confirmada** y que una lectura (o la respuesta de mover) **confirmó**. Mientras `useStageWritePending()` es verdadero, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" están deshabilitados, así ninguna posición se calcula sobre una lista que la cola todavía va a cambiar (DD-F14). Mientras `useStageListUnconfirmed()` es verdadero, esos mismos y "Eliminar" también, y la cola no deja salir crear, mover ni eliminar: ninguna posición ni ningún vecino se calcula sobre una lista que una lectura fallida o una invalidación sin lectura dejó vieja (DD-F15). Se rompe sin que falle la compilación si alguna de esas acciones se habilita con una escritura pendiente o con la lista no confirmada, si una mutación de etapas deja de llevar `STAGE_MUTATION_KEY`, o si crear, mover o eliminar salen de la cola sin comprobar la lista | `StagesOrder.test.tsx` (T-002-F202): dos movimientos seguidos en filas distintas; agregar con la relectura fallida y después "Subir" y "Eliminar"; un `DELETE` en cola cuando la relectura falla (revisión 2 de Codex del PR #79); cada uno con su mutación |
+| INV-F12 | La lista de etapas pasa a confirmada solo con una lectura completa que termina bien o con la respuesta de mover (la lista completa del servidor). Ninguna escritura parcial de la caché la confirma: con la lista no confirmada, la respuesta de editar **no** se escribe con `setQueryData` (eso pondría `isInvalidated` en `false` sobre un orden viejo, §11.3); la mutación relee la lista y espera esa lectura. La condición se calcula en un solo lugar (`isStageListUnconfirmed`, que usan el hook y las mutaciones). Se rompe sin que falle la compilación si alguien vuelve a escribir la etapa editada sobre una lista no confirmada o calcula la condición con otra señal (`isStale`, `isRefetchError`) | `StagesOrder.test.tsx` (T-002-F202): editar con la lista no confirmada y la relectura fallida, con su mutación (`setQueryData`) |
 
 ---
 
@@ -464,11 +467,12 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | Terminología (`Terminology`) | Derivado | `useTerminology()` sobre `['settings','labels']` | No se guarda |
 | ¿La acción rompe el pipeline? | Derivado | `pipelineViolation(after…(stages, …))` | No se guarda |
 | ¿Hay una escritura de etapas pendiente? | Derivado | `useStageWritePending()` = `useIsMutating({ mutationKey: STAGE_MUTATION_KEY }) > 0` | No se guarda; decide BR-F14 (DD-F14) |
+| ¿La lista de etapas está sin confirmar? | Derivado | `useStageListUnconfirmed()` = la query `['settings','stages']` tiene datos **y** su `state.isInvalidated` es `true` (§11.3). Se lee de la `QueryCache` (`getQueryState` + `getQueryCache().subscribe`), no de un estado propio ni del resultado del observer. Las mutaciones usan la misma función pura `isStageListUnconfirmed(client)` | No se guarda; decide BR-F15 (DD-F15). Junto con `query.isError` y `query.fetchStatus` decide si se ve el aviso N (§14.2) |
 | ¿Puede editar? | Derivado | `useCan('settings.manage')` | |
 | Diálogo abierto (alta, edición, mover, eliminar, explicación) y fila de origen | Client local | `useState` de `StagesPage` / `CategoriesPage` | La fila de origen sirve para devolver el foco (INV-F6) |
 | Sección "Archivadas" abierta | Client local | `ArchivedSection` | Se cierra al salir de la pantalla |
 | Valores de formularios y errores | Client local | React Hook Form | Valores iniciales copiados de la caché (permitido por INV-F01 de 001) |
-| Texto de la región viva de S-13 ("Moviendo «…»…" y el resultado) | Client local | Texto de la `LiveRegion` de S-13 | Cambia al empezar y al terminar cada movimiento (INV-F19 de 001) |
+| Texto de la región viva de S-13 ("Moviendo «…»…", el resultado y "Actualizamos las etapas.") | Client local | Texto de la `LiveRegion` de S-13 | Cambia al empezar y al terminar cada movimiento, y cuando la lista sale de "no confirmada" (INV-F19 de 001, BR-F15) |
 
 Sin store ni Context nuevo. Ningún dato de configuración se copia fuera de la caché (INV-F01 de 001).
 
@@ -498,10 +502,10 @@ settings: {
 
 | Mutación | Endpoint | Efecto en la caché |
 |---|---|---|
-| Crear etapa | `POST /stages` | Cola de etapas. `invalidateQueries(stages)` y se espera (las posiciones de las demás cambiaron; la respuesta trae solo la nueva) |
-| Editar etapa | `PATCH /stages/{id}` | Cola. `cancelQueries(stages)` y reemplaza la etapa en la lista con la respuesta (no cambia posiciones) |
-| Mover etapa | `POST /stages/{id}/move` | Cola. `cancelQueries(stages)` y `setQueryData(stages, respuesta.items)` |
-| Eliminar etapa | `DELETE /stages/{id}` | Cola. `invalidateQueries(stages)` y se espera |
+| Crear etapa | `POST /stages` | Cola de etapas. Al salir de la cola, si la lista no está confirmada, falla sin request (`StageListUnconfirmedError`, DD-F15). `invalidateQueries(stages)` y se espera (las posiciones de las demás cambiaron; la respuesta trae solo la nueva) |
+| Editar etapa | `PATCH /stages/{id}` | Cola. Con la lista confirmada: `cancelQueries(stages)` y reemplaza la etapa en la lista con la respuesta (no cambia posiciones). Con la lista no confirmada: `invalidateQueries(stages)` y se espera, **sin** escribir la respuesta (INV-F12) |
+| Mover etapa | `POST /stages/{id}/move` | Cola. Al salir, si la lista no está confirmada, falla sin request. `cancelQueries(stages)` y `setQueryData(stages, respuesta.items)`: la respuesta es la lista completa, así que confirma la lista aunque no lo estuviera |
+| Eliminar etapa | `DELETE /stages/{id}` | Cola. Al salir, si la lista no está confirmada, falla sin request y sin llamar a `onSend`; si lo está, `onSend` recibe ese orden (INV-F6). `invalidateQueries(stages)` y se espera |
 | `404` o `409 invalid_state` en etapas | — | `invalidateQueries(stages)` (la lista estaba vieja) |
 | `409 name_taken` (etapa o categoría) | — | `invalidateQueries` de la lista (otra persona pudo haber creado ese nombre) |
 | Crear, renombrar, archivar o restaurar categoría | `POST /categories`, `PATCH …`, `…/archive`, `…/restore` | `invalidateQueries(categories)` (el orden lo decide el servidor: tipo, sistema, nombre; no se reordena en el cliente) |
@@ -515,6 +519,23 @@ settings: {
 Las cuatro mutaciones de etapas esperan su `invalidateQueries` o hacen su `setQueryData` dentro de la
 mutación, así `useStageWritePending()` vuelve a falso recién cuando la lista que se ve es la
 confirmada por esa escritura (INV-F11).
+
+**Cuándo la lista cuenta como confirmada** (DD-F15, INV-F12). Esperar el `invalidateQueries` no
+alcanza: si la lectura falla, TanStack Query no rechaza esa promesa y conserva los datos anteriores; si
+la query está inactiva (pantalla desmontada), la invalidación no lee y se resuelve con la caché vieja.
+La lista **no está confirmada** mientras `['settings','stages']` tiene datos y su `state.isInvalidated`
+es `true`. Cómo cambia ese campo en TanStack Query 5.104.3 (`query-core/src/query.ts`; S-F8):
+
+| Evento sobre la query | `state.isInvalidated` | Qué significa para S-13 |
+|---|---|---|
+| `invalidateQueries`, activa o inactiva | `true` | Sin confirmar hasta que una lectura termine bien |
+| Lectura que falla teniendo datos (acción `error`) | `true`, haya habido invalidación o no (un refetch al enfocar que falla también cuenta) | Sin confirmar; los datos viejos siguen en pantalla y `status` queda en `'error'` hasta un éxito |
+| Lectura que termina bien (acción `success`) | `false` | Confirmada |
+| `setQueryData` (acción `success` con `manual`) | `false` | Confirma **siempre**: por eso solo se usa con una lista completa del servidor (mover) y editar no escribe sobre una lista sin confirmar (INV-F12) |
+| `cancelQueries` (con `revert`) | vuelve al valor de antes de esa lectura | Una lectura cancelada no confirma ni desconfirma |
+
+No sirven las señales del observer: `isStale` es verdadero a los 30 s (`staleTime`) aunque nada
+haya fallado, e `isRefetchError` no ve la invalidación sin lectura ni la pausa sin red.
 
 ### 11.4 Concurrencia
 
@@ -530,6 +551,8 @@ confirmada por esa escritura (INV-F11).
   de "mover" no pisa una lista más nueva. La cola ordena las respuestas, pero no conserva la
   intención de un movimiento calculado sobre una lista que todavía va a cambiar: por eso, mientras
   hay una escritura de etapas pendiente, ninguna acción calcula una posición (DD-F14, INV-F11).
+  Tampoco sobre una lista que una lectura fallida dejó sin confirmar (DD-F15): la cola ordena las
+  escrituras, pero si la relectura de una falla, la siguiente que depende del orden no sale.
   "Editar" y "Eliminar" usan el id de la etapa y pueden esperar en la cola. Las de categorías y del
   catálogo no necesitan cola: cada una termina con una invalidación, y la última lectura gana.
 - **Doble toque**: botones deshabilitados mientras la mutación está pendiente (BR-F12).
@@ -673,6 +696,21 @@ Errores de carga de lista: título propio de la pantalla + descripción de `mess
 "No pudimos cargar las etapas." / "…las categorías." / "…el catálogo." / "…los nombres
 personalizados." / "…las condiciones de {los presupuestos}." con "Reintentar".
 
+**Escritura no enviada por la lista no confirmada** (DD-F15; no es un código del API, lo genera el
+cliente). Si crear, mover o eliminar salen de la cola con la lista no confirmada, la mutación falla
+sin request con `StageListUnconfirmedError` (§16.4). No pasa por `messageForError` ni por el
+manejador global:
+
+| Acción | Qué ve el usuario | Foco |
+|---|---|---|
+| Eliminar | `ConfirmDialog` cerrado; toast "No eliminamos «{nombre}»: la lista de etapas no está al día. Actualizala con «Reintentar» y probá de nuevo."; el aviso N | Al `[⋮]` de la fila (la etapa sigue ahí) |
+| Subir, Bajar, Mover a | Toast "No movimos «{nombre}»: la lista de etapas no está al día. Actualizala con «Reintentar» y probá de nuevo."; V se vacía | Al `[⋮]` de la fila |
+| Nueva etapa | Ningún error más: el diálogo ya muestra el aviso de la lista no confirmada (C-03, §14.2) y conserva lo escrito. `StageFormDialog` no convierte este error en un `FormAlert` genérico | Se queda en el diálogo |
+
+En la práctica solo el `DELETE` llega a este caso: es la única escritura que depende del orden y puede
+esperar en la cola (BR-F14). En crear y mover es una defensa para una lectura que falla entre la
+acción y el envío.
+
 ### 13.2 `invalid_state` en etapas: por qué un solo texto
 
 El contrato usa `invalid_state` con un solo significado por endpoint (plan DD-12, §8.3) y no dice
@@ -770,6 +808,13 @@ Los ejemplos usan una empresa que renombró Proyecto a "Obra" (femenino).
 │ R [i Solo un administrador puede │  ← solo Operador
 │     cambiar las etapas.        ] │
 │ A [ + Agregar etapa ]            │  ← solo Administrador
+│ N [! No pudimos actualizar las   │  ← solo con la lista no
+│     etapas.                      │    confirmada (BR-F15)
+│     Puede que la lista no esté   │
+│     al día. Hasta que se         │
+│     actualice, no podés agregar, │
+│     mover ni eliminar etapas.    │
+│     [ Reintentar ]             ] │
 │ L 1. ┌───────────────────────────┐│
 │      │ ● Presupuesto         [⋮] ││
 │      │ Abierta · Etapa inicial   ││
@@ -798,21 +843,40 @@ Los ejemplos usan una empresa que renombró Proyecto a "Obra" (femenino).
   "Bajar", "Mover a otra posición…", "Eliminar" (BR-F4). Los ítems tienen solo su texto (ningún
   motivo adentro) y el menú cabe en el viewport (NFR-F4). Los disparadores `[⋮]` nunca se
   deshabilitan (así el foco nunca se pierde); mientras hay una escritura de etapas pendiente, adentro
-  del menú "Subir", "Bajar" y "Mover a otra posición…" aparecen deshabilitados (BR-F14).
+  del menú "Subir", "Bajar" y "Mover a otra posición…" aparecen deshabilitados (BR-F14). Con la
+  lista no confirmada, esos tres y "Eliminar" (BR-F15). "Editar" no se deshabilita por ninguna de
+  las dos reglas.
 - V: `LiveRegion` montada vacía con la pantalla (INV-F19 de 001). Al empezar un movimiento dice
   "Moviendo «{nombre}»…"; al terminar, "«{nombre}» quedó en la posición {n} de {total}." (sale de la
   respuesta del servidor). Ese primer anuncio es el motivo de que los movimientos estén
   deshabilitados mientras tanto.
-
-**Acciones** (Administrador):
+- N: aviso de la lista no confirmada (BR-F15, DD-F15). `FormAlert` `variant="error"` (con
+  `role="alert"`, como el error general de 001) y su `action`: título "No pudimos actualizar las
+  etapas."; descripción "Puede que la lista no esté al día. Hasta que se actualice, no podés agregar,
+  mover ni eliminar etapas." (Administrador) o "Puede que la lista no esté al día." (Operador, debajo
+  de R); "Código: {requestId}" si la lectura fallida lo trae; botón "Reintentar" (`query.refetch()`;
+  "Reintentando…" y deshabilitado mientras `query.isFetching`, como `ErrorState`). No es `ErrorState`
+  (ese reemplaza a la lista y acá la lista sigue a la vista) ni `ReadOnlyNotice` (informativo, sin
+  anuncio).
+  - **Cuándo se ve**: `useStageListUnconfirmed() && !useStageWritePending() && (query.isError ||
+    query.fetchStatus !== 'fetching')`. No aparece durante la relectura que espera una escritura
+    (rige BR-F14), ni mientras corre la primera lectura de una lista invalidada que todavía no falló
+    (al volver a la pantalla); sí durante un reintento después de un error (`isError` sigue en
+    `true`) y sin red (`fetchStatus: 'paused'`).
+  - **Foco**: si al aparecer N el foco está en `<body>` (p. ej. se cerró la confirmación de eliminar y
+    la etapa sigue en la lista vieja), va a "Reintentar"; si está en otro control, no se mueve. Si N
+    desaparece con el foco en "Reintentar", va al destino que esperaba una eliminación (INV-F6) y, si
+    no hay ninguno, a "+ Agregar etapa" (o al `<h1>`).
+  - **Al recuperarse**: N desaparece, V dice "Actualizamos las etapas." y los ítems vuelven. Un
+    reintento que vuelve a fallar no se anuncia de nuevo (como `ErrorState` de 001).
 
 | Acción | Antes de enviar | Request | Éxito | Foco |
 |---|---|---|---|---|
-| Agregar etapa | Diálogo C-03 "Nueva etapa". El envío espera a que no haya una escritura de etapas pendiente (BR-F14) | `POST /stages` (con `position` si no es "Al final"), calculada con la lista confirmada | Toast "Agregaste la etapa «{nombre}»."; lista releída | Vuelve a "+ Agregar etapa" (INV-F10 de 001) |
-| Editar | Diálogo C-03 "Editar etapa" con nombre, tipo y color actuales | `PATCH` con lo que cambió; si nada cambió, cierra sin request (INV-F9) | Toast "Guardamos la etapa «{nombre}»." | Vuelve al `[⋮]` de la fila |
-| Subir / Bajar | Solo sin escrituras de etapas pendientes (BR-F14, DD-F14). `pipelineViolation(afterMove(…))`; si rompe → C-05 | `POST /stages/{id}/move` con `position ± 1`, calculada con la lista confirmada | Lista con la respuesta; "Moviendo…" en la fila y "Moviendo «{nombre}»…" en V mientras espera; resultado en V | Al `[⋮]` de la misma etapa en su lugar nuevo, si el foco seguía ahí o se perdió con el reordenamiento (INV-F6) |
-| Mover a otra posición… | Solo sin escrituras de etapas pendientes (BR-F14). Diálogo C-03 "Mover «{nombre}»" con un selector de posición | Ídem con la posición elegida; la posición actual no manda nada | Ídem | Ídem |
-| Eliminar | `pipelineViolation(afterDelete(…))`; si rompe → C-05; si no → `ConfirmDialog` | `DELETE /stages/{id}` (por id: si hay otra escritura pendiente, espera en la cola) | Toast "Eliminaste la etapa «{nombre}»."; lista releída | INV-F6: `[⋮]` de la fila siguiente, si no la anterior, si no "+ Agregar etapa" |
+| Agregar etapa | Diálogo C-03 "Nueva etapa". El envío espera a que no haya una escritura de etapas pendiente (BR-F14) y a que la lista esté confirmada (BR-F15) | `POST /stages` (con `position` si no es "Al final"), calculada con la lista confirmada | Toast "Agregaste la etapa «{nombre}»."; lista releída | Vuelve a "+ Agregar etapa" (INV-F10 de 001) |
+| Editar | Diálogo C-03 "Editar etapa" con nombre, tipo y color actuales | `PATCH` con lo que cambió; si nada cambió, cierra sin request (INV-F9) | Toast "Guardamos la etapa «{nombre}».". Con la lista no confirmada, la respuesta no se escribe sobre ella: la lista se relee (INV-F12) y la fila muestra el cambio cuando esa lectura termina bien | Vuelve al `[⋮]` de la fila |
+| Subir / Bajar | Solo sin escrituras de etapas pendientes (BR-F14, DD-F14) y con la lista confirmada (BR-F15, DD-F15). `pipelineViolation(afterMove(…))`; si rompe → C-05 | `POST /stages/{id}/move` con `position ± 1`, calculada con la lista confirmada | Lista con la respuesta; "Moviendo…" en la fila y "Moviendo «{nombre}»…" en V mientras espera; resultado en V | Al `[⋮]` de la misma etapa en su lugar nuevo, si el foco seguía ahí o se perdió con el reordenamiento (INV-F6) |
+| Mover a otra posición… | Solo sin escrituras de etapas pendientes (BR-F14) y con la lista confirmada (BR-F15). Diálogo C-03 "Mover «{nombre}»" con un selector de posición | Ídem con la posición elegida; la posición actual no manda nada | Ídem | Ídem |
+| Eliminar | Solo con la lista confirmada (BR-F15). `pipelineViolation(afterDelete(…))`; si rompe → C-05; si no → `ConfirmDialog` | `DELETE /stages/{id}` (por id: si hay otra escritura pendiente, espera en la cola). Si al salir de la cola la lista no está confirmada, no sale (§13.1) | Toast "Eliminaste la etapa «{nombre}»."; lista releída. Si la relectura falla: N, y la etapa sigue a la vista hasta que una lectura termine bien | INV-F6: `[⋮]` de la fila siguiente, si no la anterior, si no "+ Agregar etapa", según el orden confirmado al salir de la cola. Si la relectura falla, el foco espera en "Reintentar" de N |
 
 **Dos movimientos seguidos** (DD-F14). Con A, B y C abiertas y D de cierre ganado: "Subir" en D
 manda la posición 3 y la fila de D dice "Moviendo…". Si antes de la respuesta se abre el menú de C,
@@ -821,6 +885,23 @@ respuesta, la lista queda A, B, D, C, V dice "«D» quedó en la posición 3 de 
 vuelven a estar disponibles. Ahora "Subir" en C manda la posición 3 (calculada con la lista
 confirmada) y el orden final es A, B, C, D. Sin esta regla, el segundo pedido salía con la posición 2,
 calculada sobre la lista vieja, y C terminaba dos lugares más arriba de lo que pidió el usuario.
+
+**Lista no confirmada** (DD-F15, BR-F15; revisión 2 de Codex del PR #79). Con el fixture Genérico
+(Presupuesto, Aprobado, En curso, Finalizado, Perdido): agregar "Nueva" antes de «En curso» manda
+`position: 3` y el servidor responde `201`, pero el `GET` que sigue falla. Toast "Agregaste la etapa
+«Nueva»."; la lista que se ve sigue siendo la de antes (sin "Nueva") y aparece N. En los menús,
+"Subir", "Bajar", "Mover a otra posición…" y "Eliminar" están deshabilitados; "Editar" no. Sin esta
+regla, "Eliminar" en Aprobado mandaba el foco a «En curso» (la lista real es Presupuesto, Aprobado,
+Nueva, En curso…, así que la siguiente es «Nueva»), y "Subir" en En curso mandaba `position: 2`
+calculada sobre la lista vieja: En curso, que en la lista real está en el 4.º lugar, quedaba arriba
+de Nueva y de Aprobado. Con "Reintentar" y una lectura que termina bien, la lista muestra "Nueva", N
+desaparece, V dice "Actualizamos las etapas." y todo vuelve; recién entonces "Eliminar" en Aprobado
+manda el foco a «Nueva».
+
+**Al volver a la pantalla.** Si una escritura terminó con la pantalla desmontada, su invalidación no
+leyó (query inactiva). Al volver, si la caché sigue (`gcTime`), se ve la lista de antes y sale la
+lectura al montar (la lista invalidada está *stale*). Mientras esa lectura corre, los mismos ítems
+están deshabilitados, sin N (dura una respuesta); si falla, aparece N.
 
 **C-03 Nueva etapa / Editar etapa** (`FormDialog`, §16.1):
 
@@ -868,11 +949,23 @@ calculada sobre la lista vieja, y C terminaba dos lugares más arriba de lo que 
   descrito (`aria-describedby`) por la línea "Esperá a que termine el cambio de orden." arriba del
   botón; lo escrito se conserva y el botón vuelve solo cuando la escritura termina (BR-F14). "Guardar
   etapa" (editar) no espera: no calcula posiciones.
+- Con la lista no confirmada (BR-F15), "Agregar etapa" queda deshabilitado y descrito
+  (`submitBlockedReason`) por "Primero tiene que actualizarse la lista de etapas." o, mientras corre
+  una lectura que todavía no falló, "Esperá a que se actualice la lista de etapas.". Si la lectura
+  falló, arriba de esa línea va un `FormAlert` `error` (`role="alert"`: N y V quedan fuera del diálogo
+  modal) "No pudimos actualizar las etapas." / "Para agregarla en el lugar correcto, primero tiene que
+  actualizarse la lista. Lo que escribiste se conserva." con "Reintentar" ("Reintentando…"). Con una
+  lectura que termina bien, el aviso se va, el botón se habilita y, si el foco estaba en
+  "Reintentar", pasa a "Agregar etapa". Si además hay una escritura pendiente, se muestra la línea de
+  BR-F14 (la primera que se resuelve). "Guardar etapa" (editar) no se bloquea por esto.
 
 **C-03 Mover a otra posición**: título "Mover «{nombre}»"; un `Select` "Posición" con "1 (al
 principio)", "2 (después de «A»)", …, "{n} (al final)", con la actual marcada "(lugar actual)" y
 seleccionada. Si la elegida rompe el pipeline, error en el campo con el texto de la regla. Botones
-"Mover" / "Moviendo…" y "Cancelar".
+"Mover" / "Moviendo…" y "Cancelar". Con la lista no confirmada (si se perdió con el diálogo abierto,
+p. ej. falla un refetch al enfocar), "Mover" queda bloqueado como "Agregar etapa": la misma línea y el
+mismo aviso con "Reintentar", con la descripción "Para moverla, primero tiene que actualizarse la
+lista.".
 
 **C-05 Explicación de acción bloqueada** (`BlockedActionDialog`): un `AlertDialog` con un solo botón
 "Entendido" (foco inicial), que al cerrarse devuelve el foco al `[⋮]` de la fila.
@@ -895,11 +988,12 @@ inicial) y "Eliminar" (destructivo, "Eliminando…").
 | Carga | `<section aria-busy="true">` con nombre accesible "Cargando las etapas" y 4 tarjetas *skeleton* |
 | Vacío | No debería ocurrir (el backend garantiza al menos una etapa ganada, INV-2 del plan). Si llega `items: []`: `EmptyState` "Todavía no hay etapas." y, para el Administrador, "+ Agregar etapa" |
 | Error de carga | `ErrorState` "No pudimos cargar las etapas." + descripción de `messageForError(error, 'stage')` + "Reintentar" |
-| Refetch | La lista sigue visible (dato *stale*), sin indicador |
+| Refetch | La lista sigue visible (dato *stale*), sin indicador. Si esa lectura falla, pasa a "Lista no confirmada" |
 | Éxito (Administrador) | Como el wireframe, con "+ Agregar etapa" y `[⋮]` |
 | Éxito (Operador) | Sin "+ Agregar etapa" ni `[⋮]`; con el aviso R |
-| Operación pendiente | "Moviendo…", "Guardando…" o "Eliminando…" en la fila; sus acciones deshabilitadas. En **todas** las filas, "Subir", "Bajar" y "Mover a otra posición…" deshabilitados hasta la respuesta (BR-F14); "Editar" y "Eliminar" de las demás filas siguen usables y esperan en la cola (INV-F3). V dice qué se espera |
-| Error de acción | §13.1 (`invalid_state`, `not_found`, `name_taken`, red, `5xx`); en un diálogo, `FormAlert` y lo cargado se conserva; en una acción de fila, toast. Los movimientos vuelven a estar disponibles |
+| Operación pendiente | "Moviendo…", "Guardando…" o "Eliminando…" en la fila; sus acciones deshabilitadas. En **todas** las filas, "Subir", "Bajar" y "Mover a otra posición…" deshabilitados hasta la respuesta (BR-F14); "Editar" y "Eliminar" de las demás filas siguen usables y esperan en la cola (INV-F3), salvo "Eliminar" con la lista no confirmada. V dice qué se espera |
+| Lista no confirmada (BR-F15) | La lista que había, con el aviso N y "Reintentar" (Administrador y Operador). Administrador: "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" deshabilitados en todas las filas; "Editar" disponible; "+ Agregar etapa" abre el diálogo con el envío bloqueado y su propio "Reintentar". Mientras corre la primera lectura de una lista invalidada (al volver a la pantalla), los mismos ítems deshabilitados, sin N. Con una lectura que termina bien, todo vuelve y V dice "Actualizamos las etapas." |
+| Error de acción | §13.1 (`invalid_state`, `not_found`, `name_taken`, red, `5xx`); en un diálogo, `FormAlert` y lo cargado se conserva; en una acción de fila, toast; una escritura que no salió por la lista no confirmada, §13.1. Los movimientos vuelven a estar disponibles, salvo que falle la relectura que sigue al error ("Lista no confirmada") |
 | Sin permiso | N/A (ruta de lectura, INV-F8). Un `403` en una escritura: toast de 001 y la pantalla pasa a solo lectura |
 | Sesión vencida | §12.4 de 001 |
 
@@ -1275,6 +1369,62 @@ sequenceDiagram
     end
 ```
 
+### 15.4 Agregar con la relectura fallida y después eliminar (Historia 1.2 y 1.3, DD-F15)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Administrador
+    participant P as StagesPage
+    participant Q as TanStack Query (cola de etapas)
+    participant API as /api/v1
+
+    A->>P: Agregar Nueva antes de En curso
+    P->>Q: mutate create
+    Q->>Q: sale de la cola, lista confirmada
+    Q->>API: POST /stages {position 3}
+    API-->>Q: 201 Stage
+    Q->>API: GET /stages (invalidateQueries, se espera)
+    API-->>Q: 503
+    Q->>Q: conserva la lista vieja, isInvalidated true
+    P-->>A: toast Agregaste la etapa Nueva, aviso N con Reintentar
+    Note over P: Subir, Bajar, Mover a y Eliminar deshabilitados, Editar disponible
+    A->>P: Reintentar
+    P->>Q: refetch
+    Q->>API: GET /stages
+    alt 200 StageList
+        API-->>Q: lista con Nueva
+        Q->>Q: isInvalidated false
+        P-->>A: aviso fuera, V dice Actualizamos las etapas, foco en Agregar etapa
+        A->>P: Eliminar en Aprobado y confirmar
+        P->>Q: mutate delete
+        Q->>Q: sale de la cola, lista confirmada, onSend elige Nueva
+        Q->>API: DELETE /stages/{id}
+        API-->>Q: 204
+        P-->>A: toast Eliminaste la etapa Aprobado, foco en Acciones para Nueva
+    else red o 5xx otra vez
+        API-->>Q: error
+        P-->>A: el aviso sigue y Reintentar vuelve a estar habilitado
+    end
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Confirmada: primera lectura bien
+    Confirmada --> NoConfirmada: invalidación o lectura que falla
+    NoConfirmada --> Confirmada: lectura que termina bien o respuesta de mover
+    NoConfirmada --> NoConfirmada: respuesta de editar (relee, no escribe)
+    note right of NoConfirmada
+        Subir, Bajar, Mover a y Eliminar deshabilitados
+        envío de Nueva etapa y de Mover bloqueado
+        crear, mover o eliminar que salen de la cola no se envían
+        aviso N si no hay escritura pendiente ni una lectura que todavía no falló
+    end note
+```
+
+Cada escritura que relee pasa por `NoConfirmada` mientras su lectura corre; ahí rige BR-F14 (la
+escritura sigue pendiente) y N no se muestra.
+
 ---
 
 ## 16. Componentes
@@ -1350,20 +1500,34 @@ export interface StageListItemProps {
   isFirst: boolean;                        // sin "Subir"
   isLast: boolean;                         // sin "Bajar"
   pending: 'update' | 'move' | 'delete' | null;   // operación pendiente de ESTA fila
-  movesBlocked: boolean;                   // BR-F14: hay una escritura de etapas pendiente (de cualquier fila)
+  movesBlocked: boolean;                   // BR-F14 o BR-F15: hay una escritura de etapas pendiente (de cualquier fila) o la lista no está confirmada
+  deleteBlocked: boolean;                  // BR-F15: la lista no está confirmada ("Editar" nunca se bloquea por esto)
   onAction: (action: StageAction, trigger: HTMLButtonElement) => void;
   triggerRef?: React.Ref<HTMLButtonElement>;   // para devolver el foco por id (INV-F6)
 }
 export type StageAction = 'edit' | 'moveUp' | 'moveDown' | 'moveTo' | 'delete';
 
 // features/configuration/stages/components/StageForm.tsx — campos de C-03 (dentro de FormDialog)
-export interface StageFormValues { name: string; type: StageType; color: StageColor; position: number | 'end' }
+// before: id de la etapa delante de la cual va la nueva, o 'end'. La posición numérica se calcula al enviar,
+// con la lista confirmada (BR-F14, DD-F14): un número fijado al abrir el diálogo apuntaría a otra etapa si
+// un movimiento pendiente cambia la lista. Si esa etapa ya no está, va al final. (Revisión de T-002-F202.)
+export interface StageFormValues { name: string; type: StageType; color: StageColor; before: string | 'end' }
 export interface StageFormProps {
   mode: 'create' | 'edit';
   stages: Stage[];                         // para nombres repetidos, reglas y opciones de ubicación
   stageId?: string;                        // en edición
   typeDescriptions: Record<StageType, string>;   // armadas con la terminología
   form: UseFormReturn<StageFormValues>;
+}
+
+// features/configuration/stages/components/StageFormDialog.tsx (C-03 "Nueva etapa" / "Editar etapa") y
+// StageMoveDialog.tsx (C-03 "Mover «{nombre}»"): las dos suman `listOutdated: StageListOutdated | null`.
+/** BR-F15: null con la lista confirmada. Bloquea solo el envío de "Nueva etapa" y de "Mover"; "Guardar etapa" no. */
+export interface StageListOutdated {
+  failed: boolean;      // true: la última lectura falló o está en pausa → FormAlert con "Reintentar" + línea "Primero tiene que actualizarse la lista de etapas."
+                        // false: corre una lectura que todavía no falló → solo la línea "Esperá a que se actualice la lista de etapas."
+  retrying: boolean;    // "Reintentando…" y deshabilitado (query.isFetching)
+  onRetry: () => void;  // query.refetch() de StagesPage
 }
 
 // features/configuration/stages/components/StageColorOption.tsx — muestra (aria-hidden) + nombre en texto
@@ -1445,11 +1609,25 @@ export const STAGE_MUTATION_KEY: readonly ['settings', 'stages', 'write'];   // 
 /** true mientras alguna de las cuatro mutaciones de etapas está pendiente (en vuelo o esperando en la cola).
  *  useIsMutating({ mutationKey: STAGE_MUTATION_KEY }) > 0. Decide BR-F14 (DD-F14). */
 export function useStageWritePending(): boolean;
+/** BR-F15, DD-F15, INV-F12: true si la query ['settings','stages'] tiene datos y state.isInvalidated es true
+ *  (invalidada sin una lectura posterior que termine bien, o con la última lectura fallida; §11.3).
+ *  Única definición de la condición: la usan las mutaciones al salir de la cola y el hook. */
+export function isStageListUnconfirmed(client: QueryClient): boolean;
+/** La misma condición, reactiva: se suscribe a la QueryCache (getQueryCache().subscribe + getQueryState). */
+export function useStageListUnconfirmed(): boolean;
+/** La genera el cliente: crear, mover o eliminar salió de la cola con la lista no confirmada y no se envió (§13.1). */
+export class StageListUnconfirmedError extends Error {}
 export function useStages(): UseQueryResult<Stage[], ApiError>;
-export function useCreateStage(): UseMutationResult<Stage, ApiError, StageCreate>;                      // scope STAGE_CHANGES_SCOPE, mutationKey STAGE_MUTATION_KEY
+// Las cuatro: scope STAGE_CHANGES_SCOPE, mutationKey STAGE_MUTATION_KEY.
+// Crear, mover y eliminar: al salir de la cola, si isStageListUnconfirmed(client), fallan sin request (DD-F15).
+export function useCreateStage(): UseMutationResult<Stage, ApiError | StageListUnconfirmedError, StageCreate>;
+/** Con la lista no confirmada, onSuccess relee (invalidateQueries, esperado) en vez de setQueryData (INV-F12). */
 export function useUpdateStage(): UseMutationResult<Stage, ApiError, { stageId: string; changes: StageUpdate }>;
-export function useMoveStage(): UseMutationResult<Stage[], ApiError, { stageId: string; position: number }>;
-export function useDeleteStage(): UseMutationResult<void, ApiError, { stageId: string }>;
+/** La respuesta (lista completa) se escribe con setQueryData y confirma la lista. */
+export function useMoveStage(): UseMutationResult<Stage[], ApiError | StageListUnconfirmedError, { stageId: string; position: number }>;
+/** onSend: se llama al salir de la cola, con los ids en el orden confirmado, antes del request (INV-F6);
+ *  no se llama si la lista no está confirmada (la mutación falla antes). */
+export function useDeleteStage(): UseMutationResult<void, ApiError | StageListUnconfirmedError, { stageId: string; onSend?: (orderedIds: readonly string[]) => void }>;
 
 // features/configuration/categories/api.ts
 export function useCategories(): UseQueryResult<Category[], ApiError>;   // include_archived=true
@@ -1550,18 +1728,20 @@ Rige §18 de 001. Lo propio de 002:
 | Reordenar sin arrastre | "Subir", "Bajar" y "Mover a otra posición…" en el menú de cada etapa; operables con Enter, flechas y Esc. No hay gesto obligatorio (DD-F4, P-F1 aprobada) | 2.1.1, 2.5.7 |
 | Resultado de mover | `LiveRegion` de la pantalla (vacía desde el montaje): "Moviendo «{nombre}»…" al empezar y "«{nombre}» quedó en la posición {n} de {total}." al terminar | 4.1.3 |
 | Movimientos seguidos (BR-F14) | Mientras hay una escritura de etapas pendiente, los ítems "Subir", "Bajar" y "Mover a otra posición…" de todos los menús quedan deshabilitados (`disabled` de Radix: `aria-disabled` y sin activación), con su texto de siempre; el motivo lo da el anuncio "Moviendo «{nombre}»…" y el "Moviendo…" visible en la fila. Los disparadores `[⋮]` nunca se deshabilitan, así el foco no se pierde. La espera dura una respuesta del servidor (NFR-F7) | 3.3.2, 4.1.2 |
+| Lista no confirmada (BR-F15) | El aviso N es un `FormAlert` `error` con `role="alert"` (se anuncia al aparecer) y el motivo queda escrito en pantalla junto con la salida ("Reintentar"). Los ítems "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" quedan `disabled` de Radix, como en BR-F14. Dentro de C-03, el mismo aviso con su propio "Reintentar" (N y V quedan fuera del diálogo modal) y el envío descrito por su motivo. El foco nunca queda en `<body>` (INV-F6): sin dueño, va a "Reintentar"; si el aviso desaparece con el foco adentro, al destino pendiente o a "+ Agregar etapa" (en C-03, al botón de envío). Al recuperarse, V dice "Actualizamos las etapas."; un reintento que vuelve a fallar no se anuncia de nuevo (como `ErrorState` de 001) | 2.4.3, 3.3.1, 4.1.3 |
 | Foco tras mover o quitar | INV-F6: al disparador de la misma etapa en su lugar nuevo (si el foco seguía ahí o se perdió con el reordenamiento; nunca se le quita a otro control que el usuario eligió mientras esperaba); tras eliminar, archivar o restaurar, al de la fila vecina o al botón de agregar. Mover un nodo del DOM puede quitarle el foco: se vuelve a enfocar por id después de pintar la lista nueva | 2.4.3 |
 | Posición | `<ol>` para etapas: el lector anuncia "1 de 5" | 1.3.1 |
 | Color | Nunca es el único dato: el tipo va en texto; en los selectores, cada color con su nombre | 1.4.1 |
 | Muestras de color | Contraste ≥ 3:1 contra el fondo de la tarjeta (§19.2) aunque sean decorativas | 1.4.11 (buena práctica) |
 | Grupos de opciones | Tipo, color, unidad, moneda y género: `RadioGroup` con `<legend>`/etiqueta; el objetivo táctil es la tarjeta `<label>` completa (≥ 44 px), el círculo conserva su forma (P-F2: corregido en el componente compartido, T-002-F103) | 1.3.1, 2.5.8 |
-| Acciones bloqueadas | No se deshabilitan sin motivo: el ítem del menú sigue activo y abre C-05 con el motivo y qué hacer. Ningún motivo largo dentro de un menú (evita el desborde del hallazgo 3 de T-F705 de 001). La única excepción es la espera de BR-F14, que dura una respuesta y se anuncia en la región viva | 3.3.3, 1.4.10 |
+| Acciones bloqueadas | No se deshabilitan sin motivo: el ítem del menú sigue activo y abre C-05 con el motivo y qué hacer. Ningún motivo largo dentro de un menú (evita el desborde del hallazgo 3 de T-F705 de 001). Las excepciones son la espera de BR-F14, que dura una respuesta y se anuncia en la región viva, y la lista no confirmada de BR-F15, cuyo motivo y su salida ("Reintentar") están escritos en el aviso N | 3.3.3, 1.4.10 |
 | Menús | Ancho máximo = el disponible en el viewport; el texto salta de línea (P-F2: corregido en el componente compartido) | 1.4.10 |
 | Enlaces con aspecto de botón | "+ Nuevo ítem", "Volver al catálogo": ≥ 44 px como los botones (hallazgo 1 de T-F705 de 001; P-F2: corregido en la regla compartida) | 2.5.8 |
 | Enlaces sueltos | "← Ajustes", "← Catálogo" con el patrón `inline-flex min-h-11` de 001 (hallazgo 4); en 002 no hay enlaces dentro de frases | 2.5.8 |
 | Separación | Listas de enlaces y tarjetas con objetivos vecinos separados ≥ 8 px (P-F3, aprobada) | 2.5.8 (supera) |
 | Nombre accesible = texto visible | "+ Agregar" → "Agregar categoría de ingreso" (contiene el visible) | 2.5.3 |
 | Diálogos de formulario | Foco inicial en el primer campo; Esc cierra (salvo mientras envía); el foco vuelve al disparador; errores de campo con `aria-describedby`; error general `role="alert"`. Un envío bloqueado por BR-F14 queda descrito por su motivo (`submitBlockedReason`) | 2.4.3, 3.3.1 |
+| Diálogos más altos que la pantalla | Todo `DialogContent` compartido (C-03, C-04) tiene `max-h-[calc(100dvh-2rem)]` y `overflow-y-auto`: a 375×812 el título y las acciones del pie se alcanzan desplazando el contenido, y con Tab desde el primer campo se llega a "Cancelar" dentro del viewport (`e2e/dialog-viewport.spec.ts`, revisión 1 de Codex del PR #79). El desplazamiento táctil se verifica a mano (T-002-F603) | 1.4.10, 2.4.11 |
 | Contador de caracteres | En la ayuda del campo (`aria-describedby`), no en una región viva: no interrumpe al tipear | 3.3.2, 4.1.3 |
 | Disclosure de archivadas | `<button aria-expanded aria-controls>`; el contenido se agrega después del botón en el orden de lectura | 4.1.2 |
 | Solo lectura | Las vistas del Operador son texto (listas de definiciones), no campos deshabilitados | 1.3.1 |
@@ -1569,7 +1749,7 @@ Rige §18 de 001. Lo propio de 002:
 
 **Lo que no se garantiza solo**: axe en E2E por pantalla (T-002-F602) y la verificación manual de
 T-002-F603 (teclado de punta a punta en S-13 y S-14, VoiceOver o NVDA en mover, eliminar y archivar,
-incluidos dos movimientos seguidos con los ítems deshabilitados, 320 px y zoom 200 %). Nada de 002
+incluidos dos movimientos seguidos con los ítems deshabilitados y la lista no confirmada, 320 px y zoom 200 %). Nada de 002
 queda por debajo de AA a sabiendas. De los hallazgos de T-F705 de
 001, T-002-F103 corrige el 1, el 2 y el 3 (P-F2) y el 5 en Ajustes (P-F3); el 4 (enlaces sueltos de
 17–18 px en pantallas de 001) queda para el rediseño, y las pantallas nuevas no lo repiten.
@@ -1693,7 +1873,8 @@ fallaría con `onUnhandledRequest: 'error'`.
 | **DD-F11** | `fieldErrorMessage` con un `scope` opcional (§13.3) y nombres de campo iguales a las rutas del contrato (`reference_price.amount_cents` guarda el texto del importe) | Las llamadas de 001 no cambian; los `422` se aplican directo | (a) Una función de mensajes por formulario (repite las reglas comunes); (b) un mapa de alias de campos (otra pieza para algo que React Hook Form ya resuelve con rutas) | Un campo de formulario que no tiene el tipo del contrato (texto en `amount_cents`), comentado en el esquema |
 | **DD-F12** | `SettingsLinkList` compartido para S-08: todas las secciones de Ajustes con el mismo patrón de enlaces, ≥ 44 px y separados ≥ 8 px (P-F3, aprobada) | Un solo lugar para el tamaño y la separación de los objetivos | (a) Agregar la sección nueva con su propio patrón (dos patrones en la misma pantalla); (b) relajar NFR-F07 de 001 a lo que pide WCAG 2.5.8 (P-F3, opción descartada) | Toca la sección "Tu empresa" de 001 (solo su estructura de lista) |
 | **DD-F13** | Las correcciones de los hallazgos 1, 2 y 3 de T-F705 de 001 se hacen en los componentes compartidos dentro de T-002-F103 (P-F2, aprobada): el radio no hereda el mínimo de 44 px (su objetivo es la tarjeta), los enlaces con aspecto de botón miden 44 px y el menú de acciones no pasa del ancho disponible | Las pantallas nuevas usan esos mismos componentes; corregirlos en un solo lugar no repite el defecto y arregla también las pantallas de 001 | (a) Variantes propias solo para 002 (dos versiones de cada componente hasta el rediseño); (b) dejarlo para el rediseño (las pantallas nuevas repetirían los defectos) | Cambia pantallas de 001 sin que sea su spec: T-002-F103 suma aserciones E2E sobre ellas (RF-7) |
-| **DD-F14** | *(Revisión 1 de Codex del PR #49, 2026-10-26)* **Ninguna posición se calcula sobre una lista que todavía va a cambiar.** Mientras hay una escritura de etapas pendiente (`useStageWritePending()`, sobre `STAGE_MUTATION_KEY`), "Subir", "Bajar" y "Mover a otra posición…" de todas las filas y el envío de "Nueva etapa" quedan deshabilitados; vuelven cuando la respuesta (o la relectura que la mutación espera) ya está en la lista. "Editar" y "Eliminar" siguen disponibles: usan el id y esperan en la cola. Los disparadores de los menús no se deshabilitan (el foco no se pierde); la región viva dice "Moviendo «{nombre}»…" al empezar y el resultado al terminar (BR-F14, INV-F11) | Con A, B, C y D, "Subir" en D manda la posición 3; si antes de la respuesta se pulsa "Subir" en C, se calculaba la posición 2 con la lista vieja y, en serie, C saltaba dos lugares. La cola (DD-F10) evita que una respuesta vieja pise a una nueva, pero no puede saber qué quiso decir una posición absoluta calculada antes. Deshabilitar es lo más simple y robusto: no hay intenciones guardadas, ni un segundo chequeo de las reglas del pipeline al ejecutar, ni una explicación C-05 que aparezca tarde; la espera dura una respuesta del servidor (NFR-F7: el servidor responde en < 100 ms p95, plan §13) | (b) Encolar acciones relativas ("subir una") y recalcular la posición con la lista confirmada al ejecutarlas: reordenar rápido sería más fluido, pero cada acción encolada necesita volver a evaluar las reglas del pipeline al salir, mostrar C-05 o un error después de que el usuario ya siguió con otra cosa, y anunciar varios resultados seguidos; "Mover a…" con una posición elegida sobre la lista vieja tendría el mismo problema. (c) Actualización optimista de la lista (el servidor puede rechazar por las reglas y habría que revertir varias). (d) Deshabilitar los disparadores de los menús (el foco quedaría sobre un botón deshabilitado y algunos navegadores lo pierden) | Reordenar rápido pide esperar una respuesta entre movimiento y movimiento; dos ítems deshabilitados sin motivo escrito en el menú durante ese lapso (lo dice la región viva; S-F6). No cambia P-F1: el reordenamiento sigue por menú, sin arrastre |
+| **DD-F14** | *(Revisión 1 de Codex del PR #49, 2026-10-26)* **Ninguna posición se calcula sobre una lista que todavía va a cambiar.** Mientras hay una escritura de etapas pendiente (`useStageWritePending()`, sobre `STAGE_MUTATION_KEY`), "Subir", "Bajar" y "Mover a otra posición…" de todas las filas y el envío de "Nueva etapa" quedan deshabilitados; vuelven cuando la respuesta (o la relectura que la mutación espera) ya está en la lista. "Editar" y "Eliminar" siguen disponibles: usan el id y esperan en la cola. Los disparadores de los menús no se deshabilitan (el foco no se pierde); la región viva dice "Moviendo «{nombre}»…" al empezar y el resultado al terminar (BR-F14, INV-F11) | Con A, B, C y D, "Subir" en D manda la posición 3; si antes de la respuesta se pulsa "Subir" en C, se calculaba la posición 2 con la lista vieja y, en serie, C saltaba dos lugares. La cola (DD-F10) evita que una respuesta vieja pise a una nueva, pero no puede saber qué quiso decir una posición absoluta calculada antes. Deshabilitar es lo más simple y robusto: no hay intenciones guardadas, ni un segundo chequeo de las reglas del pipeline al ejecutar, ni una explicación C-05 que aparezca tarde; la espera dura una respuesta del servidor (NFR-F7: el servidor responde en < 100 ms p95, plan §13) | (b) Encolar acciones relativas ("subir una") y recalcular la posición con la lista confirmada al ejecutarlas: reordenar rápido sería más fluido, pero cada acción encolada necesita volver a evaluar las reglas del pipeline al salir, mostrar C-05 o un error después de que el usuario ya siguió con otra cosa, y anunciar varios resultados seguidos; "Mover a…" con una posición elegida sobre la lista vieja tendría el mismo problema. (c) Actualización optimista de la lista (el servidor puede rechazar por las reglas y habría que revertir varias). (d) Deshabilitar los disparadores de los menús (el foco quedaría sobre un botón deshabilitado y algunos navegadores lo pierden) | Reordenar rápido pide esperar una respuesta entre movimiento y movimiento; dos ítems deshabilitados sin motivo escrito en el menú durante ese lapso (lo dice la región viva; S-F6). No cambia P-F1: el reordenamiento sigue por menú, sin arrastre. DD-F15 extiende la regla a la lista que una lectura fallida dejó sin confirmar |
+| **DD-F15** | *(Revisión 2 de Codex del PR #79, 2026-12-01; opción "Lista no confirmada", elegida por el usuario)* **Ninguna acción que depende del orden usa una lista que una lectura no confirmó.** La lista no está confirmada si `['settings','stages']` tiene datos y `state.isInvalidated` (§11.3); la condición vive en un solo lugar (`isStageListUnconfirmed`, `useStageListUnconfirmed()`). Mientras tanto: aviso N con "Reintentar"; "Subir", "Bajar", "Mover a otra posición…", "Eliminar" y el envío de "Nueva etapa" y de "Mover" deshabilitados; crear, mover y eliminar que salen de la cola fallan sin request (`StageListUnconfirmedError`); editar sigue, pero su respuesta no se escribe sobre la lista sin confirmar: se relee (INV-F12). La respuesta de mover (lista completa) sí confirma (BR-F15, INV-F6, INV-F11) | `invalidateQueries` espera la lectura pero no rechaza si falla, y TanStack Query conserva los datos: con el `POST` confirmado y el `GET` fallido, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco (y "Subir" la posición) sobre ella. Con la query inactiva, la invalidación ni siquiera lee. `isInvalidated` dice exactamente "no hubo una lectura buena desde la última invalidación o lectura fallida", es parte del estado público de la query (`getQueryState`) y cubre con una sola condición los tres caminos: lectura fallida, invalidación sin lectura y pausa sin red. Bloquear también "Eliminar" (no solo arreglar el foco) evita que BR-F3 evalúe `afterDelete` sobre la lista vieja | (a) Que el servidor devuelva el orden (lista completa en `POST /stages` y en `DELETE`): cambio de contrato para un caso de red, y no cubre el refetch fallido sin escritura. (b) Que la mutación falle si falla la relectura (`throwOnError`): la escritura **sí** se hizo; decir que falló invita a repetirla (un `name_taken` o una etapa de más) y la lista sigue vieja. (c) Mantener la mutación pendiente y reintentar la lectura hasta que funcione: sin red, la cola y la pantalla quedan trabadas sin una salida visible. (d) Aplicar la escritura a la caché en el cliente (insertar la nueva, quitar la eliminada): replica el ordenamiento del servidor y no ve los cambios de otro Administrador. (e) Arreglar solo el foco del `DELETE` (lo mínimo del hallazgo): "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa" seguirían calculándose sobre la lista vieja (rompe INV-F11). (f) Usar `isStale` o `isRefetchError` del observer: `isStale` es verdadero cada 30 s (`staleTime`) y bloquearía sin motivo; `isRefetchError` no ve la invalidación sin lectura ni la pausa sin red | Un estado más en S-13, con su aviso y su "Reintentar". Con una red inestable, reordenar y eliminar quedan bloqueados hasta una lectura buena (los destraban el reintento automático de la query, el refetch al reconectar o al enfocar y "Reintentar"; RF-10). "Eliminar" deshabilitado es la segunda excepción a "no deshabilitar sin motivo" (§18), con el motivo escrito en N. Tras editar con la lista sin confirmar, la fila muestra el cambio recién con la relectura. Depende de la semántica de `isInvalidated` de TanStack Query (S-F8, matriz §27) |
 
 ---
 
@@ -1708,6 +1889,7 @@ fallaría con `onUnhandledRequest: 'error'`.
 | S-F5 | La regla de minúsculas de §9.2 cubre los nombres que van a usar las empresas (sustantivos comunes y siglas) | Se pide el campo de minúscula al backend (ADR-030, alternativa) |
 | S-F6 | Un ítem `disabled` del `DropdownMenu` de Radix se muestra con su texto, lleva `aria-disabled` y no se activa; si el recorrido con flechas lo incluye o lo saltea depende de la librería (**a validar** en T-002-F603 con un lector de pantalla) | En los dos casos el usuario escucha "Moviendo «{nombre}»…" y los ítems vuelven al terminar; si el lector no anuncia el estado, se agrega el motivo corto "(esperá)" al texto del ítem mientras dura la espera |
 | S-F7 | `useIsMutating` cuenta también las mutaciones que esperan en la cola de un `scope` (están `pending` desde el `mutate`, como en DD-F33 de 001) (**a validar** en T-002-F202) | `useStageWritePending()` se calcula con el estado de las cuatro mutaciones de la pantalla en lugar de `useIsMutating` |
+| S-F8 | En TanStack Query 5.104.3, `query.state.isInvalidated` pasa a `true` con `invalidate()` (aunque la query esté inactiva y no se lea) y con una lectura que falla (acción `error`, que conserva los datos), y vuelve a `false` solo con la acción `success`: una lectura que termina bien o un `setQueryData` (`manual`). `cancelQueries` con `revert` restaura el estado de antes de la lectura. **Verificado** el 2026-12-01 leyendo `@tanstack/query-core/src/query.ts` (reducer de `#dispatch`, `setData`, `fetch`) y `queryClient.ts` (`setQueryData`, `invalidateQueries`); lo confirman los tests de T-002-F202 | Si una versión nueva cambia esta semántica, `isStageListUnconfirmed` se calcula con eventos de la `QueryCache` (marca al invalidar o al fallar, desmarca con una lectura que termina bien) y se revisa DD-F15 (matriz §27) |
 
 ---
 
@@ -1756,6 +1938,7 @@ aplican.
 | RF-7 | Corregir componentes compartidos (P-F2, DD-F13) cambia pantallas de 001 sin que nadie lo note | Media | Bajo | T-002-F103 suma aserciones de tamaño en E2E de 001 (radios, enlaces-botón, menú a 375 px, Ajustes) |
 | RF-8 | La lista del catálogo con 1.000 ítems es lenta en un Android medio | Baja | Medio | NFR-F6 se mide; salida: paginar en el cliente (decisión de 005) |
 | RF-9 | Con una red lenta, la espera de BR-F14 entre dos movimientos se nota (cada uno espera su respuesta) | Media | Bajo | "Moviendo…" desde el toque y el anuncio en la región viva; "Mover a otra posición…" resuelve en un solo pedido lo que serían varios "Subir". Si molesta en la práctica, la alternativa (b) de DD-F14 queda documentada |
+| RF-10 | Con una red inestable, S-13 queda seguido en "lista no confirmada" y reordenar o eliminar se bloquea (BR-F15) | Baja | Bajo | La query reintenta sola (2 veces, §10.2 de 001) y relee al reconectar y al enfocar la pestaña (una lista invalidada está *stale*); "Reintentar" en el aviso; "Editar" sigue disponible |
 
 ---
 
@@ -1773,8 +1956,8 @@ La actualización va **en el mismo cambio** que el código.
 | La forma de `Labels` o la regla de minúsculas | `lib/terminology.ts` y su test + un ADR nuevo que reemplace a ADR-030 (*Accepted*: no se edita) + §9 |
 | Una pantalla o ruta de 002 | §4, §5, §6 + `SettingsLinkList` de S-08 |
 | Dónde vive una pieza de estado o una clave de caché | §11 + INV-F3 |
-| Una mutación nueva de etapas o una acción que calcula posiciones | `STAGE_CHANGES_SCOPE` y `STAGE_MUTATION_KEY` (INV-F3, INV-F11) + BR-F14 + la cola de T-002-F202 |
-| La versión de TanStack Query | Revisar DD-F10, DD-F14, INV-F3 e INV-F11 con la nota de DD-F33 de 001 sobre `cancelQueries` y S-F7 sobre `useIsMutating` |
+| Una mutación nueva de etapas o una acción que calcula posiciones | `STAGE_CHANGES_SCOPE` y `STAGE_MUTATION_KEY` (INV-F3, INV-F11) + BR-F14 + BR-F15 (si depende del orden: se bloquea con la lista no confirmada y la mutación comprueba `isStageListUnconfirmed` al salir de la cola; si escribe en la caché, INV-F12) + la cola de T-002-F202 |
+| La versión de TanStack Query | Revisar DD-F10, DD-F14, INV-F3 e INV-F11 con la nota de DD-F33 de 001 sobre `cancelQueries` y S-F7 sobre `useIsMutating`; DD-F15, INV-F12 y S-F8 sobre `state.isInvalidated` (la tabla de §11.3) |
 | Un token de color de etapa | §19.2 + `colorTokens.test.ts` |
 | Una feature de 003 a 010 que consume configuración | Mover la query o el componente a `api/` o `components/` (§10.1) y actualizar §20 |
 | Un hallazgo de T-F705 de 001 que se corrige | `tasks.md` de 001 (estado de T-F705) + §18 de este documento |
