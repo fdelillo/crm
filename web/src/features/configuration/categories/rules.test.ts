@@ -198,10 +198,10 @@ describe('categoryActions', () => {
 })
 
 describe('categoryTypeLabels', () => {
-  it('has the singular and plural text of every type', () => {
-    const labels: Record<CategoryType, { singular: string; plural: string }> =
+  it('has the text for one category and for the section of every type', () => {
+    const labels: Record<CategoryType, { one: string; section: string }> =
       categoryTypeLabels
-    expect(labels.income).toEqual({ singular: 'Ingreso', plural: 'Ingresos' })
-    expect(labels.expense).toEqual({ singular: 'Egreso', plural: 'Egresos' })
+    expect(labels.income).toEqual({ one: 'Ingreso', section: 'Ingresos' })
+    expect(labels.expense).toEqual({ one: 'Egreso', section: 'Egresos' })
   })
 })
