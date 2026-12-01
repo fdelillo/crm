@@ -923,6 +923,7 @@ Cambios posteriores a la aprobación (no cambian lo aprobado):
 | Fecha | Origen | Efecto en esta sección |
 |---|---|---|
 | 2026-10-26 | Revisión 1 de Codex del PR #49: dos movimientos seguidos en filas distintas mandaban el segundo con una posición calculada sobre la lista vieja | `ui.md` DD-F14, BR-F14 e INV-F11: mientras hay una escritura de etapas pendiente, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" quedan deshabilitados. T-002-F202 suma las filas de movimientos seguidos y la cola cambia de caso; T-002-F103 suma `submitBlockedReason` en `FormDialog`; T-002-F603 suma la verificación con lector de pantalla (S-F6). P-F1 sin cambios |
+| 2026-12-01 | Revisión 2 de Codex del PR #79: con el `POST` de una etapa confirmado y la relectura fallida, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco sobre ella (lo mismo "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa"); y el E2E del diálogo llegaba a "Cancelar" con `focus()` y su comentario prometía teclado y tacto | Decisión del usuario: opción "Lista no confirmada". `ui.md` DD-F15, BR-F15, INV-F12 y S-F8 (cambian BR-F14, INV-F6, INV-F11 y DD-F14): aviso "No pudimos actualizar las etapas." con "Reintentar", acciones que dependen del orden deshabilitadas y la cola que no deja salir crear, mover ni eliminar con esa lista. T-002-F202 suma "Red — lista no confirmada", "Red — E2E del diálogo en un viewport bajo" (recorrido con Tab, comentario sin tacto), Green y Refactor; T-002-F603 suma la lista no confirmada y el desplazamiento táctil del diálogo |
 
 ### Convenciones de esta sección
 
@@ -945,11 +946,13 @@ dependencias como en 001 (002 no agrega dependencias). Además:
   antes, pero se **mergea** después de que su fase del backend está en `main` (tabla de dependencias).
 - **Archivos de test por funcionalidad**: `lib/money.test.ts`, `lib/terminology.test.ts`,
   `lib/textLength.test.ts`, `lib/removalFocus.test.ts`, `features/configuration/stages/pipeline.test.ts`,
-  `StagesPage.test.tsx`, `StagesOrder.test.tsx` (la cola de etapas y los movimientos seguidos),
+  `StagesPage.test.tsx`, `StagesOrder.test.tsx` (la cola de etapas, los movimientos seguidos y la lista
+  no confirmada),
   `CategoriesPage.test.tsx`, `catalog/schemas.test.ts`, `CatalogPage.test.tsx`,
   `CatalogItemPage.test.tsx`, `LabelsPage.test.tsx`, `QuoteDefaultsPage.test.tsx`,
   `app/terminologyLoading.test.tsx`, `test/terminologyLiterals.test.ts`; E2E en
-  `web/e2e/company-configuration.spec.ts` y `web/e2e/configuration-accessibility.spec.ts`.
+  `web/e2e/company-configuration.spec.ts`, `web/e2e/configuration-accessibility.spec.ts` y
+  `web/e2e/dialog-viewport.spec.ts` (el diálogo compartido en un viewport bajo).
 - **Qué se sustituye y qué no**: la tabla de 001 sin cambios. La red con MSW; nunca hooks de datos,
   `QueryClient`, router, React Hook Form, Zod ni Radix. Las funciones puras nuevas
   (`pipeline.ts`, `money.ts`, `terminology.ts`, `removalFocus.ts`) se usan **reales** en los tests de
@@ -1118,7 +1121,8 @@ hallazgos 1, 2, 3 y 5 de T-F705 de 001
 
 **Objetivo**: el Administrador ve el pipeline y agrega, edita (nombre, tipo, color), mueve y elimina
 etapas con teclado y en el celular; las acciones que rompen las reglas se explican antes de enviar;
-dos movimientos seguidos nunca usan una posición calculada sobre una lista vieja; el Operador ve la
+dos movimientos seguidos nunca usan una posición calculada sobre una lista vieja, y una lista que no se
+pudo releer no se usa para mover, eliminar ni ubicar una etapa nueva; el Operador ve la
 lista en solo lectura. Ajustes muestra la sección "Configuración" con su primer enlace.
 
 **Prueba independiente**: con el backend (Fases 3 y 4), registrar una empresa "Genérico" y, solo con
@@ -1154,8 +1158,9 @@ T-002-B301, INV-F4, INV-F9, DD-F5, `ui.md` §16.4
 - **Refactor**: que las cuatro funciones `after*` compartan el reordenamiento a posiciones 1..n.
 
 **T-002-F202 [T] — Pantalla de etapas y entrada en Ajustes** · Historia 1 (1 a 5), FR-001, FR-008,
-BR-F1 a BR-F5, BR-F12, BR-F14, INV-F3, INV-F6, INV-F8, INV-F11, INV-F19 de 001, DD-F1, DD-F4 a
-DD-F6, DD-F10, DD-F14, S-F7, `ui.md` §14.1, §14.2, §15.1, §15.2
+BR-F1 a BR-F5, BR-F12, BR-F14, BR-F15, INV-F3, INV-F6, INV-F8, INV-F11, INV-F12, INV-F19 de 001,
+DD-F1, DD-F4 a DD-F6, DD-F10, DD-F14, DD-F15, S-F7, S-F8, `ui.md` §11.3, §13.1, §14.1, §14.2, §15.1,
+§15.2, §15.4
 - **Red** (pantalla con MSW, sesión de Administrador salvo que diga Operador):
 
   | Interacción | Resultado observable |
@@ -1202,16 +1207,60 @@ DD-F6, DD-F10, DD-F14, S-F7, `ui.md` §14.1, §14.2, §15.1, §15.2
   | `GET /stages` en vuelo (foco de la pestaña) que responde después de un `move` | la lista queda con la respuesta del `move` (la lectura se canceló antes de escribir) |
   | Mutación: quitar el `scope` de `useUpdateStage` | falla la fila del `PATCH` en cola (sale antes de que responda el `move`) |
   | `useIsMutating` con una mutación esperando en la cola del `scope` (S-F7) | la cuenta incluye la que espera: los movimientos siguen deshabilitados hasta que termina la última escritura |
+- **Red — lista no confirmada** (`StagesOrder.test.tsx`, BR-F15, INV-F6, INV-F11, INV-F12, DD-F15;
+  revisión 2 de Codex del PR #79). Fixture Genérico salvo que diga otra cosa; "relectura fallida" = el
+  `GET /stages` que sigue a la escritura responde `503`; `test/gate.ts` retiene respuestas. Para un
+  refetch sin escritura, el test lo dispara con `queryClient.invalidateQueries` sobre el `QueryClient`
+  que él mismo creó (no se sustituye nada):
+
+  | Caso | Esperado |
+  |---|---|
+  | Agregar "Nueva" antes de «En curso» → `POST /stages` `201` con relectura fallida | el `POST` lleva `position: 3`; toast "Agregaste la etapa «Nueva»."; la lista sigue con las 5 de antes (sin "Nueva"); aparece el aviso con `role="alert"`, "No pudimos actualizar las etapas.", "Puede que la lista no esté al día. Hasta que se actualice, no podés agregar, mover ni eliminar etapas." y el botón "Reintentar"; el foco vuelve a "+ Agregar etapa" (el aviso no lo toma) |
+  | Con la lista no confirmada, abrir con teclado el menú de Aprobado y activar con Enter "Eliminar" y "Subir" | "Subir", "Bajar", "Mover a otra posición…" y "Eliminar" deshabilitados (`aria-disabled`); activarlos no abre la confirmación ni manda nada; "Editar" habilitado; el disparador "Acciones para Aprobado" habilitado |
+  | **Escenario de la revisión**: con la lista no confirmada, "Reintentar" → `GET` `200` `[Presupuesto, Aprobado, Nueva, En curso, Finalizado, Perdido]`; después "Eliminar" en Aprobado → "Eliminar" → `204` → `GET` `200` | durante la lectura, "Reintentando…" deshabilitado y el aviso sigue; con la respuesta, el aviso desaparece, la región viva dice "Actualizamos las etapas.", el foco pasa de "Reintentar" a "+ Agregar etapa" y los ítems se habilitan. Tras eliminar, el foco va a "Acciones para Nueva" (la siguiente en la lista confirmada), **no** a "Acciones para En curso" |
+  | Mutación: `isStageListUnconfirmed` siempre en falso; "Eliminar" en Aprobado sin "Reintentar"; el `GET` posterior al `DELETE` responde `[Presupuesto, Nueva, En curso, Finalizado, Perdido]` | "Eliminar" está habilitado, sale el `DELETE` y el foco termina en "Acciones para En curso" (el defecto de la revisión): fallan la segunda fila y esta, que espera "ningún `DELETE`" |
+  | Con la lista no confirmada, "Subir" en En curso; después "Reintentar" → `GET` `200` (lista con Nueva) y "Subir" en En curso → `200` | el primero no manda nada (ítem deshabilitado). Con la lista confirmada, el `POST …/move` lleva `{position: 3}` (En curso es la 4.ª), no `{position: 2}` (la que daba la lista vieja, que la dejaba arriba de Aprobado y de Nueva) |
+  | Mutación: `movesBlocked` sin la condición de la lista no confirmada | con la lista vieja sale `POST …/move {position: 2}`: falla la fila anterior |
+  | Con la lista no confirmada, "+ Agregar etapa" → nombre "Instalación" → "Agregar etapa"; después "Reintentar" dentro del diálogo → `GET` `200` | el diálogo abre; "Agregar etapa" deshabilitado y descrito por "Primero tiene que actualizarse la lista de etapas."; arriba, `role="alert"` "No pudimos actualizar las etapas." / "Para agregarla en el lugar correcto, primero tiene que actualizarse la lista. Lo que escribiste se conserva." con "Reintentar"; ningún `POST`. Con la lectura bien: el aviso se va, el foco pasa a "Agregar etapa", que se habilita; "Instalación" sigue escrito y el `POST` lleva la posición calculada con la lista nueva |
+  | Diálogo "Mover «En curso»" abierto; el test invalida la lista y el `GET` → `503` | "Mover" deshabilitado, descrito por su motivo, y el aviso con "Para moverla, primero tiene que actualizarse la lista." y "Reintentar"; ningún `POST …/move` |
+  | **`DELETE` en cola** (fixture "cuatro etapas"): "Subir" en Finalizado (respuesta retenida); "Eliminar" en Aprobado → "Eliminar" (queda en la cola); el `move` responde `409 invalid_state` y la relectura falla | no sale ningún `DELETE`; la confirmación se cierra; toast "No eliminamos «Aprobado»: la lista de etapas no está al día. Actualizala con «Reintentar» y probá de nuevo." (además del toast del `409` de mover); el foco va a "Acciones para Aprobado"; aparece el aviso |
+  | Mutación: quitar la comprobación de `useDeleteStage` al salir de la cola | sale el `DELETE` con la lista vieja: falla la fila anterior |
+  | "Eliminar" en Aprobado → `204` con relectura fallida; después "Reintentar" → `GET` `200` `[Presupuesto, En curso, Finalizado, Perdido]` | toast "Eliminaste la etapa «Aprobado»."; Aprobado sigue en la lista (vieja) y aparece el aviso; el foco, sin dueño al cerrarse la confirmación, va a "Reintentar" (nunca `<body>`, INV-F6). Con la lectura bien, el foco va a "Acciones para En curso" (el destino elegido al salir de la cola) |
+  | Con la lista no confirmada, "Editar" en Perdido → nombre "Descartado" → "Guardar etapa" → `PATCH` `200` con relectura fallida; después "Reintentar" → `GET` `200` | el `PATCH` sale (editar no se bloquea); toast "Guardamos la etapa «Descartado»."; después del `PATCH` sale un `GET /stages`; la fila sigue diciendo "Perdido", el aviso sigue y los cuatro ítems siguen deshabilitados. Con la lectura bien: la fila dice "Descartado" y todo vuelve |
+  | Mutación: `useUpdateStage` escribe la respuesta con `setQueryData` aunque la lista no esté confirmada | el aviso desaparece y los ítems se habilitan sobre el orden viejo: falla la fila anterior (INV-F12) |
+  | **Query inactiva**: "Eliminar" en Aprobado con el `DELETE` retenido; navegar a `/settings` con el router del test y liberar el `DELETE` (`204`); volver a `/settings/stages` con el `GET` retenido (`QueryClient` del test con `gcTime` mayor que 0, para que la caché sobreviva al desmontaje) | con la pantalla desmontada no sale ningún `GET`; al volver se ve la lista de antes (con Aprobado) y sale un `GET`; mientras está retenido, "Subir", "Bajar", "Mover a…" y "Eliminar" deshabilitados y sin aviso; con `503`, aparece el aviso; con `200`, la lista sin Aprobado y todo habilitado |
+  | Sin red: `onlineManager.setOnline(false)` y el test invalida la lista | la lectura queda en pausa; aparece el aviso con "Reintentar"; los cuatro ítems deshabilitados |
+  | Operador: el test invalida la lista y el `GET` → `503` | aviso "No pudimos actualizar las etapas." / "Puede que la lista no esté al día." con "Reintentar"; la lista de antes, sin menús ni "+ Agregar etapa" |
+- **Red — E2E del diálogo en un viewport bajo** (`web/e2e/dialog-viewport.spec.ts`; revisiones 1 y 2
+  de Codex del PR #79):
+
+  | Caso | Esperado |
+  |---|---|
+  | "Nueva etapa" a 375 × 812 | el diálogo cabe en el viewport; su contenido tiene `overflow-y: auto` y es más alto que lo visible (sin cambios) |
+  | Desde el foco inicial ("Nombre"), `Tab` hasta "Cancelar" y `Enter`. Sin `focus()` ni `scrollIntoViewIfNeeded` sobre "Cancelar"; tope de 15 pulsaciones; en cada una el foco sigue dentro del diálogo | "Cancelar" recibe el foco por teclado; ya enfocado, su caja está dentro del viewport (el navegador desplazó el contenido al enfocarlo); `Enter` cierra el diálogo |
+  | El título después de desplazar | alcanzable (sin cambios) |
+  | Comentario del test | dice lo que prueba (geometría, desplazamiento del contenido y recorrido con teclado) y no promete tacto: el E2E no hace gestos táctiles; el desplazamiento con el dedo queda en T-002-F603 |
 - **Green (implementación)**: `StagesPage`, `StageListItem` (con `movesBlocked`), `StageForm`,
   `StageColorOption`, `features/configuration/stages/api.ts` (cola `STAGE_CHANGES_SCOPE`, clave
   `STAGE_MUTATION_KEY` y `useStageWritePending()`, §11.3, §16.4); ruta `settings/stages`; sección
   "Configuración" de S-08 con su primer enlace. Los textos con "proyectos" usan `useTerminology()`
   (todavía los nombres por defecto). Si S-F7 resulta falso, `useStageWritePending()` se calcula con
-  el estado de las cuatro mutaciones y se anota en el PR.
+  el estado de las cuatro mutaciones y se anota en el PR. Lista no confirmada (`ui.md` DD-F15, §11.3,
+  §13.1, §14.2, §16.2, §16.4): `isStageListUnconfirmed(client)`, `useStageListUnconfirmed()` y
+  `StageListUnconfirmedError` en `api.ts`; crear, mover y eliminar comprueban la lista al salir de la
+  cola (eliminar, antes de llamar a `onSend`) y fallan sin request; editar relee en vez de
+  `setQueryData` con la lista no confirmada (INV-F12); `StageListItem` con `movesBlocked` (escritura
+  pendiente o lista no confirmada) y `deleteBlocked`; aviso N en `StagesPage` (`FormAlert` `error`
+  con `action`) con sus reglas de foco y el anuncio "Actualizamos las etapas."; `listOutdated` en
+  `StageFormDialog` y `StageMoveDialog`; los toasts de §13.1. En `dialog-viewport.spec.ts`, el
+  recorrido con Tab y el comentario sin tacto. Si S-F8 resulta falso, la condición se calcula con
+  eventos de la `QueryCache` y se anota en el PR.
 - **Refactor**: que el manejo de foco tras quitar o mover use `focusTargetAfterRemoval` y una sola
   función de refoco por id (que no mueve el foco si el usuario ya lo llevó a otro control); que
   `StagesPage` no tenga más de un estado de diálogo por tipo; que la condición de BR-F14 se lea en
-  un solo lugar (`useStageWritePending()`).
+  un solo lugar (`useStageWritePending()`) y la de BR-F15 también (`isStageListUnconfirmed`, que
+  usan el hook y las mutaciones); que "¿esta acción está bloqueada?" se derive una sola vez en
+  `StagesPage` para el menú y los dos diálogos.
 
 **Checkpoint Fase F2**: `npm run check` en verde + prueba independiente.
 
@@ -1438,7 +1487,7 @@ y T-002-F604 adjuntos.
   | Teclado: mover una etapa con el menú | el foco queda en "Acciones para {nombre}" de la misma etapa |
 - **Green**: pasa.
 
-**T-002-F603 — Verificación manual de accesibilidad** · NFR-F3, NFR-F7, S-F6, RF-9, `ui.md` §18,
+**T-002-F603 — Verificación manual de accesibilidad** · NFR-F3, NFR-F7, S-F6, RF-9, RF-10, BR-F15, `ui.md` §18,
 §19.2
 - Checklist: S-13 y S-14 de punta a punta solo con teclado; VoiceOver (macOS o iOS) y, si hay, NVDA
   en mover (anuncios "Moviendo «…»…" y de posición), eliminar y archivar (destino del foco) y en los
@@ -1446,7 +1495,10 @@ y T-002-F604 adjuntos.
   deshabilitados y si el recorrido con flechas los incluye (S-F6; si el estado no se anuncia, se
   aplica el respaldo de S-F6); zoom 200 %; `prefers-reduced-motion`; contraste de los tokens
   `--stage-*` con una herramienta; "Moviendo…" inmediato al toque en un celular, y cuánto se nota la
-  espera entre dos movimientos con la red del celular (RF-9). Resultado en el reporte de la fase, con
+  espera entre dos movimientos con la red del celular (RF-9); la lista no confirmada (red cortada
+  en las DevTools después de agregar una etapa): qué anuncia el lector al aparecer el aviso, los ítems
+  deshabilitados y adónde va el foco al recuperarse; en un celular, desplazar "Nueva etapa" con el
+  dedo hasta "Cancelar" (el E2E solo prueba el teclado). Resultado en el reporte de la fase, con
   cada hallazgo y su corrección (o su decisión). Lo que no se pueda verificar se dice ("no
   verificado en NVDA").
 
@@ -1487,6 +1539,7 @@ reportes de T-002-F603 y T-002-F604 adjuntos.
 | ADR-030 terminología, INV-F1, INV-F2, DD-F2, DD-F3 | T-002-F101, T-002-F501, T-002-F604 |
 | INV-F3 / DD-F10 cola de etapas | T-002-F202 |
 | INV-F11 / DD-F14 / BR-F14 movimientos seguidos (revisión 1 de Codex del PR #49), S-F6, S-F7 | T-002-F103 (`submitBlockedReason`), T-002-F202, T-002-F603 |
+| INV-F12 / DD-F15 / BR-F15 lista no confirmada (revisión 2 de Codex del PR #79), S-F8, RF-10 | T-002-F202, T-002-F603 |
 | INV-F4 / DD-F5 reglas del pipeline en el cliente | T-002-F201, T-002-F202 |
 | INV-F6 foco tras quitar o mover | T-002-F101, T-002-F202, T-002-F302, T-002-F402, T-002-F602 |
 | INV-F7 sin ramificar por `system_key` | T-002-F301, T-002-F302 |
