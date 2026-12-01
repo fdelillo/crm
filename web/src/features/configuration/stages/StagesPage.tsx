@@ -152,11 +152,12 @@ export function StagesPage() {
     unconfirmed &&
     !writePending &&
     (query.isError || query.fetchStatus !== 'fetching')
+  const retry = () => void query.refetch()
   const listOutdated: StageListOutdated | null = unconfirmed
     ? {
         failed: query.isError || query.fetchStatus !== 'fetching',
         retrying: query.isFetching,
-        onRetry: () => void query.refetch(),
+        onRetry: retry,
       }
     : null
   const movesBlocked = writePending || unconfirmed
@@ -392,7 +393,7 @@ export function StagesPage() {
             requestId={query.error?.requestId}
             action={{
               label: query.isFetching ? 'Reintentando…' : 'Reintentar',
-              onClick: () => void query.refetch(),
+              onClick: retry,
               disabled: query.isFetching,
             }}
           />

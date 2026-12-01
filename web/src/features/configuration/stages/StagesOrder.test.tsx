@@ -34,7 +34,14 @@ import {
   runRowAction,
   stageOrder,
 } from '@/test/stageScreen'
-import { STAGE_MUTATION_KEY, useMoveStage, useUpdateStage } from './api'
+import {
+  isStageListUnconfirmed,
+  STAGE_MUTATION_KEY,
+  StageListUnconfirmedError,
+  useCreateStage,
+  useMoveStage,
+  useUpdateStage,
+} from './api'
 
 const four = fourStages()
 const id = (name: string) => stageId(name, four)
@@ -500,6 +507,10 @@ describe('Unconfirmed stage list', () => {
     await addNuevaWithFailedReload(user, stages)
     await openActionsMenu(user, 'En curso')
     await user.click(itemNamed('Subir'))
+    // A request would leave right after the click: give it the time to arrive.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
     expect(writesOf(stages, 'POST /stages/')).toEqual([])
     await user.keyboard('{Escape}')
 
@@ -607,6 +618,64 @@ describe('Unconfirmed stage list', () => {
     await waitFor(async () =>
       expect(await actionsTrigger('Aprobado')).toHaveFocus(),
     )
+  })
+
+  it('fails create and move without a request when they leave the queue with an unconfirmed list', async () => {
+    const stages = serveStages()
+    const client = createTestQueryClient()
+    // The test client collects a query with no observer at once: this one has to stay.
+    client.setQueryDefaults(queryKeys.settings.stages, { gcTime: 60_000 })
+    client.setQueryData(queryKeys.settings.stages, genericStages())
+    // No observer: the invalidation marks the list and reads nothing (S-F8).
+    await client.invalidateQueries({ queryKey: queryKeys.settings.stages })
+    expect(isStageListUnconfirmed(client)).toBe(true)
+    const outcome: string[] = []
+    function Probe() {
+      const createStage = useCreateStage()
+      const moveStage = useMoveStage()
+      const run = async (write: () => Promise<unknown>) => {
+        try {
+          await write()
+          outcome.push('sent')
+        } catch (error) {
+          outcome.push(
+            error instanceof StageListUnconfirmedError
+              ? 'unconfirmed'
+              : 'other',
+          )
+        }
+      }
+      return (
+        <button
+          onClick={() => {
+            void run(() =>
+              createStage.mutateAsync({
+                name: 'Nueva',
+                type: 'open',
+                color: 'orange',
+                position: 3,
+              }),
+            )
+            void run(() =>
+              moveStage.mutateAsync({ stageId: gid('Aprobado'), position: 3 }),
+            )
+          }}
+        >
+          Escribir
+        </button>
+      )
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    )
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Escribir' }))
+    await waitFor(() => expect(outcome).toHaveLength(2))
+    expect(outcome).toEqual(['unconfirmed', 'unconfirmed'])
+    expect(stages.writes).toEqual([])
   })
 
   it('sends the focus to "Reintentar" after a DELETE whose reload failed, and then to the stage that follows', async () => {
