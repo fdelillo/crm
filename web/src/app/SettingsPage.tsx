@@ -44,7 +44,13 @@ export function SettingsPage() {
           </p>
         )}
         <SettingsLinkList
-          items={[{ to: '/settings/stages', label: stageTexts(terms).title }]}
+          items={[
+            { to: '/settings/stages', label: stageTexts(terms).title },
+            {
+              to: '/settings/categories',
+              label: 'Categorías de ingresos y egresos',
+            },
+          ]}
         />
       </section>
       <div className="mt-6 border-t pt-6">

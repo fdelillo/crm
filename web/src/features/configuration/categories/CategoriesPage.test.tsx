@@ -378,6 +378,7 @@ describe('CategoriesPage', () => {
   describe('renaming', () => {
     it('sends the new name, says so and gives the focus back to the [⋮] of that category by id', async () => {
       const { user, categories } = await renderCategories()
+      const cobrosId = categoryId('Cobros de clientes', categories.categories)
       await runRowAction(user, 'Cobros de clientes', 'Renombrar')
       const dialog = await screen.findByRole('dialog', {
         name: 'Renombrar categoría',
@@ -396,7 +397,7 @@ describe('CategoriesPage', () => {
       await screen.findByText('Cambiaste el nombre a «Cobranzas».')
       expect(categories.writes).toEqual([
         {
-          call: `PATCH /categories/${categoryId('Cobros de clientes', categories.categories)}`,
+          call: `PATCH /categories/${cobrosId}`,
           body: { name: 'Cobranzas' },
         },
       ])
@@ -547,7 +548,7 @@ describe('CategoriesPage', () => {
       const { user, categories } = await renderCategories({
         categories: [
           ...screenCategories(),
-          buildCategory({ name: 'Peajes', type: 'expense' }),
+          buildCategory({ name: 'peajes', type: 'expense' }),
         ],
       })
       const readsBefore = categories.reads.length
