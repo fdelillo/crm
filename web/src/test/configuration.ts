@@ -93,6 +93,10 @@ export interface StagesServer {
   /** Free-form markers the test adds, in the same order as the writes (see `mark`). */
   timeline: string[]
   mark: (event: string) => void
+  /** While true, `GET /stages` answers 503 (a failed reload). The test flips it between steps. */
+  failReads: boolean
+  /** Holds the response of the NEXT `GET /stages` only; the 503 decision is taken after the hold. */
+  holdNextRead?: Promise<void>
 }
 
 export interface StagesServerOptions {
@@ -115,6 +119,7 @@ export function serveStages(options: StagesServerOptions = {}): StagesServer {
     writes: [],
     reads: 0,
     timeline: [],
+    failReads: false,
     mark(event) {
       server_.timeline.push(event)
     },
@@ -131,7 +136,11 @@ export function serveStages(options: StagesServerOptions = {}): StagesServer {
       const snapshot = server_.stages
       if (options.holdReadResponse && server_.reads > 1)
         await options.holdReadResponse
-      return HttpResponse.json({ items: snapshot })
+      const hold = server_.holdNextRead
+      server_.holdNextRead = undefined
+      if (hold) await hold
+      if (server_.failReads) return problemResponse('service_unavailable', 503)
+      return HttpResponse.json({ items: hold ? server_.stages : snapshot })
     }),
     http.post(`${base}/stages`, async ({ request }) => {
       const body = (await request.json()) as StageCreate
