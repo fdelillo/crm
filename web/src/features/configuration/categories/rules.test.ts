@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type { Category, CategoryType } from '@/api/types'
 
 import { categoryTypeLabels } from './labels'
-import { categoryActions, categorySections, isDuplicateActiveName } from './rules'
+import {
+  categoryActions,
+  categorySections,
+  isDuplicateActiveName,
+} from './rules'
 
 // T-002-F301 (002/BR-F6, BR-F7, INV-F7, DD-F7): pure rules of the categories screen.
 let nextId = 0
@@ -23,11 +27,36 @@ function category(overrides: Partial<Category> = {}): Category {
 // The generic company: five system categories, one own expense and one archived.
 function genericCategories(): Category[] {
   return [
-    category({ name: 'Cobros de clientes', type: 'income', system: true, system_key: 'customer_receipts' }),
-    category({ name: 'Aportes de socios', type: 'income', system: true, system_key: 'partner_contributions' }),
-    category({ name: 'Pagos a proveedores', type: 'expense', system: true, system_key: 'supplier_payments' }),
-    category({ name: 'Pagos a empleados', type: 'expense', system: true, system_key: 'employee_payments' }),
-    category({ name: 'Retiros de socios', type: 'expense', system: true, system_key: 'partner_withdrawals' }),
+    category({
+      name: 'Cobros de clientes',
+      type: 'income',
+      system: true,
+      system_key: 'customer_receipts',
+    }),
+    category({
+      name: 'Aportes de socios',
+      type: 'income',
+      system: true,
+      system_key: 'partner_contributions',
+    }),
+    category({
+      name: 'Pagos a proveedores',
+      type: 'expense',
+      system: true,
+      system_key: 'supplier_payments',
+    }),
+    category({
+      name: 'Pagos a empleados',
+      type: 'expense',
+      system: true,
+      system_key: 'employee_payments',
+    }),
+    category({
+      name: 'Retiros de socios',
+      type: 'expense',
+      system: true,
+      system_key: 'partner_withdrawals',
+    }),
     category({ name: 'Flete', type: 'expense' }),
     category({ name: 'Alquiler', type: 'expense', archived: true }),
   ]
@@ -37,7 +66,10 @@ const names = (list: Category[]) => list.map((c) => c.name)
 describe('categorySections', () => {
   it('splits a server list into income, expense and archived, each in the received order', () => {
     const sections = categorySections(genericCategories())
-    expect(names(sections.income)).toEqual(['Cobros de clientes', 'Aportes de socios'])
+    expect(names(sections.income)).toEqual([
+      'Cobros de clientes',
+      'Aportes de socios',
+    ])
     expect(names(sections.expense)).toEqual([
       'Pagos a proveedores',
       'Pagos a empleados',
@@ -48,14 +80,21 @@ describe('categorySections', () => {
   })
 
   it('keeps an archived income category out of the income section', () => {
-    const list = [category({ name: 'Vieja', type: 'income', archived: true }), category({ name: 'Nueva', type: 'income' })]
+    const list = [
+      category({ name: 'Vieja', type: 'income', archived: true }),
+      category({ name: 'Nueva', type: 'income' }),
+    ]
     const sections = categorySections(list)
     expect(names(sections.income)).toEqual(['Nueva'])
     expect(names(sections.archived)).toEqual(['Vieja'])
   })
 
   it('returns three empty lists for an empty list', () => {
-    expect(categorySections([])).toEqual({ income: [], expense: [], archived: [] })
+    expect(categorySections([])).toEqual({
+      income: [],
+      expense: [],
+      archived: [],
+    })
   })
 })
 
@@ -80,13 +119,19 @@ describe('isDuplicateActiveName', () => {
   })
 
   it('is false when renaming a category to its own name, even in another case', () => {
-    expect(isDuplicateActiveName(list, 'Flete', 'expense', flete.id)).toBe(false)
-    expect(isDuplicateActiveName(list, 'FLETE', 'expense', flete.id)).toBe(false)
+    expect(isDuplicateActiveName(list, 'Flete', 'expense', flete.id)).toBe(
+      false,
+    )
+    expect(isDuplicateActiveName(list, 'FLETE', 'expense', flete.id)).toBe(
+      false,
+    )
   })
 
   it('is still true for another category when exceptId is a different one', () => {
     const ventas = list.find((c) => c.name === 'Ventas') as Category
-    expect(isDuplicateActiveName(list, 'flete', 'expense', ventas.id)).toBe(true)
+    expect(isDuplicateActiveName(list, 'flete', 'expense', ventas.id)).toBe(
+      true,
+    )
   })
 
   it('is false for a new name', () => {
@@ -124,11 +169,18 @@ describe('categoryActions', () => {
   })
 
   it('system: only rename (BR-F6)', () => {
-    expect(categoryActions(category({ system: true, system_key: 'supplier_payments' }))).toEqual(['rename'])
+    expect(
+      categoryActions(
+        category({ system: true, system_key: 'supplier_payments' }),
+      ),
+    ).toEqual(['rename'])
   })
 
   it('archived: restore and rename', () => {
-    expect(categoryActions(category({ archived: true }))).toEqual(['restore', 'rename'])
+    expect(categoryActions(category({ archived: true }))).toEqual([
+      'restore',
+      'rename',
+    ])
   })
 
   it('decides by system, never by system_key (INV-F7): an unknown key is only rename', () => {
@@ -147,7 +199,8 @@ describe('categoryActions', () => {
 
 describe('categoryTypeLabels', () => {
   it('has the singular and plural text of every type', () => {
-    const labels: Record<CategoryType, { singular: string; plural: string }> = categoryTypeLabels
+    const labels: Record<CategoryType, { singular: string; plural: string }> =
+      categoryTypeLabels
     expect(labels.income).toEqual({ singular: 'Ingreso', plural: 'Ingresos' })
     expect(labels.expense).toEqual({ singular: 'Egreso', plural: 'Egresos' })
   })

@@ -11,7 +11,9 @@ export interface CategorySections {
 }
 
 /** DD-F7: the one list with archived ones is split here. Each section keeps the server order. */
-export function categorySections(categories: readonly Category[]): CategorySections {
+export function categorySections(
+  categories: readonly Category[],
+): CategorySections {
   const sections: CategorySections = { income: [], expense: [], archived: [] }
   for (const category of categories) {
     if (category.archived) sections.archived.push(category)
