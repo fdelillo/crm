@@ -21,8 +21,10 @@ export interface StageListItemProps {
   isLast: boolean
   // The operation pending in THIS row.
   pending: 'update' | 'move' | 'delete' | null
-  // BR-F14: a stage write is pending somewhere in the list.
+  // BR-F14 or BR-F15: a stage write is pending somewhere in the list, or the list is not confirmed.
   movesBlocked: boolean
+  // BR-F15: the list is not confirmed ("Editar" is never blocked by this).
+  deleteBlocked: boolean
   onAction: (action: StageAction, trigger: HTMLButtonElement) => void
   triggerRef?: React.Ref<HTMLButtonElement>
 }
@@ -33,7 +35,7 @@ const pendingText = {
   delete: 'Eliminando…',
 } as const
 
-// T-002-F202 (002/§14.2, BR-F2, BR-F4, BR-F12, BR-F14): one stage. Presentation only.
+// T-002-F202 (002/§14.2, BR-F2, BR-F4, BR-F12, BR-F14, BR-F15): one stage. Presentation only.
 export function StageListItem({
   stage,
   isInitial,
@@ -43,6 +45,7 @@ export function StageListItem({
   isLast,
   pending,
   movesBlocked,
+  deleteBlocked,
   onAction,
   triggerRef,
 }: StageListItemProps) {
@@ -91,7 +94,11 @@ export function StageListItem({
             disabled: busy || movesBlocked,
           },
         ]),
-    { action: 'delete', label: 'Eliminar', disabled: busy },
+    {
+      action: 'delete',
+      label: 'Eliminar',
+      disabled: busy || deleteBlocked,
+    },
   ]
   return (
     <li className="rounded-lg border bg-card p-4">

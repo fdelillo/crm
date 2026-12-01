@@ -7,7 +7,9 @@ import type { Stage, StageCreate, StageUpdate } from '@/api/types'
 import { FormDialog } from '@/components/FormDialog'
 import { FormAlert } from '@/components/FormAlert'
 import { useTerminology } from '@/api/labels'
+import { StageListUnconfirmedError } from '../api'
 import { stageChanges } from '../pipeline'
+import { useFocusHandoff } from '../useFocusHandoff'
 import {
   newStageValues,
   stageFormSchema,
@@ -17,6 +19,11 @@ import {
 } from '../schemas'
 import { stageTexts } from '../texts'
 import { StageForm } from './StageForm'
+import {
+  listOutdatedReason,
+  StageListOutdatedAlert,
+  type StageListOutdated,
+} from './StageListOutdated'
 
 export interface StageFormDialogProps {
   mode: 'create' | 'edit'
@@ -24,6 +31,8 @@ export interface StageFormDialogProps {
   stage?: Stage
   // BR-F14: a stage write is pending, so a position cannot be calculated yet.
   writePending: boolean
+  // BR-F15: null with the list confirmed. Only the submit of "Nueva etapa" is blocked by it.
+  listOutdated: StageListOutdated | null
   returnFocusRef: React.RefObject<HTMLElement | null>
   onClose: () => void
   onCreate: (body: StageCreate) => Promise<void>
@@ -42,6 +51,7 @@ export function StageFormDialog({
   stages,
   stage,
   writePending,
+  listOutdated,
   returnFocusRef,
   onClose,
   onCreate,
@@ -88,6 +98,8 @@ export function StageFormDialog({
   }
 
   function handleError(error: unknown) {
+    // The dialog already says why the list is not confirmed (BR-F15) and keeps what was typed.
+    if (error instanceof StageListUnconfirmedError) return
     if (!isApiError(error)) return setSubmitError(error)
     if (error.code === 'unauthenticated') return
     if (error.code === 'not_found' && mode === 'edit') return onStageGone(error)
@@ -125,10 +137,20 @@ export function StageFormDialog({
           requestId: undefined,
         }
       : messageForError(submitError, 'stage')
+  const outdated = mode === 'create' ? listOutdated : null
+  const outdatedAlert = Boolean(outdated?.failed) && !writePending
+  const alertRef = useRef<HTMLDivElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  // If the alert goes away with the focus on its "Reintentar", the focus goes to the submit button.
+  useFocusHandoff(alertRef, () => submitRef.current?.focus())
   const blockedReason =
-    mode === 'create' && writePending && !submitting
-      ? 'Esperá a que termine el cambio de orden.'
-      : undefined
+    mode !== 'create' || submitting
+      ? undefined
+      : writePending
+        ? 'Esperá a que termine el cambio de orden.'
+        : outdated
+          ? listOutdatedReason(outdated)
+          : undefined
   return (
     <FormDialog
       open
@@ -140,6 +162,7 @@ export function StageFormDialog({
       pendingLabel={mode === 'create' ? 'Agregando…' : 'Guardando…'}
       pending={submitting}
       submitBlockedReason={blockedReason}
+      submitRef={submitRef}
       onSubmit={(event) => void form.handleSubmit(submit)(event)}
       returnFocusRef={returnFocusRef}
     >
@@ -149,6 +172,13 @@ export function StageFormDialog({
         typeDescriptions={texts.typeDescriptions}
         form={form}
       />
+      {outdated && outdatedAlert && (
+        <StageListOutdatedAlert
+          ref={alertRef}
+          outdated={outdated}
+          description="Para agregarla en el lugar correcto, primero tiene que actualizarse la lista. Lo que escribiste se conserva."
+        />
+      )}
       {message && (
         <FormAlert
           variant="error"

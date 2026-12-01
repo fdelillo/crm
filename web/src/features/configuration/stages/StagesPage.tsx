@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTerminology } from '@/api/labels'
 import { messageForError } from '@/api/errorMessages'
@@ -7,6 +7,7 @@ import type { Stage, StageCreate, StageUpdate } from '@/api/types'
 import { BlockedActionDialog } from '@/components/BlockedActionDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
+import { FormAlert } from '@/components/FormAlert'
 import { ErrorState } from '@/components/ErrorState'
 import { LiveRegion } from '@/components/LiveRegion'
 import { PageHeader } from '@/components/PageHeader'
@@ -20,7 +21,9 @@ import {
   useCreateStage,
   useDeleteStage,
   useMoveStage,
+  StageListUnconfirmedError,
   useReloadStages,
+  useStageListUnconfirmed,
   useStages,
   useStageWritePending,
   useUpdateStage,
@@ -33,9 +36,11 @@ import {
   type PipelineViolation,
 } from './pipeline'
 import { stageTexts } from './texts'
+import { useFocusHandoff } from './useFocusHandoff'
 import { sameOrder, useListSettled } from './useListSettled'
 import { StageFormDialog } from './components/StageFormDialog'
 import { StageListItem, type StageAction } from './components/StageListItem'
+import type { StageListOutdated } from './components/StageListOutdated'
 import { StageMoveDialog } from './components/StageMoveDialog'
 
 type RowOperation = 'update' | 'move' | 'delete'
@@ -49,7 +54,19 @@ type DialogState =
   | { kind: 'blocked'; title: string; description: string }
 
 // 002/§13.1: a failed row action is a toast with the title and, if there is one, the description.
-function toastError(error: unknown, reloadStages: () => Promise<void>) {
+// `notSent` is what a write that did not leave the queue (BR-F15) says it did not do.
+function toastError(
+  error: unknown,
+  reloadStages: () => Promise<void>,
+  notSent?: { verb: 'eliminamos' | 'movimos'; name: string },
+) {
+  if (error instanceof StageListUnconfirmedError) {
+    if (notSent)
+      toast(
+        `No ${notSent.verb} «${notSent.name}»: la lista de etapas no está al día. Actualizala con «Reintentar» y probá de nuevo.`,
+      )
+    return
+  }
   if (isApiError(error)) {
     // 401 and 403 are handled by the session layer (INV-F8): it refreshes /me and the screen follows.
     if (error.code === 'unauthenticated' || error.code === 'forbidden') return
@@ -104,6 +121,8 @@ export function StagesPage() {
   const query = useStages()
   const stages = query.data
   const writePending = useStageWritePending()
+  // BR-F15: no read confirmed the list we show. Everything that depends on its order waits.
+  const unconfirmed = useStageListUnconfirmed()
   const create = useCreateStage()
   const update = useUpdateStage()
   const move = useMoveStage()
@@ -122,6 +141,34 @@ export function StagesPage() {
   const titleRef = useRef<HTMLHeadingElement | null>(null)
   const triggers = useRef(new Map<string, HTMLButtonElement>())
   const whenListSettled = useListSettled(stages)
+  const noticeRef = useRef<HTMLDivElement | null>(null)
+  // Where the focus waits while the list that a DELETE changes is not on screen (INV-F6).
+  // Deletes waiting in the queue or on the wire: a move that fails meanwhile leaves the focus to them.
+  const deletesInFlight = useRef(0)
+  const pendingRemoval = useRef<{ target: string | null } | null>(null)
+  // N (002/§14.2): not while a write waits for its read (BR-F14), nor during the first read of an
+  // invalidated list that has not failed yet (when the user comes back to the screen).
+  const noticeVisible =
+    unconfirmed &&
+    !writePending &&
+    (query.isError || query.fetchStatus !== 'fetching')
+  const listOutdated: StageListOutdated | null = unconfirmed
+    ? {
+        failed: query.isError || query.fetchStatus !== 'fetching',
+        retrying: query.isFetching,
+        onRetry: () => void query.refetch(),
+      }
+    : null
+  const movesBlocked = writePending || unconfirmed
+
+  // The announcement when the list is confirmed again: only if the notice was shown (a list that was
+  // unconfirmed only while its own write read again is not news).
+  const [noticeShown, setNoticeShown] = useState(false)
+  if (noticeVisible && !noticeShown) setNoticeShown(true)
+  if (noticeShown && !unconfirmed) {
+    setNoticeShown(false)
+    setAnnouncement('Actualizamos las etapas.')
+  }
 
   const triggerRefFor = (id: string) => (element: HTMLButtonElement | null) => {
     if (element) triggers.current.set(id, element)
@@ -136,6 +183,21 @@ export function StagesPage() {
       : (addButtonRef.current ?? titleRef.current)
     target?.focus()
   }
+
+  // If N goes away with the focus on its "Reintentar", the focus goes where a delete was waiting for
+  // it (INV-F6) or, if nothing was, to "+ Agregar etapa" (§14.2 N). Declared after useListSettled so
+  // that an answer that settles the list in the same commit chooses first.
+  useFocusHandoff(noticeRef, () =>
+    refocus(pendingRemoval.current?.target ?? null),
+  )
+  // With no owner (the confirmation of a delete just closed over a list that did not change), the
+  // focus goes to "Reintentar", never to <body> (INV-F6).
+  useLayoutEffect(() => {
+    if (!noticeVisible || dialog) return
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    noticeRef.current?.querySelector('button')?.focus()
+  }, [noticeVisible, dialog])
 
   const withRowPending = async <T,>(
     id: string,
@@ -178,11 +240,14 @@ export function StagesPage() {
       })
     } catch (error) {
       setAnnouncement('')
-      toastError(error, reloadStages)
-      whenListSettled(
-        () => true,
-        () => refocus(stage.id),
-      )
+      toastError(error, reloadStages, { verb: 'movimos', name: stage.name })
+      // A delete that was waiting behind this move fails in the same tick and puts the focus on its
+      // own row (its confirmation was open): the last action of the user chooses.
+      if (deletesInFlight.current === 0)
+        whenListSettled(
+          () => true,
+          () => refocus(stage.id),
+        )
     }
   }
 
@@ -192,19 +257,28 @@ export function StagesPage() {
     const onSend = (orderedIds: readonly string[]) => {
       focus.target = focusTargetAfterRemoval(orderedIds, stage.id)
     }
+    deletesInFlight.current += 1
     try {
       await withRowPending(stage.id, 'delete', () =>
         remove.mutateAsync({ stageId: stage.id, onSend }),
       )
       toast(`Eliminaste la etapa «${stage.name}».`)
       setDialog(null)
+      // If the read that follows failed, the list on screen still has the stage and this waits for
+      // a list that does not (or for the notice to go away: see useFocusHandoff below).
+      pendingRemoval.current = focus
       whenListSettled(
         (ids) => !ids.includes(stage.id),
-        () => refocus(focus.target),
+        () => {
+          pendingRemoval.current = null
+          refocus(focus.target)
+        },
       )
     } catch (error) {
-      toastError(error, reloadStages)
+      toastError(error, reloadStages, { verb: 'eliminamos', name: stage.name })
       closeDialog(stage.id)
+    } finally {
+      deletesInFlight.current -= 1
     }
   }
 
@@ -244,6 +318,7 @@ export function StagesPage() {
     const index = stages.findIndex((item) => item.id === stage.id)
     if (action === 'edit') return setDialog({ kind: 'edit', stageId: stage.id })
     if (action === 'delete') {
+      if (unconfirmed) return
       const violation = pipelineViolation(afterDelete(stages, stage.id))
       return setDialog(
         violation
@@ -260,8 +335,9 @@ export function StagesPage() {
           : { kind: 'delete', stageId: stage.id },
       )
     }
-    // BR-F14: no position is calculated over a list that a pending write is about to change.
-    if (writePending) return
+    // BR-F14, BR-F15: no position is calculated over a list that a pending write is about to change
+    // or that no read confirmed.
+    if (movesBlocked) return
     if (action === 'moveTo')
       return setDialog({ kind: 'move', stageId: stage.id })
     const position = index + 1 + (action === 'moveUp' ? -1 : 1)
@@ -301,6 +377,25 @@ export function StagesPage() {
           >
             + Agregar etapa
           </Button>
+        </div>
+      )}
+      {stages && noticeVisible && (
+        <div ref={noticeRef} className="mb-4">
+          <FormAlert
+            variant="error"
+            title="No pudimos actualizar las etapas."
+            description={
+              canManage
+                ? 'Puede que la lista no esté al día. Hasta que se actualice, no podés agregar, mover ni eliminar etapas.'
+                : 'Puede que la lista no esté al día.'
+            }
+            requestId={query.error?.requestId}
+            action={{
+              label: query.isFetching ? 'Reintentando…' : 'Reintentar',
+              onClick: () => void query.refetch(),
+              disabled: query.isFetching,
+            }}
+          />
         </div>
       )}
       {stages === undefined ? (
@@ -351,7 +446,8 @@ export function StagesPage() {
               isFirst={index === 0}
               isLast={index === stages.length - 1}
               pending={rowPending[stage.id] ?? null}
-              movesBlocked={writePending}
+              movesBlocked={movesBlocked}
+              deleteBlocked={unconfirmed}
               onAction={(action, trigger) => onAction(stage, action, trigger)}
               triggerRef={triggerRefFor(stage.id)}
             />
@@ -365,6 +461,7 @@ export function StagesPage() {
           mode="create"
           stages={stages}
           writePending={writePending}
+          listOutdated={listOutdated}
           returnFocusRef={returnFocusRef}
           onClose={() => setDialog(null)}
           onCreate={createStage}
@@ -379,6 +476,7 @@ export function StagesPage() {
           stages={stages}
           stage={target}
           writePending={writePending}
+          listOutdated={listOutdated}
           returnFocusRef={returnFocusRef}
           onClose={() => setDialog(null)}
           onCreate={createStage}
@@ -395,6 +493,7 @@ export function StagesPage() {
           stage={target}
           stages={stages}
           firstNotOpenText={texts.firstNotOpen}
+          listOutdated={listOutdated}
           returnFocusRef={returnFocusRef}
           onClose={() => setDialog(null)}
           onMove={(position) => {

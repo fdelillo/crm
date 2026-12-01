@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import {
   useIsMutating,
   useMutation,
@@ -24,6 +25,40 @@ export const STAGE_MUTATION_KEY = ['settings', 'stages', 'write'] as const
  */
 export function useStageWritePending(): boolean {
   return useIsMutating({ mutationKey: STAGE_MUTATION_KEY }) > 0
+}
+
+/**
+ * 002/BR-F15, DD-F15, INV-F12: the list is unconfirmed while the query has data and `isInvalidated`
+ * is true: invalidated (or its last read failed) without a read that ended well since. The only
+ * definition of the condition: the hook and the mutations use it. Not `isStale` (true after 30 s
+ * with nothing wrong) and not `isRefetchError` (it does not see an invalidation that did not read).
+ */
+export function isStageListUnconfirmed(client: QueryClient): boolean {
+  const state = client.getQueryState(queryKeys.settings.stages)
+  return state?.data !== undefined && state.isInvalidated
+}
+
+/** The same condition, reactive: it subscribes to the QueryCache, where the query state lives. */
+export function useStageListUnconfirmed(): boolean {
+  const client = useQueryClient()
+  return useSyncExternalStore(
+    (notify) => client.getQueryCache().subscribe(notify),
+    () => isStageListUnconfirmed(client),
+  )
+}
+
+/** Create, move or delete left the queue with an unconfirmed list and was not sent (002/§13.1). */
+export class StageListUnconfirmedError extends Error {
+  constructor() {
+    super('The stage list is not confirmed')
+    this.name = 'StageListUnconfirmedError'
+  }
+}
+
+// Called when a write leaves the queue: what it computed from the list must not be sent over a list
+// that a failed read left old.
+function assertListConfirmed(client: QueryClient) {
+  if (isStageListUnconfirmed(client)) throw new StageListUnconfirmedError()
 }
 
 export function useStages() {
@@ -60,10 +95,13 @@ async function reloadWhenListWasOld(client: QueryClient, error: unknown) {
 
 export function useCreateStage() {
   const client = useQueryClient()
-  return useMutation<Stage, ApiError, StageCreate>({
+  return useMutation<Stage, ApiError | StageListUnconfirmedError, StageCreate>({
     scope: STAGE_CHANGES_SCOPE,
     mutationKey: STAGE_MUTATION_KEY,
-    mutationFn: async (body) => unwrap(await api.POST('/stages', { body })),
+    mutationFn: async (body) => {
+      assertListConfirmed(client)
+      return unwrap(await api.POST('/stages', { body }))
+    },
     // The response has only the new stage; the positions of the others changed.
     onSuccess: () => reloadStages(client),
     onError: (error) => reloadWhenListWasOld(client, error),
@@ -86,27 +124,36 @@ export function useUpdateStage() {
           body: changes,
         }),
       ),
-    // An update changes no position: the response replaces its own stage.
+    // An update changes no position: the response replaces its own stage. Over an unconfirmed list
+    // that write would mark it confirmed on an old order (INV-F12): the list is read again instead.
     onSuccess: (stage) =>
-      writeStages(client, (stages) =>
-        stages?.map((item) => (item.id === stage.id ? stage : item)),
-      ),
+      isStageListUnconfirmed(client)
+        ? reloadStages(client)
+        : writeStages(client, (stages) =>
+            stages?.map((item) => (item.id === stage.id ? stage : item)),
+          ),
     onError: (error) => reloadWhenListWasOld(client, error),
   })
 }
 
 export function useMoveStage() {
   const client = useQueryClient()
-  return useMutation<Stage[], ApiError, { stageId: string; position: number }>({
+  return useMutation<
+    Stage[],
+    ApiError | StageListUnconfirmedError,
+    { stageId: string; position: number }
+  >({
     scope: STAGE_CHANGES_SCOPE,
     mutationKey: STAGE_MUTATION_KEY,
-    mutationFn: async ({ stageId, position }) =>
-      unwrap(
+    mutationFn: async ({ stageId, position }) => {
+      assertListConfirmed(client)
+      return unwrap(
         await api.POST('/stages/{stageId}/move', {
           params: { path: { stageId } },
           body: { position },
         }),
-      ).items,
+      ).items
+    },
     onSuccess: (items) => writeStages(client, () => items),
     onError: (error) => reloadWhenListWasOld(client, error),
   })
@@ -116,7 +163,7 @@ export function useDeleteStage() {
   const client = useQueryClient()
   return useMutation<
     void,
-    ApiError,
+    ApiError | StageListUnconfirmedError,
     {
       stageId: string
       // Called when the DELETE leaves the queue, with the ids in the order the last confirmed write
@@ -127,6 +174,8 @@ export function useDeleteStage() {
     scope: STAGE_CHANGES_SCOPE,
     mutationKey: STAGE_MUTATION_KEY,
     mutationFn: async ({ stageId, onSend }) => {
+      // Before onSend: the focus target is chosen over an order that a read confirmed.
+      assertListConfirmed(client)
       onSend?.(
         client
           .getQueryData<Stage[]>(queryKeys.settings.stages)

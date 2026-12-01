@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import type { Stage } from '@/api/types'
 import { FormDialog } from '@/components/FormDialog'
@@ -10,11 +11,19 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { afterMove, moveOptions, pipelineViolation } from '../pipeline'
+import { useFocusHandoff } from '../useFocusHandoff'
+import {
+  listOutdatedReason,
+  StageListOutdatedAlert,
+  type StageListOutdated,
+} from './StageListOutdated'
 
 export interface StageMoveDialogProps {
   stage: Stage
   stages: Stage[]
   firstNotOpenText: string
+  // BR-F15: null with the list confirmed. "Mover" is blocked while it is not.
+  listOutdated: StageListOutdated | null
   returnFocusRef: React.RefObject<HTMLElement | null>
   onClose: () => void
   onMove: (position: number) => void
@@ -26,10 +35,14 @@ export function StageMoveDialog({
   stage,
   stages,
   firstNotOpenText,
+  listOutdated,
   returnFocusRef,
   onClose,
   onMove,
 }: StageMoveDialogProps) {
+  const alertRef = useRef<HTMLDivElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  useFocusHandoff(alertRef, () => submitRef.current?.focus())
   const options = moveOptions(stages, stage.id)
   const current = options.find((option) => option.current)?.position ?? 1
   const form = useForm<{ position: string }>({
@@ -46,6 +59,10 @@ export function StageMoveDialog({
       submitLabel="Mover"
       pendingLabel="Moviendo…"
       pending={false}
+      submitBlockedReason={
+        listOutdated ? listOutdatedReason(listOutdated) : undefined
+      }
+      submitRef={submitRef}
       onSubmit={form.handleSubmit(({ position: chosen }) => {
         const position = Number(chosen)
         if (position === current) return onClose()
@@ -98,6 +115,13 @@ export function StageMoveDialog({
           <FieldError id="stage-position-error">{error.message}</FieldError>
         )}
       </Field>
+      {listOutdated?.failed && (
+        <StageListOutdatedAlert
+          ref={alertRef}
+          outdated={listOutdated}
+          description="Para moverla, primero tiene que actualizarse la lista."
+        />
+      )}
     </FormDialog>
   )
 }

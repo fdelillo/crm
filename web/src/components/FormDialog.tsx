@@ -24,6 +24,8 @@ export interface FormDialogProps {
   submitBlockedReason?: string
   onSubmit: React.FormEventHandler<HTMLFormElement>
   children: React.ReactNode
+  // For a screen that must hand the focus to the submit button (002/BR-F15).
+  submitRef?: React.Ref<HTMLButtonElement>
   // Defaults to the first field.
   initialFocusRef?: React.RefObject<HTMLElement | null>
   // Where the focus goes on close when the opener unmounts (the row's [⋮]). Defaults to the opener.
@@ -40,6 +42,7 @@ export function FormDialog({
   pendingLabel,
   pending,
   submitBlockedReason,
+  submitRef,
   onSubmit,
   children,
   initialFocusRef,
@@ -97,6 +100,7 @@ export function FormDialog({
               Cancelar
             </Button>
             <SubmitButton
+              ref={submitRef}
               pending={pending}
               pendingLabel={pendingLabel}
               disabled={Boolean(submitBlockedReason)}
