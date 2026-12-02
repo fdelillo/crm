@@ -310,7 +310,10 @@ describe('CatalogPage', () => {
       await waitFor(() =>
         expect(catalog.reads.length).toBeGreaterThan(readsBefore),
       )
-      expect(restoringButton('Pintura')).toHaveFocus()
+      const waiting = restoringButton('Pintura')
+      expect(waiting).toHaveAttribute('aria-disabled', 'true')
+      expect(waiting).not.toHaveAttribute('disabled')
+      expect(waiting).toHaveFocus()
       expect(screen.queryByText(restoredToast('Pintura'))).toBeNull()
       heldRead.open()
       await screen.findByText(restoredToast('Pintura'))
