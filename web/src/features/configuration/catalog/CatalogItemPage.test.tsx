@@ -748,7 +748,7 @@ describe('Catalog item screens', () => {
         await screen.findByRole('heading', { level: 1, name: 'Editar ítem' })
         await replaceText(user, 'Nombre', 'Portón doble')
         expect(archiveButton()).toHaveAttribute('aria-disabled', 'true')
-        expect(archiveButton()).toHaveTextContent('Archivar ítem')
+        expect(archiveButton()).toHaveTextContent('Archivando…')
         expect(save()).toBeDisabled()
         await user.click(save())
         await user.type(field('Nombre'), '{Enter}')
@@ -762,6 +762,55 @@ describe('Catalog item screens', () => {
         ).toBe(true)
         await waitFor(() => expect(save()).toBeEnabled())
         expect(writesOf(catalog, 'PATCH')).toEqual([])
+      })
+
+      it('shows "Restaurando…" on the notice when S-17 is reopened while the restore is pending, and does not move the focus', async () => {
+        const held = gate()
+        const { user, catalog } = renderCatalogApp('/settings/catalog')
+        await screen.findByText('Portón corredizo')
+        await user.click(
+          screen.getByRole('button', { name: 'Ver archivados (5)' }),
+        )
+        catalog.holdNextRestore = held.opened
+        await user.click(
+          screen.getByRole('button', { name: 'Restaurar Pintura' }),
+        )
+        await waitFor(() => expect(writesOf(catalog, 'POST')).toHaveLength(1))
+        await user.click(screen.getByRole('link', { name: 'Pintura' }))
+        await screen.findByRole('heading', { level: 1, name: 'Editar ítem' })
+        const waiting = await screen.findByRole('button', {
+          name: 'Restaurando…',
+        })
+        expect(waiting).toHaveAttribute('aria-disabled', 'true')
+        expect(save()).toBeDisabled()
+        held.open()
+        await waitFor(() => expect(archivedNotice()).toBeNull())
+        // This instance did not send the action: the focus is not taken for it.
+        expect(archiveButton()).not.toHaveFocus()
+      })
+
+      it('shows "Guardando…" on "Guardar ítem" when the save was sent from another instance', async () => {
+        const held = gate()
+        const { user, catalog } = await openFromList('Portón corredizo')
+        server.use(
+          http.patch(`${base}/catalog-items/:catalogItemId`, async () => {
+            await held.opened
+            return HttpResponse.json(catalog.items[0])
+          }),
+        )
+        await replaceText(user, 'Nombre', 'Portón doble')
+        await user.click(save())
+        await screen.findByRole('button', { name: 'Guardando…' })
+        await user.click(screen.getByRole('link', { name: '← Catálogo' }))
+        const leave = await screen.findByRole('alertdialog')
+        await user.click(within(leave).getByRole('button', { name: 'Salir' }))
+        await screen.findByRole('heading', { level: 1, name: 'Catálogo' })
+        await user.click(screen.getByRole('link', { name: /^Portón/ }))
+        await screen.findByRole('heading', { level: 1, name: 'Editar ítem' })
+        expect(
+          await screen.findByRole('button', { name: 'Guardando…' }),
+        ).toBeDisabled()
+        held.open()
       })
 
       it('lets an archived item be edited (the contract allows it) and keeps the notice', async () => {
