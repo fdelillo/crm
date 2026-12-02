@@ -624,6 +624,79 @@ describe('Catalog item screens', () => {
         expect(archivedNotice()).toBeVisible()
       })
 
+      // BR-F12: one write of the item at a time; a response written over another one could leave the
+      // cache with `archived: false` for an item the server archived.
+      it('does not archive while a save is pending: "Archivar ítem" is aria-disabled, keeps the focus and sends nothing', async () => {
+        const held = gate()
+        const { user, catalog } = await openFromList('Portón corredizo')
+        server.use(
+          http.patch(
+            `${base}/catalog-items/:catalogItemId`,
+            async ({ request }) => {
+              catalog.writes.push({
+                call: 'PATCH /catalog-items',
+                body: await request.json(),
+              })
+              await held.opened
+              return HttpResponse.json(catalog.items[0])
+            },
+          ),
+        )
+        await replaceText(user, 'Nombre', 'Portón doble')
+        await user.click(save())
+        await waitFor(() => expect(writesOf(catalog, 'PATCH')).toHaveLength(1))
+        const button = archiveButton()
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        expect(button).not.toHaveAttribute('disabled')
+        expect(button).toHaveTextContent('Archivar ítem')
+        button.focus()
+        await user.keyboard('{Enter}')
+        await user.click(button)
+        expect(writesOf(catalog, 'POST')).toEqual([])
+        held.open()
+        await screen.findByText(/Guardamos/)
+        expect(archiveButton()).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('does not save while archiving is pending, and the other button keeps its own text', async () => {
+        const held = gate()
+        const { user, catalog } = await openFromList('Portón corredizo')
+        catalog.holdNextArchive = held.opened
+        await replaceText(user, 'Nombre', 'Portón doble')
+        await user.click(archiveButton())
+        await screen.findByRole('button', { name: 'Archivando…' })
+        await user.click(save())
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+        held.open()
+        await screen.findByText(/Archivaste «Portón corredizo»/)
+        const restore = screen.getByRole('button', { name: 'Restaurar' })
+        expect(restore).not.toHaveAttribute('aria-disabled', 'true')
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+      })
+
+      it('does not restore from the notice while a save is pending', async () => {
+        const held = gate()
+        const { user, catalog } = renderDirect('Pintura')
+        const restore = await screen.findByRole('button', { name: 'Restaurar' })
+        server.use(
+          http.patch(`${base}/catalog-items/:catalogItemId`, async () => {
+            await held.opened
+            return HttpResponse.json(
+              catalog.items.find((i) => i.name === 'Pintura'),
+            )
+          }),
+        )
+        await replaceText(user, 'Nombre', 'Pintura al látex')
+        await user.click(save())
+        await waitFor(() =>
+          expect(restore).toHaveAttribute('aria-disabled', 'true'),
+        )
+        expect(restore).toHaveTextContent('Restaurar')
+        await user.click(restore)
+        expect(writesOf(catalog, 'POST')).toEqual([])
+        held.open()
+      })
+
       it('lets an archived item be edited (the contract allows it) and keeps the notice', async () => {
         const { user, catalog } = renderDirect('Pintura')
         await screen.findByDisplayValue('Pintura')
