@@ -954,6 +954,7 @@ Cambios posteriores a la aprobación (no cambian lo aprobado):
 | 2026-10-26 | Revisión 1 de Codex del PR #49: dos movimientos seguidos en filas distintas mandaban el segundo con una posición calculada sobre la lista vieja | `ui.md` DD-F14, BR-F14 e INV-F11: mientras hay una escritura de etapas pendiente, "Subir", "Bajar", "Mover a otra posición…" y el envío de "Nueva etapa" quedan deshabilitados. T-002-F202 suma las filas de movimientos seguidos y la cola cambia de caso; T-002-F103 suma `submitBlockedReason` en `FormDialog`; T-002-F603 suma la verificación con lector de pantalla (S-F6). P-F1 sin cambios |
 | 2026-12-01 | Revisión 2 de Codex del PR #79: con el `POST` de una etapa confirmado y la relectura fallida, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco sobre ella (lo mismo "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa"); y el E2E del diálogo llegaba a "Cancelar" con `focus()` y su comentario prometía teclado y tacto | Decisión del usuario: opción "Lista no confirmada". `ui.md` DD-F15, BR-F15, INV-F12 y S-F8 (cambian BR-F14, INV-F6, INV-F11 y DD-F14): aviso "No pudimos actualizar las etapas." con "Reintentar", acciones que dependen del orden deshabilitadas y la cola que no deja salir crear, mover ni eliminar con esa lista. T-002-F202 suma "Red — lista no confirmada", "Red — E2E del diálogo en un viewport bajo" (recorrido con Tab, comentario sin tacto), Green y Refactor; T-002-F603 suma la lista no confirmada y el desplazamiento táctil del diálogo |
 | 2026-12-01 | Durante T-002-F302, antes de implementar: el `frontend-developer` frenó la tarea. Si falla la relectura que sigue a una escritura de categorías, la lista vieja bloqueaba sin request un alta que el servidor acepta (escenario A: «Combustible» archivada que sigue a la vista como activa) y el foco tras archivar podía ir a una fila ya archivada que después desaparecía (escenario B: foco en `<body>`, rompe INV-F6) | Decisión del usuario: "solución mínima", sin texto visible nuevo. `ui.md` DD-F16, BR-F16, INV-F13 y RF-11 (cambian INV-F6, INV-F12, S-F8, §11, §13.1, §14.3, §16, §17.1, §18 y §27; nueva §15.5). T-002-F302 suma "Red — lista de categorías no confirmada" y "Red — condición compartida y destino del foco", y cambian Green y Refactor: `api/listConfirmation.ts` (la condición de DD-F15 por clave de query; etapas pasa a usarla sin cambiar su comportamiento), las mutaciones de categorías esperan su relectura y `focusTargetAfterRemoval` suma `remainingIds`. En el mismo PR (decisión del usuario), seguimiento de T-002-F202: con la lista de etapas no confirmada, "Editar etapa" no chequea el nombre repetido en el cliente (`ui.md` BR-F15, punto 3); T-002-F302 suma "Red — seguimiento de T-002-F202" y una línea en Green. También en el mismo PR, el tipo: con la lista de etapas no confirmada, "Editar etapa" no evalúa en el cliente las reglas del pipeline (`ui.md` BR-F3 y BR-F15, punto 3); el seguimiento suma sus filas y `checkTakenName` pasa a ser `listConfirmed` |
+| 2026-12-02 | Decisión del usuario antes de T-002-F402: extender INV-F13 al catálogo, con el criterio de DD-F16 (sin texto visible nuevo). En S-15, con la relectura fallida tras "Restaurar", dos restauraciones seguidas mandaban el foco a una tarjeta que desaparecía con la lista nueva (`<body>`, rompe INV-F6) | `ui.md` DD-F17 y RF-12 (cambian INV-F6, INV-F9, INV-F13, S-F8, §11, §14.4, §14.5, §16, §18, §20 y §27; nueva §15.6). T-002-F402 suma "Red — lista de ítems no confirmada", con restauraciones seguidas, relectura fallida, foco nunca en `<body>`, sembrado de S-17, base del `PATCH` y mutaciones que esperan su relectura con la clave exacta. Suma además filas en "Red", y cambian Green y Refactor: el destino de foco pendiente sale de `CategoriesPage` a `usePendingFocus`, sin cambiar S-14 |
 
 ### Convenciones de esta sección
 
@@ -980,7 +981,7 @@ dependencias como en 001 (002 no agrega dependencias). Además:
   no confirmada),
   `CategoriesPage.test.tsx` (incluida la lista de categorías no confirmada),
   `api/listConfirmation.test.ts` (la condición de lista no confirmada, compartida),
-  `catalog/schemas.test.ts`, `CatalogPage.test.tsx`,
+  `catalog/schemas.test.ts`, `CatalogPage.test.tsx` (incluida la lista de ítems no confirmada),
   `CatalogItemPage.test.tsx`, `LabelsPage.test.tsx`, `QuoteDefaultsPage.test.tsx`,
   `app/terminologyLoading.test.tsx`, `test/terminologyLiterals.test.ts`; E2E en
   `web/e2e/company-configuration.spec.ts`, `web/e2e/configuration-accessibility.spec.ts` y
@@ -1465,7 +1466,8 @@ P-9, BR-F9, BR-F10, INV-F5, INV-F9, INV-F10, DD-F8, DD-F11, `ui.md` §14.5, §16
 - **Green (implementación)**: `features/configuration/catalog/schemas.ts` y `labels.ts`.
 
 **T-002-F402 [T] — Pantallas del catálogo** · Historia 4 (1, 3), FR-005, FR-008, BR-F1, BR-F8 a
-BR-F10, BR-F12, BR-F13, INV-F6, INV-F8, DD-F1, DD-F6, DD-F7, DD-F9, `ui.md` §14.4, §14.5
+BR-F10, BR-F12, BR-F13, INV-F6, INV-F8, INV-F9, INV-F13, DD-F1, DD-F6, DD-F7, DD-F9, DD-F16, DD-F17,
+RF-12, `ui.md` §11.3, §14.3 ("Destino del foco, paso a paso"), §14.4, §14.5 y §15.6
 - **Red**:
 
   | Interacción | Resultado observable |
@@ -1478,7 +1480,7 @@ BR-F10, BR-F12, BR-F13, INV-F6, INV-F8, DD-F1, DD-F6, DD-F7, DD-F9, `ui.md` §14
   | Elegir "Otra" | aparece "Nombre de la unidad" con su ayuda; al volver a "Unidad", desaparece |
   | Importe "4500.50" | se guarda 450050 |
   | `422` con `reference_price.amount_cents` `invalid_value` | "El importe es demasiado grande." en "Importe"; foco ahí |
-  | Abrir un ítem desde la lista | S-17 aparece sin *skeleton* (sembrado desde la lista); `<h1>` "Editar ítem" |
+  | Abrir un ítem desde la lista (lista confirmada) | S-17 aparece sin *skeleton* (sembrado desde la lista); `<h1>` "Editar ítem" |
   | Entrar directo a `/settings/catalog/{id}` | *skeleton* "Cargando el ítem" y después el formulario |
   | `GET` → `404` | "No encontramos ese ítem" + "Volver al catálogo" |
   | Cambiar solo el precio → `200` | `PATCH` con solo `reference_price`; toast "Guardamos «Portón corredizo»." |
@@ -1486,13 +1488,70 @@ BR-F10, BR-F12, BR-F13, INV-F6, INV-F8, DD-F1, DD-F6, DD-F7, DD-F9, `ui.md` §14
   | Cambiar el nombre y tocar "← Catálogo" | aviso "Tenés cambios sin guardar. ¿Salir igual?" ("Quedarme" con el foco) |
   | "Archivar ítem" → `200` | sin confirmación; toast "Archivaste «…». Lo encontrás en Archivados."; aviso "Este ítem está archivado…" con "Restaurar", que recibe el foco; lo escrito en el formulario se conserva |
   | "Restaurar" en el aviso → `200` | toast "Restauraste «…»."; el aviso desaparece; foco en "Archivar ítem" |
-  | "Restaurar" en la lista de archivados → `200` | el ítem vuelve a la lista activa; foco según INV-F6 |
+  | "Archivar ítem" con el `POST …/archive` retenido / después `503` | "Archivando…", `aria-disabled="true"` (no `disabled`) y con el foco / el error de §13.1; el foco sigue en "Archivar ítem", otra vez habilitado (nunca `<body>`) |
+  | "Restaurar" de W con el `POST …/restore` retenido / después `503` | lo mismo con "Restaurando…" y el foco en "Restaurar" de W |
+  | "Restaurar" en la lista de archivados → `200` | el ítem vuelve a la lista activa; foco en el "Restaurar" de la siguiente tarjeta de Archivados (INV-F6; los casos de la lista no confirmada, abajo) |
   | Operador en `/settings/catalog/new` | "Sin permiso" del guard de 001 |
   | Guardar → red caída | `FormAlert` "No hay conexión…" con "Reintentar"; lo escrito se conserva |
+- **Red — lista de ítems no confirmada** (`CatalogPage.test.tsx` y `CatalogItemPage.test.tsx`;
+  INV-F6, INV-F9, INV-F13, DD-F17). Fixture "catálogo de prueba": activos «Portón corredizo» (`unit`,
+  USD 4.500,00), «Soldadura» (`other` "jornada", ARS 25.000,00) y «Ventana corrediza»
+  (`square_meter`, sin precio). En Archivados, «Andamio», «Escalera», «Pintura», «Rodillo» y
+  «Zócalo», en ese orden. Variante "un archivado": Archivados con «Pintura» sola. "Relectura fallida"
+  = el `GET /catalog-items?include_archived=true` que sigue a la escritura responde `503`, y
+  `test/gate.ts` retiene respuestas. Para una lectura sin escritura, el test llama a
+  `queryClient.invalidateQueries` sobre el `QueryClient` que él mismo creó, como en T-002-F302. No se
+  sustituye nada.
+
+  | Caso | Esperado |
+  |---|---|
+  | "Ver archivados (5)" → "Restaurar Pintura" con el `POST …/restore` retenido | el botón dice "Restaurando…", tiene `aria-disabled="true"` (no `disabled`) y **conserva el foco**; activarlo otra vez con Enter no manda otro `POST` |
+  | Se libera el `POST` (`200`) con el `GET` posterior retenido | el botón sigue en "Restaurando…" y con el foco hasta que el `GET` responde (la mutación espera su relectura, INV-F13) |
+  | Se libera el `GET`: `200` (Archivados sin «Pintura») | toast "Restauraste «Pintura»."; «Pintura» en la lista activa; "Ver archivados (4)"; foco en "Restaurar Rodillo" (la siguiente) |
+  | "Restaurar Pintura" → `200` con relectura fallida | sale un `GET` después del `POST`; toast "Restauraste «Pintura»."; «Pintura» sigue en Archivados y "Ver archivados (5)" no cambia (lista vieja); ningún aviso ni texto nuevo en la pantalla, fuera del toast; el foco sigue en "Restaurar Pintura", otra vez habilitado (nunca `<body>`) |
+  | **Restauraciones seguidas** (el caso de DD-F17): después de la fila anterior, "Restaurar Escalera" → `200` → `GET` `200` (Archivados: «Andamio», «Rodillo», «Zócalo») | foco en "Restaurar Rodillo": la siguiente de «Escalera», en el orden al mandar, que sigue en Archivados (se saltea «Pintura»). **No** va a "Restaurar Pintura" ni a `<body>` |
+  | Mutación: elegir el destino al mandar o sobre la lista vieja (`focusTargetAfterRemoval` sin `remainingIds`) | el foco va a "Restaurar Pintura" y, cuando esa tarjeta desaparece, queda en `<body>`: falla la fila anterior |
+  | **Reemplazo al mandar**: "Restaurar Escalera" → `200` con relectura fallida; después "Restaurar Rodillo" → `200` → `GET` `200` (Archivados: «Andamio», «Pintura», «Zócalo») | foco en "Restaurar Zócalo" (el destino de «Rodillo») |
+  | Mutación: el pendiente se reemplaza al responder y no al mandar | el pendiente de «Escalera» se resuelve con la lista de «Rodillo» y el foco va a "Restaurar Pintura": falla la fila anterior |
+  | Las dos con la relectura fallida: "Restaurar Pintura" → `200` + `503`; "Restaurar Escalera" → `200` + `503`; después el test invalida la lista → `GET` `200` (Archivados: «Andamio», «Rodillo», «Zócalo») | mientras fallan, las dos tarjetas siguen en Archivados y el foco está en "Restaurar Escalera"; con la lectura buena, el foco va a "Restaurar Rodillo" |
+  | Lo mismo, pero antes de la lectura la persona lleva el foco a "+ Nuevo ítem" | el foco se queda en "+ Nuevo ítem" |
+  | Lo mismo, la lectura vuelve a fallar (`503`) | las dos tarjetas siguen y el foco sigue en "Restaurar Escalera" |
+  | **Una que falla después de otra pendiente**: "Restaurar Pintura" → `200` con relectura fallida; "Restaurar Escalera" → `503` en el `POST`; después el test invalida la lista → `GET` `200` (Archivados: «Andamio», «Escalera», «Rodillo», «Zócalo») | toast de §13.1 para «Escalera»; el foco sigue en "Restaurar Escalera", otra vez habilitado. Con la lectura buena, «Pintura» sale de Archivados y el foco **se queda** en "Restaurar Escalera": el pendiente de «Pintura» se reemplazó al mandar y el de «Escalera» se borró al fallar |
+  | Mutación: "Restaurar" `disabled` en lugar de `aria-disabled` | el foco cae en `<body>` mientras espera: fallan la primera fila y la anterior |
+  | **Archivados queda vacía** (variante "un archivado"): "Restaurar Pintura" → `200` con relectura fallida; después el test invalida la lista → `GET` `200` (Archivados vacía) | con la relectura fallida, "Ver archivados (1)" y el foco en "Restaurar Pintura"; con la lectura buena, "Ver archivados" desaparece y el foco va a "+ Nuevo ítem" |
+  | Con la relectura fallida, "Restaurar Pintura" otra vez | sale el `POST` (no se bloquea; el contrato responde `200` sin cambios) y el toast se repite (RF-12) |
+  | Mutación: una mutación del catálogo no espera su `invalidateQueries` | falla la fila "Se libera el `POST` (`200`) con el `GET` posterior retenido" |
+  | **Sembrado de S-17 con la lista no confirmada**: S-15 cargada (Portón en USD 4.500,00); el test invalida la lista → `GET` `503`; "Portón corredizo" → S-17, con `GET /catalog-items/{id}` → `200` en USD 5.000,00 (otra persona lo cambió) | *skeleton* "Cargando el ítem" y sale el `GET` del ítem; el formulario muestra "5.000,00" y nunca "4.500,00" |
+  | Lo mismo con la lista confirmada (sin invalidar) | S-17 sin *skeleton*, con "4.500,00" (sembrado desde la lista) |
+  | Mutación: sembrar siempre | el formulario aparece con "4.500,00": falla la fila del sembrado con la lista no confirmada |
+  | **Base del `PATCH`**: S-17 de Portón (USD 4.500,00); cambiar el nombre a "Portón doble"; el test invalida `['settings','catalog-items', id]` → `GET` `200` con USD 5.000,00; "Guardar ítem" | sale `PATCH {name: 'Portón doble'}`, sin `reference_price`; el formulario se reinicia con la respuesta |
+  | Lo mismo, pero en lugar de la lectura, "Archivar ítem" → `200` (la respuesta trae USD 5.000,00); después "Guardar ítem" | sale `PATCH {name: 'Portón doble'}`, sin `reference_price`; lo escrito se conservó al archivar |
+  | Mutación: la base es la última lectura del ítem (`query.data`) | el `PATCH` lleva `reference_price` con 450000: fallan las dos filas anteriores |
+  | **Escrituras desde S-17**: cambiar el precio → "Guardar ítem" → `PATCH` `200` | mientras S-17 sigue montada, no sale ningún `GET /catalog-items/{id}` ni `GET /catalog-items`: la entrada del ítem tiene la respuesta, y la lista, sin observadores, solo queda invalidada. Con "← Catálogo", sale el `GET` de la lista |
+  | Mutación: invalidar la lista sin `exact` | sale un `GET /catalog-items/{id}` después del `PATCH`: falla la fila anterior |
+  | Alta con la lectura de S-15 fallida: "Guardar ítem" en S-16 → `201`; en S-15, `GET` `503` | toast "Agregaste «…» al catálogo."; la lista que había, sin el ítem nuevo y sin aviso (RF-12) |
 - **Green (implementación)**: `CatalogPage`, `CatalogItemNewPage`, `CatalogItemEditPage`,
   `CatalogListItem`, `CatalogItemForm`, `features/configuration/catalog/api.ts`; rutas de §6.1
   (las de escritura dentro de `RequirePermission`); enlace en S-08.
-- **Refactor**: una sola `CatalogItemForm` para alta y edición.
+  - **Mutaciones** (`ui.md` DD-F17, INV-F9, INV-F13, §11.3, §14.4, §14.5, §15.6): las cuatro escriben
+    la respuesta en `catalogItem(id)` y devuelven en `onSuccess` la promesa de
+    `invalidateQueries(catalogItems)` con `exact: true`, como `reloadCategories`.
+  - **Sembrado**: `useCatalogItem` siembra con `initialData` solo si
+    `isListUnconfirmed(client, catalogItems)` es `false`.
+  - **Botones que esperan**: `CatalogListItem` suma `restoreRef`; con `restorePending`, muestra
+    "Restaurando…" con `aria-disabled` (no `disabled`) e ignora la activación. Lo mismo "Archivar
+    ítem" y "Restaurar" de W en S-17.
+  - **Destino del foco**: el destino pendiente (§14.3, pasos 2 a 5) sale de `CategoriesPage` a
+    `features/configuration/usePendingFocus.ts` (firma en `ui.md` §16.4) y lo usan `CategoriesPage`
+    y `CatalogPage`. Los tests de T-002-F302 no se tocan y siguen en verde.
+  - **Base del `PATCH`**: `CatalogItemEditPage` calcula `catalogItemChanges` contra la base del
+    formulario (el ítem con el que se inició o se reinició al guardar), no contra `query.data`.
+  - **Condición**: ninguna definición nueva; se usan `useListUnconfirmed` e `isListUnconfirmed` de
+    `api/listConfirmation.ts`, cuyo comentario pasa a nombrar también el catálogo.
+- **Refactor**: una sola `CatalogItemForm` para alta y edición. La condición de lista no confirmada
+  se lee una sola vez en `CatalogPage` y se pasa a `usePendingFocus`. No queda ninguna copia del
+  algoritmo de §14.3 fuera del hook. El aspecto de `aria-disabled` igual al de `disabled` se define
+  en un solo lugar, sin repetir clases en cada pantalla.
 
 **Checkpoint Fase F4**: `npm run check` en verde + prueba independiente.
 
@@ -1653,12 +1712,13 @@ reportes de T-002-F603 y T-002-F604 adjuntos.
 | INV-F3 / DD-F10 cola de etapas | T-002-F202 |
 | INV-F11 / DD-F14 / BR-F14 movimientos seguidos (revisión 1 de Codex del PR #49), S-F6, S-F7 | T-002-F103 (`submitBlockedReason`), T-002-F202, T-002-F603 |
 | INV-F12 / DD-F15 / BR-F15 lista no confirmada (revisión 2 de Codex del PR #79), S-F8, RF-10 | T-002-F202, T-002-F603 |
-| INV-F13 / DD-F16 / BR-F16 lista de categorías no confirmada (durante T-002-F302), RF-11 | T-002-F302 |
+| INV-F13 / DD-F16 / BR-F16 lista de categorías no confirmada (durante T-002-F302), RF-11 | T-002-F302, T-002-F402 (`usePendingFocus` compartido) |
+| INV-F13 / DD-F17 lista de ítems no confirmada (antes de T-002-F402), RF-12 | T-002-F402 |
 | INV-F4 / DD-F5 reglas del pipeline en el cliente | T-002-F201, T-002-F202 |
 | INV-F6 foco tras quitar o mover | T-002-F101, T-002-F202, T-002-F302, T-002-F402, T-002-F602 |
 | INV-F7 sin ramificar por `system_key` | T-002-F301, T-002-F302 |
 | INV-F8 / DD-F1 solo lectura para el Operador | T-002-F202, F302, F402, F502, T-002-F601 |
-| INV-F9 `PATCH` mínimo | T-002-F201, T-002-F401 |
+| INV-F9 `PATCH` mínimo | T-002-F201, T-002-F401, T-002-F402 (base del formulario en S-17) |
 | INV-F10 / NFR-F5 largos en *code points* | T-002-F101, T-002-F401, T-002-F501 |
 | DD-F6 diálogos y páginas | T-002-F103, T-002-F202, T-002-F302, T-002-F402 |
 | DD-F7 una lectura con archivados | T-002-F302, T-002-F402 |
