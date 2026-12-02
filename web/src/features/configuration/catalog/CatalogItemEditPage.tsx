@@ -15,7 +15,7 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import {
   useArchiveCatalogItem,
   useCatalogItem,
-  useCatalogItemWritePending,
+  useCatalogItemWriting,
   useRestoreCatalogItem,
   useUpdateCatalogItem,
 } from './api'
@@ -107,7 +107,6 @@ function CatalogItemEditor({
   const [dirty, setDirty] = useState(false)
   const [general, setGeneral] = useState<UserMessage | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([])
-  const [waiting, setWaiting] = useState<'archive' | 'restore' | null>(null)
   const [focusNext, setFocusNext] = useState<'archive' | 'restore' | null>(null)
   const lastValues = useRef<CatalogItemFormValues | null>(null)
   const archiveButton = useRef<HTMLButtonElement | null>(null)
@@ -136,7 +135,8 @@ function CatalogItemEditor({
   // BR-F12: one write of the item at a time. A response written over another one could leave the cache
   // with `archived: false` for an item the server archived. The buttons stay aria-disabled, never
   // `disabled`, so whoever has the focus keeps it (INV-F13).
-  const busy = useCatalogItemWritePending(item.id)
+  const writing = useCatalogItemWriting(item.id)
+  const busy = writing !== null
 
   async function save(values: CatalogItemFormValues) {
     if (busy) return
@@ -165,7 +165,6 @@ function CatalogItemEditor({
   // The button that waits keeps the focus: it is `aria-disabled`, never `disabled` (INV-F13, DD-F17).
   async function changeArchived(action: 'archive' | 'restore') {
     if (busy) return
-    setWaiting(action)
     try {
       if (action === 'archive') await archive.mutateAsync({ id: item.id })
       else await restore.mutateAsync({ id: item.id })
@@ -178,8 +177,6 @@ function CatalogItemEditor({
     } catch (error) {
       if (saveFailure(error).kind === 'gone') onGone()
       toastCatalogError(error)
-    } finally {
-      setWaiting(null)
     }
   }
 
@@ -194,7 +191,7 @@ function CatalogItemEditor({
             actionRef={restoreButton}
             title="Este ítem está archivado: no se ofrece en cotizaciones nuevas."
             action={{
-              label: waiting === 'restore' ? 'Restaurando…' : 'Restaurar',
+              label: writing === 'restore' ? 'Restaurando…' : 'Restaurar',
               onClick: () => void changeArchived('restore'),
               ariaDisabled: busy,
             }}
@@ -203,8 +200,8 @@ function CatalogItemEditor({
         <CatalogItemForm
           defaultValues={defaultValues}
           submitLabel="Guardar ítem"
-          pending={update.isPending}
-          blocked={busy && !update.isPending}
+          pending={writing === 'update'}
+          blocked={busy && writing !== 'update'}
           generalError={general}
           fieldErrors={fieldErrors}
           onSubmit={(values) => void save(values)}
@@ -222,7 +219,7 @@ function CatalogItemEditor({
               aria-disabled={busy || undefined}
               onClick={() => void changeArchived('archive')}
             >
-              {waiting === 'archive' ? 'Archivando…' : 'Archivar ítem'}
+              {writing === 'archive' ? 'Archivando…' : 'Archivar ítem'}
             </Button>
           </>
         )}

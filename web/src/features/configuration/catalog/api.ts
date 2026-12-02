@@ -1,6 +1,6 @@
 import {
-  useIsMutating,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -106,25 +106,36 @@ async function inItemQueue(
   return run
 }
 
-/** The three writes of an item carry this key (create has no item yet). */
+/** The three writes of an item carry this key plus their action (create has no item yet). */
 export const CATALOG_ITEM_MUTATION_KEY = [
   'settings',
   'catalog-items',
   'write',
 ] as const
+export type CatalogItemWrite = 'update' | 'archive' | 'restore'
+const writeKey = (action: CatalogItemWrite) =>
+  [...CATALOG_ITEM_MUTATION_KEY, action] as const
 
 /**
- * True while a write of this item is pending, in flight or waiting in its queue, wherever it was sent from:
- * it reads the mutation cache, not the state of a screen, so a reopened S-17 sees it (BR-F12).
+ * The write of this item that is pending (in flight or waiting in its queue), wherever it was sent from,
+ * or null. It reads the mutation cache, not the state of a screen, so a reopened S-17 sees it and says
+ * "Archivando…" or "Guardando…" (BR-F12, §14.5).
  */
-export function useCatalogItemWritePending(id: string): boolean {
-  return (
-    useIsMutating({
+export function useCatalogItemWriting(id: string): CatalogItemWrite | null {
+  const pending = useMutationState({
+    filters: {
       mutationKey: CATALOG_ITEM_MUTATION_KEY,
+      status: 'pending',
       predicate: (mutation) =>
         (mutation.state.variables as { id?: string } | undefined)?.id === id,
-    }) > 0
-  )
+    },
+    select: (mutation) => mutation.options.mutationKey?.[3] as CatalogItemWrite,
+  })
+  return pending[0] ?? null
+}
+
+export function useCatalogItemWritePending(id: string): boolean {
+  return useCatalogItemWriting(id) !== null
 }
 
 // 002/§11.3: a 404 on an item says the entry we had is gone.
@@ -157,7 +168,7 @@ export function useUpdateCatalogItem() {
     ApiError,
     { id: string; changes: CatalogItemUpdate }
   >({
-    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationKey: writeKey('update'),
     mutationFn: ({ id, changes }) =>
       inItemQueue(client, id, async () =>
         unwrap(
@@ -175,7 +186,7 @@ export function useUpdateCatalogItem() {
 export function useArchiveCatalogItem() {
   const client = useQueryClient()
   return useMutation<CatalogItem, ApiError, { id: string }>({
-    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationKey: writeKey('archive'),
     mutationFn: ({ id }) =>
       inItemQueue(client, id, async () =>
         unwrap(
@@ -192,7 +203,7 @@ export function useArchiveCatalogItem() {
 export function useRestoreCatalogItem() {
   const client = useQueryClient()
   return useMutation<CatalogItem, ApiError, { id: string }>({
-    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationKey: writeKey('restore'),
     mutationFn: ({ id }) =>
       inItemQueue(client, id, async () =>
         unwrap(
