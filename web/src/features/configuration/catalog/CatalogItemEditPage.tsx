@@ -203,6 +203,7 @@ function CatalogItemEditor({
           defaultValues={defaultValues}
           submitLabel="Guardar ítem"
           pending={update.isPending}
+          blocked={waiting !== null}
           generalError={general}
           fieldErrors={fieldErrors}
           onSubmit={(values) => void save(values)}

@@ -35,6 +35,9 @@ export interface CatalogItemFormProps {
   defaultValues: CatalogItemFormValues
   submitLabel: string
   pending: boolean
+  // Another write of the item is in flight (S-17 archiving or restoring): the submit button and "Reintentar"
+  // are disabled, with their own text ("Guardando…" is only for this form's save). BR-F12.
+  blocked?: boolean
   generalError: UserMessage | null
   onSubmit: (values: CatalogItemFormValues) => void
   // "Reintentar" of the general error: the page sends the last values again.
@@ -57,6 +60,7 @@ export function CatalogItemForm({
   defaultValues,
   submitLabel,
   pending,
+  blocked = false,
   generalError,
   onSubmit,
   onRetry,
@@ -298,7 +302,11 @@ export function CatalogItemForm({
           requestId={generalError.requestId}
           action={
             generalError.retryable && onRetry
-              ? { label: 'Reintentar', onClick: onRetry, disabled: pending }
+              ? {
+                  label: 'Reintentar',
+                  onClick: onRetry,
+                  disabled: pending || blocked,
+                }
               : undefined
           }
         />
@@ -306,6 +314,7 @@ export function CatalogItemForm({
       <SubmitButton
         pending={pending}
         pendingLabel="Guardando…"
+        disabled={blocked}
         className="h-11"
       >
         {submitLabel}
