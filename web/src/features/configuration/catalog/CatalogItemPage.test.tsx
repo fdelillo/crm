@@ -733,6 +733,37 @@ describe('Catalog item screens', () => {
         await waitFor(() => expect(save()).toBeEnabled())
       })
 
+      // The pending write lives in the mutation cache, not in the screen: leaving and coming back sees it.
+      it('keeps the item blocked when S-17 is reopened while its archive is still pending, and ends archived', async () => {
+        const held = gate()
+        const { user, catalog, queryClient } =
+          await openFromList('Portón corredizo')
+        catalog.holdNextArchive = held.opened
+        await user.click(archiveButton())
+        await screen.findByRole('button', { name: 'Archivando…' })
+        // Nothing was typed: leaving is allowed.
+        await user.click(screen.getByRole('link', { name: '← Catálogo' }))
+        await screen.findByRole('heading', { level: 1, name: 'Catálogo' })
+        await user.click(screen.getByRole('link', { name: 'Portón corredizo' }))
+        await screen.findByRole('heading', { level: 1, name: 'Editar ítem' })
+        await replaceText(user, 'Nombre', 'Portón doble')
+        expect(archiveButton()).toHaveAttribute('aria-disabled', 'true')
+        expect(archiveButton()).toHaveTextContent('Archivar ítem')
+        expect(save()).toBeDisabled()
+        await user.click(save())
+        await user.type(field('Nombre'), '{Enter}')
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+        held.open()
+        await waitFor(() => expect(archivedNotice()).toBeVisible())
+        expect(
+          queryClient.getQueryData<{ archived: boolean }>(
+            queryKeys.settings.catalogItem(portonId(catalog)),
+          )?.archived,
+        ).toBe(true)
+        await waitFor(() => expect(save()).toBeEnabled())
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+      })
+
       it('lets an archived item be edited (the contract allows it) and keeps the notice', async () => {
         const { user, catalog } = renderDirect('Pintura')
         await screen.findByDisplayValue('Pintura')
