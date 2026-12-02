@@ -132,7 +132,13 @@ function CatalogItemEditor({
     setFocusNext(null)
   }, [focusNext, item.archived])
 
+  // BR-F12: one write of the item at a time. A response written over another one could leave the cache
+  // with `archived: false` for an item the server archived. The buttons stay aria-disabled, never
+  // `disabled`, so whoever has the focus keeps it (INV-F13).
+  const busy = waiting !== null || update.isPending
+
   async function save(values: CatalogItemFormValues) {
+    if (busy) return
     lastValues.current = values
     setGeneral(null)
     setFieldErrors([])
@@ -157,7 +163,7 @@ function CatalogItemEditor({
 
   // The button that waits keeps the focus: it is `aria-disabled`, never `disabled` (INV-F13, DD-F17).
   async function changeArchived(action: 'archive' | 'restore') {
-    if (waiting) return
+    if (busy) return
     setWaiting(action)
     try {
       if (action === 'archive') await archive.mutateAsync({ id: item.id })
@@ -189,7 +195,7 @@ function CatalogItemEditor({
             action={{
               label: waiting === 'restore' ? 'Restaurando…' : 'Restaurar',
               onClick: () => void changeArchived('restore'),
-              ariaDisabled: waiting === 'restore',
+              ariaDisabled: busy,
             }}
           />
         )}
@@ -211,7 +217,7 @@ function CatalogItemEditor({
               type="button"
               variant="outline"
               className="h-11"
-              aria-disabled={waiting === 'archive' || undefined}
+              aria-disabled={busy || undefined}
               onClick={() => void changeArchived('archive')}
             >
               {waiting === 'archive' ? 'Archivando…' : 'Archivar ítem'}
