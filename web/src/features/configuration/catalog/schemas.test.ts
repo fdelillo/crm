@@ -30,6 +30,7 @@ function firstIssue(input: CatalogItemFormValues) {
   const result = catalogItemSchema().safeParse(input)
   if (result.success) return null
   const issue = result.error.issues[0]
+  if (!issue) throw new Error('a failed parse always has an issue')
   return { path: issue.path.join('.'), message: issue.message }
 }
 
