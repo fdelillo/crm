@@ -697,6 +697,42 @@ describe('Catalog item screens', () => {
         held.open()
       })
 
+      // BR-F12: the submit button is disabled while another write of the item is pending, with its own text.
+      it('disables "Guardar ítem" while archiving, keeps its text, sends nothing on click or Enter, and enables it again', async () => {
+        const held = gate()
+        const { user, catalog } = await openFromList('Portón corredizo')
+        catalog.holdNextArchive = held.opened
+        await replaceText(user, 'Nombre', 'Portón doble')
+        await user.click(archiveButton())
+        await screen.findByRole('button', { name: 'Archivando…' })
+        expect(save()).toBeDisabled()
+        expect(save()).toHaveTextContent('Guardar ítem')
+        await user.click(save())
+        await user.type(field('Nombre'), '{Enter}')
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+        held.open()
+        await screen.findByText(/Archivaste «Portón corredizo»/)
+        await waitFor(() => expect(save()).toBeEnabled())
+      })
+
+      it('disables "Guardar ítem" while restoring from the notice, and enables it again', async () => {
+        const held = gate()
+        const { user, catalog } = renderDirect('Pintura')
+        const restore = await screen.findByRole('button', { name: 'Restaurar' })
+        catalog.holdNextRestore = held.opened
+        await replaceText(user, 'Nombre', 'Pintura al látex')
+        await user.click(restore)
+        await screen.findByRole('button', { name: 'Restaurando…' })
+        expect(save()).toBeDisabled()
+        expect(save()).toHaveTextContent('Guardar ítem')
+        await user.click(save())
+        await user.type(field('Nombre'), '{Enter}')
+        expect(writesOf(catalog, 'PATCH')).toEqual([])
+        held.open()
+        await screen.findByText('Restauraste «Pintura».')
+        await waitFor(() => expect(save()).toBeEnabled())
+      })
+
       it('lets an archived item be edited (the contract allows it) and keeps the notice', async () => {
         const { user, catalog } = renderDirect('Pintura')
         await screen.findByDisplayValue('Pintura')
