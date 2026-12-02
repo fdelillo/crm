@@ -78,23 +78,30 @@ const reloadCatalog = (client: QueryClient) =>
 // BR-F12, INV-F13: the writes of ONE item (PATCH, archive, restore) go out one at a time, in the order
 // they were sent, from any screen or instance. TanStack's `scope` is fixed per hook and the id is only
 // known in the variables, so the queue is a chain of promises per id. The response is written in the cache
-// inside the queue, so two responses never overwrite each other in another order.
-const itemQueues = new Map<string, Promise<unknown>>()
+// inside the queue, so two responses never overwrite each other in another order. The queues belong to
+// a QueryClient: a write held in one client (a test that ends with it pending) never blocks another one.
+const queuesByClient = new WeakMap<QueryClient, Map<string, Promise<unknown>>>()
 
 async function inItemQueue(
   client: QueryClient,
   id: string,
   send: () => Promise<CatalogItem>,
 ): Promise<CatalogItem> {
-  const run = (itemQueues.get(id) ?? Promise.resolve()).then(async () => {
+  let itemQueues = queuesByClient.get(client)
+  if (!itemQueues) {
+    itemQueues = new Map()
+    queuesByClient.set(client, itemQueues)
+  }
+  const queues = itemQueues
+  const run = (queues.get(id) ?? Promise.resolve()).then(async () => {
     const item = await send()
     client.setQueryData(queryKeys.settings.catalogItem(item.id), item)
     return item
   })
   const tail = run.catch(() => undefined)
-  itemQueues.set(id, tail)
+  queues.set(id, tail)
   void tail.then(() => {
-    if (itemQueues.get(id) === tail) itemQueues.delete(id)
+    if (queues.get(id) === tail) queues.delete(id)
   })
   return run
 }
