@@ -882,7 +882,7 @@ Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por in
 completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) · ADR-030 (*Accepted*, 2026-10-26) · ADR-015
 a ADR-023 y ADR-027 de 001.
 
-### Estado (2026-12-01)
+### Estado (2026-12-02)
 
 **Fase F1 completa (2026-11-25)**: T-002-F101 (#75, `b70e0e6`), T-002-F102 (#76, `2a57ead`) y
 T-002-F103 (#77, `d43740c`) en `main`, cada una con "merge OK" de Codex. Ajustes de las revisiones:
@@ -917,6 +917,21 @@ Checkpoint cumplido: `npm run check` en verde, los seis checks del CI (Playwrigh
 independiente con teclado contra el backend (2026-11-25). Conocido (no bloquea): dos tests de
 `StagesPage.test.tsx` ("counts an emoji…", "marks the name as taken…") pueden pasar el timeout con la
 máquina cargada; en el CI pasan.
+
+**Fase F3 completa (2026-12-02)**: T-002-F301 (#81, `430941a`) y T-002-F302 (#82, `69cec02`) en
+`main`, cada una con "merge OK" de Codex. Ajustes de las revisiones: T-002-F301 lleva
+`categoryTypeLabels` a la firma `{ one, section }` de `ui.md` §16.3. Antes de implementar T-002-F302,
+el `frontend-developer` encontró en categorías el caso de la lista no confirmada de etapas. Se resolvió
+con DD-F16, BR-F16, INV-F13 y RF-11: la condición, compartida en `api/listConfirmation.ts`; el chequeo de
+nombre repetido que no bloquea sin lista confirmada; y el destino del foco elegido con la primera lista
+confirmada. En el mismo PR, "Editar etapa" deja de bloquear en el cliente el nombre repetido y las
+reglas del pipeline con la lista de etapas no confirmada (`StageSchemaContext.listConfirmed`). El
+implementador ajustó el paso 2 de §14.3: el destino pendiente se reemplaza al mandar la acción. La
+revisión 1 del #82 pidió cambios solo porque Playwright falló al descargar la imagen de MinIO; el rerun
+pasó. Checkpoint cumplido: `npm run check` en verde, los seis checks del CI y la prueba independiente
+en Chromium contra el binario con HTTPS (2026-12-01): el foco va a
+«Flete» tras archivar «Combustible» y a "+ Agregar" de Egresos tras restaurarla con Archivadas vacía;
+tras un restaurar rechazado por nombre repetido, vuelve a su `[⋮]`.
 
 **Aprobado (2026-10-26)** junto con `ui.md`: el usuario aprobó P-F1 a P-F4 con las opciones
 recomendadas ("ok sigamos con la recomendacion"; `ui.md` §24) y ADR-030 pasó a *Accepted*. Ninguna

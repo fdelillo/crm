@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  CatalogItem,
   Category,
   CategoryCreate,
   SessionInfo,
@@ -90,6 +91,26 @@ export function systemCategories(): Category[] {
     system('Pagos a empleados', 'expense', 'employee_payments'),
     system('Retiros de socios', 'expense', 'partner_withdrawals'),
   ]
+}
+
+// T-002-F401: catalog items. Ids are consecutive per process, so two items never share one.
+let nextCatalogItemId = 0
+export function buildCatalogItem(
+  overrides: Partial<CatalogItem> = {},
+): CatalogItem {
+  nextCatalogItemId += 1
+  return {
+    id: `00000000-0000-4000-9000-${String(nextCatalogItemId).padStart(12, '0')}`,
+    name: `Ítem ${nextCatalogItemId}`,
+    description: null,
+    unit: 'unit',
+    unit_label: null,
+    reference_price: null,
+    archived: false,
+    created_at: '2026-01-01T10:00:00Z',
+    updated_at: '2026-01-01T10:00:00Z',
+    ...overrides,
+  }
 }
 
 // T-002-F202: the session of each role and an in-memory /stages server, so the screens run against

@@ -1226,8 +1226,8 @@ Mientras la lista no se confirma, la fila sigue a la vista y el foco, que el men
 | Nombre | `name` | `input` | Obligatorio, trim, 1–120 *code points* |
 | Descripción | `description` | `textarea` | Opcional, ≤ 1.000; vacío → `null` |
 | Unidad | `unit` | `RadioGroup` (5) | Obligatoria; por defecto "Unidad" |
-| Nombre de la unidad | `unit_label` | `input` | Solo con "Otra": obligatorio, trim, ≤ 20 (BR-F10); con otra unidad no se envía (al crear) o va como `null` si antes era "Otra" (al editar) |
-| Importe | `reference_price.amount_cents` (guarda el texto; Zod lo convierte) | `input` `inputmode="decimal"`, `autocomplete="off"` | Opcional; si tiene algo, `parseMoneyInput` (§17.2) |
+| Nombre de la unidad | `unit_label` | `input` | Solo con "Otra": obligatorio, trim, ≤ 20 (BR-F10); con otra unidad no se envía: al editar, pasar de "Otra" a otra unidad manda solo `unit` y el servidor descarta `unit_label` |
+| Importe | `reference_price.amount_cents` (guarda el texto; `toCatalogItemCreate` y `catalogItemChanges` lo convierten con `parseMoneyInput`) | `input` `inputmode="decimal"`, `autocomplete="off"` | Opcional; si tiene algo, `parseMoneyInput` (§17.2) |
 | Moneda | `reference_price.currency` | `RadioGroup` | Por defecto, la moneda base (`session.tenant.base_currency`); solo se envía con importe (BR-F9) |
 
 - **S-16**: `POST /catalog-items` con `reference_price` = `Money` o `null`. Éxito: `replace` a S-15 +
