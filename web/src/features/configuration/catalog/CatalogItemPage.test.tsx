@@ -657,7 +657,10 @@ describe('Catalog item screens', () => {
           await screen.findByRole('region', { name: 'Cargando el ítem' }),
         ).toBeVisible()
         expect(screen.queryByDisplayValue('4.500,00')).toBeNull()
-        expect(view.catalog.itemReads).toEqual([portonId(view.catalog)])
+        // The skeleton paints before the read reaches the handler: under load the request may still be on its way.
+        await waitFor(() =>
+          expect(view.catalog.itemReads).toEqual([portonId(view.catalog)]),
+        )
         held.open()
         expect(await screen.findByDisplayValue('5.000,00')).toBeVisible()
         expect(screen.queryByDisplayValue('4.500,00')).toBeNull()
