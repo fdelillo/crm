@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Category, CategoryType } from '@/api/types'
+import {
+  buildCategory as category,
+  systemCategories,
+} from '@/test/configuration'
 
 import { categoryTypeLabels } from './labels'
 import {
@@ -10,53 +14,10 @@ import {
 } from './rules'
 
 // T-002-F301 (002/BR-F6, BR-F7, INV-F7, DD-F7): pure rules of the categories screen.
-let nextId = 0
-function category(overrides: Partial<Category> = {}): Category {
-  nextId += 1
-  return {
-    id: `00000000-0000-4000-8000-${String(nextId).padStart(12, '0')}`,
-    name: `Categoría ${nextId}`,
-    type: 'expense',
-    system: false,
-    system_key: null,
-    archived: false,
-    ...overrides,
-  }
-}
-
-// The generic company: five system categories, one own expense and one archived.
+// The generic company: its five system categories, one own expense and one archived.
 function genericCategories(): Category[] {
   return [
-    category({
-      name: 'Cobros de clientes',
-      type: 'income',
-      system: true,
-      system_key: 'customer_receipts',
-    }),
-    category({
-      name: 'Aportes de socios',
-      type: 'income',
-      system: true,
-      system_key: 'partner_contributions',
-    }),
-    category({
-      name: 'Pagos a proveedores',
-      type: 'expense',
-      system: true,
-      system_key: 'supplier_payments',
-    }),
-    category({
-      name: 'Pagos a empleados',
-      type: 'expense',
-      system: true,
-      system_key: 'employee_payments',
-    }),
-    category({
-      name: 'Retiros de socios',
-      type: 'expense',
-      system: true,
-      system_key: 'partner_withdrawals',
-    }),
+    ...systemCategories(),
     category({ name: 'Flete', type: 'expense' }),
     category({ name: 'Alquiler', type: 'expense', archived: true }),
   ]

@@ -1,5 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  Category,
+  CategoryCreate,
   SessionInfo,
   Stage,
   StageColor,
@@ -57,6 +59,37 @@ export function genericStages(): Stage[] {
 /** The "cuatro etapas" variant, without Perdido. */
 export function fourStages(): Stage[] {
   return genericStages().slice(0, 4)
+}
+
+// T-002-F301: categories. Ids are consecutive per process, so two categories never share one.
+let nextCategoryId = 0
+export function buildCategory(overrides: Partial<Category> = {}): Category {
+  nextCategoryId += 1
+  return {
+    id: `00000000-0000-4000-8000-${String(nextCategoryId).padStart(12, '0')}`,
+    name: `Categoría ${nextCategoryId}`,
+    type: 'expense',
+    system: false,
+    system_key: null,
+    archived: false,
+    ...overrides,
+  }
+}
+
+/** The five system categories of the "Genérico" company, in the order the server lists them. */
+export function systemCategories(): Category[] {
+  const system = (
+    name: string,
+    type: Category['type'],
+    key: NonNullable<Category['system_key']>,
+  ) => buildCategory({ name, type, system: true, system_key: key })
+  return [
+    system('Cobros de clientes', 'income', 'customer_receipts'),
+    system('Aportes de socios', 'income', 'partner_contributions'),
+    system('Pagos a proveedores', 'expense', 'supplier_payments'),
+    system('Pagos a empleados', 'expense', 'employee_payments'),
+    system('Retiros de socios', 'expense', 'partner_withdrawals'),
+  ]
 }
 
 // T-002-F202: the session of each role and an in-memory /stages server, so the screens run against
@@ -206,5 +239,147 @@ export function serveStages(options: StagesServerOptions = {}): StagesServer {
 export const stageId = (name: string, stages: Stage[] = genericStages()) => {
   const found = stages.find((stage) => stage.name === name)
   if (!found) throw new Error(`No stage called ${name}`)
+  return found.id
+}
+
+/** The "categorías de prueba" fixture: Egresos with «Alquiler», «Combustible» and «Materiales», «Peajes» archived. */
+export function screenCategories(): Category[] {
+  return [
+    ...systemCategories(),
+    buildCategory({ name: 'Otros ingresos', type: 'income' }),
+    buildCategory({ name: 'Alquiler', type: 'expense' }),
+    buildCategory({ name: 'Combustible', type: 'expense' }),
+    buildCategory({ name: 'Materiales', type: 'expense' }),
+    buildCategory({ name: 'Peajes', type: 'expense', archived: true }),
+  ]
+}
+
+/** The "Genérico" company with «Alquiler» archived. */
+export function genericCategories(): Category[] {
+  return [
+    ...systemCategories(),
+    buildCategory({ name: 'Alquiler', type: 'expense', archived: true }),
+  ]
+}
+
+export interface CategoriesServer {
+  /** The list the server holds now, in the order it lists them (type, system first, name). */
+  categories: Category[]
+  /** Writes in the order they ARRIVED. */
+  writes: Array<{ call: string; body: unknown }>
+  /** The URL of every `GET /categories` that arrived. */
+  reads: string[]
+  /** While true, `GET /categories` answers 503 (a failed reload). The test flips it between steps. */
+  failReads: boolean
+}
+
+export interface CategoriesServerOptions {
+  session?: SessionInfo
+  categories?: Category[]
+  /** Holds the RESPONSE of the archive POST (the server already applied it). */
+  holdArchive?: Promise<void>
+  /** Holds the RESPONSE of the `GET` that follows the first write (it already took its snapshot). */
+  holdReadAfterWrite?: Promise<void>
+}
+
+const byServerOrder = (a: Category, b: Category) =>
+  Number(b.type === 'income') - Number(a.type === 'income') ||
+  Number(b.system) - Number(a.system) ||
+  a.name.localeCompare(b.name, 'es')
+
+/** /me, /tenant and the five /categories routes, with the rules of the real server for the cases we test. */
+export function serveCategories(
+  options: CategoriesServerOptions = {},
+): CategoriesServer {
+  let created = 0
+  const state: CategoriesServer = {
+    categories: [...(options.categories ?? screenCategories())].sort(
+      byServerOrder,
+    ),
+    writes: [],
+    reads: [],
+    failReads: false,
+  }
+  let writesSeen = 0
+  const record = (call: string, body?: unknown) => {
+    state.writes.push({ call, body })
+    writesSeen += 1
+  }
+  const taken = (name: string, type: string, exceptId?: string) =>
+    state.categories.some(
+      (item) =>
+        !item.archived &&
+        item.type === type &&
+        item.id !== exceptId &&
+        item.name.toLowerCase() === name.toLowerCase(),
+    )
+  const replace = (id: string, changes: Partial<Category>) => {
+    const next = state.categories.map((item) =>
+      item.id === id ? { ...item, ...changes } : item,
+    )
+    state.categories = next.sort(byServerOrder)
+    return next.find((item) => item.id === id)
+  }
+  const find = (id: unknown) => state.categories.find((item) => item.id === id)
+  const notFound = () => problemResponse('not_found', 404)
+  serveSession(options.session ?? adminSession())
+  server.use(
+    http.get(`${base}/categories`, async ({ request }) => {
+      state.reads.push(request.url)
+      const snapshot = state.categories
+      if (options.holdReadAfterWrite && writesSeen > 0)
+        await options.holdReadAfterWrite
+      if (state.failReads) return problemResponse('service_unavailable', 503)
+      return HttpResponse.json({ items: snapshot })
+    }),
+    http.post(`${base}/categories`, async ({ request }) => {
+      const body = (await request.json()) as CategoryCreate
+      record('POST /categories', body)
+      if (taken(body.name, body.type)) return problemResponse('name_taken', 409)
+      created += 1
+      const category = buildCategory({
+        id: `0199bada-0000-7000-8000-00000000c0${created}`,
+        name: body.name,
+        type: body.type,
+      })
+      state.categories = [...state.categories, category].sort(byServerOrder)
+      return HttpResponse.json(category, { status: 201 })
+    }),
+    http.patch(
+      `${base}/categories/:categoryId`,
+      async ({ request, params }) => {
+        const body = (await request.json()) as { name: string }
+        record(`PATCH /categories/${String(params.categoryId)}`, body)
+        const current = find(params.categoryId)
+        if (!current) return notFound()
+        if (!current.archived && taken(body.name, current.type, current.id))
+          return problemResponse('name_taken', 409)
+        return HttpResponse.json(replace(current.id, { name: body.name }))
+      },
+    ),
+    http.post(`${base}/categories/:categoryId/archive`, async ({ params }) => {
+      record(`POST /categories/${String(params.categoryId)}/archive`)
+      const current = find(params.categoryId)
+      if (!current) return notFound()
+      if (current.system) return problemResponse('invalid_state', 409)
+      const answer = replace(current.id, { archived: true })
+      if (options.holdArchive) await options.holdArchive
+      return HttpResponse.json(answer)
+    }),
+    http.post(`${base}/categories/:categoryId/restore`, ({ params }) => {
+      record(`POST /categories/${String(params.categoryId)}/restore`)
+      const current = find(params.categoryId)
+      if (!current) return notFound()
+      if (taken(current.name, current.type, current.id))
+        return problemResponse('name_taken', 409)
+      return HttpResponse.json(replace(current.id, { archived: false }))
+    }),
+  )
+  return state
+}
+
+export const categoryId = (name: string, list: Category[]) => {
+  const found = list.find((category) => category.name === name)
+  if (!found) throw new Error(`No category called ${name}`)
   return found.id
 }

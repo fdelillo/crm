@@ -11,3 +11,16 @@ it.each([
 ])('%j without %s focuses %s', (ids, removed, target) => {
   expect(focusTargetAfterRemoval(ids, removed)).toBe(target)
 })
+
+// T-002-F302 (002/INV-F13): with `remainingIds`, only the rows that are still there count.
+it.each([
+  [['a', 'b', 'c', 'd'], 'b', ['a', 'd'], 'd'],
+  [['a', 'b', 'c'], 'c', ['a'], 'a'],
+  [['a', 'b', 'c'], 'b', [], null],
+  [['a', 'b', 'c'], 'b', ['a', 'c'], 'c'],
+])(
+  '%j without %s with %j remaining focuses %s',
+  (ids, removed, remaining, target) => {
+    expect(focusTargetAfterRemoval(ids, removed, remaining)).toBe(target)
+  },
+)

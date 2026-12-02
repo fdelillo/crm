@@ -96,6 +96,14 @@ export const appRoutes: RouteObject[] = [
                 }),
               },
               {
+                path: 'settings/categories',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/configuration/categories/CategoriesPage')
+                  ).CategoriesPage,
+                }),
+              },
+              {
                 Component: RequirePermission,
                 children: [
                   {

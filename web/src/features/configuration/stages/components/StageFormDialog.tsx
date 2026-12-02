@@ -66,7 +66,13 @@ export function StageFormDialog({
   const submitLock = useRef(false)
   const form = useForm<StageFormValues>({
     resolver: zodResolver(
-      stageFormSchema({ mode, stages, stageId: stage?.id, texts }),
+      stageFormSchema({
+        mode,
+        stages,
+        stageId: stage?.id,
+        texts,
+        listConfirmed: listOutdated === null,
+      }),
     ),
     mode: 'onSubmit',
     reValidateMode: 'onChange',

@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react'
 import {
   useIsMutating,
   useMutation,
@@ -8,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { isApiError, unwrap, type ApiError } from '@/api/errors'
+import { isListUnconfirmed, useListUnconfirmed } from '@/api/listConfirmation'
 import { queryKeys } from '@/api/queryKeys'
 import type { Stage, StageCreate, StageUpdate } from '@/api/types'
 
@@ -27,24 +27,14 @@ export function useStageWritePending(): boolean {
   return useIsMutating({ mutationKey: STAGE_MUTATION_KEY }) > 0
 }
 
-/**
- * 002/BR-F15, DD-F15, INV-F12: the list is unconfirmed while the query has data and `isInvalidated`
- * is true: invalidated (or its last read failed) without a read that ended well since. The only
- * definition of the condition: the hook and the mutations use it. Not `isStale` (true after 30 s
- * with nothing wrong) and not `isRefetchError` (it does not see an invalidation that did not read).
- */
+/** 002/BR-F15, DD-F15, INV-F12: the condition of `isListUnconfirmed` over the stages query. */
 export function isStageListUnconfirmed(client: QueryClient): boolean {
-  const state = client.getQueryState(queryKeys.settings.stages)
-  return state?.data !== undefined && state.isInvalidated
+  return isListUnconfirmed(client, queryKeys.settings.stages)
 }
 
-/** The same condition, reactive: it subscribes to the QueryCache, where the query state lives. */
+/** The same condition, reactive. */
 export function useStageListUnconfirmed(): boolean {
-  const client = useQueryClient()
-  return useSyncExternalStore(
-    (notify) => client.getQueryCache().subscribe(notify),
-    () => isStageListUnconfirmed(client),
-  )
+  return useListUnconfirmed(queryKeys.settings.stages)
 }
 
 /** Create, move or delete left the queue with an unconfirmed list and was not sent (002/§13.1). */
