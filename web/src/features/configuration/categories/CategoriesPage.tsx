@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { usePendingFocus } from '../usePendingFocus'
+import { useRowPending } from '../useRowPending'
 import {
   useArchiveCategory,
   useCategories,
@@ -73,9 +74,7 @@ export function CategoriesPage() {
   useDocumentTitle(session ? `${title} · ${session.tenant.name}` : title)
 
   const [dialog, setDialog] = useState<DialogState | null>(null)
-  const [rowPending, setRowPending] = useState<Record<string, CategoryAction>>(
-    {},
-  )
+  const { rowPending, withRowPending } = useRowPending<CategoryAction>()
   // Where the focus goes when a dialog closes (the [⋮] of the row, or "+ Agregar" of the type).
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const addButtons = useRef(new Map<CategoryType, HTMLButtonElement>())
@@ -101,23 +100,6 @@ export function CategoriesPage() {
     unconfirmed,
     rowControl: (id) => triggers.current.get(id),
   })
-
-  const withRowPending = async <T,>(
-    id: string,
-    action: CategoryAction,
-    run: () => Promise<T>,
-  ) => {
-    setRowPending((current) => ({ ...current, [id]: action }))
-    try {
-      return await run()
-    } finally {
-      setRowPending((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([key]) => key !== id),
-        ),
-      )
-    }
-  }
 
   const sectionIdsOf = (section: SectionKey) => (list: Category[]) =>
     categorySections(list)[section].map((item) => item.id)
