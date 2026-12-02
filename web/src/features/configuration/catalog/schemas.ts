@@ -1,3 +1,4 @@
+import type { Path } from 'react-hook-form'
 import { z } from 'zod'
 import { fieldErrorMessage } from '@/api/errorMessages'
 import type {
@@ -30,6 +31,16 @@ export const catalogUnits: readonly CatalogUnit[] = [
   'hour',
   'other',
 ]
+/** The fields a 422 can name: the paths of the contract (002/§13.3). */
+export const catalogItemFields = [
+  'name',
+  'description',
+  'unit',
+  'unit_label',
+  'reference_price.amount_cents',
+  'reference_price.currency',
+] as const satisfies ReadonlyArray<Path<CatalogItemFormValues>>
+
 const currencies: readonly Currency[] = ['ARS', 'USD']
 
 const amountFormatMessage =
@@ -47,7 +58,11 @@ function priceOf(
 }
 
 // Texts are compared, counted and sent trimmed with trimSpace, the trim of the server (never .trim()).
-export function catalogItemSchema(): z.ZodType<CatalogItemFormValues> {
+// The input type is the values too: react-hook-form's resolver needs it (T-002-F402).
+export function catalogItemSchema(): z.ZodType<
+  CatalogItemFormValues,
+  CatalogItemFormValues
+> {
   return z
     .object({
       name: z.string(),
@@ -101,7 +116,7 @@ export function catalogItemSchema(): z.ZodType<CatalogItemFormValues> {
               )
             : amountFormatMessage,
         )
-    }) as unknown as z.ZodType<CatalogItemFormValues>
+    }) as unknown as z.ZodType<CatalogItemFormValues, CatalogItemFormValues>
 }
 
 /** The body of POST /catalog-items: no price means null (and no currency); unit_label only with "Otra" (BR-F9, BR-F10). */

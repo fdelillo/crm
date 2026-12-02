@@ -50,6 +50,7 @@ export function SettingsPage() {
               to: '/settings/categories',
               label: 'Categorías de ingresos y egresos',
             },
+            { to: '/settings/catalog', label: 'Catálogo' },
           ]}
         />
       </section>

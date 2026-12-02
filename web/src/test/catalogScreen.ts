@@ -9,6 +9,9 @@ import { renderApp } from '@/test/renderApp'
 export async function preloadCatalogModules() {
   await Promise.all([
     import('@/features/auth/pages'),
+    import('@/features/configuration/catalog/CatalogPage'),
+    import('@/features/configuration/catalog/CatalogItemNewPage'),
+    import('@/features/configuration/catalog/CatalogItemEditPage'),
     import('@/app/SettingsPage'),
     import('@/app/AppShell'),
   ])

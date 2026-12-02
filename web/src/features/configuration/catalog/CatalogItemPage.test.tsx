@@ -25,6 +25,7 @@ const save = () => screen.getByRole('button', { name: 'Guardar ítem' })
 const archiveButton = () =>
   screen.getByRole('button', { name: 'Archivar ítem' })
 const archivedNotice = () => screen.queryByText(/Este ítem está archivado/)
+const forbiddenTitle = 'No tenés acceso a esta sección'
 const unavailable = /El servicio no está disponible en este momento\./
 
 async function replaceText(user: UserEvent, name: string, text: string) {
@@ -292,9 +293,9 @@ describe('Catalog item screens', () => {
       expect(router.state.location.pathname).toBe('/settings/catalog')
     })
 
-    it('shows "Sin permiso" to the operator (guard of 001)', async () => {
+    it('shows the "no access" screen of the guard of 001 to the operator', async () => {
       renderCatalogApp('/settings/catalog/new', { session: operatorSession() })
-      expect(await screen.findByText(/Sin permiso/)).toBeVisible()
+      expect(await screen.findByText(forbiddenTitle)).toBeVisible()
       expect(screen.queryByRole('textbox', { name: 'Nombre' })).toBeNull()
     })
 
@@ -394,14 +395,14 @@ describe('Catalog item screens', () => {
       expect(await screen.findByDisplayValue('Soldadura')).toBeVisible()
     })
 
-    it('shows "Sin permiso" to the operator', async () => {
+    it('shows the "no access" screen of the guard of 001 to the operator', async () => {
       renderCatalogApp(
         '/settings/catalog/00000000-0000-4000-9000-000000000001',
         {
           session: operatorSession(),
         },
       )
-      expect(await screen.findByText(/Sin permiso/)).toBeVisible()
+      expect(await screen.findByText(forbiddenTitle)).toBeVisible()
     })
 
     describe('saving', () => {

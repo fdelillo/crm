@@ -21,6 +21,7 @@ import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 
 const title = 'Catálogo'
+const forbiddenTitle = 'No tenés acceso a esta sección'
 
 async function renderCatalog(options?: CatalogServerOptions) {
   const view = renderCatalogApp('/settings/catalog', options)
@@ -40,12 +41,13 @@ const restoredToast = (name: string) => `Restauraste «${name}».`
 const unavailable = /El servicio no está disponible en este momento\./
 const writesOf = (state: CatalogServer, suffix: string) =>
   state.writes.filter((write) => write.call.endsWith(suffix))
-// The names of the active cards, as links, in the order the user sees them.
+// The active list is the first <ul> of the page: archived cards also have a link on their name.
+const activeList = () =>
+  within(screen.getByRole('main')).getAllByRole('list')[0]!
 const activeNames = () =>
-  within(screen.getByRole('main'))
+  within(activeList())
     .getAllByRole('link')
     .map((link) => link.textContent)
-    .filter((text) => text !== '+ Nuevo ítem' && !text?.startsWith('←'))
 
 /** Opens Archivados and returns the user, so the next click is on a "Restaurar". */
 async function openArchived(user: UserEvent, count: number) {
@@ -169,7 +171,7 @@ describe('CatalogPage', () => {
       await user.click(archivedToggle(1))
       expect(screen.getByText('Pintura')).toBeVisible()
       expect(screen.queryByRole('button', { name: /Restaurar/ })).toBeNull()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
     })
 
     it('offers "Restaurar {name}" on every archived card to the administrator', async () => {
@@ -191,7 +193,9 @@ describe('CatalogPage', () => {
       await screen.findByText(restoredToast('Escalera'))
       expect(writesOf(catalog, '/restore')).toHaveLength(1)
       expect(archivedToggle(4)).toBeVisible()
-      expect(screen.getByRole('link', { name: 'Escalera' })).toBeVisible()
+      expect(
+        within(activeList()).getByRole('link', { name: 'Escalera' }),
+      ).toBeVisible()
       await waitFor(() => expect(restoreButton('Pintura')).toHaveFocus())
     })
 
@@ -268,7 +272,7 @@ describe('CatalogPage', () => {
       expect(
         screen.getByText('Solo un administrador puede cambiar el catálogo.'),
       ).toBeVisible()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
     })
 
     // 002/BR-F12, INV-F13, DD-F17: the button that has the focus while it waits is never `disabled`.
@@ -311,7 +315,9 @@ describe('CatalogPage', () => {
       heldRead.open()
       await screen.findByText(restoredToast('Pintura'))
       expect(archivedToggle(4)).toBeVisible()
-      expect(screen.getByRole('link', { name: 'Pintura' })).toBeVisible()
+      expect(
+        within(activeList()).getByRole('link', { name: 'Pintura' }),
+      ).toBeVisible()
       await waitFor(() => expect(restoreButton('Rodillo')).toHaveFocus())
     })
   })
@@ -340,7 +346,9 @@ describe('CatalogPage', () => {
       const before = main.textContent
       await restoreWithFailedReload(user, catalog, 'Pintura')
       expect(archivedToggle(5)).toBeVisible()
-      expect(screen.queryByRole('link', { name: 'Pintura' })).toBeNull()
+      expect(
+        within(activeList()).queryByRole('link', { name: 'Pintura' }),
+      ).toBeNull()
       expect(within(main).queryByRole('alert')).toBeNull()
       expect(main.textContent).toBe(before)
       expect(restoreButton('Pintura')).not.toHaveAttribute(
