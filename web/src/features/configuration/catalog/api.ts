@@ -1,4 +1,5 @@
 import {
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -74,9 +75,49 @@ const reloadCatalog = (client: QueryClient) =>
     exact: true,
   })
 
-function written(client: QueryClient, item: CatalogItem) {
-  client.setQueryData(queryKeys.settings.catalogItem(item.id), item)
-  return reloadCatalog(client)
+// BR-F12, INV-F13: the writes of ONE item (PATCH, archive, restore) go out one at a time, in the order
+// they were sent, from any screen or instance. TanStack's `scope` is fixed per hook and the id is only
+// known in the variables, so the queue is a chain of promises per id. The response is written in the cache
+// inside the queue, so two responses never overwrite each other in another order.
+const itemQueues = new Map<string, Promise<unknown>>()
+
+async function inItemQueue(
+  client: QueryClient,
+  id: string,
+  send: () => Promise<CatalogItem>,
+): Promise<CatalogItem> {
+  const run = (itemQueues.get(id) ?? Promise.resolve()).then(async () => {
+    const item = await send()
+    client.setQueryData(queryKeys.settings.catalogItem(item.id), item)
+    return item
+  })
+  const tail = run.catch(() => undefined)
+  itemQueues.set(id, tail)
+  void tail.then(() => {
+    if (itemQueues.get(id) === tail) itemQueues.delete(id)
+  })
+  return run
+}
+
+/** The three writes of an item carry this key (create has no item yet). */
+export const CATALOG_ITEM_MUTATION_KEY = [
+  'settings',
+  'catalog-items',
+  'write',
+] as const
+
+/**
+ * True while a write of this item is pending, in flight or waiting in its queue, wherever it was sent from:
+ * it reads the mutation cache, not the state of a screen, so a reopened S-17 sees it (BR-F12).
+ */
+export function useCatalogItemWritePending(id: string): boolean {
+  return (
+    useIsMutating({
+      mutationKey: CATALOG_ITEM_MUTATION_KEY,
+      predicate: (mutation) =>
+        (mutation.state.variables as { id?: string } | undefined)?.id === id,
+    }) > 0
+  )
 }
 
 // 002/§11.3: a 404 on an item says the entry we had is gone.
@@ -95,7 +136,10 @@ export function useCreateCatalogItem() {
   return useMutation<CatalogItem, ApiError, CatalogItemCreate>({
     mutationFn: async (body) =>
       unwrap(await api.POST('/catalog-items', { body })),
-    onSuccess: (item) => written(client, item),
+    onSuccess: (item) => {
+      client.setQueryData(queryKeys.settings.catalogItem(item.id), item)
+      return reloadCatalog(client)
+    },
   })
 }
 
@@ -106,14 +150,17 @@ export function useUpdateCatalogItem() {
     ApiError,
     { id: string; changes: CatalogItemUpdate }
   >({
-    mutationFn: async ({ id, changes }) =>
-      unwrap(
-        await api.PATCH('/catalog-items/{catalogItemId}', {
-          params: { path: { catalogItemId: id } },
-          body: changes,
-        }),
+    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationFn: ({ id, changes }) =>
+      inItemQueue(client, id, async () =>
+        unwrap(
+          await api.PATCH('/catalog-items/{catalogItemId}', {
+            params: { path: { catalogItemId: id } },
+            body: changes,
+          }),
+        ),
       ),
-    onSuccess: (item) => written(client, item),
+    onSuccess: () => reloadCatalog(client),
     onError: (error, { id }) => forgetWhenGone(client, id, error),
   })
 }
@@ -121,13 +168,16 @@ export function useUpdateCatalogItem() {
 export function useArchiveCatalogItem() {
   const client = useQueryClient()
   return useMutation<CatalogItem, ApiError, { id: string }>({
-    mutationFn: async ({ id }) =>
-      unwrap(
-        await api.POST('/catalog-items/{catalogItemId}/archive', {
-          params: { path: { catalogItemId: id } },
-        }),
+    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationFn: ({ id }) =>
+      inItemQueue(client, id, async () =>
+        unwrap(
+          await api.POST('/catalog-items/{catalogItemId}/archive', {
+            params: { path: { catalogItemId: id } },
+          }),
+        ),
       ),
-    onSuccess: (item) => written(client, item),
+    onSuccess: () => reloadCatalog(client),
     onError: (error, { id }) => forgetWhenGone(client, id, error),
   })
 }
@@ -135,13 +185,16 @@ export function useArchiveCatalogItem() {
 export function useRestoreCatalogItem() {
   const client = useQueryClient()
   return useMutation<CatalogItem, ApiError, { id: string }>({
-    mutationFn: async ({ id }) =>
-      unwrap(
-        await api.POST('/catalog-items/{catalogItemId}/restore', {
-          params: { path: { catalogItemId: id } },
-        }),
+    mutationKey: CATALOG_ITEM_MUTATION_KEY,
+    mutationFn: ({ id }) =>
+      inItemQueue(client, id, async () =>
+        unwrap(
+          await api.POST('/catalog-items/{catalogItemId}/restore', {
+            params: { path: { catalogItemId: id } },
+          }),
+        ),
       ),
-    onSuccess: (item) => written(client, item),
+    onSuccess: () => reloadCatalog(client),
     onError: (error, { id }) => forgetWhenGone(client, id, error),
   })
 }

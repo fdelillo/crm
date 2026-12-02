@@ -15,6 +15,7 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import {
   useArchiveCatalogItem,
   useCatalogItem,
+  useCatalogItemWritePending,
   useRestoreCatalogItem,
   useUpdateCatalogItem,
 } from './api'
@@ -135,7 +136,7 @@ function CatalogItemEditor({
   // BR-F12: one write of the item at a time. A response written over another one could leave the cache
   // with `archived: false` for an item the server archived. The buttons stay aria-disabled, never
   // `disabled`, so whoever has the focus keeps it (INV-F13).
-  const busy = waiting !== null || update.isPending
+  const busy = useCatalogItemWritePending(item.id)
 
   async function save(values: CatalogItemFormValues) {
     if (busy) return
@@ -203,7 +204,7 @@ function CatalogItemEditor({
           defaultValues={defaultValues}
           submitLabel="Guardar ítem"
           pending={update.isPending}
-          blocked={waiting !== null}
+          blocked={busy && !update.isPending}
           generalError={general}
           fieldErrors={fieldErrors}
           onSubmit={(values) => void save(values)}
