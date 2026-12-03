@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { http, HttpResponse, delay } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { base, problemResponse } from '@/test/company'
 import {
@@ -61,12 +61,21 @@ describe('CatalogPage', () => {
   describe('reading', () => {
     it('shows a busy region while the catalog loads', async () => {
       serveCatalog()
-      server.use(http.get(`${base}/catalog-items`, () => delay('infinite')))
+      // Held, then released: aborting a mocked response still in flight at cleanup lets the next
+      // test's request to the same origin skip MSW (MSW 3 intercepts at the socket).
+      const held = gate()
+      server.use(
+        http.get(`${base}/catalog-items`, async () => {
+          await held.opened // falls through to the served list
+        }),
+      )
       renderApp(['/settings/catalog'])
       const loading = await screen.findByRole('region', {
         name: 'Cargando el catálogo',
       })
       expect(loading).toHaveAttribute('aria-busy', 'true')
+      held.open()
+      await waitFor(() => expect(loading).not.toBeInTheDocument())
     })
 
     it('offers to retry with the error code when the list cannot be read', async () => {

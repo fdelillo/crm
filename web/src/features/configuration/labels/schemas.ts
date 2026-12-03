@@ -6,6 +6,9 @@ import { trimSpace } from '@/lib/trimSpace'
 
 // T-002-F501 (002/INV-F10, DD-F3, ui.md §14.6): the names form. Required is judged with trimSpace (the
 // trim of the server, never .trim()) and the length counts code points, so an emoji counts 1.
+// The length is measured on the trimmed name, as in the stage, category and catalog schemas: the PUT
+// sends that same trimmed value (T-002-F502, toLabelsUpdate), so it matches the server, which counts
+// the received value before trimming.
 const genders: readonly GrammaticalGender[] = ['masculine', 'feminine']
 const entities = ['project', 'customer', 'quote'] as const
 
