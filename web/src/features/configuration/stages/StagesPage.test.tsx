@@ -24,6 +24,9 @@ import {
   stageOrder,
 } from '@/test/stageScreen'
 
+// The <h1> of the 001 guard's ForbiddenState: the operator must never get it on a read-only screen.
+const forbiddenTitle = 'No tenés acceso a esta sección'
+
 async function renderStages(options?: StagesServerOptions) {
   const stages = serveStages(options)
   const view = renderApp(['/settings/stages'])
@@ -113,7 +116,7 @@ describe('StagesPage', () => {
       expect(await screen.findByText('Presupuesto')).toBeVisible()
     })
 
-    it('shows the operator a read-only list with a notice and never "Sin permiso"', async () => {
+    it('shows the operator a read-only list with a notice and never the forbidden screen', async () => {
       serveStages({ session: operatorSession() })
       renderApp(['/settings/stages'])
       expect(await screen.findByText('Presupuesto')).toBeVisible()
@@ -126,7 +129,7 @@ describe('StagesPage', () => {
       expect(
         screen.queryByRole('button', { name: /^Acciones para / }),
       ).toBeNull()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
     })
   })
 
@@ -724,7 +727,7 @@ describe('StagesPage', () => {
       expect(
         screen.getByText('Solo un administrador puede cambiar las etapas.'),
       ).toBeVisible()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
       expect(screen.queryByRole('dialog')).toBeNull()
     })
   })

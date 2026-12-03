@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { messageForError } from '@/api/errorMessages'
 import { isApiError } from '@/api/errors'
@@ -13,8 +12,9 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
-import { focusTargetAfterRemoval } from '@/lib/removalFocus'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
+import { usePendingFocus } from '../usePendingFocus'
+import { useRowPending } from '../useRowPending'
 import {
   useArchiveCategory,
   useCategories,
@@ -37,20 +37,6 @@ type DialogState =
   | { kind: 'rename'; categoryId: string }
 
 type SectionKey = CategoryType | 'archived'
-
-// Where the focus goes once a list that a read confirmed is on screen (INV-F6, INV-F13, §14.3).
-// `order` is the section of the row as it was when the action was sent: it is only an order, never
-// the list that decides who is still there.
-interface PendingFocus {
-  id: string
-  type: CategoryType
-  section: SectionKey
-  order: readonly string[]
-  rename: boolean
-  // Set when the write answered well. Until then it is only the intention of the last action, so that
-  // an older destination cannot take the list that this one's read brings.
-  armed: boolean
-}
 
 // 002/§13.1: a failed row action is a toast with the title and, if there is one, the description.
 function toastError(error: unknown, restoring = false) {
@@ -75,7 +61,6 @@ function toastError(error: unknown, restoring = false) {
 // S-14, the categories of the company. Everyone reads; whoever has settings.manage also changes
 // (BR-F1). The server decides; hiding the controls is only UX.
 export function CategoriesPage() {
-  const client = useQueryClient()
   const { data: session } = useSession()
   const canManage = useCan('settings.manage')
   const query = useCategories()
@@ -89,18 +74,12 @@ export function CategoriesPage() {
   useDocumentTitle(session ? `${title} · ${session.tenant.name}` : title)
 
   const [dialog, setDialog] = useState<DialogState | null>(null)
-  const [rowPending, setRowPending] = useState<Record<string, CategoryAction>>(
-    {},
-  )
-  // Bumped when a destination is registered: the effect below looks at it with the list on screen.
-  const [registered, setRegistered] = useState(0)
+  const { rowPending, withRowPending } = useRowPending<CategoryAction>()
   // Where the focus goes when a dialog closes (the [⋮] of the row, or "+ Agregar" of the type).
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const addButtons = useRef(new Map<CategoryType, HTMLButtonElement>())
   const titleRef = useRef<HTMLHeadingElement | null>(null)
   const triggers = useRef(new Map<string, HTMLButtonElement>())
-  // One only: the last action replaces the previous one (§14.3 step 2).
-  const pendingFocus = useRef<PendingFocus | null>(null)
 
   const sections = categories ? categorySections(categories) : null
 
@@ -114,72 +93,18 @@ export function CategoriesPage() {
       else addButtons.current.delete(type)
     }
 
-  // §14.3 steps 3 to 5, after painting: the first list that a read confirmed since the destination was
-  // registered. The list that was painted must be the one in the cache, so a render that still shows
-  // the previous one (the observer notifies a moment after the cache changes) waits for the next.
-  useLayoutEffect(() => {
-    const pending = pendingFocus.current
-    if (!pending?.armed || !categories || unconfirmed) return
-    if (client.getQueryData(queryKeys.settings.categories) !== categories)
-      return
-    pendingFocus.current = null
-    const own = triggers.current.get(pending.id)
-    const active = document.activeElement
-    // The person chose another control: it is not taken from them.
-    if (active && active !== document.body && active !== own) return
-    const now = categorySections(categories)
-    const stillThere = now[pending.section].some(
-      (category) => category.id === pending.id,
-    )
-    const targetId =
-      pending.rename || stillThere
-        ? pending.id
-        : focusTargetAfterRemoval(
-            pending.order,
-            pending.id,
-            now[pending.section].map((category) => category.id),
-          )
-    const target = targetId
-      ? triggers.current.get(targetId)
-      : (addButtons.current.get(pending.type) ?? titleRef.current)
-    target?.focus()
-  }, [categories, unconfirmed, registered, client])
+  // §14.3 steps 2 to 5 (INV-F6, INV-F13): the destination waits for a list that a read confirmed.
+  const withFocusAfter = usePendingFocus<Category[]>({
+    queryKey: queryKeys.settings.categories,
+    list: categories,
+    unconfirmed,
+    rowControl: (id) => triggers.current.get(id),
+  })
 
-  const withRowPending = async <T,>(
-    id: string,
-    action: CategoryAction,
-    run: () => Promise<T>,
-  ) => {
-    setRowPending((current) => ({ ...current, [id]: action }))
-    try {
-      return await run()
-    } finally {
-      setRowPending((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([key]) => key !== id),
-        ),
-      )
-    }
-  }
-
-  // §14.3 step 2: the last action replaces the previous destination as soon as it is sent; it counts
-  // when the write answers well, and a write that fails leaves none (the focus stays on the [⋮]).
-  async function withFocusAfter<T>(
-    pending: Omit<PendingFocus, 'armed'>,
-    run: () => Promise<T>,
-  ) {
-    const mine: PendingFocus = { ...pending, armed: false }
-    pendingFocus.current = mine
-    try {
-      const result = await run()
-      mine.armed = true
-      setRegistered((count) => count + 1)
-      return result
-    } catch (error) {
-      if (pendingFocus.current === mine) pendingFocus.current = null
-      throw error
-    }
-  }
+  const sectionIdsOf = (section: SectionKey) => (list: Category[]) =>
+    categorySections(list)[section].map((item) => item.id)
+  const fallbackFor = (type: CategoryType) =>
+    addButtons.current.get(type) ?? titleRef.current
 
   async function runArchiveOrRestore(
     category: Category,
@@ -191,7 +116,13 @@ export function CategoriesPage() {
     const order = sections[section].map((item) => item.id)
     try {
       await withFocusAfter(
-        { id: category.id, type: category.type, section, order, rename: false },
+        {
+          id: category.id,
+          order,
+          sameRow: false,
+          sectionIds: sectionIdsOf(section),
+          fallback: () => fallbackFor(category.type),
+        },
         () =>
           withRowPending(category.id, action, () =>
             action === 'archive'
@@ -222,10 +153,10 @@ export function CategoriesPage() {
     const renamed = await withFocusAfter(
       {
         id: target.id,
-        type: target.type,
-        section: target.archived ? 'archived' : target.type,
         order: [],
-        rename: true,
+        sameRow: true,
+        sectionIds: sectionIdsOf(target.archived ? 'archived' : target.type),
+        fallback: () => fallbackFor(target.type),
       },
       () =>
         withRowPending(target.id, 'rename', () =>

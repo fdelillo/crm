@@ -6,7 +6,15 @@ export interface FormAlertProps {
   description?: string
   requestId?: string | null
   announce?: boolean
-  action?: { label: string; onClick: () => void; disabled?: boolean }
+  action?: {
+    label: string
+    onClick: () => void
+    disabled?: boolean
+    // For a button that waits while it keeps the focus: `disabled` would take it away (002/DD-F17).
+    ariaDisabled?: boolean
+  }
+  // The button of `action`, to move the focus to it.
+  actionRef?: React.Ref<HTMLButtonElement>
   secondaryAction?: { label: string; onClick: () => void; disabled?: boolean }
 }
 const tones = {
@@ -23,6 +31,7 @@ export function FormAlert({
   requestId,
   announce = true,
   action,
+  actionRef,
   secondaryAction,
 }: FormAlertProps) {
   return (
@@ -38,10 +47,12 @@ export function FormAlert({
         <div className="flex flex-wrap gap-2">
           {action && (
             <Button
+              ref={actionRef}
               type="button"
               className="h-11"
               onClick={action.onClick}
               disabled={action.disabled}
+              aria-disabled={action.ariaDisabled || undefined}
             >
               {action.label}
             </Button>

@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 import type {
   CatalogItem,
+  CatalogItemCreate,
+  CatalogItemUpdate,
   Category,
   CategoryCreate,
   SessionInfo,
@@ -403,4 +405,187 @@ export const categoryId = (name: string, list: Category[]) => {
   const found = list.find((category) => category.name === name)
   if (!found) throw new Error(`No category called ${name}`)
   return found.id
+}
+
+export const catalogItemId = (name: string, list: CatalogItem[]) => {
+  const found = list.find((item) => item.name === name)
+  if (!found) throw new Error(`No catalog item called ${name}`)
+  return found.id
+}
+
+/** The "catálogo de prueba" fixture: three active items (one with no price) and five archived ones. */
+export function screenCatalog(): CatalogItem[] {
+  const archived = (name: string) => buildCatalogItem({ name, archived: true })
+  return [
+    buildCatalogItem({
+      name: 'Portón corredizo',
+      description: 'Portón de hierro con motor.',
+      unit: 'unit',
+      reference_price: { amount_cents: 450000, currency: 'USD' },
+    }),
+    buildCatalogItem({
+      name: 'Soldadura',
+      unit: 'other',
+      unit_label: 'jornada',
+      reference_price: { amount_cents: 2500000, currency: 'ARS' },
+    }),
+    buildCatalogItem({ name: 'Ventana corrediza', unit: 'square_meter' }),
+    archived('Andamio'),
+    archived('Escalera'),
+    archived('Pintura'),
+    archived('Rodillo'),
+    archived('Zócalo'),
+  ]
+}
+
+/** The variant with a single archived item: «Pintura». */
+export function screenCatalogOneArchived(): CatalogItem[] {
+  return screenCatalog().filter(
+    (item) => !item.archived || item.name === 'Pintura',
+  )
+}
+
+export interface CatalogServer {
+  /** The items the server holds now, in the order it lists them (by name). */
+  items: CatalogItem[]
+  /** Writes in the order they ARRIVED, as "METHOD /path" plus their JSON body when they have one. */
+  writes: Array<{ call: string; body: unknown }>
+  /** The URL of every `GET /catalog-items` (the list) that arrived. */
+  reads: string[]
+  /** The id of every `GET /catalog-items/{id}` that arrived. */
+  itemReads: string[]
+  /** While true, `GET /catalog-items` answers 503 (a failed reload). The test flips it between steps. */
+  failReads: boolean
+  /** While true, the restore and archive POSTs answer 503 without applying anything (after their hold, if any). */
+  failWrites: boolean
+  /** Holds the RESPONSE of the NEXT restore POST only (the server already applied it). */
+  holdNextRestore?: Promise<void>
+  /** Holds the RESPONSE of the NEXT archive POST only (the server already applied it). */
+  holdNextArchive?: Promise<void>
+  /** Holds the RESPONSE of the NEXT `GET /catalog-items` only (it already took its snapshot). */
+  holdNextRead?: Promise<void>
+}
+
+export interface CatalogServerOptions {
+  session?: SessionInfo
+  items?: CatalogItem[]
+}
+
+const byName = (a: CatalogItem, b: CatalogItem) =>
+  a.name.localeCompare(b.name, 'es')
+
+/** /me, /tenant and the six /catalog-items routes, with the rules of the real server for the cases we test. */
+export function serveCatalog(
+  options: CatalogServerOptions = {},
+): CatalogServer {
+  let created = 0
+  const state: CatalogServer = {
+    items: [...(options.items ?? screenCatalog())].sort(byName),
+    writes: [],
+    reads: [],
+    itemReads: [],
+    failReads: false,
+    failWrites: false,
+  }
+  const record = (call: string, body?: unknown) =>
+    state.writes.push({ call, body })
+  const find = (id: unknown) => state.items.find((item) => item.id === id)
+  const replace = (id: string, changes: Partial<CatalogItem>) => {
+    const current = state.items.find((item) => item.id === id)
+    if (!current) return undefined
+    const next = { ...current, ...changes, updated_at: '2026-12-02T10:00:00Z' }
+    state.items = state.items.map((item) => (item.id === id ? next : item))
+    state.items.sort(byName)
+    return next
+  }
+  const notFound = () => problemResponse('not_found', 404)
+  serveSession(options.session ?? adminSession())
+  server.use(
+    http.get(`${base}/catalog-items`, async ({ request }) => {
+      state.reads.push(request.url)
+      const snapshot = state.items
+      const hold = state.holdNextRead
+      state.holdNextRead = undefined
+      if (hold) await hold
+      if (state.failReads) return problemResponse('service_unavailable', 503)
+      return HttpResponse.json({ items: snapshot })
+    }),
+    http.post(`${base}/catalog-items`, async ({ request }) => {
+      const body = (await request.json()) as CatalogItemCreate
+      record('POST /catalog-items', body)
+      created += 1
+      const item = buildCatalogItem({
+        id: `0199bada-0000-7000-9000-00000000c0${created}`,
+        name: body.name,
+        description: body.description ?? null,
+        unit: body.unit,
+        unit_label: body.unit === 'other' ? (body.unit_label ?? null) : null,
+        reference_price: body.reference_price ?? null,
+      })
+      state.items = [...state.items, item].sort(byName)
+      return HttpResponse.json(item, { status: 201 })
+    }),
+    http.get(`${base}/catalog-items/:catalogItemId`, ({ params }) => {
+      state.itemReads.push(String(params.catalogItemId))
+      return find(params.catalogItemId)
+        ? HttpResponse.json(find(params.catalogItemId))
+        : notFound()
+    }),
+    http.patch(
+      `${base}/catalog-items/:catalogItemId`,
+      async ({ request, params }) => {
+        const body = (await request.json()) as CatalogItemUpdate
+        record(`PATCH /catalog-items/${String(params.catalogItemId)}`, body)
+        const current = find(params.catalogItemId)
+        if (!current) return notFound()
+        const unit = body.unit ?? current.unit
+        return HttpResponse.json(
+          replace(current.id, {
+            ...body,
+            // The server drops the unit name when the unit is not "Otra" (BR-F10).
+            unit_label:
+              unit === 'other' ? (body.unit_label ?? current.unit_label) : null,
+          }),
+        )
+      },
+    ),
+    http.post(
+      `${base}/catalog-items/:catalogItemId/archive`,
+      async ({ params }) => {
+        record(`POST /catalog-items/${String(params.catalogItemId)}/archive`)
+        const current = find(params.catalogItemId)
+        if (!current) return notFound()
+        // A 503 is decided on arrival and answered after the hold: nothing was applied.
+        const failing = state.failWrites
+        const answer = failing
+          ? undefined
+          : replace(current.id, { archived: true })
+        const hold = state.holdNextArchive
+        state.holdNextArchive = undefined
+        if (hold) await hold
+        return failing
+          ? problemResponse('service_unavailable', 503)
+          : HttpResponse.json(answer)
+      },
+    ),
+    http.post(
+      `${base}/catalog-items/:catalogItemId/restore`,
+      async ({ params }) => {
+        record(`POST /catalog-items/${String(params.catalogItemId)}/restore`)
+        const current = find(params.catalogItemId)
+        if (!current) return notFound()
+        const failing = state.failWrites
+        const answer = failing
+          ? undefined
+          : replace(current.id, { archived: false })
+        const hold = state.holdNextRestore
+        state.holdNextRestore = undefined
+        if (hold) await hold
+        return failing
+          ? problemResponse('service_unavailable', 503)
+          : HttpResponse.json(answer)
+      },
+    ),
+  )
+  return state
 }

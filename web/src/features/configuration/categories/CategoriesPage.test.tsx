@@ -24,6 +24,9 @@ import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import { openActionsMenu, runRowAction } from '@/test/stageScreen'
 
+// The <h1> of the 001 guard's ForbiddenState: the operator must never get it on a read-only screen.
+const forbiddenTitle = 'No tenés acceso a esta sección'
+
 const title = 'Categorías de ingresos y egresos'
 
 async function renderCategories(options?: CategoriesServerOptions) {
@@ -172,7 +175,7 @@ describe('CategoriesPage', () => {
       ).toBeNull()
     })
 
-    it('shows the operator a read-only list with a notice, the archived ones, and never "Sin permiso" (BR-F1, INV-F8)', async () => {
+    it('shows the operator a read-only list with a notice, the archived ones, and never the forbidden screen (BR-F1, INV-F8)', async () => {
       const user = userEvent.setup()
       serveCategories({ session: operatorSession() })
       renderApp(['/settings/categories'])
@@ -188,7 +191,7 @@ describe('CategoriesPage', () => {
       expect(
         screen.queryByRole('button', { name: /^Acciones para / }),
       ).toBeNull()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
       await user.click(archivedToggle(1))
       expect(screen.getByText('Peajes')).toBeVisible()
       expect(screen.getByText('Egreso · Archivada')).toBeVisible()
@@ -627,7 +630,7 @@ describe('CategoriesPage', () => {
       expect(
         screen.getByText('Solo un administrador puede cambiar las categorías.'),
       ).toBeVisible()
-      expect(screen.queryByText(/Sin permiso/)).toBeNull()
+      expect(screen.queryByText(forbiddenTitle)).toBeNull()
     })
   })
 

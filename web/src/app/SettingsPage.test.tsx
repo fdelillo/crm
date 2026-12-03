@@ -72,4 +72,25 @@ describe('Settings page: Configuración section', () => {
       screen.getByRole('link', { name: /Categorías de ingresos y egresos/ }),
     ).toHaveAttribute('href', '/settings/categories')
   })
+
+  // T-002-F402
+  it('links every role to the catalog from the "Configuración" section', async () => {
+    serveSession(adminSession())
+    await renderSettings()
+    const section = screen
+      .getByRole('heading', { level: 2, name: 'Configuración' })
+      .closest('section')!
+    expect(
+      within(section).getByRole('link', { name: 'Catálogo' }),
+    ).toHaveAttribute('href', '/settings/catalog')
+  })
+
+  it('shows the operator the catalog link too', async () => {
+    serveSession(operatorSession())
+    await renderSettings()
+    expect(screen.getByRole('link', { name: 'Catálogo' })).toHaveAttribute(
+      'href',
+      '/settings/catalog',
+    )
+  })
 })

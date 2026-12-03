@@ -104,8 +104,32 @@ export const appRoutes: RouteObject[] = [
                 }),
               },
               {
+                path: 'settings/catalog',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/configuration/catalog/CatalogPage')
+                  ).CatalogPage,
+                }),
+              },
+              {
                 Component: RequirePermission,
                 children: [
+                  {
+                    path: 'settings/catalog/new',
+                    lazy: async () => ({
+                      Component: (
+                        await import('@/features/configuration/catalog/CatalogItemNewPage')
+                      ).CatalogItemNewPage,
+                    }),
+                  },
+                  {
+                    path: 'settings/catalog/:catalogItemId',
+                    lazy: async () => ({
+                      Component: (
+                        await import('@/features/configuration/catalog/CatalogItemEditPage')
+                      ).CatalogItemEditPage,
+                    }),
+                  },
                   {
                     path: 'settings/company',
                     lazy: async () => ({
