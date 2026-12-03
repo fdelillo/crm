@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InviteUserPage, UsersPage } from './pages'
 import {
   beforeInvitationExpiry,
+  buildRenamedLabels,
   buildSessionInfo,
   buildUser,
   problem,
@@ -45,6 +46,21 @@ describe('InviteUserPage', () => {
     vi.useRealTimers()
   })
   // T-F504 (US-3.1, BR-F08, BR-F11, BR-F14, DD-F6, DD-F21, DD-F24, DD-F29): invite form.
+  // T-002-F501 (002/ADR-030, ui.md §9.4): the Operator description names the entities of the company.
+  it('names the renamed entities in the Operator description', async () => {
+    server.use(
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    renderInvite()
+    expect(
+      await screen.findByText(
+        'Carga comitentes, obras, cotizaciones y cobros. No ve finanzas ni ajustes.',
+      ),
+    ).toBeVisible()
+  })
+
   it('starts with Operator selected and explains both roles', () => {
     renderInvite()
     expect(

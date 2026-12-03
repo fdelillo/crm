@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UsersPage } from './pages'
 import {
   beforeInvitationExpiry,
+  buildRenamedLabels,
   buildSessionInfo,
   buildUser,
   problem,
@@ -175,6 +176,33 @@ describe('UsersPage', () => {
       'href',
       '/settings/users/invite',
     )
+  })
+
+  // T-002-F501 (002/ADR-030, ui.md §9.4): the empty state names the entities of the company.
+  it('names the renamed entities in the empty state', async () => {
+    server.use(
+      http.get(`${base}/users`, () =>
+        HttpResponse.json({ items: [buildUser()] }),
+      ),
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    renderApp(['/settings/users'], {
+      routes: [{ path: '/settings/users', Component: UsersPage }],
+      configureQueryClient: (client) =>
+        client.setQueryData(
+          queryKeys.session,
+          buildSessionInfo({
+            user: { ...buildSessionInfo().user, email_verified: true },
+          }),
+        ),
+    })
+    expect(
+      await screen.findByText(
+        'Invitá a alguien de tu equipo para que cargue comitentes y obras.',
+      ),
+    ).toBeVisible()
   })
 
   it('disables the empty-state invite action and connects it to the verification notice', async () => {
