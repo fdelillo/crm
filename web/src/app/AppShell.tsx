@@ -1,7 +1,8 @@
 import type { SessionInfo } from '@/api/types'
 import { useEffect, useRef, useState } from 'react'
+import { useLabels } from '@/api/labels'
 import { useTenant, logoUrl } from '@/api/tenant'
-import { Home, Settings, ChevronDown } from 'lucide-react'
+import { Home, Settings, ChevronDown, LoaderCircle } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { useResendEmailVerification, useSession } from '@/features/auth/session'
 import { AppBrand } from '@/components/AppBrand'
@@ -38,6 +39,12 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
   }, [confirming])
   const loggingOut = logout.isPending || (logoutStarted && !logout.isError)
   const { data: tenant } = useTenant({ enabled: !loggingOut })
+  // T-002-F501 (002/DD-F2, INV-F2): only <main> waits for the names; a failed read paints with the defaults.
+  const labels = useLabels({ enabled: !loggingOut })
+  // Latched: a screen that mounts on a failed read retries it, and a retry puts the query back to
+  // `pending`. Without the latch that would unmount the screen, and the loop would never end.
+  const [namesSettled, setNamesSettled] = useState(false)
+  if (!labels.isPending && !namesSettled) setNamesSettled(true)
   const role = session.user.role === 'admin' ? 'Administrador' : 'Operador'
   return (
     <div className="min-h-dvh lg:pl-60">
@@ -137,8 +144,25 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
         tabIndex={-1}
         className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-6 lg:py-8"
       >
-        <Outlet />
+        {namesSettled ? <Outlet /> : <NamesLoading />}
       </main>
+    </div>
+  )
+}
+
+function NamesLoading() {
+  return (
+    <div
+      role="status"
+      aria-label="Cargando"
+      aria-busy="true"
+      className="flex items-center gap-2 py-8"
+    >
+      <LoaderCircle
+        aria-hidden="true"
+        className="size-6 animate-spin motion-reduce:animate-none"
+      />
+      <span>Cargando…</span>
     </div>
   )
 }

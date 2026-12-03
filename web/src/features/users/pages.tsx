@@ -11,6 +11,7 @@ import {
   fieldErrorText,
   messageForError,
 } from '@/api/errorMessages'
+import { useTerminology } from '@/api/labels'
 import { queryKeys } from '@/api/queryKeys'
 import { formatDateTime } from '@/lib/format'
 import type { InvitationRequest, User } from '@/api/types'
@@ -101,6 +102,8 @@ function confirmation(
 }
 
 export function UsersPage() {
+  const t = useTerminology()
+  const onlyUserDescription = `Invitá a alguien de tu equipo para que cargue ${t.customer.lower.plural} y ${t.project.lower.plural}.`
   const currentSession = useCurrentSession()
   const users = useUsers()
   const queryClient = useQueryClient()
@@ -316,7 +319,7 @@ export function UsersPage() {
               <div className="mt-4">
                 <EmptyState
                   title="Todavía sos el único usuario."
-                  description="Invitá a alguien de tu equipo para que cargue clientes y proyectos."
+                  description={onlyUserDescription}
                   action={{
                     label: 'Invitar',
                     to: '/settings/users/invite',
@@ -329,7 +332,7 @@ export function UsersPage() {
               <div className="mt-4">
                 <EmptyState
                   title="Todavía sos el único usuario."
-                  description="Invitá a alguien de tu equipo para que cargue clientes y proyectos."
+                  description={onlyUserDescription}
                   action={{ label: 'Invitar', to: '/settings/users/invite' }}
                 />
               </div>
@@ -362,6 +365,7 @@ export function UsersPage() {
 }
 
 export function InviteUserPage() {
+  const t = useTerminology()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const currentSession = useCurrentSession()
@@ -555,8 +559,7 @@ export function InviteUserPage() {
                     <span>
                       <span className="font-medium">Operador</span>
                       <FieldDescription>
-                        Carga clientes, proyectos, presupuestos y cobros. No ve
-                        finanzas ni ajustes.
+                        {`Carga ${t.customer.lower.plural}, ${t.project.lower.plural}, ${t.quote.lower.plural} y cobros. No ve finanzas ni ajustes.`}
                       </FieldDescription>
                     </span>
                   </label>

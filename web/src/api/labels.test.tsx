@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { QueryClient } from '@tanstack/react-query'
 import { screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { DEFAULT_LABELS, terminologyFrom } from '@/lib/terminology'
@@ -13,9 +14,7 @@ function Probe() {
   const t = useTerminology()
   return <p>{JSON.stringify(t)}</p>
 }
-const renderProbe = (
-  configure?: Parameters<typeof renderApp>[1]['configureQueryClient'],
-) =>
+const renderProbe = (configure?: (client: QueryClient) => void) =>
   renderApp(['/probe'], {
     routes: [{ path: '/probe', Component: Probe }],
     configureQueryClient: configure,

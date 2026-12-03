@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle } from 'lucide-react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router'
 import { usePermissionCheck, useSession } from '@/features/auth/session'
+import { labelsQuery } from '@/api/labels'
 import { messageForError } from '@/api/errorMessages'
 import { safeNextPath } from '@/lib/safeNextPath'
 import { Button } from '@/components/ui/button'
@@ -69,6 +70,12 @@ function GuardedSession() {
   useEffect(() => {
     if (leaving) exitSession(client, 'session_expired')
   }, [client, leaving])
+  // T-002-F501 (002/DD-F2): the names are asked for as soon as there is a session, in parallel with the
+  // shell chunk. It never runs during a session exit: RequireSession renders no GuardedSession then.
+  const userId = session.data?.user.id
+  useEffect(() => {
+    if (userId) void client.prefetchQuery(labelsQuery)
+  }, [client, userId])
   if (session.isPending) return <SessionLoader />
   if (session.isLoadingError) {
     const message = messageForError(session.error, 'generic')
