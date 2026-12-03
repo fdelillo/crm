@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { QueryClient } from '@tanstack/react-query'
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { DEFAULT_LABELS, terminologyFrom } from '@/lib/terminology'
 import { base } from '@/test/company'
@@ -71,5 +73,26 @@ describe('useTerminology', () => {
       terminologyFrom(buildRenamedLabels()),
     )
     expect(reads).toBe(0)
+  })
+})
+
+// T-002-F501 (refactor): the terminology is rebuilt only when the Labels object changes.
+describe('useTerminology memoization', () => {
+  it('keeps the same object across renders while the cached labels are the same', async () => {
+    const seen: unknown[] = []
+    function Counter() {
+      const [, setTicks] = useState(0)
+      seen.push(useTerminology())
+      return <button onClick={() => setTicks((n) => n + 1)}>again</button>
+    }
+    renderApp(['/probe'], {
+      routes: [{ path: '/probe', Component: Counter }],
+      configureQueryClient: (client) =>
+        client.setQueryData(queryKeys.settings.labels, buildRenamedLabels()),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'again' }))
+    await userEvent.click(screen.getByRole('button', { name: 'again' }))
+    expect(seen.length).toBeGreaterThan(2)
+    expect(new Set(seen).size).toBe(1)
   })
 })

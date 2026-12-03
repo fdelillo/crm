@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import {
   DEFAULT_LABELS,
@@ -30,5 +31,8 @@ const defaultTerminology = terminologyFrom(DEFAULT_LABELS)
  */
 export function useTerminology(): Terminology {
   const { data } = useLabels()
-  return data ? terminologyFrom(data) : defaultTerminology
+  return useMemo(
+    () => (data ? terminologyFrom(data) : defaultTerminology),
+    [data],
+  )
 }

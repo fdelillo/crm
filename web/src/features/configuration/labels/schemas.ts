@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { fieldErrorMessage } from '@/api/errorMessages'
+import { fieldErrorMessage, fieldMaximum } from '@/api/errorMessages'
 import type { GrammaticalGender, Labels } from '@/api/types'
 import { countCodePoints } from '@/lib/textLength'
 import { trimSpace } from '@/lib/trimSpace'
@@ -8,7 +8,6 @@ import { trimSpace } from '@/lib/trimSpace'
 // trim of the server, never .trim()) and the length counts code points, so an emoji counts 1.
 const genders: readonly GrammaticalGender[] = ['masculine', 'feminine']
 const entities = ['project', 'customer', 'quote'] as const
-const maxLength = 40
 
 export function labelsSchema(): z.ZodType<Labels, Labels> {
   const entity = z.object({
@@ -26,7 +25,8 @@ export function labelsSchema(): z.ZodType<Labels, Labels> {
           const message =
             name === ''
               ? fieldErrorMessage(path, 'required', 'labels')
-              : countCodePoints(name) > maxLength
+              : countCodePoints(name) >
+                  (fieldMaximum('labels', field) ?? Infinity)
                 ? fieldErrorMessage(path, 'too_long', 'labels')
                 : null
           if (message)
