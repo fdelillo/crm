@@ -106,7 +106,9 @@ function QuoteDefaultsReadOnly({ defaults }: { defaults: QuoteDefaults }) {
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">Condiciones comerciales</h2>
         {defaults.terms ? (
-          <p className="whitespace-pre-line">{defaults.terms}</p>
+          <p className="whitespace-pre-line [overflow-wrap:anywhere]">
+            {defaults.terms}
+          </p>
         ) : (
           <p>Sin condiciones por defecto.</p>
         )}
