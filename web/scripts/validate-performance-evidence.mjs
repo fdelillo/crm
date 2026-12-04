@@ -26,9 +26,46 @@ const checkUrls = (text, file) => {
     }
   }
 }
+// T-002-F604: a string shaped like an email address (local part, an @, a domain with at least one
+// dot and an alphabetic last label) must be the reserved example.test of the generated test account.
+const emailShape =
+  /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,}))\b/g
+// Literal exceptions, never patterns: file names like icono@2x.png end in an asset extension.
+const assetExtensions = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'svg',
+  'avif',
+  'ico',
+  'js',
+  'mjs',
+  'css',
+  'map',
+  'json',
+  'woff',
+  'woff2',
+])
+// The placeholder of the email field on the login and signup screens appears in every report.
+const publicExamples = new Set(['nombre@empresa.com'])
+const checkEmails = (text, file) => {
+  for (const match of text.matchAll(emailShape)) {
+    const [address, domain, tld] = match
+    if (publicExamples.has(address)) continue
+    // The TLS certificate of the local server names its mkcert issuer "mkcert user@host".
+    if (text.slice(Math.max(0, match.index - 7), match.index) === 'mkcert ')
+      continue
+    if (domain.toLowerCase() === 'example.test') continue
+    if (assetExtensions.has(tld.toLowerCase())) continue
+    throw new Error(`Email address that is not from example.test in ${file}`)
+  }
+}
 const checkObject = (value, file) => {
   if (typeof value === 'string') {
     checkUrls(value, file)
+    checkEmails(value, file)
     if (
       /(?:^|[\r\n])(?:Cookie|Set-Cookie|Authorization|Proxy-Authorization)\s*:\s*\S/i.test(
         value,
@@ -61,6 +98,10 @@ const inspect = (path) => {
   if (!['.json', '.html', '.txt', '.log', '.png'].includes(extname(path))) {
     throw new Error(`Unexpected evidence file: ${path}`)
   }
+  // A signed-in run's trace or protocol log would carry the session cookie in its request headers.
+  if (/root-session.*\.(?:trace|devtoolslog)\.json$/.test(path)) {
+    throw new Error(`Trace or protocol log of a signed-in run: ${path}`)
+  }
   count++
   if (extname(path) === '.png') return
   const contents = readFileSync(path, 'utf8')
@@ -68,7 +109,10 @@ const inspect = (path) => {
     throw new Error(`Certificate or private key in ${path}`)
   }
   if (extname(path) === '.json') checkObject(JSON.parse(contents), path)
-  else checkUrls(contents, path)
+  else {
+    checkUrls(contents, path)
+    checkEmails(contents, path)
+  }
   // The CLI help contains a fictitious Cookie example; it is documentation, not a request.
   if (!path.endsWith('lighthouse-help.txt') && extname(path) === '.log') {
     if (
@@ -83,5 +127,5 @@ const inspect = (path) => {
 inspect(resolve(directory))
 if (count === 0) throw new Error('No performance evidence to inspect')
 process.stdout.write(
-  `Safe to upload: ${count} evidence files; no credentials or session/link tokens found.\n`,
+  `Safe to upload: ${count} evidence files; no credentials, session/link tokens, signed-in traces or non-example.test emails found.\n`,
 )
