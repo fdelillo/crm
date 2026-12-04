@@ -4941,6 +4941,17 @@ logo y "Quitar", recuperar contraseña), `prefers-reduced-motion`, foco frente a
 y toda la exploración en WebKit. **Siguen pendientes manuales**: VoiceOver macOS/iOS, TalkBack,
 NVDA/Windows (INV-F19), INP en Android y H-12. No se declara la checklist en verde.
 
+**Estado T-F705 2026-12-04 (hallazgos corregidos por la spec 002)**: los hallazgos 1, 2 y 3 se
+corrigieron en los componentes compartidos con T-002-F103 de 002 (#77, `d43740c`; P-F2, DD-F13 de
+`specs/002-configuracion/ui.md`): los enlaces con aspecto de botón miden 44 px, los radios conservan el
+círculo y el objetivo es la tarjeta `<label>`, y el menú de acciones se limita al ancho disponible y su
+texto salta de línea. El hallazgo 5 se resolvió en las filas de Ajustes con P-F3 (DD-F12 de 002, aprobada):
+`SettingsLinkList` las separa ≥ 8 px. Los ítems de los menús de acciones siguen pegados, porque P-F3
+decidió dejar los menús como están. Los fijan las filas de geometría de T-002-F103
+(`web/e2e/touchTargets.ts`) y el E2E de T-002-F602 (`configuration-accessibility.spec.ts`), a 320 y
+375 px. **El hallazgo 4 sigue abierto** ("Ir al inicio", "Volver al inicio" y los enlaces dentro de
+frases, de 17–18 px), para el rediseño. Los pendientes manuales de arriba no cambian.
+
 **T-F706 [T] — Preparación del logo en navegadores reales** · DD-F20, DD-F21, DD-F22, INV-F13, NFR-F13, S-F7, S-F9, `ui.md` §13.11.1
 - **Red** (Playwright, Chromium y WebKit; cada caso sube por la UI y después descarga
   `/api/v1/tenant/logo` desde la página para inspeccionar lo que guardó el servidor):

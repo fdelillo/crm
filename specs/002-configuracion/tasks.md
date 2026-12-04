@@ -882,7 +882,7 @@ Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por in
 completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) · ADR-030 (*Accepted*, 2026-10-26) · ADR-015
 a ADR-023 y ADR-027 de 001.
 
-### Estado (2026-12-03)
+### Estado (2026-12-04)
 
 **Fase F1 completa (2026-11-25)**: T-002-F101 (#75, `b70e0e6`), T-002-F102 (#76, `2a57ead`) y
 T-002-F103 (#77, `d43740c`) en `main`, cada una con "merge OK" de Codex. Ajustes de las revisiones:
@@ -967,6 +967,27 @@ Proyecto y Presupuesto cambia Ajustes, Etapas y Datos de la empresa sin recargar
 aparecen los nombres por defecto; 30 días y un texto de condiciones, vistos en solo lectura por un
 Operador; con `/settings/labels` cortado la app arranca con los nombres por defecto. Para el
 rediseño: a 375 px el toast queda tapado por la barra inferior.
+
+**Fase F6 (2026-12-04; falta T-002-F603)**: T-002-F601 (#87, `bb8905a`), T-002-F602 (#88, `daff3bd`)
+y T-002-F604 (#89, `df14e0d`) en `main`, cada una con "merge OK" de Codex, salvo la última vuelta del
+#89 (ver abajo). T-002-F601 recorre la herrería de punta a punta sin cambios de producción; "Sin
+permiso" es el nombre del estado del guard de 001, cuyo texto es "No tenés acceso a esta sección", y
+el E2E comprueba que no aparezca ninguno de los dos. T-002-F602 encontró desbordes con textos largos
+sin espacios y los corrigió en los diálogos compartidos y en S-19 (`ui.md` §18, "Textos sin
+espacios"); el enlace "Volver al inicio" de la pantalla de acceso de 001 (18 px, hallazgo 4 de T-F705)
+queda sin medir, para el rediseño. Los E2E de configuración corren en el CI en un tercer grupo de
+Playwright tras un `restart`, por el límite de registros por IP (el comentario de `ci.yml` tiene la
+cuenta). T-002-F604: NFR-F1 y NFR-F2 cumplen; NFR-F6 no cumple (619 ms tras el paso 1 de DD-F18) y
+queda como riesgo aceptado hasta 005 por decisión del usuario; el colector de performance mide `/` con
+sesión (en CI, p75 1965 ms). El #89 tuvo cinco vueltas: las cuatro de Codex (la cuarta autorizada por
+el usuario por encima del máximo de tres) y un último arreglo de la limpieza del colector (escalar a
+`SIGKILL`) que, por decisión del usuario, revisó el orquestador y se mergeó sin otra vuelta de Codex. WebKit: el job del CI
+por `workflow_dispatch` pasó sobre la rama del #89 (runs `47346016804` y `47352846724`: E2E en WebKit,
+Lighthouse con sesión y el validador de la evidencia). Pendiente para cerrar la fase: **T-002-F603**,
+la verificación manual de accesibilidad, que hace el usuario al final con las pruebas manuales (no
+bloquea el resto). Menores que quedan: el *skeleton* de S-18 sin test (de F5) y los dos tests de
+`StagesPage.test.tsx` que fallan a veces por tiempo bajo carga ("counts an emoji…" y "marks the name
+as taken…").
 
 **Aprobado (2026-10-26)** junto con `ui.md`: el usuario aprobó P-F1 a P-F4 con las opciones
 recomendadas ("ok sigamos con la recomendacion"; `ui.md` §24) y ADR-030 pasó a *Accepted*. Ninguna
@@ -1911,6 +1932,10 @@ y T-002-F604 adjuntos.
 **T-002-F605 — Documentación viva** (`ui.md` §27): estado de cada fase en esta sección; `ui.md` con
 lo que cambió al implementar (enmiendas con su aprobación); en `tasks.md` de 001, el estado de los
 hallazgos de T-F705 que corrigió T-002-F103 (1, 2, 3 y 5; P-F2 y P-F3).
+- **Estado 2026-12-04**: hecho. Estado de F1 a F6 en "Estado" (F6 sin T-002-F603); `ui.md` con la fila
+  del registro y "Textos sin espacios" en §18 (T-002-F602), los overrides de `dialog.tsx` en §16.1 y §20,
+  la fila de §27 con los módulos auxiliares de performance, y DD-F18 y lo demás de T-002-F604 (#89);
+  en `tasks.md` de 001, "Estado T-F705 2026-12-04" (1, 2, 3 y 5 corregidos; 4 sigue abierto).
 
 **Checkpoint Fase F6**: `npm run check` y `npm run e2e` en verde (Chromium; WebKit reportado);
 reportes de T-002-F603 y T-002-F604 adjuntos.
