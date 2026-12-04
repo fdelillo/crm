@@ -24,7 +24,11 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 import { waitForDebuggingPort } from './chrome-port.mjs'
-import { createCleanup, exitOnSignals } from './exit-cleanup.mjs'
+import {
+  createCleanup,
+  exitOnSignals,
+  terminateChild,
+} from './exit-cleanup.mjs'
 
 const [directory] = process.argv.slice(2)
 if (!directory)
@@ -159,16 +163,8 @@ function runCli(args, log) {
 // Chrome and its profile hold the session cookie: they go away on success, on any failure
 // (including a failed write of the results) and on SIGINT or SIGTERM, once.
 const cleanup = createCleanup([
-  () => {
-    if (currentCli?.pid && currentCli.exitCode === null) currentCli.kill()
-  },
-  async () => {
-    if (sessionChrome?.pid && sessionChrome.exitCode === null) {
-      const exited = new Promise((done) => sessionChrome.once('exit', done))
-      sessionChrome.kill()
-      await exited
-    }
-  },
+  () => terminateChild(currentCli),
+  () => terminateChild(sessionChrome),
   () =>
     rmSync(sessionProfile, {
       recursive: true,

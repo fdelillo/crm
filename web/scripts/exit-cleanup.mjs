@@ -37,3 +37,25 @@ export function exitOnSignals(cleanup, target = process) {
     })
   }
 }
+
+const hasEnded = (child) => child.exitCode !== null || child.signalCode !== null
+
+/** Resolves at once if `child` already ended (by exit or by a signal); else waits for "exit", up to `timeoutMs`. */
+export function waitForExit(child, timeoutMs = 10000) {
+  if (hasEnded(child)) return Promise.resolve()
+  return new Promise((done) => {
+    const timer = setTimeout(done, timeoutMs)
+    child.once('exit', () => {
+      clearTimeout(timer)
+      done()
+    })
+  })
+}
+
+/** Kills `child` if it is alive and waits for it to be gone. A process that never started has no pid. */
+export async function terminateChild(child) {
+  if (!child?.pid || hasEnded(child)) return
+  const exited = waitForExit(child)
+  child.kill()
+  await exited
+}

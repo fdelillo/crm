@@ -8,7 +8,11 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createCleanup, exitOnSignals } from './exit-cleanup.mjs'
+import {
+  createCleanup,
+  exitOnSignals,
+  terminateChild,
+} from './exit-cleanup.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const folders = []
@@ -91,4 +95,43 @@ describe('exitOnSignals', () => {
     await sleep(50)
     expect(existsSync(directory)).toBe(false)
   })
+})
+
+describe('terminateChild', () => {
+  const sleeper = () =>
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+      stdio: 'ignore',
+    })
+
+  it('kills a running process and waits for it', async () => {
+    const child = sleeper()
+    await terminateChild(child)
+    expect(child.signalCode).toBe('SIGTERM')
+  })
+
+  it('returns at once for a process that already ended by a signal, and the profile is removed', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'exit-cleanup-'))
+    folders.push(directory)
+    const child = sleeper()
+    const ended = new Promise((done) => child.once('exit', done))
+    child.kill('SIGKILL')
+    await ended
+    // exitCode stays null and signalCode is set: the "exit" event is already gone.
+    expect(child.exitCode).toBeNull()
+    expect(child.signalCode).toBe('SIGKILL')
+    const cleanup = createCleanup([
+      () => terminateChild(child),
+      () => rmSync(directory, { recursive: true }),
+    ])
+    await cleanup()
+    expect(existsSync(directory)).toBe(false)
+  }, 3000)
+
+  it('returns at once for a process that could not start', async () => {
+    const child = spawn(join(tmpdir(), 'no-such-chrome'), [], {
+      stdio: 'ignore',
+    })
+    child.once('error', () => {})
+    await terminateChild(child)
+  }, 3000)
 })
