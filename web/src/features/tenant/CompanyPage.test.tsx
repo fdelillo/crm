@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse, delay } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildRenamedLabels } from '@/test/fixtures'
+import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import {
@@ -29,15 +30,30 @@ describe('CompanyPage data form', () => {
 
   it('shows a skeleton while loading', async () => {
     serveCompany()
-    server.use(http.get(`${base}/tenant`, () => delay('infinite')))
+    // Held, then released (also when an assertion fails): aborting a mocked response still in flight
+    // at cleanup lets the next test's request to the same origin skip MSW (MSW 3 intercepts at the socket).
+    const held = gate()
+    server.use(
+      http.get(`${base}/tenant`, async () => {
+        await held.opened // falls through to the served company
+      }),
+    )
     renderApp(['/settings/company'])
-    const skeleton = await screen.findByRole('region', {
-      name: 'Cargando los datos de tu empresa',
-    })
-    expect(skeleton).toHaveAttribute('aria-busy', 'true')
-    expect(
-      screen.queryByRole('button', { name: 'Guardar cambios' }),
-    ).not.toBeInTheDocument()
+    const skeleton = { name: 'Cargando los datos de tu empresa' }
+    try {
+      expect(await screen.findByRole('region', skeleton)).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Guardar cambios' }),
+      ).not.toBeInTheDocument()
+    } finally {
+      held.open()
+    }
+    await waitFor(() =>
+      expect(screen.queryByRole('region', skeleton)).not.toBeInTheDocument(),
+    )
   })
 
   // T-002-F501 (002/ADR-030, ui.md §9.4): the description names the quotes of the company.
@@ -50,12 +66,25 @@ describe('CompanyPage data form', () => {
           HttpResponse.json(buildRenamedLabels()),
         ),
       )
+      // Held while loading, then released (see 'shows a skeleton while loading').
+      const held = gate()
       if (state === 'loading')
-        server.use(http.get(`${base}/tenant`, () => delay('infinite')))
+        server.use(
+          http.get(`${base}/tenant`, async () => {
+            await held.opened
+          }),
+        )
       renderApp(['/settings/company'])
+      try {
+        expect(
+          await screen.findByText('Se usan en los PDF de tus cotizaciones.'),
+        ).toBeVisible()
+      } finally {
+        held.open()
+      }
       expect(
-        await screen.findByText('Se usan en los PDF de tus cotizaciones.'),
-      ).toBeVisible()
+        await screen.findByRole('button', { name: 'Guardar cambios' }),
+      ).toBeInTheDocument()
     },
   )
 
@@ -272,18 +301,28 @@ describe('CompanyPage data form', () => {
 
   it('disables the button and says "Guardando…" while saving', async () => {
     serveCompany()
+    // Held, then released (see 'shows a skeleton while loading'); the served PATCH answers.
+    const held = gate()
     server.use(
       http.patch(`${base}/tenant`, async () => {
-        await delay('infinite')
-        return HttpResponse.json({})
+        await held.opened
       }),
     )
     await renderCompany()
     await userEvent.type(await field('Teléfono'), '1')
     await userEvent.click(save())
-    expect(
-      await screen.findByRole('button', { name: 'Guardando…' }),
-    ).toBeDisabled()
+    try {
+      expect(
+        await screen.findByRole('button', { name: 'Guardando…' }),
+      ).toBeDisabled()
+    } finally {
+      held.open()
+    }
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Guardando…' }),
+      ).not.toBeInTheDocument(),
+    )
   })
 
   it('keeps the values and offers "Reintentar" after a 503, and a retry is safe', async () => {
