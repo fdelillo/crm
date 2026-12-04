@@ -1933,7 +1933,8 @@ y T-002-F604 adjuntos.
 lo que cambió al implementar (enmiendas con su aprobación); en `tasks.md` de 001, el estado de los
 hallazgos de T-F705 que corrigió T-002-F103 (1, 2, 3 y 5; P-F2 y P-F3).
 - **Estado 2026-12-04**: hecho. Estado de F1 a F6 en "Estado" (F6 sin T-002-F603); `ui.md` con la fila
-  del registro y "Textos sin espacios" en §18 (T-002-F602) y con DD-F18 y lo demás de T-002-F604 (#89);
+  del registro y "Textos sin espacios" en §18 (T-002-F602), los overrides de `dialog.tsx` en §16.1 y §20,
+  la fila de §27 con los módulos auxiliares de performance, y DD-F18 y lo demás de T-002-F604 (#89);
   en `tasks.md` de 001, "Estado T-F705 2026-12-04" (1, 2, 3 y 5 corregidos; 4 sigue abierto).
 
 **Checkpoint Fase F6**: `npm run check` y `npm run e2e` en verde (Chromium; WebKit reportado);

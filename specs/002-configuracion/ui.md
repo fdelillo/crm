@@ -1743,7 +1743,7 @@ export interface ReadOnlyNoticeProps {
 }
 ```
 
-`components/ui/dialog.tsx` y `components/ui/textarea.tsx` los genera el CLI de shadcn, tal cual.
+`components/ui/dialog.tsx` y `components/ui/textarea.tsx` los genera el CLI de shadcn. `dialog.tsx` (como `alert-dialog.tsx` de 001) lleva overrides locales que hay que conservar si se regenera: `overflow-wrap: anywhere` en título y descripción, y una sola columna `minmax(0, 1fr)` en `DialogContent` (§18, "Textos sin espacios"; T-002-F602).
 
 ### 16.2 Etapas
 
@@ -2132,7 +2132,7 @@ web/
     ├── components/
     │   ├── SettingsLinkList.tsx, FormDialog.tsx, BlockedActionDialog.tsx,
     │   │   ArchivedSection.tsx, ReadOnlyNotice.tsx
-    │   └── ui/dialog.tsx, ui/textarea.tsx   # CLI de shadcn
+    │   └── ui/dialog.tsx, ui/textarea.tsx   # CLI de shadcn (dialog.tsx con overrides, §16.1)
     ├── features/configuration/          # configuración por empresa (spec 002)
     │   ├── usePendingFocus.ts           # destino de foco pendiente de S-14 y S-15 (§14.3, DD-F17)
     │   ├── stages/                      # StagesPage, pipeline.ts, labels.ts, api.ts, components/
@@ -2300,4 +2300,4 @@ La actualización va **en el mismo cambio** que el código.
 | Una feature de 003 a 010 que consume configuración | Mover la query o el componente a `api/` o `components/` (§10.1) y actualizar §20 |
 | Un hallazgo de T-F705 de 001 que se corrige | `tasks.md` de 001 (estado de T-F705) + §18 de este documento |
 | `formatMoney` o la fila de S-15 (`CatalogListItem`) | INV-F14: un formateador por moneda (`money.test.ts`). Si la fila suma elementos o componentes, repetir la medición de NFR-F6 con `render-catalogo.mjs` (DD-F18) |
-| `collect-performance-evidence.mjs` o `validate-performance-evidence.mjs` | NFR-F2 ("Cómo se mide") + T-F704 de 001 + T-002-F604. Las corridas con sesión nunca guardan trazas ni registros de protocolo, y el validador falla cerrado: no limpia la evidencia |
+| `collect-performance-evidence.mjs`, `validate-performance-evidence.mjs` o sus módulos auxiliares (`chrome-port.mjs`, `exit-cleanup.mjs`, `tls-issuer.mjs`, cada uno con su `*.test.mjs`) | NFR-F2 ("Cómo se mide") + T-F704 de 001 + T-002-F604. Las corridas con sesión nunca guardan trazas ni registros de protocolo, y el validador falla cerrado: no limpia la evidencia |

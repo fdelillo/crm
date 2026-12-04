@@ -4945,8 +4945,9 @@ NVDA/Windows (INV-F19), INP en Android y H-12. No se declara la checklist en ver
 corrigieron en los componentes compartidos con T-002-F103 de 002 (#77, `d43740c`; P-F2, DD-F13 de
 `specs/002-configuracion/ui.md`): los enlaces con aspecto de botón miden 44 px, los radios conservan el
 círculo y el objetivo es la tarjeta `<label>`, y el menú de acciones se limita al ancho disponible y su
-texto salta de línea. El hallazgo 5 se resolvió con P-F3 (DD-F12 de 002, aprobada): `SettingsLinkList`
-separa las filas de Ajustes ≥ 8 px. Los fijan las filas de geometría de T-002-F103
+texto salta de línea. El hallazgo 5 se resolvió en las filas de Ajustes con P-F3 (DD-F12 de 002, aprobada):
+`SettingsLinkList` las separa ≥ 8 px. Los ítems de los menús de acciones siguen pegados, porque P-F3
+decidió dejar los menús como están. Los fijan las filas de geometría de T-002-F103
 (`web/e2e/touchTargets.ts`) y el E2E de T-002-F602 (`configuration-accessibility.spec.ts`), a 320 y
 375 px. **El hallazgo 4 sigue abierto** ("Ir al inicio", "Volver al inicio" y los enlaces dentro de
 frases, de 17–18 px), para el rediseño. Los pendientes manuales de arriba no cambian.
