@@ -130,7 +130,6 @@ export async function expectTargetsAtLeast44(scope: Locator) {
 }
 
 // P-F3: the distance between the rectangles of two neighbouring targets is at least `min` px.
-// A target that contains another one (a button inside a link card) is not its neighbour.
 export async function expectTargetsSeparated(scope: Locator, min = 8) {
   const boxes = await visibleBoxes(scope)
   const tight: string[] = []
@@ -138,9 +137,15 @@ export async function expectTargetsSeparated(scope: Locator, min = 8) {
     for (const b of boxes.slice(index + 1)) {
       const dx = Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width))
       const dy = Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height))
-      // dx = dy = 0: one inside the other or crossing, so they are not neighbours.
+      // A target that contains the other (a button inside a link card) is not its neighbour.
+      const contains = (outer: typeof a, inner: typeof a) =>
+        inner.x >= outer.x &&
+        inner.y >= outer.y &&
+        inner.x + inner.width <= outer.x + outer.width &&
+        inner.y + inner.height <= outer.y + outer.height
+      if (contains(a, b) || contains(b, a)) continue
       const distance = Math.hypot(dx, dy)
-      if (distance > 0 && distance < min)
+      if (distance < min)
         tight.push(
           `"${a.name}" y "${b.name}" a ${Math.round(distance * 10) / 10} px`,
         )
