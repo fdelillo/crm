@@ -990,6 +990,7 @@ Cambios posteriores a la aprobación (no cambian lo aprobado):
 | 2026-12-01 | Revisión 2 de Codex del PR #79: con el `POST` de una etapa confirmado y la relectura fallida, la pantalla seguía con la lista vieja y "Eliminar" elegía el foco sobre ella (lo mismo "Subir", "Bajar", "Mover a…" y la posición de "Nueva etapa"); y el E2E del diálogo llegaba a "Cancelar" con `focus()` y su comentario prometía teclado y tacto | Decisión del usuario: opción "Lista no confirmada". `ui.md` DD-F15, BR-F15, INV-F12 y S-F8 (cambian BR-F14, INV-F6, INV-F11 y DD-F14): aviso "No pudimos actualizar las etapas." con "Reintentar", acciones que dependen del orden deshabilitadas y la cola que no deja salir crear, mover ni eliminar con esa lista. T-002-F202 suma "Red — lista no confirmada", "Red — E2E del diálogo en un viewport bajo" (recorrido con Tab, comentario sin tacto), Green y Refactor; T-002-F603 suma la lista no confirmada y el desplazamiento táctil del diálogo |
 | 2026-12-01 | Durante T-002-F302, antes de implementar: el `frontend-developer` frenó la tarea. Si falla la relectura que sigue a una escritura de categorías, la lista vieja bloqueaba sin request un alta que el servidor acepta (escenario A: «Combustible» archivada que sigue a la vista como activa) y el foco tras archivar podía ir a una fila ya archivada que después desaparecía (escenario B: foco en `<body>`, rompe INV-F6) | Decisión del usuario: "solución mínima", sin texto visible nuevo. `ui.md` DD-F16, BR-F16, INV-F13 y RF-11 (cambian INV-F6, INV-F12, S-F8, §11, §13.1, §14.3, §16, §17.1, §18 y §27; nueva §15.5). T-002-F302 suma "Red — lista de categorías no confirmada" y "Red — condición compartida y destino del foco", y cambian Green y Refactor: `api/listConfirmation.ts` (la condición de DD-F15 por clave de query; etapas pasa a usarla sin cambiar su comportamiento), las mutaciones de categorías esperan su relectura y `focusTargetAfterRemoval` suma `remainingIds`. En el mismo PR (decisión del usuario), seguimiento de T-002-F202: con la lista de etapas no confirmada, "Editar etapa" no chequea el nombre repetido en el cliente (`ui.md` BR-F15, punto 3); T-002-F302 suma "Red — seguimiento de T-002-F202" y una línea en Green. También en el mismo PR, el tipo: con la lista de etapas no confirmada, "Editar etapa" no evalúa en el cliente las reglas del pipeline (`ui.md` BR-F3 y BR-F15, punto 3); el seguimiento suma sus filas y `checkTakenName` pasa a ser `listConfirmed` |
 | 2026-12-02 | Decisión del usuario antes de T-002-F402: extender INV-F13 al catálogo, con el criterio de DD-F16 (sin texto visible nuevo). En S-15, con la relectura fallida tras "Restaurar", dos restauraciones seguidas mandaban el foco a una tarjeta que desaparecía con la lista nueva (`<body>`, rompe INV-F6) | `ui.md` DD-F17 y RF-12 (cambian INV-F6, INV-F9, INV-F13, S-F8, §11, §14.4, §14.5, §16, §18, §20 y §27; nueva §15.6). T-002-F402 suma "Red — lista de ítems no confirmada", con restauraciones seguidas, relectura fallida, foco nunca en `<body>`, sembrado de S-17, base del `PATCH` y mutaciones que esperan su relectura con la clave exacta. Suma además filas en "Red", y cambian Green y Refactor: el destino de foco pendiente sale de `CategoriesPage` a `usePendingFocus`, sin cambiar S-14 |
+| 2026-12-04 | T-002-F604 encontró dos cosas. Con 1.000 ítems, la lista del catálogo tarda 780 ms de render tras la respuesta con CPU 4x, y NFR-F6 pide 500 ms. Y el colector de CI mide `/` sin sesión, así que nunca ejercita la espera de nombres (NFR-F2) | Decisiones del usuario: (1) NFR-F6 se mide como render tras la respuesta, p75, CPU 4x, recorrido desde Ajustes; el tiempo desde el clic se informa sin objetivo. (2) "Optimizar el render" sin cambio visible, por pasos y con traza. Paso 1: traza de diagnóstico y caché del formateador por moneda. Paso 2: el `<a>` nativo con navegación delegada, solo si la traza muestra que `Link` pesa lo suficiente (criterio de DD-F18). Si sigue arriba de 500 ms, el riesgo queda aceptado hasta 005; no se pagina, y `content-visibility` queda descartado. `ui.md` DD-F18, INV-F14, S-F9 y RF-13; cambian NFR-F2, NFR-F6, RF-8, §16.4, §21 y §27. Si se aplica el paso 2, en ese mismo cambio se suman INV-F15 y se cambian §14.4, §16.3, §16.4, §20 y §27. T-002-F604 pasa a `[T]`, con el paso 1 (Red, Green y medición), el colector con sesión (Red y Green), el paso 2 condicional (Red, Green y medición), Refactor y checkpoint |
 
 ### Convenciones de esta sección
 
@@ -1017,7 +1018,9 @@ dependencias como en 001 (002 no agrega dependencias). Además:
   `CategoriesPage.test.tsx` (incluida la lista de categorías no confirmada),
   `api/listConfirmation.test.ts` (la condición de lista no confirmada, compartida),
   `catalog/schemas.test.ts`, `CatalogPage.test.tsx` (incluida la lista de ítems no confirmada),
-  `CatalogItemPage.test.tsx`, `LabelsPage.test.tsx`, `QuoteDefaultsPage.test.tsx`,
+  `CatalogItemPage.test.tsx`, `web/scripts/validate-performance-evidence.test.mjs` (el validador de
+  la evidencia de performance, entorno `node`), `useListLinkNavigation.test.tsx` (solo si se aplica
+  el paso 2 de DD-F18 en T-002-F604), `LabelsPage.test.tsx`, `QuoteDefaultsPage.test.tsx`,
   `app/terminologyLoading.test.tsx`, `test/terminologyLiterals.test.ts`; E2E en
   `web/e2e/company-configuration.spec.ts`, `web/e2e/configuration-accessibility.spec.ts` y
   `web/e2e/dialog-viewport.spec.ts` (el diálogo compartido en un viewport bajo).
@@ -1709,7 +1712,7 @@ y T-002-F604 adjuntos.
   cada hallazgo y su corrección (o su decisión). Lo que no se pueda verificar se dice ("no
   verificado en NVDA").
 
-**T-002-F604 — Performance** · NFR-F1, NFR-F2, NFR-F6, ADR-030, RF-1, RF-8
+**T-002-F604 [T] — Performance** · NFR-F1, NFR-F2, NFR-F6, ADR-030, RF-1, RF-8, DD-F18, INV-F14, S-F9, RF-13
 - Tamaño gzip de cada chunk de S-13 a S-19 (`vite build`); LCP p75 de `/` con la espera de nombres
   (como T-F704 de 001); render de la lista del catálogo con un *fixture* de 1.000 ítems en un Android
   de gama media (o el perfil de CPU de Lighthouse). Si el LCP de `/` pasa de 2,5 s, se aplica la
@@ -1726,6 +1729,183 @@ y T-002-F604 adjuntos.
   la salida de RF-8 (paginar en el cliente), que es del arquitecto. Todo es proxy en una máquina
   Intel de 2020, sin Android real. Reporte y datos:
   [`evidencia/t-002-f604/README.md`](evidencia/t-002-f604/README.md).
+- **Decisiones del usuario (2026-12-04)** (`ui.md` DD-F18, INV-F14, S-F9, NFR-F2, NFR-F6, §21, RF-8,
+  RF-13):
+  1. NFR-F6 se mide como render tras la respuesta (p75, CPU 4x, recorrido desde Ajustes). El tiempo
+     desde el clic se informa sin objetivo.
+  2. "Optimizar el render" sin cambio visible (ni de interacción, textos, orden o foco), por pasos y
+     con traza. El paso 1 siempre se aplica. El paso 2 entra solo con el criterio de DD-F18. Si después
+     de los pasos aplicados sigue arriba de 500 ms, el riesgo queda aceptado y lo retoma 005. No se
+     pagina, no se aplica `content-visibility` y no se aplica otra salida sin una decisión nueva.
+  3. En la misma tarea, el colector de performance del CI mide además `/` con sesión iniciada
+     (NFR-F2).
+
+  Una sola rama desde `main`, nombrada por funcionalidad (p. ej. `perf/catalog-list-render`). El
+  paso 2, si entra, va en la misma rama, después de la medición del paso 1.
+- **Paso 1 — diagnóstico** (no es un test; lo pide S-F9). Con un *build* local de `main` que agrega
+  los *sourcemaps* (`vite build --sourcemap` y el binario con ese `dist`; nada de eso se commitea),
+  una corrida con 4x del recorrido "dentro de la app" con 1.000 ítems, grabando la traza de Chrome. En
+  la ventana "render tras la respuesta" (desde que termina `GET /catalog-items` hasta la marca de
+  pintada), se anotan cuatro valores: el reparto por categoría del resumen del panel Performance
+  (*Scripting*, *Rendering* con estilo y *layout*, y *Painting*); el tiempo total de
+  `Intl.NumberFormat` (construcción); el tiempo total de `Link` de React Router (su render con los
+  *hooks*, sus efectos y su `ref`); y la duración de la ventana. Solo el resumen va al reporte; la
+  traza cruda no se sube. Si DevTools no muestra los nombres originales, se dice, y el paso 2 se
+  decide con el respaldo de S-F9.
+- **Paso 1 — Red: formateador por moneda** (DD-F18, INV-F14):
+
+  | Archivo | Caso | Esperado | Hoy |
+  |---|---|---|---|
+  | `lib/money.test.ts` | Módulo nuevo (`vi.resetModules()` e import dinámico) con `Intl.NumberFormat` espiado: `formatMoney` tres veces en ARS y dos en USD | El constructor se llama dos veces, una por moneda, con `'es-AR'` y `{ style: 'currency', currency, currencyDisplay: 'code' }`. Cada texto es igual al del oráculo `Intl` (S-F2) | Falla: cinco |
+  | `lib/money.test.ts` | La tabla actual (0, 1 centavo, 4.500,00 y 2^53 − 1 exacto, en ARS y USD), corrida dos veces seguidas sobre el mismo módulo | El mismo texto en las dos pasadas: el formateador reutilizado no guarda estado | Pasa (caracterización) |
+  | `CatalogPage.test.tsx` | 200 ítems activos (`buildCatalogItem`: dos monedas, precio en 4 de cada 5, sin descripción) servidos con `serveCatalog`, con `Intl.NumberFormat` espiado antes de montar | 200 tarjetas, cada una con su precio descrito (oráculo: `describeCatalogPrice`), y el constructor llamado **dos veces como mucho** | Falla: ~160 |
+  | E2E sin cambios (`configuration-accessibility.spec.ts`, `company-configuration.spec.ts`) | axe en S-15 (Administrador y Operador), tamaños ≥ 44 px, separación ≥ 8 px y tarjetas con el precio descrito; Chromium en el PR y WebKit antes de liberar | En verde antes y después | Pasa |
+
+  El test de pantalla usa 200 ítems y no 1.000: alcanza para distinguir "uno por fila" de "uno por
+  moneda" y el test sigue rápido en jsdom. La cota de dos como mucho vale aunque otro test del archivo
+  ya haya calentado el formateador (en ese caso, el constructor no se llama).
+- **Paso 1 — Green**: `lib/money.ts` guarda en el módulo un `Intl.NumberFormat` por moneda, creado la
+  primera vez que se formatea esa moneda. No se crea al importar el módulo: así no lo pagan las
+  pantallas que no muestran importes, y el test puede espiar el constructor. Mismas opciones y misma
+  entrada (el decimal exacto como texto). La firma de `formatMoney` no cambia; `formatMoneyInput`,
+  `parseMoneyInput` y los componentes no se tocan.
+- **Paso 1 — medición** (binario de la rama con `make build`; scripts del reporte):
+  1. `render-catalogo.mjs OUT URL 1000 10`, con los mismos parámetros: 1x, 4x y 6x; en frío y
+     dentro de la app; 412 × 823; 1 calentamiento y 10 corridas. En la misma máquina del reporte si
+     se puede. Si no, se mide también `bb8905a` en la máquina nueva, intercalado, para comparar
+     contra el mismo hardware.
+  2. La traza del diagnóstico, repetida sobre la rama (con *sourcemaps*), con los mismos cuatro
+     valores.
+  3. El resultado va a una sección nueva del reporte ("Después del paso 1 de DD-F18"), con los datos
+     en `datos/catalogo-1000-paso-1/`, validados con `validate-performance-evidence.mjs`.
+  4. **Decisión del paso 2, con los números escritos en el reporte y en el PR**. R1 es el p75 del
+     render tras la respuesta con 4x, dentro de la app; W, la duración de la ventana en la traza del
+     paso 1; L, el tiempo total de `Link` en esa ventana. Se escriben R1, W, L, L / W y la proyección
+     R1 × (1 − L / W).
+     - Si R1 ≤ 500 ms, NFR-F6 cumple y el paso 2 no se aplica.
+     - Si R1 > 500 ms, R1 × L / W ≥ 50 ms y R1 × (1 − L / W) ≤ 500 ms, se aplica el paso 2.
+     - En cualquier otro caso, el paso 2 no se aplica: RF-8 queda como "riesgo aceptado (decisión del
+       usuario, 2026-12-04), lo retoma 005", y se sigue con el colector y el checkpoint.
+- **Colector de CI con sesión — Red** (NFR-F2, `ui.md` §9.3):
+
+  | Archivo | Caso | Esperado | Hoy |
+  |---|---|---|---|
+  | `web/scripts/validate-performance-evidence.test.mjs` (Vitest con `// @vitest-environment node`; cada caso arma una carpeta temporal, corre el script con `node` y mira el código de salida y el mensaje) | Evidencia anónima como la de hoy | Pasa: "Safe to upload" | Pasa |
+  | | Un `simulate-01-root-session-0.trace.json` o un `simulate-01-root-session-0.devtoolslog.json`, aunque estén limpios | Falla: las corridas con sesión nunca guardan trazas ni registros de protocolo | Falla: hoy pasa |
+  | | Un `simulate-01-root-session.report.json` con una dirección de correo de un dominio que no es `example.test` (por ejemplo, en el *snippet* del elemento LCP) | Falla | Falla: hoy pasa |
+  | | El mismo informe con `perf-<uuid>@example.test` | Pasa | Pasa |
+  | | Rutas de paquetes y archivos con `@` que no son correos (`node_modules/@tanstack/…`, `icono@2x.png`) | Pasa: sin falsos positivos | Pasa |
+  | | Una cabecera `Cookie` o `Set-Cookie` (en diccionario o en pares `{name, value}`) o un `associatedCookies` | Falla, sin cambios | Pasa |
+  | Colector: corrida local contra el binario con HTTPS, como la del reporte, descrita en el PR | `node scripts/collect-performance-evidence.mjs DIR` | `statistics.json` con `rootSession`: 5 muestras, `finalPaths` todos `/` y `labelsRequested` verdadero en las 5. Ningún `*-root-session-0.trace.json` ni `*-root-session-0.devtoolslog.json`. El validador pasa | Falla: no hay `rootSession` |
+  | | Las *cookies* del Chrome con sesión se borran después del registro (prueba a mano) | El colector falla con un mensaje de sesión perdida ("ended at /login") y no escribe estadísticas de `rootSession` | — |
+- **Colector de CI con sesión — Green** (`web/scripts/collect-performance-evidence.mjs`,
+  `validate-performance-evidence.mjs` y `ci.yml`; extiende T-F704 de 001):
+  1. **Sesión, sin datos personales.** Antes de las corridas, el colector abre un Chrome propio con
+     el mismo binario y las mismas banderas que la CLI (`chromium.executablePath()`,
+     `--headless=new --no-sandbox`), con un puerto de depuración. Usa un perfil temporal fuera de la
+     carpeta de evidencia, que se borra al terminar, en un `finally`. En ese Chrome crea una cuenta
+     nueva por la interfaz, como el script del reporte: `/signup` con "Persona de prueba", la empresa
+     "Empresa de prueba de performance", la plantilla "Genérico", un correo
+     `perf-<uuid>@example.test` generado en memoria y una contraseña de prueba fija del script. No es
+     un secreto: la cuenta vive solo en la base del job (en una corrida local, queda en la base de
+     desarrollo). Después espera el panel, deja la pestaña en `about:blank` y cierra las demás. La
+     *cookie* de sesión queda solo en ese perfil. El correo, la contraseña y la *cookie* no se
+     escriben en ningún archivo, log ni argumento de línea de comandos. Hay un solo registro por
+     corrida del job. Si el límite de registros por IP que ya gastaron los E2E lo impide (T-F702), el
+     paso reinicia el servidor antes de medir, como se hace entre los dos grupos de Playwright.
+  2. **Corridas.** El plan suma la ruta `root-session` (URL `https://localhost:8443/`), con 1
+     calentamiento descartado y 5 corridas `simulate`, intercaladas con `login` y `root`. Los pares
+     impares van en el orden `login`, `root`, `root-session`, y los pares al revés. Cada corrida usa
+     la CLI de Lighthouse 13.5.0 con `--port` del Chrome con sesión y los mismos argumentos que las
+     otras rutas (`--preset=perf`, `--form-factor=mobile`, `--throttling-method=simulate`,
+     `--only-categories=performance`, salida JSON y HTML), **sin `--save-assets`**: la traza y el
+     `devtoolslog` llevarían la *cookie* en las cabeceras de los requests, y el validador no limpia,
+     falla. Si la CLI no se conecta al Chrome que ya existe (S-F9), se usa la API de Node de
+     Lighthouse con la misma configuración, y se guardan el JSON y el HTML del informe. Las dos
+     corridas de diagnóstico con `devtools` siguen siendo solo de `login` y `root`.
+  3. **Comprobaciones por corrida** (cualquiera que falle hace fallar el paso): las de hoy (versión,
+     método, auditorías requeridas y `benchmarkIndex`); que el *pathname* de `finalDisplayedUrl` sea
+     `/` (si terminó en `/login`, la sesión se perdió: "session lost"); y que la auditoría
+     `network-requests` tenga un request a `/api/v1/settings/labels`, que prueba que corrió la espera
+     de §9.3.
+  4. **Dónde queda.** Todo va a la misma carpeta de evidencia (`$RUNNER_TEMP/lighthouse-evidence`):
+     `warmup-00-root-session.report.{json,html}`, `simulate-0N-root-session.report.{json,html}` y sus
+     `.log`. `run-plan.json` y `runs.json` incluyen la ruta nueva. `statistics.json` suma
+     `rootSession`, con `samples`, `medianLcpMs`, `p75LcpMs` (rango más cercano: la 4.ª de 5, como las
+     otras rutas), `benchmarkIndex`, `observedLcpMs`, `discardedWarmup`, `finalPaths`,
+     `labelsRequested` y `budgetMs: 2500` (NFR-F2). El resultado se informa y no bloquea, igual que
+     `root` y `login`. Sube en el artefacto `lighthouse-mobile-reports` de siempre, después del
+     validador.
+  5. `environment.json`: las notas dicen qué rutas corren sin sesión (con el perfil anónimo de la
+     CLI) y que `root-session` corre en un Chrome con una cuenta de prueba creada en el momento, sin
+     trazas ni registros de protocolo.
+  6. `capture-performance-panel.mjs` no cambia: abre las trazas de `login` y `root`, y `root-session`
+     no tiene traza.
+  7. `validate-performance-evidence.mjs` sigue fallando cerrado, sin limpiar nada: (a) falla si hay
+     una traza o un `devtoolslog` de una corrida `root-session`; (b) falla con cualquier cadena con
+     forma de correo (parte local y dominio con al menos un punto) cuyo dominio no sea
+     `example.test`. Si el Red muestra falsos positivos, las excepciones son literales y comentadas,
+     como el ejemplo de `Cookie` de la ayuda de la CLI. (c) Las reglas de hoy no cambian. El mensaje
+     final menciona las reglas nuevas.
+  8. `vitest.config.ts`: `include` suma `scripts/**/*.test.mjs` (el archivo declara el entorno
+     `node`). Lo corre `npm test`, sin comandos nuevos.
+- **Paso 2 (condicional) — enlace nativo con navegación delegada.** Se aplica solo si la decisión de
+  la medición del paso 1 dio "se aplica". Si no, esta parte no se implementa: no entran
+  `useListLinkNavigation`, ni la regla de ESLint, ni INV-F15, ni sus tests.
+  - **Red**: primero las filas de caracterización, que pasan con `Link` y tienen que seguir pasando;
+    después las que fallan.
+
+    | Archivo | Caso | Esperado | Hoy |
+    |---|---|---|---|
+    | `CatalogPage.test.tsx` | Administrador: clic en «Portón corredizo» (activos) y en el nombre de un archivado | S-17 de ese ítem, sin recarga | Pasa (caracterización) |
+    | | Administrador: Ctrl + clic en «Portón corredizo» | Sigue en S-15 y el clic no queda `defaultPrevented` | Pasa con `Link` (caracterización: fija la paridad) |
+    | | Administrador: el nombre de cada tarjeta | Rol `link`, nombre accesible igual al nombre del ítem, `href` igual a `/settings/catalog/{id}` | Pasa (caracterización) |
+    | | Operador | Sin enlaces y con la descripción, como hoy | Pasa (caracterización) |
+    | `useListLinkNavigation.test.tsx` (router real con `createMemoryRouter`, rutas `/a` y `/b`; en `/a`, un `<a href="/b">` con el manejador) | Clic simple | La ubicación pasa a `/b` y el evento queda `defaultPrevented` | Falla: el hook no existe |
+    | | Clic con Ctrl, con Meta, con Shift y con Alt (una fila cada uno) | La ubicación sigue en `/a` y el evento **no** queda `defaultPrevented`: lo resuelve el navegador | Falla |
+    | | Clic con `button: 1`; enlace con `target="_blank"`; enlace con `download` | Igual que la fila anterior | Falla |
+    | | Un `onClick` que envuelve al manejador y ya llamó a `preventDefault()` | La ubicación sigue en `/a` | Falla |
+    | | Enter con el foco en el enlace (`user-event`) | La ubicación pasa a `/b` | Falla |
+    | | Dos renders del componente que usa el hook | El manejador es la misma función | Falla |
+    | ESLint (`npm run lint`) | `CatalogListItem.tsx` importa `Link` o `NavLink` de `react-router` | Error con el mensaje de DD-F18 / INV-F15 | Falla: la regla nueva sobre el código de ese momento es el Red |
+  - **Green**:
+    1. `features/configuration/catalog/useListLinkNavigation.ts`, con la firma de DD-F18. Estable
+       entre renders: depende solo de `useNavigate()`. Navega a
+       `event.currentTarget.getAttribute('href')` y replica la regla de `Link`: botón principal, sin
+       modificadores, sin `download`, `target` vacío o `_self` y sin `defaultPrevented`. Sin
+       `startTransition`, porque el router no usa `useTransitions`.
+    2. `CatalogListItem`: suma la prop `onItemLinkClick`, requerida. El nombre pasa a ser un `<a>`
+       con `href` igual a `/settings/catalog/{id}` (el mismo `to` de hoy), las clases de hoy y ese
+       manejador. Ningún otro cambio de estructura, clases ni textos; sigue siendo de presentación.
+    3. `CatalogPage`: un solo `useListLinkNavigation()` y el mismo manejador para las filas activas
+       y las archivadas. `usePendingFocus`, `restoreRefFor` y `ArchivedSection` no cambian.
+    4. `eslint.config.js`: en `CatalogListItem.tsx`, `no-restricted-imports` de `Link` y `NavLink`
+       de `react-router`, con el mensaje "DD-F18 / INV-F15: the catalog row uses a native <a> with
+       useListLinkNavigation". El bloque nuevo reemplaza las opciones de la regla para ese archivo,
+       así que tiene que repetir las restricciones de la feature, como el bloque de
+       `routeGuards.tsx`.
+    5. Documentación viva en el mismo cambio: INV-F15 en §10.2; la fila del Administrador en §14.4;
+       la prop en §16.3; la firma en §16.4; el archivo en §20; y en §27, las filas del router, de una
+       segunda lista larga y de `Link` en la fila. En el estado de T-002-F604 se anota que el paso 2
+       se aplicó, con R1, L / W y la proyección.
+  - **Medición**: `render-catalogo.mjs` con los mismos parámetros y la traza, como en el paso 1.
+    Además, para probar que no hay cambio visible: capturas de S-15 a 375 px en Chromium y WebKit,
+    antes (rama con el paso 1) y después, con Administrador con 5 ítems y Archivados abierta, y con
+    Operador. Se comparan píxel a píxel con una spec de Playwright local que no se commitea. La
+    diferencia tiene que ser cero, o estar explicada en el PR. El resultado va a una sección nueva
+    del reporte ("Después del paso 2 de DD-F18"), con los datos en `datos/catalogo-1000-paso-2/`.
+- **Veredicto de NFR-F6** (en el reporte, con el último paso aplicado): **cumple** si el p75 del
+  render tras la respuesta con 4x, dentro de la app, es ≤ 500 ms. El tiempo desde el clic y la carga
+  en frío se informan sin objetivo. Si no cumple, RF-8 queda como "riesgo aceptado (decisión del
+  usuario, 2026-12-04), lo retoma 005", y la tarea se cierra igual. Opcional y sin objetivo (RF-13):
+  el INP de "Restaurar" con 4x, con 1.000 activos y un archivado.
+- **Refactor**: que no quede en `src/` ningún `new Intl.NumberFormat` fuera de `lib/money.ts`; que el
+  colector no duplique la configuración de la CLI entre rutas. Si se aplicó el paso 2: que
+  `CatalogListItem` siga sin estado y sin red, y que `useListLinkNavigation` no se copie (si una
+  segunda lista larga lo necesita, se mueve a `lib/`, según `ui.md` §27).
+- **Checkpoint T-002-F604**: `npm run check` y `npm run e2e` (Chromium) en verde; el job de WebKit
+  del CI con `rootSession` en `statistics.json` y "Safe to upload"; y el reporte con la sección de
+  cada paso aplicado, la decisión del paso 2 con sus números y el veredicto de NFR-F6.
 
 **T-002-F605 — Documentación viva** (`ui.md` §27): estado de cada fase en esta sección; `ui.md` con
 lo que cambió al implementar (enmiendas con su aprobación); en `tasks.md` de 001, el estado de los
@@ -1776,6 +1956,7 @@ reportes de T-002-F603 y T-002-F604 adjuntos.
 | P-F3 / DD-F12 `SettingsLinkList` y separación ≥ 8 px (hallazgo 5 de T-F705 de 001; aprobada) | T-002-F103, T-002-F602, T-002-F605 |
 | P-F4 / BR-F11 datos sembrados sin renombrar (aprobada) | T-002-F502 |
 | NFR-F1, NFR-F2, NFR-F6 | T-002-F604 |
+| DD-F18 (paso 1 y paso 2 condicional) / INV-F14, S-F9, RF-13 | T-002-F604 |
 | NFR-F3, NFR-F4 | T-002-F103, T-002-F602, T-002-F603 |
 | NFR-F7 | T-002-F603 |
 | RF-5 (handler por defecto de nombres) | T-002-F501 |
