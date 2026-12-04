@@ -37,3 +37,7 @@ export function labelsSchema(): z.ZodType<Labels, Labels> {
         }
     }) as unknown as z.ZodType<Labels, Labels>
 }
+
+export function toLabelsUpdate(values: Labels): Labels {
+  return values
+}
