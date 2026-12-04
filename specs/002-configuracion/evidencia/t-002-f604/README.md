@@ -8,10 +8,13 @@ Spec 002, Fase F6. Requisitos: NFR-F1, NFR-F2 y NFR-F6 de `ui.md`, RF-1, RF-8 y 
 |---|---|---|---|
 | NFR-F1 | cada chunk de S-13 a S-19 ≤ 40 KB gzip | el mayor chunk propio de una pantalla pesa 7,79 KB (S-13); el mayor chunk compartido que usan, `schemas`, 19,61 KB | **Cumple** (ver la nota sobre la lectura acumulada) |
 | NFR-F2 | LCP p75 de `/` ≤ 2,5 s con la espera de nombres | 2095 ms (sesión iniciada, 10 corridas); 2055 ms en `836c807`, antes de F501 | **Cumple**; la espera de nombres suma 40 ms |
-| NFR-F6 | lista del catálogo con 1.000 ítems pintada en ≤ 500 ms (Android de gama media) | con CPU 4x: 1018 ms (navegación dentro de la app, p75) y 1815 ms (carga en frío, p75); solo el render tras la respuesta: 780 ms y 841 ms | **No cumple** |
+| NFR-F6 | render de la lista con 1.000 ítems ≤ 500 ms (Android de gama media) | Medición inicial (`bb8905a`): 780 ms. Tras el paso 1 de DD-F18: **619 ms** (render tras la respuesta, p75, CPU 4x, desde Ajustes). El paso 2 no se aplica (criterio de DD-F18). | **No cumple**; riesgo aceptado por el usuario (2026-12-04), lo retoma 005 |
 
-Por la instrucción de la tarea, **no se aplicó ninguna salida**. La de NFR-F6 (RF-8: paginar en el
-cliente) es una decisión de diseño y vuelve al arquitecto con estos números.
+Las secciones "Medición inicial" de abajo son la primera versión del reporte (sobre `bb8905a`);
+después el usuario decidió cómo seguir (DD-F18: optimizar sin cambio visible, por pasos; NFR-F6 como
+render tras la respuesta; el colector mide además `/` con sesión). Las secciones "Después del paso 1",
+"Decisión del paso 2", "Veredicto de NFR-F6" y "Colector con sesión" son lo que se hizo desde entonces.
+No se aplicó la salida de RF-1 ni la de RF-8 (paginar).
 
 Revisión medida: `bb8905a` (`main`, con F501, F502 y el E2E de F601). Binario de esa revisión
 (`make build`), SHA-256 `4a1b25e3…dd48d7` (lo registra `datos/lighthouse-anonimo/environment.json`).
@@ -201,6 +204,131 @@ salida es paginar en el cliente (la decide 005 junto con la búsqueda); no se ap
   medir también `/` con sesión.
 - Node 26.8.1 en lugar de 24.22.0, y una sola máquina; no se repitió en otro runner.
 
+## Diagnóstico de la traza (antes del paso 1)
+
+Método (`scripts/traza-render-catalogo.mjs` y `scripts/resumen-traza.mjs`): *build* de `bb8905a` con
+`vite build --sourcemap` (no se commitea), servidor con ese `dist`, recorrido "dentro de la app" con
+1.000 ítems y CPU 4x, y la traza de Chrome (`devtools.timeline`, perfil de CPU de V8 y
+`console.timeStamp` como marca de pintada), 3 corridas. La ventana es "render tras la respuesta":
+desde `ResourceFinish` de `GET /catalog-items` hasta la marca. El reparto por categoría se
+reconstruye de los eventos del hilo principal (tiempo propio de cada evento, como el resumen del
+panel Performance); el tiempo por función sale del perfil de CPU, con los nombres originales
+resueltos con los *sourcemaps*. Solo el resumen va al reporte (`datos/catalogo-1000-diagnostico/`);
+la traza cruda no se sube.
+
+| Valor (promedio de 3 trazas) | Antes del paso 1 |
+|---|---|
+| Duración de la ventana W | 821,5 ms |
+| *Scripting* | 417,9 ms |
+| *Rendering* (estilo y *layout*) | 273,9 ms |
+| *Painting* | 13,8 ms |
+| Inactivo | 115,8 ms |
+| `Intl.NumberFormat` (construcción) | 197,1 ms, dentro de `formatMoney` (ver nota) |
+| `Link` de React Router (su render con los *hooks*) L | 91,9 ms |
+
+Nota: DevTools no muestra `NumberFormat` como un marco propio, porque es una función nativa; su
+tiempo queda como tiempo propio de `formatMoney` (`lib/money.ts`), que hoy hace la construcción más el
+`format`. Los nombres originales sí se resuelven (`formatMoney`, `describeCatalogPrice`,
+`useResolvedPath`, `useHref`, `useLinkClickHandler`, etc.). El `Link` aparece como una función anónima
+de `react-router/dom/lib.js` (el `forwardRef`) con sus *hooks*; L suma el render de esa función, de
+`usePrefetchBehavior` y de los *hooks* de router que llama. No incluye sus efectos ni el `ref`,
+que el perfil no atribuye a una función propia, así que L es una cota inferior. Los nombres se
+resolvieron con mi propio script de *sourcemaps*, no abriendo el panel de DevTools.
+
+## Después del paso 1 de DD-F18 (formateador por moneda, INV-F14)
+
+Cambio: `lib/money.ts` crea un `Intl.NumberFormat` por moneda, la primera vez que se la formatea
+(commit `e99fd6c`). Tests: `lib/money.test.ts` (dos casos nuevos) y `CatalogPage.test.tsx` (200
+tarjetas, a lo sumo dos formateadores); el Red falló por aserción (cinco constructores en lugar de
+dos; 160 en la pantalla) antes del Green.
+
+Medición: `render-catalogo.mjs OUT URL 1000 10` con los mismos parámetros, en la misma máquina y
+con el binario de la rama (`make build`); datos en `datos/catalogo-1000-paso-1/runs.json`. La
+máquina es la misma del reporte inicial y la corrida se hizo el mismo día, así que se compara con
+la medición inicial sin repetir `bb8905a`.
+
+| CPU | Recorrido | Pintada p75 (antes → después) | **Render tras la respuesta p75 (antes → después)** |
+|---|---|---|---|
+| 1x | dentro de la app | 298 → 255 | 173 → 134 |
+| 1x | en frío | 431 → 382 | 166 → 125 |
+| **4x** | **dentro de la app** | 1018 → 855 | **780 → 619** |
+| 4x | en frío | 1815 → 1503 | 841 → 605 |
+| 6x | dentro de la app | 1673 → 1274 | 1321 → 879 |
+| 6x | en frío | 2767 → 2455 | 1274 → 940 |
+
+Diez corridas por celda; el p75 es la 8.ª ordenada. Con 4x, el render tras la respuesta
+"dentro de la app" fue 539 a 652 ms (ninguna corrida llegó a 500).
+
+Traza de la rama (5 corridas, 4x, dentro de la app, `datos/catalogo-1000-paso-1/resumen-trazas.json`):
+
+| Valor (promedio de 5 trazas) | Antes | Después |
+|---|---|---|
+| Duración de la ventana W | 821,5 ms | **601,0 ms** |
+| *Scripting* | 417,9 ms | 225,0 ms |
+| *Rendering* | 273,9 ms | 259,8 ms |
+| *Painting* | 13,8 ms | 13,4 ms |
+| `formatMoney` (construcción + `format`) | 197,1 ms | 26,3 ms |
+| `Link` L | 91,9 ms | **81,7 ms** |
+
+El paso 1 quitó ~170 ms de construcción de formateadores. Lo que queda es sobre todo *layout* de
+las 1.000 tarjetas (260 ms, sin tocar) y el render de React.
+
+## Decisión del paso 2 de DD-F18
+
+Criterio (tasks.md): se aplica si R1 > 500 ms, R1 × L / W ≥ 50 ms y R1 × (1 − L / W) ≤ 500 ms.
+
+| Valor | Resultado |
+|---|---|
+| R1: p75 del render tras la respuesta, 4x, dentro de la app, tras el paso 1 | **619 ms** (> 500) |
+| W: ventana de la traza tras el paso 1 | 601,0 ms |
+| L: tiempo de `Link` en esa ventana | 81,7 ms |
+| L / W | 0,136 |
+| R1 × L / W | 84,2 ms (≥ 50) |
+| Proyección R1 × (1 − L / W) | **534,8 ms (> 500)** |
+
+R1 > 500 y R1 × L / W ≥ 50, pero la proyección queda en 535 ms, por encima de 500. **El paso 2 no se
+aplica**: no entran `useListLinkNavigation`, ni la regla de ESLint, ni INV-F15, ni las enmiendas
+P1 a P6. RF-8 queda como "riesgo aceptado (decisión del usuario, 2026-12-04), lo retoma 005". Como L es
+una cota inferior, hay margen de duda, pero un `<a>` nativo tampoco es gratis (el elemento y el
+manejador se siguen creando), así que el ahorro real sería menor que L y no alcanzaría los 35 ms que
+faltan con certeza.
+
+## Veredicto de NFR-F6
+
+**No cumple.** El render tras la respuesta, con 4x, dentro de la app, p75, es **619 ms** contra
+500 ms (780 ms antes del paso 1). Informados sin objetivo: el tiempo desde el clic, 855 ms (p75), y la
+carga en frío, 1503 ms (p75). RF-8 queda como riesgo aceptado por el usuario (2026-12-04), y lo
+retoma 005 junto con la búsqueda. No se pagina, no se usa `content-visibility` ni se aplica otra
+salida. El INP de "Restaurar" con 4x (RF-13) no se midió: era opcional y sin objetivo.
+
+## Colector con sesión (NFR-F2)
+
+`collect-performance-evidence.mjs` suma la ruta `root-session`: un Chrome propio (perfil temporal,
+borrado al terminar) con una cuenta de prueba creada por la interfaz (correo `perf-<uuid>@example.test`
+generado en memoria), un calentamiento descartado y cinco corridas `simulate` de la CLI con `--port`
+(sin `--save-assets`: no hay traza ni `devtoolslog` de estas corridas), intercaladas con `login` y
+`root`. Comprueba que la URL final sea `/` ("session lost" si termina en `/login`) y que haya un
+request a `/api/v1/settings/labels`. `validate-performance-evidence.mjs` rechaza trazas y
+`devtoolslog` de `root-session` y cualquier correo que no sea de `example.test` (excepciones
+literales: el *placeholder* `nombre@empresa.com`, los nombres de archivo con extensión de recurso
+como `icono@2x.png` y el emisor `mkcert usuario@equipo` del certificado local). Su test es
+`web/scripts/validate-performance-evidence.test.mjs` (12 casos). En el job de WebKit, el servidor se
+reinicia antes del colector para recuperar el cupo de registros.
+
+Corrida local contra el binario con HTTPS (`datos/colector-con-sesion/`, validada: "Safe to upload", 16
+archivos):
+
+| Ruta | Corridas simuladas (ms) | Mediana | p75 |
+|---|---|---|---|
+| `root-session` (`/` con sesión) | 1917, 2059, 2060, 2064, 2179 | 2060 | **2064** (≤ 2500) |
+| `root` (sin sesión, redirige) | 1904, 2198, 2203, 2231, 2235 | 2203 | 2231 |
+| `login` | 1950, 1951, 1952, 2044, 2046 | 1952 | 2044 |
+
+`rootSession` en `statistics.json`: 5 muestras, `finalPaths` todos `/`, `labelsRequested` verdadero,
+`budgetMs` 2500; no hay `*-root-session-0.trace.json` ni `*-root-session-0.devtoolslog.json`.
+No se probó a mano el caso de las *cookies* borradas a mitad de la corrida (queda para el CI y la
+revisión).
+
 ## Archivos
 
 - `datos/build/`: `build-identity.json` (cada archivo con SHA-256, bytes y gzip) y `manifest.json`.
@@ -209,7 +337,8 @@ salida es paginar en el cliente (la decide 005 junto con la búsqueda); no se ap
   `bb8905a`, `base` = `836c807`).
 - `datos/lighthouse-catalogo-1000/runs.json`: Lighthouse sobre el catálogo con 1.000 ítems.
 - `datos/catalogo-1000/runs.json`: las corridas de render de la lista.
-- `scripts/`: los tres scripts usados. `chunks-por-pantalla.mjs DIR` lee los datos de
+- `datos/catalogo-1000-diagnostico/`, `datos/catalogo-1000-paso-1/`, `datos/colector-con-sesion/`: lo de las secciones nuevas.
+- `scripts/`: los scripts usados (los de traza son `traza-render-catalogo.mjs` y `resumen-traza.mjs`). `chunks-por-pantalla.mjs DIR` lee los datos de
   `datos/build`; los otros dos se corren con `WEB_DIR=<ruta a web/>` y `NODE_EXTRA_CA_CERTS`
   apuntando a la CA de mkcert (`lighthouse-raiz-autenticada.mjs OUT RUNS etiqueta=URL ...`, con las
   variables `ROUTE` y `SEED`; `render-catalogo.mjs OUT URL ITEMS RUNS`). Dejan el servidor y las
