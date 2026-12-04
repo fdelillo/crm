@@ -15,12 +15,18 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Configuración de la empresa | `TenantSettings` | Nombres personalizados y valores por defecto de los presupuestos de una empresa. |
 | Nombre personalizado | `EntityLabel` | Singular, plural y género con que la empresa llama a Proyecto, Cliente o Presupuesto (ej. "Obra", "Obras", femenino). |
 | Condiciones comerciales por defecto | `QuoteDefaults` | Texto libre y validez en días que se proponen al crear un presupuesto. |
-| Archivar | `Archive` | Dejar de ofrecer una categoría o un ítem de catálogo sin borrarlo; se puede restaurar. |
+| Archivar | `Archive` | Dejar de ofrecer una categoría, un ítem de catálogo o un tercero sin borrarlo; se puede restaurar. |
 | Tercero | `Party` | Persona o empresa con la que se opera. Puede tener uno o más roles. |
 | Cliente | `Customer` (rol de `Party`) | Tercero al que se le hacen proyectos. |
 | Proveedor | `Supplier` (rol de `Party`) | Tercero al que se le compra. |
 | Empleado | `Employee` (rol de `Party`) | Tercero que trabaja para la empresa. |
 | Socio | `Partner` (rol de `Party`) | Dueño de la empresa que aporta o retira dinero. |
+| Rol de tercero | `PartyRole` | Cliente, proveedor, empleado o socio que cumple un tercero. Se quita y se vuelve a asignar sin perder su historia; un tercero tiene siempre al menos uno. |
+| Tipo de tercero | `PartyKind` | Persona o empresa. |
+| Documento | `TaxID` | CUIT, CUIL o DNI de un tercero, guardado solo con sus números. |
+| Teléfono principal | `PartyPhone` (posición 1) | El primero de los teléfonos de un tercero; el que se usa para WhatsApp. |
+| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números, o el número completo si tiene menos), email o documento. Se avisa; no impide guardar. |
+| Dato de referencia del empleado | `ReferencePay` | Importe, moneda y período (hora, día, semana, quincena o mes) acordados con un empleado, como ayuda para cargar cargos. No genera movimientos. |
 | Proyecto | `Project` | Trabajo para un cliente (ej. "Aberturas casa Pérez"). El nombre es configurable ("Obra", "Trabajo"). |
 | Etapa | `Stage` | Estado de un proyecto dentro del pipeline configurable de la empresa. |
 | Etapa inicial | — | La primera etapa del pipeline; siempre abierta. Los proyectos nuevos empiezan ahí. |

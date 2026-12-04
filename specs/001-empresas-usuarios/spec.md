@@ -105,7 +105,8 @@ El Administrador invita a un empleado administrativo como Operador.
 | Ver saldo de un cliente o proyecto | ✔ | ✔ |
 | Ver costos y margen de un proyecto | ✔ | ✗ |
 | Proveedores: datos de contacto (sin saldos ni movimientos) | ✔ | ✔ |
-| Proveedores (cuenta corriente), empleados y socios | ✔ | ✗ |
+| Proveedores: alta y edición de datos de contacto (sin quitar el rol ni archivar; spec 003, P-1) | ✔ | ✔ |
+| Proveedores (cuenta corriente, quitar el rol, archivar), empleados y socios | ✔ | ✗ |
 | Cuentas de dinero (saldos y movimientos) | ✔ | ✗ |
 | Compras, pagos, cargos, aportes, retiros, gastos | ✔ | ✗ |
 | Cartera de cheques y cheques propios | ✔ | ✗ |
