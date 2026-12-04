@@ -40,22 +40,36 @@ export function exitOnSignals(cleanup, target = process) {
 
 const hasEnded = (child) => child.exitCode !== null || child.signalCode !== null
 
-/** Resolves at once if `child` already ended (by exit or by a signal); else waits for "exit", up to `timeoutMs`. */
+/**
+ * Resolves true at once if `child` already ended (by exit or by a signal), true when it emits "exit"
+ * within `timeoutMs`, and false when the time runs out.
+ */
 export function waitForExit(child, timeoutMs = 10000) {
-  if (hasEnded(child)) return Promise.resolve()
+  if (hasEnded(child)) return Promise.resolve(true)
   return new Promise((done) => {
-    const timer = setTimeout(done, timeoutMs)
+    const timer = setTimeout(() => done(false), timeoutMs)
     child.once('exit', () => {
       clearTimeout(timer)
-      done()
+      done(true)
     })
   })
 }
 
-/** Kills `child` if it is alive and waits for it to be gone. A process that never started has no pid. */
-export async function terminateChild(child) {
+/**
+ * Kills `child` if it is alive: SIGTERM, then SIGKILL after `terminateMs`, then a short wait of
+ * `killMs`. Throws if it is still alive after SIGKILL, so the cleanup reports it. A process that
+ * never started has no pid.
+ */
+export async function terminateChild(
+  child,
+  { terminateMs = 10000, killMs = 2000 } = {},
+) {
   if (!child?.pid || hasEnded(child)) return
-  const exited = waitForExit(child)
-  child.kill()
-  await exited
+  const terminated = waitForExit(child, terminateMs)
+  child.kill('SIGTERM')
+  if (await terminated) return
+  const killed = waitForExit(child, killMs)
+  child.kill('SIGKILL')
+  if (!(await killed))
+    throw new Error(`Chrome did not exit after SIGKILL (pid ${child.pid})`)
 }

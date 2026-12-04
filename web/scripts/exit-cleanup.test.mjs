@@ -2,6 +2,7 @@
 // T-002-F604: the cleanup of the signed-in Chrome and its profile runs once, whatever fails and
 // whatever ends the process.
 import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -133,5 +134,42 @@ describe('terminateChild', () => {
     })
     child.once('error', () => {})
     await terminateChild(child)
+  }, 3000)
+
+  it('escalates to SIGKILL when the process ignores SIGTERM', async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)",
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+    await new Promise((ready) => child.stdout.once('data', ready))
+    const started = Date.now()
+    await terminateChild(child, { terminateMs: 200, killMs: 2000 })
+    expect(Date.now() - started).toBeLessThan(1500)
+    expect(child.signalCode).toBe('SIGKILL')
+    expect(() => process.kill(child.pid, 0)).toThrow(/ESRCH/)
+  }, 5000)
+
+  it('throws, and the cleanup reports it and still removes the profile, when the process survives SIGKILL', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'exit-cleanup-'))
+    folders.push(directory)
+    const signals = []
+    // A fake child that never emits "exit": kill() has no effect.
+    const stuck = Object.assign(new EventEmitter(), {
+      pid: 1,
+      exitCode: null,
+      signalCode: null,
+      kill: (signal) => signals.push(signal),
+    })
+    const cleanup = createCleanup([
+      () => terminateChild(stuck, { terminateMs: 50, killMs: 50 }),
+      () => rmSync(directory, { recursive: true }),
+    ])
+    await expect(cleanup()).rejects.toThrow(/did not exit after SIGKILL/)
+    expect(signals).toEqual(['SIGTERM', 'SIGKILL'])
+    expect(existsSync(directory)).toBe(false)
   }, 3000)
 })
