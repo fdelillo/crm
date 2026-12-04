@@ -79,14 +79,109 @@ export async function expectConfigurationTouchTargets(
         .getByText('Tiene que quedar al menos un administrador activo')
         .first(),
     ).toBeVisible()
-    const bounds = await box(menu)
-    expect(bounds.x).toBeGreaterThanOrEqual(0)
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
-    expect(
-      await menu.evaluate((element) => element.scrollWidth),
-    ).toBeLessThanOrEqual(await menu.evaluate((element) => element.clientWidth))
+    await expectInsideViewport(menu, width)
     await page.keyboard.press('Escape')
   }
 
   if (original) await page.setViewportSize(original)
+}
+
+// T-002-F602 (NFR-F3, NFR-F4, P-F3, ui.md §18): geometry of a whole screen. Same rule as above:
+// everything is measured on the rendered page, never on CSS classes.
+
+// What a person taps: buttons and links, plus the <label> card of each radio option (the 16 px
+// circle itself is not the target, see expectCircleRadios).
+const tappable =
+  'button:not([role="radio"]), a[href], label:has([role="radio"])'
+
+async function visibleBoxes(scope: Locator) {
+  const targets = scope.locator(tappable)
+  const count = await targets.count()
+  const boxes: Array<{
+    name: string
+    x: number
+    y: number
+    width: number
+    height: number
+  }> = []
+  for (let index = 0; index < count; index += 1) {
+    const target = targets.nth(index)
+    const bounds = await target.boundingBox()
+    if (!bounds || !(await target.isVisible())) continue
+    const name =
+      (await target.getAttribute('aria-label')) ??
+      ((await target.innerText()).trim() || '(sin nombre)')
+    boxes.push({ name, ...bounds })
+  }
+  return boxes
+}
+
+// NFR-F3: every button, link, menu trigger and option card of the screen is at least 44x44.
+export async function expectTargetsAtLeast44(scope: Locator) {
+  const boxes = await visibleBoxes(scope)
+  expect(boxes.length, 'there are targets to measure').toBeGreaterThan(0)
+  const small = boxes
+    .filter(({ width, height }) => width < 44 || height < 44)
+    .map(
+      ({ name, width, height }) =>
+        `"${name}" mide ${Math.round(width)}x${Math.round(height)}`,
+    )
+  expect(small, 'objetivos menores que 44x44 px').toEqual([])
+}
+
+// P-F3: the distance between the rectangles of two neighbouring targets is at least `min` px.
+// A target that contains another one (a button inside a link card) is not its neighbour.
+export async function expectTargetsSeparated(scope: Locator, min = 8) {
+  const boxes = await visibleBoxes(scope)
+  const tight: string[] = []
+  for (const [index, a] of boxes.entries()) {
+    for (const b of boxes.slice(index + 1)) {
+      const dx = Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width))
+      const dy = Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height))
+      // dx = dy = 0: one inside the other or crossing, so they are not neighbours.
+      const distance = Math.hypot(dx, dy)
+      if (distance > 0 && distance < min)
+        tight.push(
+          `"${a.name}" y "${b.name}" a ${Math.round(distance * 10) / 10} px`,
+        )
+    }
+  }
+  expect(tight, `objetivos vecinos a menos de ${min} px`).toEqual([])
+}
+
+// P-F2 (hallazgo 2) for every radio of the scope: the circle stays small, its card is the target.
+export async function expectAllOptionCards(scope: Locator) {
+  const radios = scope.getByRole('radio')
+  const count = await radios.count()
+  for (let index = 0; index < count; index += 1) {
+    const radio = radios.nth(index)
+    if (!(await radio.isVisible())) continue
+    expect((await box(radio)).height).toBeLessThanOrEqual(24)
+    expect(
+      (await box(radio.locator('xpath=ancestor::label[1]'))).height,
+    ).toBeGreaterThanOrEqual(44)
+  }
+}
+
+// NFR-F4: no horizontal scrolling of the page at this width.
+export async function expectNoHorizontalScroll(page: Page, width: number) {
+  const where = new URL(page.url()).pathname
+  const { root, body } = await page.evaluate(() => ({
+    root: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }))
+  expect(root, `scrollWidth del documento en ${where}`).toBeLessThanOrEqual(
+    width,
+  )
+  expect(body, `scrollWidth del body en ${where}`).toBeLessThanOrEqual(width)
+}
+
+// P-F2 (hallazgo 3): an open menu or dialog sits inside the viewport and its text is not cut.
+export async function expectInsideViewport(layer: Locator, width: number) {
+  const bounds = await box(layer)
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+  expect(
+    await layer.evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(await layer.evaluate((element) => element.clientWidth))
 }
