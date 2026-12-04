@@ -203,6 +203,9 @@ jobs:
           cp "$(mkcert -CAROOT)/rootCA.pem" "$RUNNER_TEMP/mkcert-root-ca.pem"
           cd web
           # T-F702: each group stays within the existing registration burst, with identical tests.
+          # T-002-F601 registers one company (3 of the 5 signups per IP with critical-flows; the
+          # auxiliary group already spends 4) and accepts one invitation (2 of the 20 shared
+          # invitation requests), so it joins the critical group instead of adding a restart.
           # Keep both results: a failed first group still fails the step after the second runs.
           auxiliary_status=0
           npx playwright test --project="$E2E_BROWSER" \
@@ -214,7 +217,8 @@ jobs:
           critical_status=0
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/critical \
-            e2e/critical-flows.spec.ts || critical_status=$?
+            e2e/critical-flows.spec.ts e2e/company-configuration.spec.ts \
+            || critical_status=$?
           echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status"
           if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 ]]; then exit 1; fi
       - name: Upload sanitized Playwright failure diagnostics
