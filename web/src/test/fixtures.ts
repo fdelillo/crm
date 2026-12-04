@@ -2,6 +2,7 @@ import type {
   CurrentUser,
   ErrorCode,
   IndustryTemplate,
+  Labels,
   Problem,
   SessionInfo,
   Tenant,
@@ -86,4 +87,35 @@ export function problem(
     code,
     ...extra,
   }
+}
+
+/** The names of the industry templates (what the default handler of GET /settings/labels answers). */
+export function buildLabels(overrides: Partial<Labels> = {}): Labels {
+  return {
+    project: { singular: 'Proyecto', plural: 'Proyectos', gender: 'masculine' },
+    customer: { singular: 'Cliente', plural: 'Clientes', gender: 'masculine' },
+    quote: {
+      singular: 'Presupuesto',
+      plural: 'Presupuestos',
+      gender: 'masculine',
+    },
+    ...overrides,
+  }
+}
+
+/** A renamed company: Obra (fem.), Comitente (masc.), Cotización (fem.). */
+export function buildRenamedLabels(): Labels {
+  return buildLabels({
+    project: { singular: 'Obra', plural: 'Obras', gender: 'feminine' },
+    customer: {
+      singular: 'Comitente',
+      plural: 'Comitentes',
+      gender: 'masculine',
+    },
+    quote: {
+      singular: 'Cotización',
+      plural: 'Cotizaciones',
+      gender: 'feminine',
+    },
+  })
 }

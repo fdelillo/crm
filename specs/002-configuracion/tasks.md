@@ -882,7 +882,7 @@ Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por in
 completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) · ADR-030 (*Accepted*, 2026-10-26) · ADR-015
 a ADR-023 y ADR-027 de 001.
 
-### Estado (2026-12-02)
+### Estado (2026-12-03)
 
 **Fase F1 completa (2026-11-25)**: T-002-F101 (#75, `b70e0e6`), T-002-F102 (#76, `2a57ead`) y
 T-002-F103 (#77, `d43740c`) en `main`, cada una con "merge OK" de Codex. Ajustes de las revisiones:
@@ -932,6 +932,22 @@ pasó. Checkpoint cumplido: `npm run check` en verde, los seis checks del CI y l
 en Chromium contra el binario con HTTPS (2026-12-01): el foco va a
 «Flete» tras archivar «Combustible» y a "+ Agregar" de Egresos tras restaurarla con Archivadas vacía;
 tras un restaurar rechazado por nombre repetido, vuelve a su `[⋮]`.
+
+**Fase F4 completa (2026-12-03)**: T-002-F401 (#83, `8b81eca`) y T-002-F402 (#84, `836c807`) en
+`main`, cada una con "merge OK" de Codex. T-002-F401 corrige dos celdas de `ui.md` §14.5. Antes de
+T-002-F402 se extendió INV-F13 al catálogo (DD-F17, RF-12, §15.6): `usePendingFocus` compartido con
+categorías; con Archivados vacía, el foco va a «+ Nuevo ítem»; «Restaurar» sigue activo con la lista no
+confirmada porque restaurar es idempotente; «Restaurar» y «Archivar ítem» usan `aria-disabled` mientras
+esperan. Las revisiones del #84 llevaron a una cola de escrituras por ítem (`inItemQueue`, un `WeakMap`
+por `QueryClient`): no se solapan escrituras de S-17, ni al salir y volver a entrar; "Guardar ítem" se
+deshabilita mientras archiva, y el texto de progreso se mantiene al reabrir S-17. El usuario rechazó
+releer el ítem al entrar desde una lista confirmada (anotado en RF-12). Hubo cinco vueltas de revisión,
+por encima del máximo de tres, autorizadas por el usuario. Checkpoint cumplido: `npm run check` en
+verde, los seis checks del CI y la prueba independiente en Chromium contra el binario con HTTPS
+(2026-12-03): "USD 4.500,00 por unidad", "ARS 25.000,00 por jornada", "Por unidad · Sin precio de
+referencia", archivar y restaurar desde la lista (foco en «+ Nuevo ítem» con Archivados vacía) y
+"4500.50" guardado como "USD 4.500,50 por unidad". Pendiente para las pruebas manuales: el teclado
+numérico de un celular real.
 
 **Aprobado (2026-10-26)** junto con `ui.md`: el usuario aprobó P-F1 a P-F4 con las opciones
 recomendadas ("ok sigamos con la recomendacion"; `ui.md` §24) y ADR-030 pasó a *Accepted*. Ninguna

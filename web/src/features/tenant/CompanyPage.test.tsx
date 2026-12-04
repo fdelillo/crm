@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, delay } from 'msw'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildRenamedLabels } from '@/test/fixtures'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import {
@@ -38,6 +39,25 @@ describe('CompanyPage data form', () => {
       screen.queryByRole('button', { name: 'Guardar cambios' }),
     ).not.toBeInTheDocument()
   })
+
+  // T-002-F501 (002/ADR-030, ui.md §9.4): the description names the quotes of the company.
+  it.each(['loaded', 'loading'])(
+    'names the renamed quotes in the description while the data is %s',
+    async (state) => {
+      serveCompany()
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      if (state === 'loading')
+        server.use(http.get(`${base}/tenant`, () => delay('infinite')))
+      renderApp(['/settings/company'])
+      expect(
+        await screen.findByText('Se usan en los PDF de tus cotizaciones.'),
+      ).toBeVisible()
+    },
+  )
 
   it('offers to retry when the company cannot be loaded', async () => {
     serveCompany()

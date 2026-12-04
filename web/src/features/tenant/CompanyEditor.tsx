@@ -8,6 +8,7 @@ import {
   messageForError,
 } from '@/api/errorMessages'
 import { isApiError } from '@/api/errors'
+import { useTerminology } from '@/api/labels'
 import type { Tenant } from '@/api/types'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
@@ -143,6 +144,7 @@ const TimeZoneSelect = memo(function TimeZoneSelect({
 
 // T-F602, T-F603 (US-4, BR-F09, BR-F10, INV-F15, INV-F18, DD-F32, ui.md §13.11).
 export function CompanyEditor({ tenant }: { tenant: Tenant }) {
+  const t = useTerminology()
   const update = useUpdateTenant()
   const logo = useLogoActions()
   const [submitError, setSubmitError] = useState<unknown>(null)
@@ -225,7 +227,7 @@ export function CompanyEditor({ tenant }: { tenant: Tenant }) {
     <>
       <PageHeader
         title="Datos de la empresa"
-        description="Se usan en los PDF de tus presupuestos."
+        description={`Se usan en los PDF de tus ${t.quote.lower.plural}.`}
         back={{ to: '/settings', label: '← Ajustes' }}
       />
       <div className="space-y-8">

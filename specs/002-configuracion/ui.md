@@ -369,6 +369,11 @@ sequenceDiagram
   ve al volver a la pestaña. `PUT /settings/labels` escribe la respuesta en la caché y toda la
   interfaz cambia sin recargar.
 - Un `401` en la lectura dispara la salida de sesión de 001 como cualquier query (§12.4 de 001).
+- `<main>` espera solo la **primera** lectura. Cuando termina, con datos o con error, el shell no
+  vuelve a mostrar el indicador aunque la query regrese a `pending`: si falló, cada pantalla que monta
+  la reintenta (`retryOnMount`), y sin ese pestillo el shell desmontaría la pantalla, que al volver a
+  montarse reintentaría otra vez, sin fin. Tampoco se pierde lo escrito en un formulario si una
+  relectura por foco de ventana falla. (Encontrado al implementar T-002-F501.)
 
 ### 9.4 Textos de 001 que pasan a usar la terminología
 

@@ -326,6 +326,9 @@ const scopeMaximums: Record<FieldScope, Record<string, number>> = {
   labels: { singular: 40, plural: 40 },
   quoteDefaults: { terms: 2000 },
 }
+/** The maximum length of a field of a configuration form, from the same table as its message. */
+export const fieldMaximum = (scope: FieldScope, field: string) =>
+  scopeMaximums[scope][field]
 const thousands = (value: number) =>
   String(value).replace(/\B(?=(\d{3})+$)/g, '.')
 const tooLong = (max: number) =>

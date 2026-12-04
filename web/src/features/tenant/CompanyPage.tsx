@@ -1,3 +1,4 @@
+import { useTerminology } from '@/api/labels'
 import { messageForError } from '@/api/errorMessages'
 import { ErrorState } from '@/components/ErrorState'
 import { PageHeader } from '@/components/PageHeader'
@@ -8,13 +9,14 @@ import { CompanyEditor } from './CompanyEditor'
 // T-F602 (US-4, ui.md §13.11): loading and error states; the form lives in CompanyEditor so
 // its initial values come from the loaded tenant (INV-F01).
 export function CompanyPage() {
+  const t = useTerminology()
   const tenant = useTenant()
   if (tenant.data) return <CompanyEditor tenant={tenant.data} />
   return (
     <>
       <PageHeader
         title="Datos de la empresa"
-        description="Se usan en los PDF de tus presupuestos."
+        description={`Se usan en los PDF de tus ${t.quote.lower.plural}.`}
         back={{ to: '/settings', label: '← Ajustes' }}
       />
       {tenant.isError ? (

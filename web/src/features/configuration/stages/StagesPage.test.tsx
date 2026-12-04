@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { http, HttpResponse, delay } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { base, problemResponse } from '@/test/company'
 import {
@@ -64,12 +64,21 @@ describe('StagesPage', () => {
   describe('reading', () => {
     it('shows a busy region while the stages load', async () => {
       serveStages()
-      server.use(http.get(`${base}/stages`, () => delay('infinite')))
+      // Held, then released: aborting a mocked response still in flight at cleanup lets the next
+      // test's request to the same origin skip MSW (MSW 3 intercepts at the socket).
+      const held = gate()
+      server.use(
+        http.get(`${base}/stages`, async () => {
+          await held.opened // falls through to the served list
+        }),
+      )
       renderApp(['/settings/stages'])
       const loading = await screen.findByRole('region', {
         name: 'Cargando las etapas',
       })
       expect(loading).toHaveAttribute('aria-busy', 'true')
+      held.open()
+      await waitFor(() => expect(loading).not.toBeInTheDocument())
     })
 
     it('lists the five stages in order with their type in text', async () => {
