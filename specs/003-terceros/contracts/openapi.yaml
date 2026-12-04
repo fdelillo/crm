@@ -5,7 +5,7 @@ info:
   summary: Agenda de terceros (clientes, proveedores, empleados y socios), roles, búsqueda incremental, posibles duplicados y archivo.
   description: |
     Contrato **canónico** de la spec 003 (`specs/003-terceros/spec.md`). Borrador, pendiente de
-    aprobación junto con la spec y el plan (2026-12-04).
+    aprobación junto con la spec y el plan (2026-12-04; corregido con la revisión 1 del PR #91).
 
     Los tipos del cliente se derivan de este archivo. Los handlers Go se escriben a mano y los tests
     validan cada request y response contra este documento (ADR-014; el validador carga los contratos
@@ -22,7 +22,8 @@ info:
     - Todo endpoint con body JSON exige `Content-Type: application/json` (si no, 415) y admite hasta
       65 536 bytes (si no, 413).
     - Un método que la ruta no admite responde `405`; un método no seguro de origen cruzado, `403`
-      (reglas globales de 001).
+      (reglas globales de 001). La regla de `403` vale también para `POST /parties/possible-duplicates`,
+      aunque sea una consulta.
     - Un recurso de otra empresa, o un id que no es UUID, responde `404` (INV-12 de 001). Un `role` de
       la ruta que no es un rol válido también responde `404`.
     - Textos: se guardan sin los espacios de los extremos; los largos máximos se miden sobre el valor
@@ -33,6 +34,17 @@ info:
       (un número donde va un texto, `null` donde no se admite) es `400`.
     - Dinero: objeto `Money` de 001 (centavos enteros + moneda), nunca punto flotante (ADR-029).
     - Una escritura sin cambios reales responde con el recurso (o `204`) y no modifica `updated_at`.
+
+    **Datos personales y URL** (plan DD-21). Los criterios de los posibles duplicados (teléfonos, email,
+    documento completos) viajan en el **cuerpo** de un `POST`, nunca en la URL. El término de búsqueda
+    `q` de `GET /parties` sí va en la URL, por la convención de las listas; el despliegue tiene que
+    cumplir el requisito D-1 del plan (ningún componente registra el *query string* de
+    `/api/v1/parties`).
+
+    **Teléfonos** (plan DD-7). De cada teléfono se guarda el número tal como se escribió y su **forma
+    exacta**: `+` si el número empieza con `+`, seguido de todos sus dígitos (6 a 15). Dos teléfonos
+    de un mismo tercero no pueden tener la misma forma exacta. La **clave de aviso** de duplicados son
+    los últimos 8 dígitos de la forma exacta, o todos si tiene menos de 8.
 
     **Permisos y visibilidad** (plan DD-5; spec P-1; matriz FR-007 de 001). Todas las rutas exigen el
     permiso `customers.manage`, que tienen el Administrador y el Operador; además, cada operación
@@ -74,7 +86,10 @@ info:
     rol tiene saldo distinto de cero, y los recursos de cuenta corriente de la ficha.
 
     Historial:
-    - 0.1.0: versión inicial (borrador del 2026-12-04).
+    - 0.1.0: versión inicial (borrador del 2026-12-04). Antes de publicarse, corregida con la revisión
+      1 del PR #91: posibles duplicados por `POST` con cuerpo, teléfonos cortos comparados completos,
+      unicidad por la forma exacta del teléfono, `whatsapp_number` nulo con menos de 8 dígitos y email
+      buscado sin acentos.
 servers:
   - url: /api/v1
 tags:
@@ -91,12 +106,15 @@ paths:
       summary: Lista y búsqueda incremental de terceros (Historia 1, FR-004)
       description: |
         Devuelve los terceros visibles para el usuario (ver "Permisos y visibilidad"). Sin `q`, en
-        orden alfabético. Con `q`: busca sin distinguir mayúsculas ni acentos el texto en cualquier
-        parte del nombre o del email; si `q` tiene al menos 3 dígitos y, fuera de ellos, solo
-        espacios, guiones, puntos, paréntesis, barras o `+`, busca también esos dígitos en los
-        teléfonos y en el documento. Primero los nombres que empiezan con `q` y después el resto,
-        cada grupo en orden alfabético (spec P-6, ADR-032). Por defecto excluye los archivados.
-        Un `role` que el usuario no puede ver devuelve una lista vacía.
+        orden alfabético. Con `q`: busca el texto en cualquier parte del nombre o del email, en los dos
+        casos sin distinguir mayúsculas ni acentos; si `q` tiene al menos 3 dígitos y, fuera de ellos,
+        solo espacios, guiones, puntos, paréntesis, barras o `+`, busca también esos dígitos en los
+        teléfonos y en el documento. Primero los nombres que empiezan con `q` y después el resto, cada
+        grupo en orden alfabético (spec P-6, ADR-032). Por defecto excluye los archivados. Un `role`
+        que el usuario no puede ver devuelve una lista vacía.
+
+        `q` viaja en la URL: el despliegue cumple el requisito D-1 del plan (ningún componente
+        registra el *query string* de esta ruta).
       security:
         - sessionCookie: []
       parameters:
@@ -138,8 +156,9 @@ paths:
         - `address`: `too_long`, `invalid_value`. `notes`: `too_long`, `invalid_value`.
         - `phones`: `required` (sin teléfonos y sin email), `too_long` (más de 5).
         - `phones.N.number`: `required`, `too_long`, `invalid_format` (caracteres no admitidos, o menos
-          de 6 o más de 15 dígitos), `invalid_value` (repite los últimos 8 dígitos de otro teléfono del
-          mismo tercero).
+          de 6 o más de 15 dígitos), `invalid_value` (tiene la misma forma exacta que otro teléfono
+          del mismo tercero: los mismos dígitos y el mismo `+` inicial). Dos números distintos que
+          terminan en los mismos 8 dígitos se aceptan.
         - `phones.N.label`: `too_long`, `invalid_value`.
         - `roles`: `required` (lista vacía). `roles.N`: `invalid_value` (rol desconocido o repetido).
         - `employee_reference_pay`: `invalid_value` (viene sin el rol `employee` en `roles`).
@@ -178,25 +197,37 @@ paths:
           $ref: '#/components/responses/ServerError'
 
   /parties/possible-duplicates:
-    get:
+    post:
       tags: [parties]
       operationId: findPossibleDuplicates
       summary: Posibles duplicados de un teléfono, email o documento (Historia 1.3, FR-005)
       description: |
-        Ayuda para la carga: no cambia nada. Coincide un teléfono si sus últimos 8 dígitos son
-        iguales; un email, sin distinguir mayúsculas; un documento, si sus dígitos son iguales o si un
-        DNI está contenido en un CUIT/CUIL (dígitos 3 a 10) (spec P-5). Incluye terceros archivados.
-        Los valores que no se pueden normalizar (un teléfono con menos de 8 dígitos, un documento sin
-        7, 8 u 11 dígitos) no coinciden con nada y no son error. Las coincidencias con terceros que el
-        usuario no puede ver se informan solo en `hidden_match_count`. Hasta 10 coincidencias
-        visibles, en orden alfabético. Sin ningún criterio, responde la lista vacía.
+        **Es una consulta**: no crea ni cambia nada, no audita y se puede repetir sin efectos. Usa
+        `POST` solo para que teléfonos, email y documento viajen en el cuerpo y no en la URL (plan
+        DD-21). Como todo `POST`, uno de origen cruzado recibe `403` (CSRF, DD-30 de 001); la respuesta
+        lleva `Cache-Control: no-store`.
+
+        Coincidencias (spec P-5): un teléfono, si su clave de aviso (los últimos 8 dígitos de su forma
+        exacta, o el número completo si tiene 6 o 7 dígitos) es igual a la de un teléfono guardado; un
+        email, sin distinguir mayúsculas; un documento, si sus dígitos son iguales o si un DNI está
+        contenido en un CUIT/CUIL (dígitos 3 a 10). Incluye terceros archivados. Los valores que no se
+        pueden normalizar (un teléfono con caracteres no admitidos o con menos de 6 o más de 15
+        dígitos, un documento sin 7, 8 u 11 dígitos, un email sin formato válido) no coinciden con
+        nada y no son error. Las coincidencias con terceros que el usuario no puede ver se informan
+        solo en `hidden_match_count`. Hasta 10 coincidencias visibles, en orden alfabético. Un cuerpo
+        sin criterios (`{}`) responde la lista vacía.
+
+        `400 malformed_request`: JSON inválido o que no es un objeto, campo desconocido, tipo
+        equivocado, más de 5 teléfonos, un texto más largo que su máximo o `exclude_party_id` que no es
+        un UUID.
       security:
         - sessionCookie: []
-      parameters:
-        - $ref: '#/components/parameters/DuplicatePhone'
-        - $ref: '#/components/parameters/DuplicateEmail'
-        - $ref: '#/components/parameters/DuplicateTaxId'
-        - $ref: '#/components/parameters/ExcludePartyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PossibleDuplicatesQuery'
       responses:
         '200':
           description: Coincidencias
@@ -210,6 +241,10 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         5XX:
           $ref: '#/components/responses/ServerError'
 
@@ -448,7 +483,8 @@ components:
       required: false
       description: |
         Texto a buscar (spec P-6). Se ignoran los espacios de los extremos; vacío equivale a no
-        enviarlo. Más de 100 caracteres → `400`.
+        enviarlo. Más de 100 caracteres → `400`. Puede contener datos personales: el despliegue no
+        registra el *query string* de esta ruta (requisito D-1 del plan).
       schema:
         type: string
         maxLength: 100
@@ -487,41 +523,6 @@ components:
         minimum: 0
         maximum: 10000
         default: 0
-    DuplicatePhone:
-      name: phone
-      in: query
-      required: false
-      description: Teléfono a comparar, tal como se escribe. Se puede repetir hasta 5 veces (más → `400`).
-      style: form
-      explode: true
-      schema:
-        type: array
-        maxItems: 5
-        items:
-          type: string
-          maxLength: 30
-    DuplicateEmail:
-      name: email
-      in: query
-      required: false
-      schema:
-        type: string
-        maxLength: 254
-    DuplicateTaxId:
-      name: tax_id
-      in: query
-      required: false
-      schema:
-        type: string
-        maxLength: 20
-    ExcludePartyId:
-      name: exclude_party_id
-      in: query
-      required: false
-      description: Tercero a excluir de las coincidencias (el que se está editando). No UUID → `400`.
-      schema:
-        type: string
-        format: uuid
 
   responses:
     # Respuestas compartidas de 001 (DD-17 de 001).
@@ -607,8 +608,9 @@ components:
           pattern: '^[0-9]{8,15}$'
           description: |
             Número internacional solo con dígitos, listo para `https://wa.me/{whatsapp_number}`, o
-            `null` si no se puede derivar sin ambigüedad (spec P-3; plan DD-7). No se guarda: el
-            servidor lo deriva al responder.
+            `null`. Es `null` si el teléfono tiene menos de 8 dígitos o si no se puede llevar al
+            formato internacional sin ambigüedad (spec P-3; plan DD-7). Toda derivación no nula tiene
+            entre 8 y 15 dígitos. No se guarda: el servidor lo deriva al responder.
 
     PhoneInput:
       type: object
@@ -659,12 +661,13 @@ components:
         phones:
           type: array
           maxItems: 5
-          description: En orden; el primero es el principal.
+          description: En orden; el primero es el principal. Sin dos de la misma forma exacta.
           items:
             $ref: '#/components/schemas/Phone'
         email:
           type: [string, 'null']
           maxLength: 254
+          description: En minúsculas, como se guardó (con sus acentos, si los tiene).
         address:
           type: [string, 'null']
           maxLength: 300
@@ -812,6 +815,31 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ReferencePay'
             - type: 'null'
+
+    PossibleDuplicatesQuery:
+      type: object
+      additionalProperties: false
+      description: |
+        Criterios de la consulta de posibles duplicados (plan DD-9, DD-21). Todos opcionales; los
+        valores se escriben como en el formulario (sin normalizar).
+      properties:
+        phones:
+          type: array
+          maxItems: 5
+          description: Teléfonos a comparar (más de 5 → `400`).
+          items:
+            type: string
+            maxLength: 30
+        email:
+          type: [string, 'null']
+          maxLength: 254
+        tax_id:
+          type: [string, 'null']
+          maxLength: 20
+        exclude_party_id:
+          type: [string, 'null']
+          format: uuid
+          description: Tercero a excluir de las coincidencias (el que se está editando). No UUID → `400`.
 
     MatchField:
       type: string

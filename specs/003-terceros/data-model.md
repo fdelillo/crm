@@ -2,6 +2,10 @@
 
 **Spec**: [`spec.md`](spec.md) · **Plan**: [`plan.md`](plan.md) · **ADR**: ADR-005, ADR-008, ADR-029, ADR-031, ADR-032
 **Estado**: Borrador, pendiente de aprobación junto con la spec y el plan (2026-12-04).
+**Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: `party_phones` guarda la
+**forma exacta** del número (`normalized_number`) y la unicidad dentro de un tercero es sobre ella; la
+`match_key` (últimos 8 dígitos, o el número completo si tiene 6 o 7) queda solo para el aviso de
+duplicados; `parties.email_search` hace que el email se busque sin acentos.
 
 DDL **conceptual**: define tablas, tipos, constraints, índices, políticas y privilegios. No es una
 migración ejecutable: la migración goose la escribe quien implementa (T-003-B102), respetando esto.
@@ -16,8 +20,9 @@ opcional vacío se guarda `NULL`, nunca `''`) también valen. Además:
 
 - **Sin borrado físico de terceros ni de roles** (ADR-031, INV-3): un tercero se archiva
   (`archived_at`); un rol se quita (`removed_at`) y se reactiva en la misma fila.
-- **Columnas derivadas**: `parties.search_name` la escribe el servicio con `textsearch.Fold`
-  (ADR-032); `parties.document_key` y `party_phones.match_key` son **columnas generadas** por la base
+- **Columnas derivadas**: `parties.search_name` y `parties.email_search` las escribe el servicio con
+  `textsearch.Fold` (ADR-032); `party_phones.normalized_number` la escribe el servicio (forma exacta,
+  DD-7); `parties.document_key` y `party_phones.match_key` son **columnas generadas** por la base
   (expresiones SQL inmutables, sin funciones propias).
 - 🔒 = dato personal (§7).
 
@@ -39,7 +44,8 @@ erDiagram
         text kind "person | company"
         text tax_id "nullable, 7, 8 u 11 dígitos"
         text document_key "generada, 8 dígitos"
-        text email "nullable, <= 254"
+        text email "nullable, minúsculas, <= 254"
+        text email_search "nullable, Fold(email)"
         text address "nullable, <= 300"
         text notes "nullable, <= 2000"
         timestamptz archived_at "nullable"
@@ -65,8 +71,8 @@ erDiagram
         int position "1..5, 1 = principal"
         text number "como se escribió, <= 30"
         text label "nullable, <= 30"
-        text digits "6..15 dígitos"
-        text match_key "generada, últimos 8 dígitos"
+        text normalized_number "forma exacta, único por tercero"
+        text match_key "generada, últimos 8 dígitos o todos"
         timestamptz created_at
     }
 ```
@@ -95,7 +101,8 @@ Relaciones **previstas** de las specs siguientes (no se crean en 003; ADR-031 §
 | `kind` | `text` | no | `IN ('person','company')` | Tipo de tercero |
 | `tax_id` | `text` | sí | `parties_tax_id_chk`: `tax_id ~ '^([0-9]{7,8}\|[0-9]{11})$'` | 🔒 Solo números: DNI (7 u 8) o CUIT/CUIL (11). El dígito verificador **no** se verifica (P-4) |
 | `document_key` | `text` | sí | **generada**: `GENERATED ALWAYS AS (CASE WHEN tax_id IS NULL THEN NULL WHEN char_length(tax_id) = 11 THEN substr(tax_id, 3, 8) ELSE lpad(tax_id, 8, '0') END) STORED` | Clave de duplicados por documento (P-5): el DNI contenido en un CUIT/CUIL coincide con el DNI solo |
-| `email` | `text` | sí | `char_length BETWEEN 3 AND 254` | 🔒 En minúsculas y sin espacios en los extremos (lo normaliza el servicio, como el email de usuario en 001) |
+| `email` | `text` | sí | `char_length BETWEEN 3 AND 254` | 🔒 En minúsculas y sin espacios en los extremos (lo normaliza el servicio, como el email de usuario en 001), con sus acentos si los tiene. Es lo que se muestra y la clave del aviso de duplicados (igualdad exacta) |
+| `email_search` | `text` | sí | `char_length BETWEEN 3 AND 1016`; `parties_email_search_pair_chk`: `(email IS NULL) = (email_search IS NULL)` | 🔒 `textsearch.Fold(email)`: el email sin acentos ("joão@example.test" → "joao@example.test"), solo para la búsqueda (P-6). Lo escribe el servicio en la misma sentencia que `email` (INV-5). Nunca se muestra |
 | `address` | `text` | sí | `char_length BETWEEN 1 AND 300` | 🔒 Texto libre |
 | `notes` | `text` | sí | `char_length BETWEEN 1 AND 2000` | 🔒 posible (texto libre del usuario) |
 | `archived_at` | `timestamptz` | sí | | Archivado: fuera de listas y selectores por defecto (P-7) |
@@ -160,24 +167,28 @@ rol (ADR-031 §4, INV-7, INV-14).
 | `tenant_id` | `uuid` | no | FK → `tenants(id)` | |
 | `party_id` | `uuid` | no | FK `(tenant_id, party_id)` → `parties(tenant_id, id)` | |
 | `position` | `integer` | no | `BETWEEN 1 AND 5` | Orden; 1 = principal (P-3) |
-| `number` | `text` | no | `char_length BETWEEN 1 AND 30` | 🔒 Como lo escribió el usuario, sin espacios en los extremos. Se usa para mostrar y para "Llamar"; si empieza con `+`, es internacional |
+| `number` | `text` | no | `char_length BETWEEN 1 AND 30` | 🔒 Como lo escribió el usuario, sin espacios en los extremos. Se usa para mostrar y para "Llamar" |
 | `label` | `text` | sí | `char_length BETWEEN 1 AND 30` | Etiqueta libre ("Celular") |
-| `digits` | `text` | no | `digits ~ '^[0-9]{6,15}$'` | 🔒 Solo los números de `number` (E.164 tiene como mucho 15) |
-| `match_key` | `text` | no | **generada**: `GENERATED ALWAYS AS (right(digits, 8)) STORED` | Últimos 8 dígitos: clave de duplicados (P-5) |
+| `normalized_number` | `text` | no | `party_phones_normalized_number_chk`: `normalized_number ~ '^\+?[0-9]{6,15}$'` | 🔒 **Forma exacta** del número (DD-7): `+` si `number` (sin espacios en los extremos) empieza con `+`, seguido de **todos** los dígitos de `number`, en orden, sin ningún otro carácter. No quita ceros, "15" ni prefijos de país: "011 4567-8901" → `01145678901`, "11 4567-8901" → `1145678901`, "+54 9 11 4567-8901" → `+5491145678901` |
+| `match_key` | `text` | no | **generada**: `GENERATED ALWAYS AS (right(replace(normalized_number, '+', ''), 8)) STORED` | **Clave de aviso** de duplicados (P-5): los últimos 8 dígitos; si el número tiene 6 o 7 dígitos, `right` devuelve el número completo |
 | `created_at` | `timestamptz` | no | default `now()` | |
 
 Constraints e índices:
 
 - `party_phones_position_key`: `UNIQUE (tenant_id, party_id, position)`.
-- `party_phones_match_key_key`: `UNIQUE (tenant_id, party_id, match_key)` — el mismo teléfono no se
-  repite dentro de un tercero. El servicio lo valida antes (`422`); el índice es la red.
-- `party_phones_match_key_idx`: `(tenant_id, match_key)` — duplicados entre terceros.
+- `party_phones_normalized_number_key`: `UNIQUE (tenant_id, party_id, normalized_number)` — el
+  mismo número (misma forma exacta) no se repite dentro de un tercero. **No** impide dos números
+  distintos que terminan en los mismos 8 dígitos ("+1 212 555 0199" y "+44 20 2555 0199"), ni dos
+  formas del mismo número ("11 4567-8901" y "011 4567-8901", un caso raro e inofensivo). El
+  servicio lo valida antes (`422`); el índice es la red.
+- `party_phones_match_key_idx`: `(tenant_id, match_key)` — **no único**; solo para el aviso de
+  duplicados entre terceros.
 
 **Escritura**: los teléfonos de un tercero se **reemplazan completos** cuando el `PATCH` trae
 `phones` y la lista cambió: `DELETE` de los del tercero y un `INSERT … SELECT FROM ROWS FROM
 (unnest(…), …)` por conjuntos, dentro de la transacción y bajo `LockParty` (DD-7). No hay `UPDATE`.
 
-El enlace de WhatsApp **no se guarda**: lo deriva el servicio de `number` y `digits` al leer (DD-7),
+El enlace de WhatsApp **no se guarda**: lo deriva el servicio de `normalized_number` al leer (DD-7),
 así un cambio de regla no exige migrar datos.
 
 ---
@@ -198,7 +209,7 @@ no es RLS: el rol de PostgreSQL es por empresa, no por usuario (ADR-005); la apl
 
 | Tabla | `UPDATE` de `crm_tenant` (columnas) | `DELETE` | Roles de sistema |
 |---|---|:---:|---|
-| `parties` | `name`, `search_name`, `kind`, `tax_id`, `email`, `address`, `notes`, `archived_at`, `updated_at` | — | ninguno |
+| `parties` | `name`, `search_name`, `kind`, `tax_id`, `email`, `email_search`, `address`, `notes`, `archived_at`, `updated_at` | — | ninguno |
 | `party_roles` | `removed_at`, `reference_pay_cents`, `reference_pay_currency`, `reference_pay_period`, `updated_at` | — | ninguno |
 | `party_phones` | ninguna | **sí** | ninguno |
 
@@ -225,13 +236,13 @@ Todas con `tenant_id = $1` explícito además de la RLS (INV-04 de 001). Nombres
 
 | Query | Qué hace | Índice |
 |---|---|---|
-| `ListParties` | Lista y búsqueda (ADR-032): filtro de roles visibles (`EXISTS` sobre `party_roles` activos con `role = ANY($roles)`), `archived_at IS NULL` salvo `include_archived`, y si hay término: `search_name LIKE $pattern ESCAPE '\'` o `email LIKE $pattern` o, con dígitos, `tax_id LIKE $digits_pattern` o `EXISTS` en `party_phones.digits LIKE $digits_pattern`. Orden: `(search_name LIKE $prefix_pattern) DESC, search_name, id`. `LIMIT $limit + 1 OFFSET $offset` | `parties_search_name_idx`, `party_roles_party_role_key` |
+| `ListParties` | Lista y búsqueda (ADR-032): filtro de roles visibles (`EXISTS` sobre `party_roles` activos con `role = ANY($roles)`), `archived_at IS NULL` salvo `include_archived`, y si hay término: `search_name LIKE $pattern ESCAPE '\'` o `email_search LIKE $pattern ESCAPE '\'` o, con dígitos, `tax_id LIKE $digits_pattern` o `EXISTS` en `party_phones.normalized_number LIKE $digits_pattern` (el `+` inicial no interfiere: el patrón solo tiene dígitos). Orden: `(search_name LIKE $prefix_pattern) DESC, search_name, id`. `LIMIT $limit + 1 OFFSET $offset` | `parties_search_name_idx`, `party_roles_party_role_key` |
 | `GetParty`, `ListPartyRoles`, `ListPartyPhones` | Ficha | PK, `party_roles_party_role_key`, `party_phones_position_key` |
 | `ListRolesForParties` | Roles activos de una página de la lista (`party_id = ANY($ids)`), para no hacer una consulta por fila | `party_roles_party_role_key` |
 | `PrimaryPhonesForParties` | Teléfono de posición 1 de una página | `party_phones_position_key` |
-| `FindPartiesByPhoneKeys`, `FindPartiesByEmail`, `FindPartiesByDocumentKey` | Posibles duplicados (P-5), con `id <> $exclude` opcional; incluyen archivados | `party_phones_match_key_idx`, `parties_email_idx`, `parties_document_key_idx` |
+| `FindPartiesByPhoneKeys` (`match_key = ANY($keys)`), `FindPartiesByEmail` (`email = $email`), `FindPartiesByDocumentKey` | Posibles duplicados (P-5), con `id <> $exclude` opcional; incluyen archivados | `party_phones_match_key_idx`, `parties_email_idx`, `parties_document_key_idx` |
 | `LockParty`, `LockPartyRole` | `FOR NO KEY UPDATE` | PK / `party_roles_party_role_key` |
-| `InsertParty`, `UpdatePartyFields`, `SetPartyArchived` | Escrituras de `parties` (con `search_name` en la misma sentencia que `name`) | — |
+| `InsertParty`, `UpdatePartyFields`, `SetPartyArchived` | Escrituras de `parties` (con `search_name` en la misma sentencia que `name`, y `email_search` en la misma que `email`) | — |
 | `InsertPartyRoles` (por conjuntos), `ActivatePartyRole` (`INSERT … ON CONFLICT (tenant_id, party_id, role) DO UPDATE SET removed_at = NULL …`), `RemovePartyRole`, `SetPartyRoleReferencePay` | Escrituras de roles | `party_roles_party_role_key` |
 | `DeletePartyPhones`, `InsertPartyPhones` (por conjuntos) | Reemplazo de teléfonos | `party_phones_position_key` |
 
@@ -273,7 +284,8 @@ personales o texto libre). `target_type` = `party`, `target_id` = id del tercero
 | `party.restored` | usuario | `{}` |
 
 Sin cambios reales no hay fila (INV-10). Asignar un rol que ya está activo sin cambiar sus datos no
-audita; reactivarlo con datos nuevos deja solo `party.role_assigned`.
+audita; reactivarlo con datos nuevos deja solo `party.role_assigned`. La consulta de posibles
+duplicados no escribe ni audita: es una consulta (DD-21).
 
 ---
 
@@ -281,10 +293,10 @@ audita; reactivarlo con datos nuevos deja solo `party.role_assigned`.
 
 | Dato | Dónde | Clasificación | Tratamiento |
 |---|---|---|---|
-| Nombre, documento (DNI/CUIT/CUIL), teléfonos, email, dirección | `parties`, `party_phones` | Personal si el tercero es una persona humana; comercial si es empresa | Aislado por empresa (RLS); `Cache-Control: no-store` en toda la API (DD-28 de 001); **nunca** en logs ni en `audit_log.data` (INV-9, INV-13); el log de request no registra el *query string* (S-7 del plan) |
+| Nombre, documento (DNI/CUIT/CUIL), teléfonos, email, dirección | `parties`, `party_phones` | Personal si el tercero es una persona humana; comercial si es empresa | Aislado por empresa (RLS); `Cache-Control: no-store` en toda la API (DD-28 de 001); **nunca** en logs ni en `audit_log.data` (INV-9, INV-13). Los criterios de duplicados viajan en el cuerpo de un `POST` (DD-21); el término de búsqueda `q` viaja en la URL, con el requisito de despliegue D-1 (plan §12.3) |
 | Notas | `parties.notes` | Texto libre: puede contener datos personales | Igual que arriba; se muestra a usuarios de la empresa según la visibilidad del rol (DD-5) |
 | Dato de referencia del empleado | `party_roles.reference_pay_*` | Laboral, sensible | Solo lo recibe quien gestiona el rol de empleado (Administrador, INV-6) |
-| `search_name`, `digits`, `match_key`, `document_key` | derivados | Igual que su origen | Nunca salen en la API (salvo como parte del recurso) ni en logs |
+| `search_name`, `email_search`, `normalized_number`, `match_key`, `document_key` | derivados | Igual que su origen | Nunca salen en la API ni en logs |
 
 **Retención**: indefinida mientras exista la empresa; archivar no borra (ADR-031 §6). La supresión a
 pedido del titular (Ley 25.326) queda fuera del MVP (P-7); necesitaría anonimización con un ADR.

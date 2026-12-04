@@ -4,6 +4,11 @@
 · **Contrato**: [`contracts/openapi.yaml`](contracts/openapi.yaml)
 **Estado**: Borrador, pendiente de aprobación junto con la spec (P-1 a P-12) y el plan. Las tablas de
 casos usan las opciones recomendadas; si el usuario elige otra, cambian las filas marcadas con su P.
+**Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: casos nuevos para
+teléfonos de 6 y 7 dígitos (T-003-B501), unicidad por la forma exacta con números distintos que
+terminan igual (T-003-B101, B301, B401), `whatsapp_number` nulo con menos de 8 dígitos y su prueba de
+contrato en el mínimo (T-003-B301, B403), email acentuado en la búsqueda (T-003-B401), duplicados por
+`POST` (T-003-B503, B901) y verificación del requisito de despliegue D-1 (T-003-B902).
 
 ---
 
@@ -46,7 +51,7 @@ comentario de cada `Test*`. Además:
   |---|---|
   | `clock.Clock` (tiempo controlado para `updated_at`) | PostgreSQL: RLS, privilegios por columna, `CHECK`, columnas generadas, índices únicos y locks son lo que se prueba |
   | `party.RoleBalances`: un sustituto que devuelve saldos o falla, **solo** en los tests de `RemoveRole` (INV-14); en el resto, `party.NoLedgers` | `authz.Can` y la matriz real (la visibilidad se prueba con los permisos reales) |
-  | `audit.Recorder` que falla, solo para probar que la operación se deshace | El router, los middlewares y el validador del contrato en los tests HTTP |
+  | `audit.Recorder` que falla, solo para probar que la operación se deshace | El router, los middlewares (incluido el CSRF) y el validador del contrato en los tests HTTP |
 
 - **Concurrencia**: el "mecanismo E" de T-B604 de 001 (una transacción del test retiene el lock; el
   test sondea `pg_blocking_pids` cada 10 ms con contexto de 20 s hasta ver N backends bloqueados;
@@ -70,11 +75,11 @@ La sección Frontend y `ui.md` de 003 los escribe el `frontend-architect`. Lo qu
 |---|---|---|
 | Contrato de 003 en la generación de tipos | `contracts/openapi.yaml` v0.1.0 | Se consume después del checkpoint de la Fase 2 (todos los `$ref` resuelven). Una entrada nueva en `web/redocly.yaml` y un `& Paths003` en `src/api/schema.ts`. Rutas disjuntas de 001 y 002 |
 | Mapa de mensajes por `code` | Sin códigos nuevos | `invalid_state` tiene un significado nuevo en `DELETE /parties/{id}/roles/{role}` (último rol: sugerir archivar). `role_has_balance` llega con 007 |
-| Mensajes por campo | Rutas con índice (`phones.0.number`, plan DD-10); `phones` → `required` significa "un teléfono o un email" | Coincide con los nombres de campo de React Hook Form |
-| Aviso de duplicados | `GET /parties/possible-duplicates` (Fase 5) | La UI lo llama al completar teléfono, email o documento (con *debounce*) y muestra `hidden_match_count` al Operador (P-5) |
-| Búsqueda incremental | `GET /parties?q=` (Fase 4) | La UI aplica *debounce* y cancela el pedido anterior; `has_more` para "ver más" |
+| Mensajes por campo | Rutas con índice (`phones.0.number`, plan DD-10); `phones` → `required` significa "un teléfono o un email"; `phones.N.number` → `invalid_value` significa "ese número ya está en la lista" | Coincide con los nombres de campo de React Hook Form |
+| Aviso de duplicados | `POST /parties/possible-duplicates` con un cuerpo JSON (Fase 5) | Es una consulta aunque sea `POST` (plan DD-21): la UI lo llama al completar teléfono, email o documento (con *debounce*), mismo origen (CSRF), y muestra `hidden_match_count` al Operador (P-5). Los teléfonos de 6 o 7 números se comparan completos |
+| Búsqueda incremental | `GET /parties?q=` (Fase 4) | La UI aplica *debounce* y cancela el pedido anterior; `has_more` para "ver más". El email también se busca sin acentos |
 | Dígito verificador del CUIT | No lo verifica el servidor (P-4) | Advertencia con `web/src/lib/cuit.ts` |
-| WhatsApp y llamada | `phones[].whatsapp_number` (o `null`) y `phones[].number` | `https://wa.me/{whatsapp_number}`; `tel:` con `number` sin separadores |
+| WhatsApp y llamada | `phones[].whatsapp_number` (o `null`) y `phones[].number` | `https://wa.me/{whatsapp_number}`; `tel:` con `number` sin separadores. `null` con menos de 8 números o si es ambiguo: mostrar solo "Llamar" |
 | Visibilidad | Las respuestas ya vienen filtradas; `/me` trae `permissions` | La UI oculta pestañas y acciones según `permissions` (UX); la autorización la hace el servidor. `DELETE` de un rol responde `204`: volver a pedir la ficha (puede dar `404` si el usuario ya no lo ve) |
 | Nombre de "Cliente" | `GET /settings/labels` (002) | ADR-030 |
 | Ficha sin proyectos ni saldos | — | P-9: esas secciones no aparecen hasta 004 y 007 |
@@ -84,7 +89,7 @@ La sección Frontend y `ui.md` de 003 los escribe el `frontend-architect`. Lo qu
 | Fase | Rutas |
 |---|---|
 | 4 | `GET/POST /parties`, `GET/PATCH /parties/{partyId}` |
-| 5 | `GET /parties/possible-duplicates` |
+| 5 | `POST /parties/possible-duplicates` |
 | 6 | `PUT/DELETE /parties/{partyId}/roles/{role}` |
 | 7 | `POST /parties/{partyId}/archive`, `POST /parties/{partyId}/restore` |
 
@@ -97,12 +102,14 @@ generadas e índices del modelo; los barridos de 001 las cubren con la excepció
 `party_phones`; las reglas de fronteras y de locks las vigilan.
 
 **Prueba independiente**: `crm migrate up` sobre una base con empresas de `main`; como el rol de una
-empresa, `psql` inserta un tercero con un teléfono de dígitos `0111545678901` y lee
-`match_key = '45678901'`; un `DELETE FROM app.parties` falla con `42501`; `make check` en verde.
+empresa, `psql` inserta un tercero con un teléfono de forma exacta `0111545678901` y lee
+`match_key = '45678901'`; un segundo teléfono `+12125550199` y un tercero `+442025550199` en el mismo
+tercero se guardan (misma `match_key`, formas distintas); un `DELETE FROM app.parties` falla con
+`42501`; `make check` en verde.
 
 **T-003-B101 [T] — Tablas de terceros: catálogo, constraints, columnas generadas y privilegios** ·
-INV-3, INV-4, INV-8, INV-12, DD-2 a DD-4, DD-7, DD-8, DD-11, ADR-031, checklist de `data-model.md`
-§6 de 001
+INV-3, INV-4, INV-5, INV-8, INV-12, DD-2 a DD-4, DD-6 a DD-8, DD-11, ADR-031, checklist de
+`data-model.md` §6 de 001
 - **Red** (integración, `db/migrations/parties_integration_test.go` y los barridos de `db/invariants`):
 
   | Caso | Esperado |
@@ -121,11 +128,14 @@ INV-3, INV-4, INV-8, INV-12, DD-2 a DD-4, DD-7, DD-8, DD-11, ADR-031, checklist 
   | `reference_pay_cents` = −1 / 9007199254740992 / 9007199254740991 / 0 | `23514` / `23514` / ok / ok |
   | `tax_id` `'123456'`, `'123456789'`, `'1234567890'`, `'20-12345678-6'` / `'1234567'`, `'12345678'`, `'20123456786'` | `23514` en `parties_tax_id_chk` / ok |
   | **INV-12, equivalencia Go ↔ SQL de `document_key`**: para cada documento de una tabla (`1234567` → `01234567`, `12345678` → `12345678`, `20123456786` → `12345678`, `30712345671` → `71234567`), insertar y leer la columna, y comparar con `documentKey` de Go | iguales en todas las filas |
-  | `digits` `'12345'`, `'1234567890123456'`, `'12a45678'` / `'123456'`, `'123456789012345'` | `23514` / ok |
-  | **INV-12, equivalencia de `match_key`**: `digits` de 6, 8, 10 y 13 dígitos contra `phoneMatchKey` | iguales; con 6 dígitos, la clave es el número completo |
-  | Dos teléfonos de un tercero con el mismo `match_key` (`1145678901` y `541145678901`) / en dos terceros | `23505` en `party_phones_match_key_key` / ok |
+  | `normalized_number` `'12345'`, `'1234567890123456'`, `'12a45678'`, `'++123456'`, `'12+3456'` / `'123456'`, `'+123456'`, `'123456789012345'`, `'+123456789012345'` | `23514` en `party_phones_normalized_number_chk` / ok |
+  | **INV-12, equivalencia de `match_key`**: `normalized_number` `'123456'`, `'+1234567'`, `'12345678'`, `'1145678901'`, `'+5491145678901'` contra `phoneMatchKey` | iguales: `'123456'`, `'1234567'`, `'12345678'`, `'45678901'`, `'45678901'` (con 6 o 7 dígitos, el número completo) |
+  | **INV-12, unicidad exacta**: dos teléfonos de un tercero con el mismo `normalized_number` (`'1145678901'` dos veces) / el mismo número en dos terceros | `23505` en `party_phones_normalized_number_key` / ok |
+  | **INV-12, números distintos que terminan igual**: `'+12125550199'` y `'+442025550199'` en el mismo tercero (misma `match_key` `'25550199'`) | ok (la clave de aviso no es única) |
+  | `'1145678901'` y `'+541145678901'` en el mismo tercero | ok (formas exactas distintas) |
   | Dos teléfonos de un tercero en la misma posición / `position` 0 y 6 | `23505` / `23514` |
   | `UPDATE app.party_phones …` como rol de empresa | `42501` (sin privilegio `UPDATE`) |
+  | **INV-5, par del email**: `email` sin `email_search` / `email_search` sin `email` | `23514` en `parties_email_search_pair_chk` en ambos |
   | Textos fuera de rango: nombre de 121, `address` de 301, `notes` de 2001, `number` de 31, `label` de 31, `email` de 2 | `23514` en cada caso |
   | `party_phones` y `party_roles` que apuntan a un tercero de otra empresa (FK compuesta) | `23503` |
   | `DownTo` `00010` | las tres tablas no existen |
@@ -179,9 +189,9 @@ operaciones de 003 figuran como pendientes.
   | `contract.Load()` | carga los tres documentos de `contract.Documents`; los tres pasan `ValidateDocument` |
   | Resolución completa del contrato 003 (respuestas, `Problem`, `Money`, `sessionCookie`) | la lista de `$ref` sin resolver está **vacía** |
   | Respuesta `200` de `getParty` con `reference_pay.amount.amount_cents: 1.5` | error (`Money` de 001 a través del `$ref`) |
-  | Respuesta `200` de `getParty` con `phones[0].whatsapp_number: "+5491145678901"` | error (patrón solo dígitos) |
+  | Respuesta `200` de `getParty` con `phones[0].whatsapp_number: "+5491145678901"` / `"1234567"` (7 dígitos) / `null` | error (solo dígitos) / error (mínimo 8) / ok |
   | Respuesta `409` de `removePartyRole` con `code: "invalid_state"` / `code: "foo"` | ok / error |
-  | `Operations()` | las de 001, las 20 de 002 y las 9 de 003 (lista exacta de `operationId`) |
+  | `Operations()` | las de 001, las 20 de 002 y las 9 de 003 (lista exacta de `operationId`; `findPossibleDuplicates` es `POST /parties/possible-duplicates`) |
   | El test que cuenta las operaciones de 002 (`TestSecondContractDeclaresItsOperations`) | sigue en 20; uno nuevo cuenta 9 en el de 003 |
   | Test de rutas contra el contrato con las 9 operaciones de 003 en `pendingOperations` | pasa |
   | Una operación en `pendingOperations` que sí tiene ruta | falla ("remove it from pendingOperations") |
@@ -210,48 +220,55 @@ operaciones en `pendingOperations`. Recién con esto el contrato 003 se puede ag
 ### Fase 3 — Reglas puras: normalización, búsqueda y visibilidad (fundacional C)
 
 **Objetivo**: las reglas que no necesitan base están implementadas y probadas: normalización de
-búsqueda (`textsearch`), visibilidad y gestión por rol, teléfonos y WhatsApp, documento, email,
-textos, dato de referencia y regla de contacto.
+búsqueda (`textsearch`), visibilidad y gestión por rol, teléfonos (forma exacta, clave de aviso y
+WhatsApp), documento, email, textos, dato de referencia y regla de contacto.
 
 **Prueba independiente**: `go test ./internal/platform/textsearch/... ./internal/party/...` (sin
 base) en verde.
 
-**T-003-B301 [T] — Reglas puras** · DD-5 a DD-11, INV-2, INV-6, INV-8, INV-12, INV-15, ADR-032,
-P-1 a P-6, P-10
+**T-003-B301 [T] — Reglas puras** · DD-5 a DD-11, INV-2, INV-5, INV-6, INV-8, INV-12, INV-15,
+ADR-032, P-1 a P-6, P-10
 - **Red** (unitarios, sin base):
 
   | Regla | Entrada | Esperado |
   |---|---|---|
   | `textsearch.Fold` | `"  Juan   PÉREZ "` | `"juan perez"` |
   | | `"Peña"`, `"Ñandú"`, `"Müller"`, `"Ça"`, `"Àlex Ôtto"` | `"pena"`, `"nandu"`, `"muller"`, `"ca"`, `"alex otto"` |
+  | | `"joão@example.test"`, `"JOÃO@Example.TEST"` | `"joao@example.test"` en los dos (P-6, `email_search`) |
   | | `""`, `"   "` | `""` |
   | | `"Ελλάδα"` (fuera del alfabeto latino) | solo minúsculas (`"ελλάδα"`): `Fold` no toca otras letras |
   | `textsearch.EscapeLike` | `` `50%_off\x` `` | `` `50\%\_off\\x` `` (cada `\`, `%` y `_` con `\` delante) |
   | `textsearch.Digits` | `"+54 (11) 4567-8901"` | `"541145678901"` |
-  | `numericQuery` (P-6) | `"4567"`, `"11 4567-8901"`, `"(011) 4567"`, `"20-12345678-6"` | sus dígitos, `true` |
+  | `numericQuery` (P-6) | `"4567"`, `"11 4567-8901"`, `"(011) 4567"`, `"20-12345678-6"`, `"+54 911"` | sus dígitos, `true` |
   | | `"45"` (menos de 3), `"calle 123"`, `"juan"` | `false` |
   | `seePermission` / `managePermission` (DD-5) | cada rol | la tabla de plan §8.4 |
   | `canSee(operator, …)` | `customer`, `supplier` / `employee`, `partner` | `true` / `false` |
   | `canManage(operator, …)` | `customer` / `supplier`, `employee`, `partner` | `true` / `false` |
   | `canSee` y `canManage` de `admin` | los cuatro roles | `true` |
   | Rol de usuario desconocido (`authz.Role("x")`) | cualquier rol | `false` en ambas |
-  | `normalizePhone` (P-3) | `" 011 15 4567-8901 "` | número `"011 15 4567-8901"`, dígitos `"0111545678901"` |
-  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"`, `"11/4567-8901"` | dígitos `"5491145678901"`, `"1145678901"`, `"1145678901"` |
+  | `normalizePhone` (P-3, DD-7) | `" 011 15 4567-8901 "` | número `"011 15 4567-8901"`, forma exacta `"0111545678901"` |
+  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"`, `"11/4567-8901"` | forma exacta `"+5491145678901"`, `"1145678901"`, `"1145678901"` |
+  | | `"123456"`, `"+123 456"`, `"45-67890"` (6 y 7 dígitos) | `"123456"`, `"+123456"`, `"4567890"` |
   | | `""`, `"   "` | `required` |
   | | `"12345"` (5 dígitos), `"1234567890123456"` (16) | `invalid_format` |
   | | `"11-4567-89O1"` (letra O), `"11 4567 8901 int 5"`, `"++54 11 4567"`, `"54+11 4567"` | `invalid_format` |
   | | 31 caracteres | `too_long` |
-  | `phoneMatchKey` | `"0111545678901"`, `"5491145678901"`, `"1145678901"` | `"45678901"` en los tres (P-5) |
-  | | `"123456"` | `"123456"` |
-  | `Phone.WhatsAppNumber` (DD-7) | `"+54 9 11 4567-8901"` | `"5491145678901"`, true |
+  | `phoneMatchKey` (clave de aviso) | `"0111545678901"`, `"+5491145678901"`, `"1145678901"` | `"45678901"` en los tres (P-5) |
+  | | `"123456"`, `"+1234567"`, `"12345678"` | `"123456"`, `"1234567"`, `"12345678"` (con 6 o 7 dígitos, el número completo) |
+  | `Phone.WhatsAppNumber` (DD-7, en el orden de sus reglas) | `"+123456"`, `"+1234567"`, `"123456"`, `"4567890"` (menos de 8 dígitos) | false en todos (regla 1) |
+  | | `"+12345678"` (el mínimo con `+`) | `"12345678"`, true |
+  | | `"+54 9 11 4567-8901"` | `"5491145678901"`, true |
   | | `"+1 (555) 010-0000"` | `"15550100000"`, true |
   | | `"11 4567-8901"` (10 dígitos), `"011 4567-8901"` (0 + 10) | `"5491145678901"`, true |
   | | `"54 11 4567-8901"` (12 con 54), `"549 11 4567-8901"` (13 con 549) | `"5491145678901"`, true |
   | | `"011 15 4567-8901"` (12 con 0: el "15" intercalado) | false |
-  | | `"4567-8901"` (8 dígitos, sin código de área) | false |
+  | | `"4567-8901"` (8 dígitos, sin `+` ni código de área) | false (regla 7) |
   | | `"0800 333 4444"` (11 dígitos con 0) | `"5498003334444"`, true: limitación aceptada de DD-7 (R-4), queda probada a propósito |
+  | | Para cada entrada válida de esta tabla con resultado true | el resultado cumple `^[0-9]{8,15}$` (patrón del contrato) |
   | Lista de teléfonos | 6 elementos | `phones` → `too_long` |
-  | | dos con el mismo `phoneMatchKey` | `phones.1.number` → `invalid_value` |
+  | | `"11 4567-8901"` y `"(11) 4567 8901"` (misma forma exacta) | `phones.1.number` → `invalid_value` |
+  | | `"+1 212 555 0199"` y `"+44 20 2555 0199"` (formas distintas, misma clave de aviso) | ok (INV-12) |
+  | | `"11 4567-8901"` y `"011 4567-8901"` (formas distintas del mismo número) | ok (DD-7, trade-off aceptado) |
   | | etiqueta `"  "` / de 31 caracteres / con `NUL` | `nil` / `phones.0.label` → `too_long` / `invalid_value` |
   | `normalizeTaxID` (P-4) | `"20-12345678-6"`, `"20.123.456.786"`, `" 12.345.678 "`, `"1234567"` | `"20123456786"`, `"20123456786"`, `"12345678"`, `"1234567"` |
   | | CUIT con dígito verificador incorrecto `"20-12345678-0"` | `"20123456780"`, sin error (P-4) |
@@ -260,6 +277,7 @@ P-1 a P-6, P-10
   | | `""`, `"  "` | `nil` (sin documento) |
   | `documentKey` | `"1234567"`, `"12345678"`, `"20123456786"` | `"01234567"`, `"12345678"`, `"12345678"` |
   | `normalizeEmail` | `" Juan@Example.TEST "` | `"juan@example.test"` |
+  | | `" JOÃO@Example.test "` | `"joão@example.test"` (minúsculas, conserva el acento; su `email_search` es `"joao@example.test"`) |
   | | `"juan"`, `"juan@"`, `"@example.test"` | `invalid_format` (misma validación que el email de usuario de 001) |
   | | 255 caracteres | `too_long` |
   | Textos (nombre 120, dirección 300, notas 2.000) | como T-002-B301 (espacios, runas, `NUL`, opcional vacío) | `required` / `too_long` / `invalid_value` / `nil` |
@@ -291,22 +309,27 @@ teléfono como cliente; `GET /parties?q=perez` y `GET /parties?q=8901` lo encuen
 email; un `POST` con `roles: ["supplier"]` responde `403`.
 
 **T-003-B401 [T] — Servicio: crear, leer, editar y buscar** · Historia 1 (1, 2, 4, 5), Historia 2.1,
-FR-001, FR-004, DD-5, DD-6, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5, INV-6, INV-9, INV-10, INV-15
+FR-001, FR-004, DD-5, DD-6, DD-7, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5, INV-6, INV-9, INV-10,
+INV-12, INV-15
 - **Red** (integración; empresa con un Administrador y un Operador):
 
   | Caso | Esperado |
   |---|---|
-  | `Create` como operador: "Juan Pérez", teléfono `"11 4567-8901"`, `roles [customer]` | ok; `kind` `person`; `search_name` = `"juan perez"` en la base (INV-5); un teléfono en posición 1; auditoría `party.created {kind: person, roles: [customer]}` |
+  | `Create` como operador: "Juan Pérez", teléfono `"11 4567-8901"`, `roles [customer]` | ok; `kind` `person`; `search_name` = `"juan perez"` en la base (INV-5); un teléfono en posición 1 con `normalized_number` `"1145678901"`; auditoría `party.created {kind: person, roles: [customer]}` |
   | `Create` como operador con `roles [supplier]` / `[customer, employee]` | `authz.ErrForbidden`; nada se escribe |
   | `Create` como admin con los cuatro roles y `employee_reference_pay` | ok; `roles` en el orden `customer, supplier, employee, partner`; auditoría con `roles` en ese orden |
   | `Create` sin teléfonos y sin email | `FieldErrors{phones: required}` |
-  | `Create` con email y sin teléfonos | ok; `phones` vacío |
+  | `Create` con email y sin teléfonos | ok; `phones` vacío; `email_search` escrito (INV-5) |
+  | `Create` con `"+1 212 555 0199"` y `"+44 20 2555 0199"` | ok; dos teléfonos (INV-12: la clave de aviso no impide) |
+  | `Create` con `"11 4567-8901"` y `"11-4567-8901"` | `FieldErrors{phones.1.number: invalid_value}` |
   | `Create` con un documento con dígito verificador incorrecto | ok, guardado con sus dígitos (P-4) |
   | `Get` de un tercero propio / de otra empresa / inexistente | ok / `ErrNotFound` / `ErrNotFound` |
   | `Get` como operador de un tercero solo `employee` / solo `partner` | `ErrNotFound` (INV-6) |
   | `Get` como operador de un tercero `customer + employee` con dato de referencia | ok con `Roles = [customer]` y sin dato de referencia |
   | `Get` como operador de un tercero solo `supplier` | ok, `Roles = [supplier]` |
   | `Update` nombre a "Juan Pérez Gómez" | `search_name` = `"juan perez gomez"`; auditoría `party.updated {fields: [name]}` |
+  | `Update` email a `"JOÃO@example.test"` | `email` = `"joão@example.test"`, `email_search` = `"joao@example.test"`; `{fields: [email]}` |
+  | `Update` `email: null` de un tercero con teléfono | `email` y `email_search` `NULL` |
   | `Update` con los mismos valores (incluida la misma lista de teléfonos) | sin `UPDATE` ni `DELETE`, sin auditoría, `updated_at` igual (INV-10) |
   | `Update` `phones` con otra lista | los teléfonos se reemplazan en el orden recibido; `{fields: [phones]}` |
   | `Update` `phones: []` de un tercero sin email | `FieldErrors{phones: required}`; nada cambia |
@@ -319,7 +342,8 @@ FR-001, FR-004, DD-5, DD-6, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5, INV-6, INV
   | `List` "perez" con "Juan Pérez", "Pereyra Hnos." y "Ana Lopérez" | `["Ana Lopérez", "Juan Pérez"]`: ninguno empieza con "perez" (orden alfabético) y "Pereyra" no lo contiene |
   | `List` "per" con los mismos | `["Pereyra Hnos.", "Ana Lopérez", "Juan Pérez"]`: primero el que empieza con "per" |
   | `List` "PÉREZ", "perez", "Perez" | el mismo resultado |
-  | `List` "8901" con teléfonos `"11 4567-8901"` y `"+54 9 11 4567-8901"` en dos terceros | los dos |
+  | **Email con acento (P-6)**: un tercero con email `"joão@example.test"`; `List` "joao", "JOÃO", "joão" | lo encuentra en los tres; la respuesta muestra `"joão@example.test"` |
+  | `List` "8901" con teléfonos `"11 4567-8901"` y `"+54 9 11 4567-8901"` en dos terceros | los dos (el `+` de la forma exacta no interfiere) |
   | `List` "12.345.678" con un documento `"20123456786"` | lo encuentra (por dígitos) |
   | `List` "example.test" | los que tienen email en ese dominio |
   | `List` `"%"` y `"_"` con un tercero "50% Descuento" y otro "Aberturas" | `"%"` → solo "50% Descuento"; `"_"` → ninguno (INV-15) |
@@ -337,16 +361,18 @@ FR-001, FR-004, DD-5, DD-6, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5, INV-6, INV
 `ListPartyPhones`, `LockParty`, `UpdatePartyFields`, `DeletePartyPhones`, `ListParties`,
 `ListRolesForParties`, `PrimaryPhonesForParties`).
 
-**T-003-B403 [T] — Endpoints de terceros** · contrato, FR-007 de 001, DD-5, DD-10, DD-12, INV-11,
-INV-13
+**T-003-B403 [T] — Endpoints de terceros** · contrato, FR-007 de 001, DD-5, DD-7, DD-10, DD-12,
+INV-11, INV-13
 - **Red** (HTTP + contrato; `apitest`):
 
   | Caso | Esperado |
   |---|---|
   | `POST /parties` válido como operador | `201` con `Party`; `phones[0].whatsapp_number` = `"5491145678901"` |
+  | **Contrato en el mínimo aceptado (DD-7)**: `POST /parties` con teléfonos `"+123456"` (6 dígitos, el mínimo), `"123456"` y `"+12345678"` (8 dígitos) | `201`; la respuesta valida contra el contrato con `whatsapp_number` `null`, `null` y `"12345678"` |
   | `POST /parties` como operador con `roles: ["supplier"]` y un nombre vacío | `403` (el rol se decide antes de validar campos, DD-10) |
   | `POST /parties` con `name: ""` / `kind: "other"` / `roles: []` / `roles: ["customer","owner"]` | `422` con `name`/`required`, `kind`/`invalid_value`, `roles`/`required`, `roles.1`/`invalid_value` |
-  | `POST /parties` con `phones: [{number: "11 4567-8901"}, {number: "011 4567-8901"}]` | `422` con `phones.1.number`/`invalid_value` |
+  | `POST /parties` con `phones: [{number: "11 4567-8901"}, {number: "(11) 4567 8901"}]` | `422` con `phones.1.number`/`invalid_value` (misma forma exacta) |
+  | `POST /parties` con `phones: [{number: "+1 212 555 0199"}, {number: "+44 20 2555 0199"}]` | `201` con los dos teléfonos |
   | `POST /parties` con 6 teléfonos | `422` con `phones`/`too_long` |
   | `POST /parties` con un campo desconocido / `name: null` / `roles: "customer"` | `400 malformed_request` |
   | `POST /parties` con `employee_reference_pay.amount.amount_cents: 1.5` / `1e3` | `400` (token no entero, decisión de 002) |
@@ -356,7 +382,7 @@ INV-13
   | `PATCH /parties/{id}` con `{}` / `{"phones": null}` / `{"kind": null}` | `400` |
   | `PATCH` como operador de un proveedor / de un empleado | `403` / `404` |
   | Body de más de 64 KiB / sin `Content-Type: application/json` / `POST` de origen cruzado | `413` / `415` / `403` |
-  | **INV-13**: capturar el log del servidor durante un `POST` y un `GET /parties?q=…` con datos personales reconocibles | ninguna línea contiene el nombre, el teléfono, el email, el documento ni el término de búsqueda |
+  | **INV-13**: capturar el log del servidor durante un `POST` y un `GET /parties?q=<canario>` con datos personales reconocibles | ninguna línea contiene el nombre, el teléfono, el email, el documento ni el canario del término de búsqueda (parte del servidor del requisito D-1) |
   | Barrido de aislamiento (T-B801 de 001) para las 4 rutas | con ids de otra empresa, `404` y sin cambios en B |
   | Barrido de permisos (T-B802 de 001) | sin cambios de forma: el Operador tiene el permiso base; las reglas por rol las cubre T-003-B603 |
   | Test de rutas contra el contrato | `listParties`, `createParty`, `getParty`, `updateParty` salen de `pendingOperations` |
@@ -373,21 +399,28 @@ mapeo de errores de plan §9.2; `RegisterRoutes` con `RequirePermission(Customer
 ### Fase 5 — Historia 1.3: posibles duplicados (P1)
 
 **Objetivo**: mientras se carga, la UI puede saber si un teléfono, email o documento ya está en otro
-tercero, sin bloquear el alta.
+tercero, sin bloquear el alta y sin que esos datos viajen en la URL.
 
-**Prueba independiente**: con `curl`, `GET /parties/possible-duplicates?phone=011%2015%204567-8901`
-devuelve al cliente cargado con `"11 4567-8901"` y `matched_on: ["phone"]`.
+**Prueba independiente**: con `curl`, `POST /parties/possible-duplicates` con
+`{"phones": ["011 15 4567-8901"]}` devuelve al cliente cargado con `"11 4567-8901"` y
+`matched_on: ["phone"]`.
 
-**T-003-B501 [T] — Servicio de posibles duplicados** · Historia 1.3, FR-005, DD-9, P-5, INV-6, INV-12
+**T-003-B501 [T] — Servicio de posibles duplicados** · Historia 1.3, FR-005, DD-9, DD-21, P-5, INV-6,
+INV-12
 - **Red** (integración):
 
   | Caso | Esperado |
   |---|---|
   | Teléfono `"011 15 4567-8901"` contra un tercero con `"+54 9 11 4567-8901"` | 1 coincidencia, `MatchedOn [phone]` |
+  | **6 dígitos**: `"123-456"` contra un tercero con `"123456"` | coincide, `[phone]` |
+  | **6 dígitos**: `"123456"` contra un tercero con `"98123456"` (8 dígitos que terminan en `123456`) | sin coincidencias (la clave del corto es el número completo; la del largo, `"98123456"`) |
+  | **7 dígitos**: `"456-7890"` contra un tercero con `"4567890"` / con `"+4567890"` | coincide en los dos (la clave ignora el `+`) |
+  | **7 dígitos**: `"4567890"` contra un tercero con `"11 4567890"` (9 dígitos) | sin coincidencias (clave `"14567890"`) |
+  | **Números distintos que terminan igual**: `"+44 20 2555 0199"` contra un tercero con `"+1 212 555 0199"` | coincide, `[phone]` (es el falso positivo aceptado del aviso, R-5) |
   | Email `"JUAN@example.test"` contra `"juan@example.test"` | coincide, `[email]` |
   | Documento `"12.345.678"` contra un tercero con CUIT `"20123456786"` | coincide, `[tax_id]` |
   | Un tercero que coincide por teléfono y por email | una sola coincidencia, `MatchedOn [phone, email]` |
-  | Teléfono `"4567"` (menos de 8 dígitos) / documento `"123"` | sin coincidencias, sin error |
+  | Teléfono `"4567"` o `"12345"` (menos de 6 dígitos) / `"11-45O7"` (caracteres no admitidos) / documento `"123"` / email `"juan@"` | sin coincidencias, sin error |
   | Sin ningún criterio | `Matches` vacío, `HiddenMatchCount` 0 |
   | `Exclude` con el id del tercero que coincide | sin coincidencias |
   | Un tercero archivado que coincide | aparece con `Archived` true |
@@ -395,24 +428,30 @@ devuelve al cliente cargado con `"11 4567-8901"` y `matched_on: ["phone"]`.
   | 12 terceros que coinciden | 10 en orden alfabético |
   | Un tercero de otra empresa con el mismo teléfono | nunca aparece ni se cuenta |
   | Hasta 5 teléfonos en la consulta | se comparan todos |
+  | Es una consulta (DD-21) | ninguna fila nueva en `audit_log` ni cambios en las tablas de terceros |
 - **Green**: pasa la tabla.
 
 **T-003-B502 — Implementar `FindPossibleDuplicates`** (`duplicates.go`; queries
 `FindPartiesByPhoneKeys`, `FindPartiesByEmail`, `FindPartiesByDocumentKey`).
 
-**T-003-B503 [T] — Endpoint de posibles duplicados** · contrato, S-6
+**T-003-B503 [T] — Endpoint de posibles duplicados** · contrato, DD-21, S-6, INV-13
 - **Red** (HTTP + contrato):
 
   | Caso | Esperado |
   |---|---|
-  | `GET /parties/possible-duplicates?phone=…&phone=…&email=…&tax_id=…` | `200` con `PossibleDuplicates` |
-  | 6 parámetros `phone` / `exclude_party_id=no-uuid` / `tax_id` de 21 caracteres | `400` en cada caso |
-  | **S-6**: la ruta `/parties/possible-duplicates` no la captura `/parties/{partyId}` (con y sin parámetros) | `200` del endpoint de duplicados, nunca `404` de la ficha |
+  | `POST /parties/possible-duplicates` con `{"phones": [...], "email": ..., "tax_id": ...}` | `200` con `PossibleDuplicates`, `Cache-Control: no-store` |
+  | `{}` | `200` con `matches: []` y `hidden_match_count: 0` |
+  | 6 teléfonos / `exclude_party_id: "no-uuid"` / `tax_id` de 21 caracteres / un campo desconocido / `phones: "123456"` / un cuerpo que no es un objeto | `400` en cada caso |
+  | Sin `Content-Type: application/json` / cuerpo de más de 64 KiB | `415` / `413` |
+  | **CSRF**: el mismo `POST` de origen cruzado | `403 forbidden` (DD-30 de 001) |
+  | **S-6**: `POST /parties/possible-duplicates` no lo captura `/parties/{partyId}`; `GET /parties/possible-duplicates` | `200` del endpoint de duplicados / `405` con `Allow: POST` |
+  | **INV-13**: capturar el log del servidor durante la consulta con teléfono, email y documento reconocibles | ninguna línea contiene esos valores |
   | Barrido de aislamiento | la respuesta de A nunca incluye terceros de B |
   | Test de rutas contra el contrato | `findPossibleDuplicates` sale de `pendingOperations` |
 - **Green**: pasa la tabla.
 
-**T-003-B504 — Implementar el handler de posibles duplicados.**
+**T-003-B504 — Implementar el handler de posibles duplicados** (decodificación del cuerpo con
+`httpx.DecodeJSON`; dentro del grupo con `RequirePermission(CustomersManage)`; sin auditoría).
 
 **Checkpoint Fase 5**: `make check` en verde + prueba independiente.
 
@@ -491,7 +530,7 @@ de buscar; `DELETE` sin cuerpo).
 el Operador solo archiva clientes puros.
 
 **Prueba independiente**: archivar un cliente, no verlo en `GET /parties`, verlo con
-`include_archived=true` y en `possible-duplicates`, restaurarlo.
+`include_archived=true` y en la consulta de posibles duplicados, restaurarlo.
 
 **T-003-B701 [T] — Servicio de archivo** · Historia 5, FR-006, DD-3, P-7, INV-3, INV-10
 - **Red** (integración):
@@ -525,7 +564,7 @@ el Operador solo archiva clientes puros.
 ### Fase 8 — Compuerta de performance de la búsqueda (robustez)
 
 **Objetivo**: demostrar que la búsqueda por contenido sin extensiones cumple el target con el volumen
-supuesto (ADR-032 §5, S-1).
+supuesto (ADR-032 §6, S-1).
 
 **Prueba independiente**: la medición de T-003-B801, con su resultado anotado en el plan.
 
@@ -534,12 +573,12 @@ supuesto (ADR-032 §5, S-1).
 
   | Medición | Cómo | Se registra |
   |---|---|---|
-  | M-1: `ListParties` con 10.000 terceros (nombres generados con acentos y apellidos repetidos) y 20.000 teléfonos en una empresa, y otras 50 empresas con 2.000 terceros cada una | 200 consultas como el rol de esa empresa, con 4 términos (texto con muchas coincidencias, texto sin coincidencias, 4 dígitos, prefijo de una letra), `limit 21`, después de 20 consultas de calentamiento | p50 y p95 por término; `EXPLAIN (ANALYZE, BUFFERS)` de cada término |
+  | M-1: `ListParties` con 10.000 terceros (nombres generados con acentos y apellidos repetidos, la mitad con email, algunos con acentos) y 20.000 teléfonos en una empresa, y otras 50 empresas con 2.000 terceros cada una | 200 consultas como el rol de esa empresa, con 4 términos (texto con muchas coincidencias, texto sin coincidencias, 4 dígitos, prefijo de una letra), `limit 21`, después de 20 consultas de calentamiento | p50 y p95 por término; `EXPLAIN (ANALYZE, BUFFERS)` de cada término |
   | M-2: `FindPossibleDuplicates` con 5 teléfonos, email y documento | 200 consultas | p50 y p95 |
 
 - **Regla de decisión** (fijada antes de medir): pasa si M-1 tiene p95 **≤ 50 ms** en cada término,
   M-2 p95 ≤ 20 ms, y el `EXPLAIN` muestra que la consulta empieza por un índice con `tenant_id`.
-  **Si falla**, la fase se detiene: la salida es `pg_trgm` (ADR-032 §5), que vuelve al arquitecto como
+  **Si falla**, la fase se detiene: la salida es `pg_trgm` (ADR-032 §6), que vuelve al arquitecto como
   ADR nuevo con aprobación del usuario, o una decisión explícita del usuario registrada en el plan.
 - **Green**: resultado anotado en el plan con los números y la decisión.
 
@@ -550,7 +589,8 @@ supuesto (ADR-032 §5, S-1).
 ### Fase 9 — SC-001 de punta a punta y cierre
 
 **Objetivo**: demostrar por la API el recorrido de la agenda (alta rápida, búsqueda, duplicado,
-roles, visibilidad, archivo); dejar la documentación viva al día.
+roles, visibilidad, archivo); dejar la documentación viva al día, incluido el procedimiento del
+requisito de despliegue D-1.
 
 **Prueba independiente**: el escenario de T-003-B901 en verde.
 
@@ -562,7 +602,7 @@ roles, visibilidad, archivo); dejar la documentación viva al día.
   | Registro con `generic`; un Operador invitado (flujo de 001) | `201` |
   | Operador: `POST /parties` con **solo** nombre "Juan Pérez", teléfono `"11 4567-8901"` y `roles: ["customer"]` (SC-001: un pedido) | `201`; `whatsapp_number` `"5491145678901"` |
   | Operador: `GET /parties?q=perez`, `?q=PÉREZ`, `?q=8901` | "Juan Pérez" en los tres |
-  | Operador: `GET /parties/possible-duplicates?phone=011 15 4567-8901` | 1 coincidencia, `matched_on: ["phone"]` |
+  | Operador: `POST /parties/possible-duplicates` con `{"phones": ["011 15 4567-8901"]}` | 1 coincidencia, `matched_on: ["phone"]` |
   | Operador: `POST /parties` "J. Perez" con el mismo teléfono escrito así | `201` (el duplicado no bloquea) |
   | Admin: crea "Vidriería Norte" (`supplier`), "Carlos Gómez" (`employee`, 2.500.000 ARS por día) y "Ana Ruiz" (`partner` y `employee`) | `201` cada uno |
   | Operador: `GET /parties` | Juan Pérez, J. Perez y Vidriería Norte (con `roles: ["supplier"]`); ni Carlos ni Ana |
@@ -573,12 +613,15 @@ roles, visibilidad, archivo); dejar la documentación viva al día.
   | `pendingOperations` | vacía (y se borra la lista del test) |
 - **Green**: pasa la tabla, sin cambios de código de producción en esta tarea.
 
-**T-003-B902 — Documentación viva** (plan §16, §17): términos de §17 en `docs/glosario.md` (si no se
-aplicaron con la aprobación); en `docs/modelo-dominio.md`, una sección "Terceros" corta (roles como
-filas, archivo, quitar un rol con saldo desde 007); estado de la implementación en el plan y en esta
-sección; las vistas de `docs/diagramas/` que listen módulos o tablas, según `docs/diagramas/README.md`.
+**T-003-B902 — Documentación viva y requisito D-1** (plan §12.3, §16, §17): términos de §17 en
+`docs/glosario.md` (si no se aplicaron con la aprobación); en `docs/modelo-dominio.md`, una sección
+"Terceros" corta (roles como filas, archivo, quitar un rol con saldo desde 007); **el procedimiento de
+verificación del requisito D-1** (canario en `GET /api/v1/parties?q=…` y búsqueda en los registros de
+cada componente de la cadena) en la documentación de operación del despliegue, con la primera
+verificación anotada para el servidor; estado de la implementación en el plan y en esta sección; las
+vistas de `docs/diagramas/` que listen módulos o tablas, según `docs/diagramas/README.md`.
 
-**Checkpoint Fase 9**: `make check` en verde.
+**Checkpoint Fase 9**: `make check` en verde + la verificación de D-1 anotada.
 
 ---
 
@@ -589,10 +632,10 @@ sección; las vistas de `docs/diagramas/` que listen módulos o tablas, según `
 | FR-001 Datos del tercero (P-2, P-3, P-4) | T-003-B101, T-003-B301, T-003-B401, T-003-B403 |
 | FR-002 Roles (P-8) | T-003-B101, T-003-B601..B604 |
 | FR-003 Cuenta por tercero, rol y moneda | T-003-B101 (`party_roles_party_role_key` como destino de FK); cuentas: spec 007 |
-| FR-004 Búsqueda incremental (P-6) | T-003-B301, T-003-B401, T-003-B403, T-003-B801 |
-| FR-005 Posibles duplicados (P-5) | T-003-B301, T-003-B501..B504 |
+| FR-004 Búsqueda incremental (P-6), incluido el email sin acentos | T-003-B301, T-003-B401, T-003-B403, T-003-B801 |
+| FR-005 Posibles duplicados (P-5), incluidos los teléfonos de 6 y 7 dígitos | T-003-B301, T-003-B501..B504 |
 | FR-006 Archivar y restaurar (P-7) | T-003-B701..B704 |
-| FR-007 WhatsApp y llamada (P-3) | T-003-B301 (`WhatsAppNumber`), T-003-B403 |
+| FR-007 WhatsApp y llamada (P-3) | T-003-B301 (`WhatsAppNumber`), T-003-B201, T-003-B403 (mínimo aceptado) |
 | FR-008 Dato de referencia del empleado (P-10) | T-003-B101, T-003-B301, T-003-B601, T-003-B603 |
 | FR-009 Matriz de permisos por rol del tercero (P-1) | T-003-B301, T-003-B401, T-003-B603, T-003-B703, T-003-B901 |
 | Historia 1 (1, 2, 4, 5) / (3) | T-003-B401, T-003-B403 / T-003-B501, T-003-B503 |
@@ -605,17 +648,18 @@ sección; las vistas de `docs/diagramas/` que listen módulos o tablas, según `
 | INV-1 | T-003-B601 |
 | INV-2 | T-003-B301, T-003-B401 |
 | INV-3, INV-4 | T-003-B101, T-003-B701 |
-| INV-5 | T-003-B401 |
+| INV-5 | T-003-B101 (par del email), T-003-B401 |
 | INV-6 / DD-5 | T-003-B301, T-003-B401, T-003-B501, T-003-B603, T-003-B703 |
 | INV-7 | T-003-B103, T-003-B601 |
 | INV-8 / ADR-029 | T-003-B101, T-003-B301, T-003-B601 |
-| INV-9 / DD-14 | Filas de auditoría de T-003-B401, B601, B701 |
+| INV-9 / DD-14 | Filas de auditoría de T-003-B401, B601, B701; T-003-B501 (la consulta no audita) |
 | INV-10 / DD-15 | T-003-B401, B601, B701 |
 | INV-11 | T-003-B403, B503, B603, B703 |
-| INV-12 | T-003-B101, T-003-B301 |
-| INV-13 | T-003-B403 |
+| INV-12 / DD-7 (forma exacta única, clave de aviso, WhatsApp) | T-003-B101, T-003-B301, T-003-B401, T-003-B403 |
+| INV-13 / DD-21 / requisito D-1 | T-003-B403, T-003-B503 (captura del log), T-003-B902 (procedimiento y verificación) |
 | INV-14 / DD-16 / ADR-031 §4 y §5 | T-003-B203, T-003-B601 |
 | INV-15 | T-003-B301, T-003-B401 |
+| DD-9 (teléfonos cortos, consulta por `POST`) | T-003-B501, T-003-B503, T-003-B901 |
 | DD-13 contrato y `pendingOperations` | T-003-B201, T-003-B202, T-003-B901 |
 | ADR-032 / S-1 | T-003-B301, T-003-B401, T-003-B801 |
 | DD-1 fronteras | T-003-B103, T-003-B104, T-003-B203 |

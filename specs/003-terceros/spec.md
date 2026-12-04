@@ -1,7 +1,9 @@
 # Spec: Terceros (clientes, proveedores, empleados, socios)
 
 **Rama**: `003-terceros`
-**Creada**: 2026-09-27 · **Refinada**: 2026-12-04 (`backend-architect`)
+**Creada**: 2026-09-27 · **Refinada**: 2026-12-04 (`backend-architect`; corregida con la revisión 1 del
+PR #91: teléfonos cortos, unicidad exacta de teléfonos, WhatsApp con menos de 8 números y email sin
+acentos)
 **Estado**: Borrador, pendiente de aprobación
 **Entrada**: Una agenda única de personas y empresas con las que se opera. Cada
 tercero puede cumplir uno o más roles: cliente, proveedor, empleado o socio.
@@ -28,14 +30,15 @@ encontrarlo después escribiendo parte de su nombre o los últimos números de s
    proyectos (004). Sin teléfono ni email, el sistema pide uno de los dos (P-2).
 2. **Dado** una lista de clientes, **cuando** el usuario escribe parte del nombre, del teléfono,
    del email o del CUIT/DNI, **entonces** ve los resultados mientras escribe. La búsqueda no
-   distingue mayúsculas ni acentos ("perez" encuentra "Pérez", "pena" encuentra "Peña"), encuentra
-   el texto en cualquier parte del nombre o del email, y los teléfonos y documentos se encuentran
-   por sus números, sin importar guiones ni espacios. Primero aparecen los nombres que empiezan con
-   lo escrito (P-6).
+   distingue mayúsculas ni acentos, ni en el nombre ni en el email ("perez" encuentra "Pérez",
+   "pena" encuentra "Peña", "joao" encuentra "joão@…"), encuentra el texto en cualquier parte del
+   nombre o del email, y los teléfonos y documentos se encuentran por sus números, sin importar
+   guiones ni espacios. Primero aparecen los nombres que empiezan con lo escrito (P-6).
 3. **Dado** un teléfono, email o documento que ya tiene otro tercero, **cuando** se lo carga en un
    tercero nuevo o al editar uno existente, **entonces** el sistema avisa del posible duplicado y
    muestra con quién coincide, pero permite continuar. El mismo teléfono escrito de otra forma
-   ("011 15 4567-8901", "+54 9 11 4567-8901", "11 4567-8901") cuenta como el mismo (P-5).
+   ("011 15 4567-8901", "+54 9 11 4567-8901", "11 4567-8901") cuenta como el mismo; un teléfono
+   corto, de 6 o 7 números, coincide solo con el mismo número completo (P-5).
 4. **Dado** un cliente, **cuando** el usuario corrige sus datos (nombre, tipo, documento,
    teléfonos, email, dirección, notas), **entonces** se guardan; tiene que seguir teniendo al menos
    un teléfono o un email (P-2).
@@ -65,8 +68,9 @@ debe; sin ficha la agenda no sirve en la obra.
    verifica en 007, P-9.)*
 5. **Dado** un teléfono cargado, **cuando** se toca "Llamar", **entonces** se inicia la llamada;
    **cuando** se toca "WhatsApp", **entonces** se abre una conversación con ese número.
-6. **Dado** un teléfono que no se puede convertir con seguridad al formato internacional (p. ej.
-   con el "15" intercalado), **entonces** la ficha ofrece "Llamar" pero no "WhatsApp" (P-3).
+6. **Dado** un teléfono con menos de 8 números, o que no se puede convertir con seguridad al
+   formato internacional (p. ej. con el "15" intercalado), **entonces** la ficha ofrece "Llamar"
+   pero no "WhatsApp" (P-3).
 
 ### Historia 3: Proveedores, empleados y socios (Prioridad: P1)
 
@@ -141,8 +145,10 @@ búsqueda por defecto, encontrarlo pidiendo "incluir archivados" y restaurarlo.
 - Un tercero siempre tiene al menos un rol y al menos un teléfono o un email (P-2, P-8).
 - Dos usuarios que editan el mismo tercero a la vez: cada cambio se guarda completo; gana el último
   y ninguno queda a medias.
-- Un mismo teléfono no se puede repetir dentro de un tercero; sí en terceros distintos (con aviso
-  de posible duplicado, P-5).
+- Un mismo teléfono (los mismos números, con el mismo "+" inicial o sin él) no se puede repetir
+  dentro de un tercero. Dos teléfonos distintos que terminan en los mismos 8 números sí se pueden
+  guardar en el mismo tercero; en terceros distintos generan el aviso de posible duplicado (P-3,
+  P-5).
 - Un tercero archivado se puede editar y se le pueden cambiar los roles; sigue archivado (P-7).
 
 ## Requisitos
@@ -246,13 +252,15 @@ sin forma de contacto no sirve en una agenda.
 
 | Opción | Qué significa |
 |---|---|
-| **A (recomendada)** | Hasta 5 teléfonos por tercero, cada uno con una etiqueta opcional de texto libre ("Celular", "Oficina"). El primero es el **principal**: es el que usan la lista y el envío por WhatsApp de 005. Se escriben libremente (números, espacios, guiones, paréntesis, "+"), con 6 a 15 números. Un número sin "+" se interpreta como argentino. "WhatsApp" se ofrece cuando el número se puede llevar al formato internacional sin ambigüedad: con "+", o con código de área y número sin 0 ni 15 (10 números), o lo mismo con un 0 adelante; si no, solo "Llamar" |
+| **A (recomendada)** | Hasta 5 teléfonos por tercero, cada uno con una etiqueta opcional de texto libre ("Celular", "Oficina"). El primero es el **principal**: es el que usan la lista y el envío por WhatsApp de 005. Se escriben libremente (números, espacios, guiones, paréntesis, "+"), con 6 a 15 números. Un número sin "+" se interpreta como argentino. Dentro de un tercero no se repite el mismo número (los mismos números, con el mismo "+" o sin él); dos números distintos que terminan igual sí. "WhatsApp" se ofrece solo cuando el número tiene al menos 8 números y se puede llevar al formato internacional sin ambigüedad: con "+", o con código de área y número sin 0 ni 15 (10 números), o lo mismo con un 0 adelante; si no, solo "Llamar" |
 | B | Carga estructurada: país, código de área, número y "es celular" |
 | C | Un solo teléfono |
 
 **Por qué A**: cargar es rápido (SC-001) y alcanza para el caso común (fijo y celular); B suma
 cuatro campos por teléfono. El "15" intercalado no se puede quitar sin conocer todos los códigos
-de área: por eso, en ese caso, solo se ofrece llamar.
+de área, y un número de 6 o 7 números es local y no alcanza para WhatsApp: en esos casos solo se
+ofrece llamar. La unicidad se aplica al número exacto, porque comparar solo el final impediría
+guardar dos teléfonos distintos que terminan igual.
 
 #### P-4: Documento (CUIT, CUIL o DNI)
 
@@ -270,23 +278,24 @@ la búsqueda y el aviso de duplicados.
 
 | Opción | Qué significa |
 |---|---|
-| **A (recomendada)** | Coinciden: el **teléfono** si sus últimos 8 números son iguales (así "011 15 4567-8901" y "+54 9 11 4567-8901" coinciden); el **email** sin distinguir mayúsculas; el **documento** si los números son iguales o si un DNI está contenido en un CUIT/CUIL (números 3 a 10). El nombre no se compara. Se avisa mientras se carga, al completar el dato, y no impide guardar. Incluye los archivados (para ofrecer restaurarlo). Al Operador, las coincidencias con terceros que no puede ver se le informan solo como cantidad ("hay otro tercero con ese dato que no podés ver") |
+| **A (recomendada)** | Coinciden: el **teléfono** si sus últimos 8 números son iguales (así "011 15 4567-8901" y "+54 9 11 4567-8901" coinciden); un teléfono de 6 o 7 números se compara **completo**; el **email** sin distinguir mayúsculas; el **documento** si los números son iguales o si un DNI está contenido en un CUIT/CUIL (números 3 a 10). El nombre no se compara. Se avisa mientras se carga, al completar el dato, y no impide guardar. Incluye los archivados (para ofrecer restaurarlo). Al Operador, las coincidencias con terceros que no puede ver se le informan solo como cantidad ("hay otro tercero con ese dato que no podés ver") |
 | B | Como A, pero comparando los números completos (sin la regla de los 8 números ni la del DNI en el CUIT) |
 | C | Como A, y además nombres parecidos |
 | D | Como A, pero al Operador no se le dice nada de los terceros que no puede ver |
 
 **Por qué A**: el mismo número se escribe de muchas formas en Argentina; comparar los últimos 8
-números las cubre a casi todas, y un falso positivo es solo un aviso. El DNI dentro del CUIT es la
-forma más común de cargar dos veces a la misma persona. El aviso de "no podés ver" evita que el
-Operador cree un segundo tercero para un empleado que también es cliente (le pide al Administrador
-que le agregue el rol); revela solo que el dato existe, dentro de la misma empresa. C da muchos
-falsos positivos y no lo pide FR-005.
+números las cubre a casi todas, y un falso positivo es solo un aviso. Un número corto no tiene 8
+números que comparar, así que se compara entero. El DNI dentro del CUIT es la forma más común de
+cargar dos veces a la misma persona. El aviso de "no podés ver" evita que el Operador cree un segundo
+tercero para un empleado que también es cliente (le pide al Administrador que le agregue el rol);
+revela solo que el dato existe, dentro de la misma empresa. C da muchos falsos positivos y no lo pide
+FR-005.
 
 #### P-6: Búsqueda incremental
 
 | Opción | Qué significa |
 |---|---|
-| **A (recomendada)** | Por contenido: encuentra el texto en cualquier parte del nombre o del email, sin distinguir mayúsculas ni acentos (la "ñ" cuenta como "n"). Si lo escrito son números (al menos 3, ignorando espacios, guiones y paréntesis), busca también en teléfonos y documentos. Primero aparecen los nombres que empiezan con lo escrito y después el resto, en orden alfabético. Los archivados no aparecen salvo que se pidan. De a 20 resultados |
+| **A (recomendada)** | Por contenido: encuentra el texto en cualquier parte del nombre o del email, en los dos sin distinguir mayúsculas ni acentos (la "ñ" cuenta como "n"; "joao" encuentra "joão@…"). Si lo escrito son números (al menos 3, ignorando espacios, guiones y paréntesis), busca también en teléfonos y documentos. Primero aparecen los nombres que empiezan con lo escrito y después el resto, en orden alfabético. Los archivados no aparecen salvo que se pidan. De a 20 resultados |
 | B | Por comienzo de cualquier palabra ("per" encuentra "Juan Pérez", no "Lopereto") |
 | C | Por comienzo del nombre completo |
 

@@ -117,6 +117,7 @@ como filas (`party_roles`), sin borrado físico (un tercero se archiva, un rol s
 la misma fila), los destinos de FK, el protocolo de locks entre "quitar un rol" y "mover el saldo de su
 cuenta corriente", y la interfaz `party.RoleBalances` que 007 va a satisfacer. Aplica a una entidad con
 datos personales la misma idea que ADR-028 aplica a la configuración; ADR-028 no cambia. ADR-032 fija
-cómo se busca por texto (normalización en Go con `platform/textsearch`, columna de búsqueda,
-coincidencia por contenido acotada por empresa, sin extensiones), con una compuerta de performance y
-`pg_trgm` como salida; lo puede reutilizar 004.
+cómo se busca por texto (normalización en Go con `platform/textsearch`, una columna de búsqueda por
+campo de texto, coincidencia por contenido acotada por empresa, sin extensiones; el término viaja en
+la URL con un requisito de despliegue verificable que impide registrarlo), con una compuerta de
+performance y `pg_trgm` como salida; lo puede reutilizar 004.

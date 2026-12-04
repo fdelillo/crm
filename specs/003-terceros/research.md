@@ -2,6 +2,9 @@
 
 **Spec**: [`spec.md`](spec.md) · **Plan**: [`plan.md`](plan.md) · **Fecha**: 2026-12-04
 **Estado**: Borrador, pendiente de aprobación junto con la spec y el plan.
+**Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: R-5 separa la unicidad
+exacta del teléfono de la clave de aviso y fija la regla de los números cortos; R-7 suma la columna
+de búsqueda del email; R-10 pasa a `POST`; R-16 nuevo (por qué la búsqueda queda en `GET`).
 
 Alternativas evaluadas por decisión. Criterios que se repiten (los de 001 y 002): (1) simplicidad
 para un equipo con Go intermedio, (2) seguridad del aislamiento, de los datos personales y del
@@ -43,7 +46,7 @@ la UI actual. Cada decisión estructural tiene su ADR; las locales, su `DD-n` en
 | Borrar si no hay referencias, archivar si hay | Limpia los errores de carga | `party` no puede leer tablas de 004 a 010 (ADR-001): necesitaría un puerto por spec; el comportamiento cambia con la antigüedad de la empresa | Descartada |
 | Borrado lógico (`deleted_at`) además de archivar | Separa "error de carga" de "ya no opero" | Dos conceptos para el usuario (principio I) | Descartada |
 
-## R-5 Teléfonos → DD-7, P-3
+## R-5 Teléfonos → DD-7, P-3, P-5
 
 Almacenamiento:
 
@@ -54,11 +57,22 @@ Almacenamiento:
 | `jsonb` con los teléfonos + arreglo de claves con índice GIN | Una fila | Validación de forma solo en Go; `CHECK` sobre `jsonb` incómodos; sqlc con tipos genéricos | Descartada |
 | Endpoints por teléfono (`POST/DELETE /parties/{id}/phones`) | Cambios finos | Más pedidos para editar una ficha; el formulario ya edita la lista completa (una pantalla) | Descartada |
 
-Normalización y WhatsApp:
+Identidad del número dentro de un tercero (revisión 1 del PR #91):
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **Texto libre; se guardan el número escrito y sus dígitos; duplicados por los últimos 8 dígitos; WhatsApp derivado al leer solo si no hay ambigüedad** | Carga rápida; cubre "011 15…", "+54 9 11…" y "11…" para duplicados; la regla de WhatsApp se puede corregir sin migrar | El "15" intercalado no da WhatsApp (solo "Llamar") | **Elegida** |
+| **Unicidad por la forma exacta (`normalized_number`: `+` opcional y todos los dígitos)** | Impide cargar dos veces el mismo número escrito con otros separadores; nunca rechaza dos números distintos | Dos formas del mismo número ("11 4567-8901" y "011 4567-8901") se pueden guardar juntas (raro, inofensivo) | **Elegida** (decisión del usuario) |
+| Unicidad por la clave de aviso (últimos 8 dígitos) | También ataja "011…" contra "11…" | Rechaza números distintos que terminan igual ("+1 212 555 0199" y "+44 20 2555 0199"): una heurística de aviso no puede bloquear | Descartada (era el diseño inicial; hallazgo de la revisión) |
+| Unicidad por una forma E.164 calculada | Identidad real | Exige la tabla de códigos de área para quitar el "15" (ver abajo) | Descartada |
+| Sin unicidad | Nada que validar | Permite el mismo número repetido en una ficha | Descartada |
+
+Normalización, aviso de duplicados y WhatsApp:
+
+| Opción | A favor | En contra | Veredicto |
+|---|---|---|---|
+| **Texto libre; se guardan el número escrito y su forma exacta; aviso por los últimos 8 dígitos (el número completo si tiene 6 o 7); WhatsApp derivado al leer, solo con 8 dígitos o más y sin ambigüedad** | Carga rápida; el aviso cubre "011 15…", "+54 9 11…" y "11…"; los números cortos se comparan enteros; la regla de WhatsApp se puede corregir sin migrar | El "15" intercalado no da WhatsApp (solo "Llamar"); un número local de 6 o 7 dígitos tampoco | **Elegida** |
+| Ignorar los números de menos de 8 dígitos en el aviso | Más simple | Un duplicado de un número corto válido no se avisaría (hallazgo de la revisión) | Descartada |
+| Subir el mínimo a 8 dígitos | Una sola regla | Rechaza números locales cortos que existen (localidades chicas) | Descartada (decisión del usuario) |
 | Convertir todo a E.164 al guardar | Un formato | Quitar el "15" exige la tabla de códigos de área argentinos (de 2 a 4 dígitos); un error de conversión guarda un número equivocado | Descartada |
 | Carga estructurada (país, área, número, celular) | E.164 exacto | Cuatro campos por teléfono (SC-001) | Descartada (P-3 B) |
 | Librería de teléfonos (p. ej. un port de libphonenumber) | Reglas de todos los países | Dependencia grande para un caso de un solo país; no verificada su precisión con el "15" argentino | Descartada |
@@ -76,7 +90,9 @@ Normalización y WhatsApp:
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **`textsearch.Fold` en Go + columna `search_name` escrita por el servicio** | Función pura probada sin base; independiente del *locale* de PostgreSQL; sin extensiones | Cambiar la regla exige recalcular la columna | **Elegida** |
+| **`textsearch.Fold` en Go + una columna de búsqueda por campo (`search_name`, `email_search`) escrita por el servicio** | Función pura probada sin base; independiente del *locale* de PostgreSQL; sin extensiones; el email se busca sin acentos y se sigue mostrando como se guardó | Cambiar la regla exige recalcular las columnas | **Elegida** |
+| Buscar el email en minúsculas, sin columna propia | Una columna menos | "joao" no encuentra "joão@…": no cumple P-6 (hallazgo de la revisión 1) | Descartada |
+| Guardar el email ya plegado (sin acentos) en `email` | Una columna | Se mostraría y se usaría un email distinto del que escribió el usuario | Descartada |
 | Columna generada con una función SQL `IMMUTABLE` (`translate(lower(…))`) | La base la mantiene sola | `lower()` depende del *locale* de la base, que no está fijado; regla en SQL y tests en Go | Descartada |
 | `unaccent` + función envoltorio `IMMUTABLE` | Estándar en PostgreSQL | `unaccent()` es `STABLE`; extensión en cada base | Descartada |
 | `ILIKE` sin normalizar | Nada que mantener | No encuentra "Pérez" con "perez" | Descartada |
@@ -103,14 +119,18 @@ barata que lo calcule.
 | Sin paginación | Mínimo | Una agenda de miles en un celular | Descartada |
 | Cuenta total (`count(*)`) | La UI muestra "N resultados" | Una consulta más por pulsación de tecla | Descartada |
 
-## R-10 Aviso de posibles duplicados → DD-9, P-5
+## R-10 Aviso de posibles duplicados → DD-9, DD-21, P-5
+
+Forma de la consulta:
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **Consulta aparte (`GET /parties/possible-duplicates`), que la UI llama al completar un dato; el alta nunca falla por duplicado** | Avisa mientras se carga ("mientras escribe"); el alta queda en un pedido (SC-001); sin estado | Un cliente que no llama la consulta no avisa (es un aviso, no una regla) | **Elegida** |
+| **Consulta aparte con `POST /parties/possible-duplicates` y los criterios en el cuerpo; el alta nunca falla por duplicado** | Teléfono, email y documento completos nunca quedan en una URL ni en registros de accesos; avisa mientras se carga; el alta queda en un pedido (SC-001); sin estado | Un `POST` que no escribe (se aclara en el contrato y en el plan; el CSRF de 001 lo cubre igual) | **Elegida** (decisión del usuario, revisión 1 del PR #91) |
+| `GET` con los criterios en el *query string* | Lectura idiomática | Datos personales completos en la URL: cualquier proxy, *tracing* o registro de accesos que guarde la URI los persiste; depende de una configuración de despliegue | Descartada (era el diseño inicial; hallazgo de la revisión) |
 | Alta en dos pasos: `409 possible_duplicate` y reenvío con confirmación | El servidor garantiza el aviso | Dos pedidos en el caso con duplicado; un `ErrorCode` nuevo que no es un error; el usuario se entera al final | Descartada |
 | El alta devuelve los duplicados en la respuesta | Un pedido | Avisa cuando ya se creó el duplicado | Descartada |
-| `POST` con los datos en el cuerpo (no en la URL) | Datos personales fuera del *query string* | Una lectura con `POST`; el log del servidor ya no registra el *query string* (S-7) | Descartada |
+
+Teléfonos cortos en el aviso: ver R-5 (se comparan completos).
 
 ## R-11 Visibilidad por rol del tercero → DD-5, P-1
 
@@ -144,7 +164,7 @@ barata que lo calcule.
 | **`PATCH` con `Patch[T]` propio de `party` (ausente vs. `null`); `phones` reemplaza la lista** | Mismo criterio que el catálogo de 002; la lista completa es lo que edita el formulario | Un genérico de tres líneas repetido en otro módulo | **Elegida** |
 | Importar `settings.Patch` | Sin repetir | Acopla la agenda a la configuración por un tipo | Descartada |
 | Mover `Patch[T]` a `platform` | Un solo tipo | Toca código de 002 ya revisado; "un poco de copia es mejor que un poco de dependencia" | Descartada (se puede hacer cuando haya un tercer usuario) |
-| `PUT` completo | Sin ausente/`null` | El Operador no puede enviar campos que no ve (p. ej. datos de un rol oculto) | Descartada |
+| `PUT` completo | Sin ausente/`null` | Obliga a reenviar todos los campos en cada edición, también los que no cambiaron | Descartada |
 
 ## R-15 Roles en la API → DD-20
 
@@ -153,3 +173,11 @@ barata que lo calcule.
 | **Subrecurso `PUT/DELETE /parties/{id}/roles/{role}`** | Idempotente; el permiso depende del rol de la ruta y se decide antes de buscar; el cuerpo del `PUT` lleva los datos del rol | Dos rutas más | **Elegida** |
 | `roles` dentro del `PATCH` del tercero | Un endpoint | Mezcla datos de contacto con operaciones que en 007 consultan saldos; el permiso depende del contenido del cuerpo | Descartada |
 | `POST /parties/{id}/roles` + `DELETE …/{role}` | Clásico | `POST` no idempotente para algo que es "que tenga este rol" | Descartada |
+
+## R-16 El término de búsqueda en la URL → DD-21, ADR-032 §5
+
+| Opción | A favor | En contra | Veredicto |
+|---|---|---|---|
+| **`GET /parties?q=…` y requisito de despliegue D-1 verificable (ningún componente registra el *query string* de `/api/v1/parties`)** | Convención de las listas (filtros y paginación en la query, como 001 y 002); un pedido por pausa de tecleo; el término es casi siempre parcial; el log de `httpx` ya no registra el *query string* | Depende de que cada despliegue cumpla D-1 (se verifica con un canario, plan §12.3) | **Elegida** (decisión del usuario) |
+| `POST /parties/search` con el término en el cuerpo | Sin datos en la URL | Rompe la convención de lista; filtros y paginación en el cuerpo; un `POST` por pulsación | Descartada |
+| `GET` sin requisito de despliegue (supuesto, como el S-7 inicial) | Nada que hacer | Un supuesto no verificado sobre datos personales (hallazgo de la revisión 1) | Descartada |

@@ -25,7 +25,7 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Tipo de tercero | `PartyKind` | Persona o empresa. |
 | Documento | `TaxID` | CUIT, CUIL o DNI de un tercero, guardado solo con sus números. |
 | Teléfono principal | `PartyPhone` (posición 1) | El primero de los teléfonos de un tercero; el que se usa para WhatsApp. |
-| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números), email o documento. Se avisa; no impide guardar. |
+| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números, o el número completo si tiene menos), email o documento. Se avisa; no impide guardar. |
 | Dato de referencia del empleado | `ReferencePay` | Importe, moneda y período (hora, día, semana, quincena o mes) acordados con un empleado, como ayuda para cargar cargos. No genera movimientos. |
 | Proyecto | `Project` | Trabajo para un cliente (ej. "Aberturas casa Pérez"). El nombre es configurable ("Obra", "Trabajo"). |
 | Etapa | `Stage` | Estado de un proyecto dentro del pipeline configurable de la empresa. |
