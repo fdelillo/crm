@@ -981,7 +981,7 @@ cuenta). T-002-F604: NFR-F1 y NFR-F2 cumplen; NFR-F6 no cumple (619 ms tras el p
 queda como riesgo aceptado hasta 005 por decisión del usuario; el colector de performance mide `/` con
 sesión (en CI, p75 1965 ms). El #89 tuvo cinco vueltas: las cuatro de Codex (la cuarta autorizada por
 el usuario por encima del máximo de tres) y un último arreglo de la limpieza del colector (escalar a
-`SIGKILL`) que, por decisión del usuario, revisé yo y se mergeó sin otra vuelta. WebKit: el job del CI
+`SIGKILL`) que, por decisión del usuario, revisó el orquestador y se mergeó sin otra vuelta de Codex. WebKit: el job del CI
 por `workflow_dispatch` pasó sobre la rama del #89 (runs `47346016804` y `47352846724`: E2E en WebKit,
 Lighthouse con sesión y el validador de la evidencia). Pendiente para cerrar la fase: **T-002-F603**,
 la verificación manual de accesibilidad, que hace el usuario al final con las pruebas manuales (no
