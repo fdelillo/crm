@@ -1,0 +1,62 @@
+{
+  "login": {
+    "samples": [
+      1950.171,
+      1951.815,
+      1952.442,
+      2043.745,
+      2046.149
+    ],
+    "medianLcpMs": 1952.442,
+    "p75LcpMs": 2043.745,
+    "percentileMethod": "nearest rank: ceil(0.75 * 5), fourth of five sorted simulated samples",
+    "benchmarkIndex": [
+      2746.5,
+      2753,
+      2761,
+      2785,
+      2711.5
+    ],
+    "observedLcpMs": [
+      166,
+      176,
+      182,
+      172,
+      173
+    ],
+    "discardedWarmup": {
+      "lcpMs": 2229.453,
+      "benchmarkIndex": 2686.5
+    }
+  },
+  "root": {
+    "samples": [
+      2100.4539999999997,
+      2130,
+      2200.0605,
+      2202.5415000000003,
+      2230
+    ],
+    "medianLcpMs": 2200.0605,
+    "p75LcpMs": 2202.5415000000003,
+    "percentileMethod": "nearest rank: ceil(0.75 * 5), fourth of five sorted simulated samples",
+    "benchmarkIndex": [
+      2729.5,
+      2739,
+      2710,
+      2688,
+      2750
+    ],
+    "observedLcpMs": [
+      274,
+      233,
+      234,
+      200,
+      277
+    ],
+    "discardedWarmup": {
+      "lcpMs": 2102.727,
+      "benchmarkIndex": 2758.5
+    }
+  }
+}

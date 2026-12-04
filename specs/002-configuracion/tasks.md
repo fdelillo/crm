@@ -1714,6 +1714,18 @@ y T-002-F604 adjuntos.
   (como T-F704 de 001); render de la lista del catálogo con un *fixture* de 1.000 ítems en un Android
   de gama media (o el perfil de CPU de Lighthouse). Si el LCP de `/` pasa de 2,5 s, se aplica la
   salida de RF-1 y se vuelve al arquitecto.
+- **Estado 2026-12-04 (NFR-F1 y NFR-F2 cumplen; NFR-F6 no cumple y vuelve al arquitecto)**: sobre
+  `bb8905a`, Lighthouse 13.5.0 mobile (`simulate`), Chrome 156 y el binario en `https://localhost:8443`.
+  NFR-F1: el mayor chunk propio de S-13 a S-19 pesa 7,79 KB gzip (S-13) y el mayor compartido,
+  `schemas`, 19,61 KB (≤ 40 KB). NFR-F2: `/` con sesión iniciada da LCP p75 **2095 ms** en 10
+  corridas intercaladas, contra 2055 ms en `836c807` (antes de F501), así que la espera de nombres
+  suma ~40 ms; sin sesión, como el colector de CI, `/` da 2203 ms (redirige a `/login`, y no ejercita
+  la espera). No se aplicó la salida de RF-1. NFR-F6: con 1.000 ítems sembrados por la API y CPU 4x
+  de Chrome, la lista se pinta en **1018 ms** (p75, clic desde Ajustes) y 1815 ms (carga directa),
+  contra 500 ms; solo el render tras la respuesta toma 780 ms. Sin throttling, 298 ms. No se aplicó
+  la salida de RF-8 (paginar en el cliente), que es del arquitecto. Todo es proxy en una máquina
+  Intel de 2020, sin Android real. Reporte y datos:
+  [`evidencia/t-002-f604/README.md`](evidencia/t-002-f604/README.md).
 
 **T-002-F605 — Documentación viva** (`ui.md` §27): estado de cada fase en esta sección; `ui.md` con
 lo que cambió al implementar (enmiendas con su aprobación); en `tasks.md` de 001, el estado de los

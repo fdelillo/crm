@@ -1,0 +1,64 @@
+{
+  "sourceSha": "bb8905ad3dc5266388d3bf0a4970e3e3a8730ab5",
+  "pullRequestHeadSha": null,
+  "binarySha256": "4a1b25e315f4414cbbe88ded3cc8c71c7012b6855f6a3026ef47cee7e5dd48d7",
+  "lighthouseVersion": "13.5.0",
+  "node": "v26.8.1",
+  "chrome": "Google Chrome for Testing 156.0.8078.4",
+  "runner": {
+    "os": "darwin",
+    "architecture": "x64",
+    "imageOS": null,
+    "imageVersion": null,
+    "kernel": "25.6.0",
+    "cpu": [
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      }
+    ],
+    "memoryBytes": 17179869184,
+    "freeMemoryBytesAtStart": 1165217792,
+    "githubRunId": null,
+    "githubRunAttempt": null,
+    "job": null
+  },
+  "auditAliases": {
+    "lcp-phases-insight": "lcp-breakdown-insight (the audit ID shipped by Lighthouse 13.5.0)"
+  },
+  "notes": [
+    "Every Lighthouse CLI invocation launches its own temporary anonymous Chrome profile.",
+    "No existing Playwright session, cookies, authentication headers, or storage are reused.",
+    "Trace timestamps and LCP breakdown are observed; simulated LCP/FCP are separate model outputs.",
+    "The two devtools-throttled runs are diagnostic only and excluded from NFR-F03 statistics.",
+    "One discarded simulate warm-up per route runs first and is excluded from NFR-F03 statistics."
+  ]
+}
