@@ -203,10 +203,14 @@ jobs:
           cp "$(mkcert -CAROOT)/rootCA.pem" "$RUNNER_TEMP/mkcert-root-ca.pem"
           cd web
           # T-F702: each group stays within the existing registration burst, with identical tests.
-          # T-002-F601 registers one company (3 of the 5 signups per IP with critical-flows; the
-          # auxiliary group already spends 4) and accepts one invitation (2 of the 20 shared
-          # invitation requests), so it joins the critical group instead of adding a restart.
-          # Keep both results: a failed first group still fails the step after the second runs.
+          # Registration burst per IP (plan.md DD-9), counted as the server counts it, successes and
+          # rejections alike: signup 5; invitation preview plus accept 20. Each group follows a restart.
+          #   auxiliary: 4 signups (shell-layout, pwa-lifecycle, logo-preparation, dialog-viewport).
+          #   critical: 4 of 5 signups (critical-flows 3: two registrations and a duplicate; T-002-F601
+          #     company-configuration 1) and 6 of 20 invitation requests (3 accepted invitations).
+          #   accessibility: 1 signup and 2 invitation requests (T-002-F602). Adding it to critical
+          #     would take the 5th signup with no margin, so it has its own group.
+          # Keep every result: a failed group still fails the step after the next ones run.
           auxiliary_status=0
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/auxiliary \
@@ -219,8 +223,13 @@ jobs:
             --output=test-results/critical \
             e2e/critical-flows.spec.ts e2e/company-configuration.spec.ts \
             || critical_status=$?
-          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status"
-          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 ]]; then exit 1; fi
+          node scripts/manage-e2e-server.mjs restart
+          accessibility_status=0
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/accessibility \
+            e2e/configuration-accessibility.spec.ts || accessibility_status=$?
+          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status"
+          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 ]]; then exit 1; fi
       - name: Upload sanitized Playwright failure diagnostics
         if: always() && steps.playwright.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
