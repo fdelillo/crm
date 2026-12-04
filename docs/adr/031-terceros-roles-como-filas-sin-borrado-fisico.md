@@ -1,6 +1,6 @@
 # ADR-031: Terceros: agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes
 
-**Status**: Proposed (pendiente de aprobación con el plan de 003)
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04)
 **Fecha**: 2026-12-04
 **Origen**: spec 003 (`specs/003-terceros/plan.md`, DD-2, DD-3, DD-4, DD-16); lo usan las specs 004 a 010
 
@@ -12,8 +12,8 @@ proyecto (004), el destinatario de un presupuesto (005), el tercero opcional de 
 caja (006), las cuentas corrientes **por tercero, rol y moneda** (007), los terceros de los
 reportes (009) y el cliente de origen y el proveedor endosatario de un cheque (010).
 
-La spec propone (P-7, P-8): los terceros no se eliminan, solo se archivan; quitar un rol conserva
-su historia, y volver a asignarlo recupera la misma cuenta corriente; no se puede quitar un rol con
+La spec decide (P-7, P-8): los terceros no se eliminan, solo se archivan; quitar un rol conserva su
+historia, y volver a asignarlo recupera la misma cuenta corriente; no se puede quitar un rol con
 saldo distinto de cero. Esa última regla depende de 007, que todavía no existe, y es una carrera:
 "quitar el rol" y "registrar un movimiento en la cuenta de ese rol" pueden ocurrir a la vez.
 

@@ -2,13 +2,13 @@
 
 **Spec**: [`spec.md`](spec.md) · **Plan**: [`plan.md`](plan.md) · **Modelo**: [`data-model.md`](data-model.md)
 · **Contrato**: [`contracts/openapi.yaml`](contracts/openapi.yaml)
-**Estado**: Borrador, pendiente de aprobación junto con la spec (P-1 a P-12) y el plan. Las tablas de
-casos usan las opciones recomendadas; si el usuario elige otra, cambian las filas marcadas con su P.
-**Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: casos nuevos para
-teléfonos de 6 y 7 dígitos (T-003-B501), unicidad por la forma exacta con números distintos que
-terminan igual (T-003-B101, B301, B401), `whatsapp_number` nulo con menos de 8 dígitos y su prueba de
-contrato en el mínimo (T-003-B301, B403), email acentuado en la búsqueda (T-003-B401), duplicados por
-`POST` (T-003-B503, B901) y verificación del requisito de despliegue D-1 (T-003-B902).
+**Estado**: Aprobado (2026-12-04), junto con la spec (P-2 a P-12 con las opciones recomendadas; P-1
+con la variante del usuario) y el plan.
+**Revisiones del PR #91 (2026-12-04)**: la revisión 1 sumó los casos de teléfonos de 6 y 7 dígitos,
+la unicidad por la forma exacta, `whatsapp_number` nulo con menos de 8 dígitos, el email acentuado en
+la búsqueda y los duplicados por `POST`; la revisión 2, la verificación del requisito D-2 (cuerpos)
+en T-003-B902. La variante de P-1 suma T-003-B204 y T-003-B205 (permiso `suppliers.manage_contact`
+y contrato de 001 v0.7.0) y cambia las filas del Operador con proveedores.
 
 ---
 
@@ -33,13 +33,16 @@ comentario de cada `Test*`. Además:
 - **Una tarea por rama.** La unidad de rama es una tarea `[T]` **junto con** su tarea de
   implementación (Red → Green en la misma rama). Ramas desde `main` con nombre por funcionalidad
   (p. ej. `feat/003-party-roles`), nunca por fase. Las ramas de una fase se mergean antes de empezar
-  la siguiente. A diferencia de 002, no hay una tarea de frontend obligatoria en la Fase 2: el
-  contrato de 001 no cambia (plan §8.2).
+  la siguiente. **T-003-B204 y T-003-B205** van en una rama que además regenera los tipos del
+  frontend (`npm run gen:api`), porque `web/scripts/check-generated.mjs` falla si quedan viejos
+  (plan DD-13, R-12); no hace falta otro cambio de UI en esa rama (no hay mapas exhaustivos sobre
+  `Permission`).
 - **Archivos de test por funcionalidad**: `internal/platform/textsearch/textsearch_test.go`;
   `internal/party/rules_test.go`, `contact_test.go`, `parties_integration_test.go`,
   `search_integration_test.go`, `duplicates_integration_test.go`, `roles_integration_test.go`,
   `role_locking_integration_test.go`, `archive_integration_test.go`, `http_test.go` (mapa de
-  errores, sin base); `db/migrations/parties_integration_test.go`; en `internal/app`,
+  errores, sin base); `internal/authz/authz_test.go` (existente: la matriz);
+  `db/migrations/parties_integration_test.go`; en `internal/app`,
   `parties_integration_test.go`, `party_duplicates_integration_test.go`,
   `party_roles_integration_test.go`, `party_visibility_integration_test.go`,
   `party_archive_integration_test.go` y el escenario de SC-001 en
@@ -50,7 +53,7 @@ comentario de cada `Test*`. Además:
   | Se sustituye | Nunca se sustituye |
   |---|---|
   | `clock.Clock` (tiempo controlado para `updated_at`) | PostgreSQL: RLS, privilegios por columna, `CHECK`, columnas generadas, índices únicos y locks son lo que se prueba |
-  | `party.RoleBalances`: un sustituto que devuelve saldos o falla, **solo** en los tests de `RemoveRole` (INV-14); en el resto, `party.NoLedgers` | `authz.Can` y la matriz real (la visibilidad se prueba con los permisos reales) |
+  | `party.RoleBalances`: un sustituto que devuelve saldos o falla, **solo** en los tests de `RemoveRole` (INV-14); en el resto, `party.NoLedgers` | `authz.Can` y la matriz real (la visibilidad y los permisos se prueban con los permisos reales, incluido `suppliers.manage_contact`) |
   | `audit.Recorder` que falla, solo para probar que la operación se deshace | El router, los middlewares (incluido el CSRF) y el validador del contrato en los tests HTTP |
 
 - **Concurrencia**: el "mecanismo E" de T-B604 de 001 (una transacción del test retiene el lock; el
@@ -63,9 +66,9 @@ comentario de cada `Test*`. Además:
 ### Comandos de validación
 
 Los de 001 y 002: `make generate` (sqlc), `make lint`, `make test`, `make test-int`, **`make check`
-(checkpoint de cada fase)**; `make check-all` corre también el frontend. La compuerta de T-003-B801
-corre con el build tag `bench` (`internal/testsupport/perfbench`), fuera de `make check`, como
-T-B910 de 001 y T-002-B307.
+(checkpoint de cada fase)**; `make check-all` corre también el frontend (obligatorio en el checkpoint
+de la Fase 2, por el contrato de 001 v0.7.0). La compuerta de T-003-B801 corre con el build tag
+`bench` (`internal/testsupport/perfbench`), fuera de `make check`, como T-B910 de 001 y T-002-B307.
 
 ### Coordinación con la sección Frontend
 
@@ -74,6 +77,7 @@ La sección Frontend y `ui.md` de 003 los escribe el `frontend-architect`. Lo qu
 | Necesita | Del backend | Notas |
 |---|---|---|
 | Contrato de 003 en la generación de tipos | `contracts/openapi.yaml` v0.1.0 | Se consume después del checkpoint de la Fase 2 (todos los `$ref` resuelven). Una entrada nueva en `web/redocly.yaml` y un `& Paths003` en `src/api/schema.ts`. Rutas disjuntas de 001 y 002 |
+| Permiso nuevo en `/me` | `suppliers.manage_contact` (contrato de 001 v0.7.0, T-003-B205) | Los tipos generados de 001 se regeneran en la rama de T-003-B205. La UI muestra "Nuevo proveedor" y "Editar" en proveedores con `suppliers.manage_contact`, y "Quitar rol de proveedor" y "Archivar" de un proveedor solo con `party_finances.manage` (plan §8.4) |
 | Mapa de mensajes por `code` | Sin códigos nuevos | `invalid_state` tiene un significado nuevo en `DELETE /parties/{id}/roles/{role}` (último rol: sugerir archivar). `role_has_balance` llega con 007 |
 | Mensajes por campo | Rutas con índice (`phones.0.number`, plan DD-10); `phones` → `required` significa "un teléfono o un email"; `phones.N.number` → `invalid_value` significa "ese número ya está en la lista" | Coincide con los nombres de campo de React Hook Form |
 | Aviso de duplicados | `POST /parties/possible-duplicates` con un cuerpo JSON (Fase 5) | Es una consulta aunque sea `POST` (plan DD-21): la UI lo llama al completar teléfono, email o documento (con *debounce*), mismo origen (CSRF), y muestra `hidden_match_count` al Operador (P-5). Los teléfonos de 6 o 7 números se comparan completos |
@@ -171,15 +175,20 @@ existentes (comentario del archivo: "una entrada por módulo"); `platform-has-no
 
 ---
 
-### Fase 2 — Contrato y esqueleto del módulo (fundacional B)
+### Fase 2 — Contratos, permiso nuevo y esqueleto del módulo (fundacional B)
 
 **Objetivo**: el validador de tests carga 001, 002 y 003, y **todos los `$ref` del contrato 003
-resuelven**; el módulo `party` existe y está cableado (sin rutas todavía), con `NoLedgers`; las 9
-operaciones de 003 figuran como pendientes.
+resuelven**; la matriz de permisos tiene `suppliers.manage_contact` (código, contrato de 001 v0.7.0 y
+tipos del frontend); el módulo `party` existe y está cableado (sin rutas todavía), con `NoLedgers`;
+las 9 operaciones de 003 figuran como pendientes.
 
-**Prueba independiente**: `make check` en verde; el test de resolución de referencias lista cero
-`$ref` sin resolver en el contrato 003; el test de rutas contra el contrato lista las 9 operaciones de
-003 como pendientes y ninguna de 001 ni de 002.
+**Orden**: T-003-B201 + B202 → T-003-B203 → T-003-B204 + B205 (una rama, con la regeneración de los
+tipos del frontend).
+
+**Prueba independiente**: `make check-all` en verde (backend y frontend); el test de resolución de
+referencias lista cero `$ref` sin resolver en el contrato 003; el test de rutas contra el contrato
+lista las 9 operaciones de 003 como pendientes y ninguna de 001 ni de 002; `GET /me` de un Operador
+incluye `suppliers.manage_contact`.
 
 **T-003-B201 [T] — Validador con el contrato de 003 y operaciones pendientes** · DD-13
 - **Red**:
@@ -211,17 +220,41 @@ tests y el texto de la mutación de `serve_router_mutations_test.go`, sin cambia
 guard. Tests chicos: `NewService` con cada dependencia nil entra en pánico; `NoLedgers` no devuelve
 saldos ni error para ningún rol.
 
-**Checkpoint Fase 2**: `make check` en verde + cero `$ref` sin resolver en el contrato 003 + las 9
-operaciones en `pendingOperations`. Recién con esto el contrato 003 se puede agregar a
-`web/redocly.yaml`.
+**T-003-B204 [T] — Permiso `suppliers.manage_contact` en la matriz y en el contrato de 001** ·
+P-1, DD-5, DD-13, ADR-013, FR-007 de 001, S-9
+- **Red**:
+
+  | Caso | Esperado |
+  |---|---|
+  | `TestPermissionMatrixAndContract` (`internal/authz/authz_test.go`) con la fila nueva `{suppliers.manage_contact, operator: true}` justo después de `suppliers.view_contact` | falla hasta que `authz` tenga el permiso, y falla si el orden de `allPermissions` no coincide con el enum del contrato de 001 |
+  | `Can(operator, SuppliersManageContact)` / `Can(admin, …)` / `Can(Role("otro"), …)` | `true` / `true` / `false` |
+  | `Can(operator, SuppliersViewContact)` / `Can(operator, PartyFinancesManage)` | `true` / `false` (sin cambios) |
+  | `GET /me` como Operador y como Administrador (test HTTP existente de 001, contra el contrato) | `permissions` incluye `suppliers.manage_contact`; la respuesta valida contra el contrato de 001 v0.7.0 |
+  | **S-9**: búsqueda de listas exactas de permisos en `internal/app/*_test.go` y `web/src/**/*.test.*` | las que fijen la lista completa de un rol se actualizan en esta rama (hoy solo `authz_test.go`; `DashboardPage.test.tsx` usa listas parciales) |
+  | `make web-check` con los tipos de 001 sin regenerar | falla en `check-generated.mjs` (tipos viejos) hasta regenerarlos |
+- **Green**: pasa la tabla.
+
+**T-003-B205 — Implementar el permiso y el contrato de 001 v0.7.0** (plan §8.2):
+`authz.SuppliersManageContact` en `allPermissions` (después de `SuppliersViewContact`) y en
+`operatorPermissions`; en `specs/001-empresas-usuarios/contracts/openapi.yaml`, versión 0.7.0, línea
+de historial, el valor en el enum `Permission` y su línea en la descripción; regeneración de
+`web/src/api/generated/001.ts` (y de lo que `npm run gen:api` actualice) en la misma rama. La fila de
+FR-007 de la spec de 001 ya se aplicó con la aprobación (edición del scratchpad); si no, va en esta
+rama.
+
+**Checkpoint Fase 2**: las tres condiciones, en este orden:
+1. `make check-all` en verde (backend y frontend, incluidos `check-generated.mjs` y el typecheck).
+2. Cero `$ref` sin resolver en el contrato 003. Recién con esto el contrato 003 se puede agregar a
+   `web/redocly.yaml`.
+3. Las 9 operaciones de 003 en `pendingOperations`.
 
 ---
 
-### Fase 3 — Reglas puras: normalización, búsqueda y visibilidad (fundacional C)
+### Fase 3 — Reglas puras: normalización, búsqueda, visibilidad y permisos (fundacional C)
 
 **Objetivo**: las reglas que no necesitan base están implementadas y probadas: normalización de
-búsqueda (`textsearch`), visibilidad y gestión por rol, teléfonos (forma exacta, clave de aviso y
-WhatsApp), documento, email, textos, dato de referencia y regla de contacto.
+búsqueda (`textsearch`), visibilidad y los tres niveles de permiso por rol, teléfonos (forma exacta,
+clave de aviso y WhatsApp), documento, email, textos, dato de referencia y regla de contacto.
 
 **Prueba independiente**: `go test ./internal/platform/textsearch/... ./internal/party/...` (sin
 base) en verde.
@@ -241,11 +274,13 @@ ADR-032, P-1 a P-6, P-10
   | `textsearch.Digits` | `"+54 (11) 4567-8901"` | `"541145678901"` |
   | `numericQuery` (P-6) | `"4567"`, `"11 4567-8901"`, `"(011) 4567"`, `"20-12345678-6"`, `"+54 911"` | sus dígitos, `true` |
   | | `"45"` (menos de 3), `"calle 123"`, `"juan"` | `false` |
-  | `seePermission` / `managePermission` (DD-5) | cada rol | la tabla de plan §8.4 |
+  | `seePermission` / `managePermission` / `retirePermission` (DD-5) | cada rol | la tabla de plan §8.4 (`supplier`: `suppliers.view_contact` / `suppliers.manage_contact` / `party_finances.manage`) |
   | `canSee(operator, …)` | `customer`, `supplier` / `employee`, `partner` | `true` / `false` |
-  | `canManage(operator, …)` | `customer` / `supplier`, `employee`, `partner` | `true` / `false` |
-  | `canSee` y `canManage` de `admin` | los cuatro roles | `true` |
-  | Rol de usuario desconocido (`authz.Role("x")`) | cualquier rol | `false` en ambas |
+  | `canManage(operator, …)` (P-1) | `customer`, `supplier` / `employee`, `partner` | `true` / `false` |
+  | `canRetire(operator, …)` (P-1) | `customer` / `supplier`, `employee`, `partner` | `true` / `false` |
+  | `canSee`, `canManage` y `canRetire` de `admin` | los cuatro roles | `true` |
+  | Rol de usuario desconocido (`authz.Role("x")`) | cualquier rol | `false` en las tres |
+  | Mutación: `retirePermission(supplier)` = `suppliers.manage_contact` | la fila de `canRetire(operator, supplier)` falla |
   | `normalizePhone` (P-3, DD-7) | `" 011 15 4567-8901 "` | número `"011 15 4567-8901"`, forma exacta `"0111545678901"` |
   | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"`, `"11/4567-8901"` | forma exacta `"+5491145678901"`, `"1145678901"`, `"1145678901"` |
   | | `"123456"`, `"+123 456"`, `"45-67890"` (6 y 7 dígitos) | `"123456"`, `"+123456"`, `"4567890"` |
@@ -301,22 +336,24 @@ ADR-032, P-1 a P-6, P-10
 
 ### Fase 4 — Historia 1: alta, ficha, edición y búsqueda (P1) — primer slice vertical por HTTP
 
-**Objetivo**: un Operador o un Administrador crea un cliente en un pedido, lo encuentra con la
-búsqueda incremental y lo edita; la visibilidad por rol ya rige en listas y ficha.
+**Objetivo**: un Operador o un Administrador crea un cliente (o, el Operador, un proveedor) en un
+pedido, lo encuentra con la búsqueda incremental y lo edita; la visibilidad y los permisos por rol ya
+rigen en listas, ficha, alta y edición.
 
 **Prueba independiente**: con `curl` y la cookie de un Operador: `POST /parties` con nombre y un
 teléfono como cliente; `GET /parties?q=perez` y `GET /parties?q=8901` lo encuentran; `PATCH` agrega un
-email; un `POST` con `roles: ["supplier"]` responde `403`.
+email; un `POST` con `roles: ["supplier"]` responde `201` y uno con `roles: ["employee"]`, `403`.
 
 **T-003-B401 [T] — Servicio: crear, leer, editar y buscar** · Historia 1 (1, 2, 4, 5), Historia 2.1,
-FR-001, FR-004, DD-5, DD-6, DD-7, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5, INV-6, INV-9, INV-10,
-INV-12, INV-15
+Historia 3.2, FR-001, FR-004, FR-009, DD-5, DD-6, DD-7, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5,
+INV-6, INV-9, INV-10, INV-12, INV-15
 - **Red** (integración; empresa con un Administrador y un Operador):
 
   | Caso | Esperado |
   |---|---|
   | `Create` como operador: "Juan Pérez", teléfono `"11 4567-8901"`, `roles [customer]` | ok; `kind` `person`; `search_name` = `"juan perez"` en la base (INV-5); un teléfono en posición 1 con `normalized_number` `"1145678901"`; auditoría `party.created {kind: person, roles: [customer]}` |
-  | `Create` como operador con `roles [supplier]` / `[customer, employee]` | `authz.ErrForbidden`; nada se escribe |
+  | `Create` como operador con `roles [supplier]` / `[customer, supplier]` (P-1) | ok en los dos |
+  | `Create` como operador con `roles [employee]` / `[customer, partner]` | `authz.ErrForbidden`; nada se escribe |
   | `Create` como admin con los cuatro roles y `employee_reference_pay` | ok; `roles` en el orden `customer, supplier, employee, partner`; auditoría con `roles` en ese orden |
   | `Create` sin teléfonos y sin email | `FieldErrors{phones: required}` |
   | `Create` con email y sin teléfonos | ok; `phones` vacío; `email_search` escrito (INV-5) |
@@ -334,7 +371,8 @@ INV-12, INV-15
   | `Update` `phones` con otra lista | los teléfonos se reemplazan en el orden recibido; `{fields: [phones]}` |
   | `Update` `phones: []` de un tercero sin email | `FieldErrors{phones: required}`; nada cambia |
   | `Update` `email: null` de un tercero sin teléfonos | `FieldErrors{phones: required}` |
-  | `Update` como operador de un tercero solo `supplier` | `authz.ErrForbidden` |
+  | `Update` como operador de un tercero solo `supplier` (P-1) | ok |
+  | `Update` como operador de un tercero `supplier + employee` | ok (edita el contacto a través del rol de proveedor; la respuesta no muestra `employee`) |
   | `Update` como operador de un tercero solo `employee` | `ErrNotFound` |
   | `Update` con `Changes` vacío | `ErrMalformedChanges` |
   | **Concurrencia (INV-2)**: un tercero con un teléfono y un email; en paralelo, `Update {phones: []}` y `Update {email: null}` (mecanismo E, `T_admin` retiene `LockParty`) | exactamente una tiene éxito y la otra devuelve `FieldErrors{phones: required}`; el tercero conserva un contacto. Mutación: sin `LockParty` las dos pasan y queda sin contacto → falla |
@@ -353,8 +391,8 @@ INV-12, INV-15
   | `List` de la empresa A con terceros de B que coinciden | nunca los de B |
   | Auditoría | `data` con claves **exactas**; nunca nombre, teléfono, email, documento, dirección ni notas (INV-9) |
 - **Green**: pasa la tabla.
-- **Refactor**: un único esqueleto "lock → leer → regla de visibilidad → validar el resultado →
-  escribir → auditar" compartido por las escrituras.
+- **Refactor**: un único esqueleto "lock → leer → regla de visibilidad y permiso → validar el
+  resultado → escribir → auditar" compartido por las escrituras.
 
 **T-003-B402 — Implementar crear, leer, editar y buscar** (`parties.go`, `search.go`; queries
 `InsertParty`, `InsertPartyRoles`, `InsertPartyPhones`, `GetParty`, `ListPartyRoles`,
@@ -369,7 +407,8 @@ INV-11, INV-13
   |---|---|
   | `POST /parties` válido como operador | `201` con `Party`; `phones[0].whatsapp_number` = `"5491145678901"` |
   | **Contrato en el mínimo aceptado (DD-7)**: `POST /parties` con teléfonos `"+123456"` (6 dígitos, el mínimo), `"123456"` y `"+12345678"` (8 dígitos) | `201`; la respuesta valida contra el contrato con `whatsapp_number` `null`, `null` y `"12345678"` |
-  | `POST /parties` como operador con `roles: ["supplier"]` y un nombre vacío | `403` (el rol se decide antes de validar campos, DD-10) |
+  | `POST /parties` como operador con `roles: ["supplier"]` | `201` (P-1) |
+  | `POST /parties` como operador con `roles: ["employee"]` y un nombre vacío | `403` (el rol se decide antes de validar campos, DD-10) |
   | `POST /parties` con `name: ""` / `kind: "other"` / `roles: []` / `roles: ["customer","owner"]` | `422` con `name`/`required`, `kind`/`invalid_value`, `roles`/`required`, `roles.1`/`invalid_value` |
   | `POST /parties` con `phones: [{number: "11 4567-8901"}, {number: "(11) 4567 8901"}]` | `422` con `phones.1.number`/`invalid_value` (misma forma exacta) |
   | `POST /parties` con `phones: [{number: "+1 212 555 0199"}, {number: "+44 20 2555 0199"}]` | `201` con los dos teléfonos |
@@ -380,9 +419,9 @@ INV-11, INV-13
   | `GET /parties?limit=0`, `?limit=101`, `?offset=-1`, `?offset=10001`, `?role=owner`, `?include_archived=si`, `q` de 101 caracteres | `400` en cada caso |
   | `GET /parties?q=perez` | `200`, `Cache-Control: no-store` |
   | `PATCH /parties/{id}` con `{}` / `{"phones": null}` / `{"kind": null}` | `400` |
-  | `PATCH` como operador de un proveedor / de un empleado | `403` / `404` |
+  | `PATCH` como operador de un proveedor / de un empleado | `200` (P-1) / `404` |
   | Body de más de 64 KiB / sin `Content-Type: application/json` / `POST` de origen cruzado | `413` / `415` / `403` |
-  | **INV-13**: capturar el log del servidor durante un `POST` y un `GET /parties?q=<canario>` con datos personales reconocibles | ninguna línea contiene el nombre, el teléfono, el email, el documento ni el canario del término de búsqueda (parte del servidor del requisito D-1) |
+  | **INV-13 (parte del servidor de D-1)**: capturar el log del servidor durante un `POST` y un `GET /parties?q=<canario>` con datos personales reconocibles | ninguna línea contiene el nombre, el teléfono, el email, el documento ni el canario del término de búsqueda |
   | Barrido de aislamiento (T-B801 de 001) para las 4 rutas | con ids de otra empresa, `404` y sin cambios en B |
   | Barrido de permisos (T-B802 de 001) | sin cambios de forma: el Operador tiene el permiso base; las reglas por rol las cubre T-003-B603 |
   | Test de rutas contra el contrato | `listParties`, `createParty`, `getParty`, `updateParty` salen de `pendingOperations` |
@@ -424,7 +463,7 @@ INV-12
   | Sin ningún criterio | `Matches` vacío, `HiddenMatchCount` 0 |
   | `Exclude` con el id del tercero que coincide | sin coincidencias |
   | Un tercero archivado que coincide | aparece con `Archived` true |
-  | Como operador, coincidencias con un cliente y con un empleado | 1 en `Matches` (el cliente) y `HiddenMatchCount` 1 |
+  | Como operador, coincidencias con un cliente, con un proveedor y con un empleado | 2 en `Matches` (cliente y proveedor) y `HiddenMatchCount` 1 |
   | 12 terceros que coinciden | 10 en orden alfabético |
   | Un tercero de otra empresa con el mismo teléfono | nunca aparece ni se cuenta |
   | Hasta 5 teléfonos en la consulta | se comparan todos |
@@ -445,7 +484,7 @@ INV-12
   | Sin `Content-Type: application/json` / cuerpo de más de 64 KiB | `415` / `413` |
   | **CSRF**: el mismo `POST` de origen cruzado | `403 forbidden` (DD-30 de 001) |
   | **S-6**: `POST /parties/possible-duplicates` no lo captura `/parties/{partyId}`; `GET /parties/possible-duplicates` | `200` del endpoint de duplicados / `405` con `Allow: POST` |
-  | **INV-13**: capturar el log del servidor durante la consulta con teléfono, email y documento reconocibles | ninguna línea contiene esos valores |
+  | **INV-13 (parte del servidor de D-2)**: capturar el log del servidor durante la consulta con un cuerpo de teléfono, email y documento canario | ninguna línea contiene esos valores |
   | Barrido de aislamiento | la respuesta de A nunca incluye terceros de B |
   | Test de rutas contra el contrato | `findPossibleDuplicates` sale de `pendingOperations` |
 - **Green**: pasa la tabla.
@@ -457,19 +496,19 @@ INV-12
 
 ---
 
-### Fase 6 — Historias 3 y 4: roles, visibilidad y dato de referencia (P1 y P2)
+### Fase 6 — Historias 3 y 4: roles, visibilidad, permisos y dato de referencia (P1 y P2)
 
-**Objetivo**: el Administrador asigna y quita roles (también a un tercero existente) y registra el
-dato de referencia del empleado; un tercero nunca se queda sin roles; quitar un rol consulta
-`RoleBalances` en la transacción y bajo el lock correcto; la visibilidad por rol rige en todas las
-operaciones existentes.
+**Objetivo**: el Administrador asigna y quita roles y registra el dato de referencia del empleado; el
+Operador suma los roles de cliente y de proveedor y quita el de cliente, pero no el de proveedor; un
+tercero nunca se queda sin roles; quitar un rol consulta `RoleBalances` en la transacción y bajo el
+lock correcto; la visibilidad y los permisos por rol rigen en todas las operaciones existentes.
 
-**Prueba independiente**: con `curl`, como Administrador, agregar el rol de cliente a un proveedor,
-quitarle el de proveedor e intentar quitar el de cliente (`409 invalid_state`); como Operador, ver que
-un empleado responde `404`.
+**Prueba independiente**: con `curl`, como Operador, agregar el rol de proveedor a un cliente e
+intentar quitárselo (`403`); como Administrador, quitarle el de proveedor e intentar quitar el de
+cliente (`409 invalid_state`); como Operador, ver que un empleado responde `404`.
 
-**T-003-B601 [T] — Servicio de roles** · Historias 3.4, 4.1 a 4.3, FR-002, FR-008, DD-4, DD-11,
-DD-16, INV-1, INV-7, INV-8, INV-10, INV-14
+**T-003-B601 [T] — Servicio de roles** · Historias 3.2, 3.4, 4.1 a 4.3, FR-002, FR-008, FR-009,
+DD-4, DD-5, DD-11, DD-16, INV-1, INV-6, INV-7, INV-8, INV-10, INV-14
 - **Red** (integración):
 
   | Caso | Esperado |
@@ -480,19 +519,21 @@ DD-16, INV-1, INV-7, INV-8, INV-10, INV-14
   | `AssignRole` `employee` activo con otro `ReferencePay` | `party.role_updated {role: employee, fields: [reference_pay]}` |
   | `AssignRole` `employee` con `ReferencePay` `null` | dato borrado (los tres campos `NULL`) |
   | `AssignRole` `customer` con `ReferencePay` | `FieldErrors{reference_pay: invalid_value}` |
-  | `RemoveRole` `supplier` de un tercero `customer + supplier` | `removed_at` puesto; `Roles = [customer]`; `party.role_removed {role: supplier}` |
+  | `RemoveRole` `supplier` de un tercero `customer + supplier` (admin) | `removed_at` puesto; `Roles = [customer]`; `party.role_removed {role: supplier}` |
   | `RemoveRole` del único rol activo | `ErrLastRole`; nada cambia |
   | `RemoveRole` de un rol no activo | sin escritura ni auditoría |
   | Quitar y volver a asignar `employee` | **la misma fila** (`id` igual), `removed_at` `NULL` y el dato de referencia conservado (DD-4) |
-  | Como operador: `AssignRole`/`RemoveRole` de `supplier`, `employee` o `partner` | `authz.ErrForbidden` antes de leer el tercero (un *spy* de `db.Tx` cuenta cero sentencias) |
+  | Como operador: `AssignRole` de `employee` o `partner`; `RemoveRole` de `supplier`, `employee` o `partner` (P-1) | `authz.ErrForbidden` antes de leer el tercero (un *spy* de `db.Tx` cuenta cero sentencias) |
+  | Como operador: `AssignRole supplier` a un cliente (P-1) | ok, `Roles = [customer, supplier]` |
   | Como operador: `AssignRole customer` a un proveedor | ok |
-  | Como operador: `AssignRole customer` a un tercero solo `employee` | `ErrNotFound` |
+  | Como operador: `AssignRole customer` o `supplier` a un tercero solo `employee` | `ErrNotFound` |
+  | Como operador: `RemoveRole customer` de un tercero `customer + supplier` | ok; queda `[supplier]` y lo sigue viendo |
   | Como operador: `RemoveRole customer` de un tercero `customer + employee` | ok; ya no lo ve (`Get` → `ErrNotFound`) |
   | Como operador: `RemoveRole customer` de un tercero solo `customer` | `ErrLastRole` |
   | **INV-14**: `RoleBalances` sustituto que devuelve `[{150000, ARS}, {-2000, USD}]` | `*RoleHasBalanceError` con esos saldos; `removed_at` sigue `NULL`; sin auditoría |
   | **INV-14**: momento de la llamada | el sustituto recibe el `db.Tx` de la operación y, desde otra conexión, un `SELECT … FOR NO KEY UPDATE NOWAIT` de la fila del rol recibe `55P03` (el lock ya está tomado) |
   | `RoleBalances` que falla | la operación devuelve el error envuelto; nada cambia |
-  | **Concurrencia (INV-1)**: tercero `customer + supplier`; `RemoveRole customer` y `RemoveRole supplier` en paralelo (mecanismo E con `LockParty`) | exactamente una tiene éxito y la otra `ErrLastRole`; queda un rol. Mutación: sin `LockParty` quedan cero roles → falla |
+  | **Concurrencia (INV-1)**: tercero `customer + supplier`; `RemoveRole customer` y `RemoveRole supplier` en paralelo (admin; mecanismo E con `LockParty`) | exactamente una tiene éxito y la otra `ErrLastRole`; queda un rol. Mutación: sin `LockParty` quedan cero roles → falla |
   | **Concurrencia (ADR-031 §4)**: una transacción del test que simula a 007 toma el lock de la fila del rol `supplier`; `RemoveRole supplier` en paralelo | `RemoveRole` espera (1 backend bloqueado en `pg_blocking_pids`) y termina después del `ROLLBACK` del test. Mutación: `RemoveRole` sin `LockPartyRole` no espera → falla |
   | Auditoría | claves exactas; sin el importe del dato de referencia (INV-9) |
 - **Green**: pasa la tabla.
@@ -500,8 +541,8 @@ DD-16, INV-1, INV-7, INV-8, INV-10, INV-14
 **T-003-B602 — Implementar `AssignRole` y `RemoveRole`** (`roles.go`; queries `LockPartyRole`,
 `ActivatePartyRole`, `RemovePartyRole`, `SetPartyRoleReferencePay`).
 
-**T-003-B603 [T] — Endpoints de roles y barrido de visibilidad** · Historia 3.2 y 3.3, FR-009, DD-5,
-DD-20, INV-6, INV-11, R-1
+**T-003-B603 [T] — Endpoints de roles y barrido de visibilidad y permisos** · Historia 3.2 y 3.3,
+FR-009, DD-5, DD-20, INV-6, INV-11, R-1
 - **Red** (HTTP + contrato):
 
   | Caso | Esperado |
@@ -509,16 +550,16 @@ DD-20, INV-6, INV-11, R-1
   | `PUT /parties/{id}/roles/customer` con `{}` | `200` con `Party` |
   | `PUT /parties/{id}/roles/employee` con `reference_pay` válido / con `amount_cents: -1` / sin `period` | `200` / `422` (`reference_pay.amount.amount_cents`) / `422` (`reference_pay.period`, `required`) |
   | `PUT /parties/{id}/roles/owner` / `DELETE …/roles/owner` | `404` |
-  | `DELETE /parties/{id}/roles/supplier` válido / último rol | `204` / `409 invalid_state` |
+  | `DELETE /parties/{id}/roles/supplier` válido (admin) / último rol | `204` / `409 invalid_state` |
   | `PUT` sin cuerpo / sin `Content-Type` | `400` / `415` |
-  | **Barrido de visibilidad** (INV-6): como Operador, para cada tercero de la tabla (solo `employee`, solo `partner`, solo `supplier`, `customer + employee` con dato de referencia, `customer + supplier`, solo `customer`) y cada operación existente (`listParties` con y sin `q` que lo encuentre, `findPossibleDuplicates` por su teléfono, `getParty`, `updateParty`, `assignPartyRole` y `removePartyRole` con cada rol) | el status y el cuerpo de la tabla de plan §8.4: `404` para los ocultos, `403` para gestionar lo no gestionable, nunca `employee`/`partner` en `roles` ni `reference_pay` en el JSON, y el oculto contado en `hidden_match_count`. Mutación: `canSee` devuelve `true` para `employee` → el barrido falla |
-  | El mismo barrido como Administrador | todo visible y gestionable |
+  | **Barrido de visibilidad y permisos** (INV-6): como Operador, para cada tercero de la tabla (solo `employee`, solo `partner`, solo `supplier`, `customer + employee` con dato de referencia, `customer + supplier`, solo `customer`) y cada operación existente (`listParties` con y sin `q` que lo encuentre, `findPossibleDuplicates` por su teléfono, `getParty`, `updateParty`, `assignPartyRole` y `removePartyRole` con cada rol) | el status y el cuerpo de la tabla de plan §8.4: `404` para los ocultos; para el proveedor, `PATCH` `200`, `PUT …/roles/supplier` `200`, `DELETE …/roles/supplier` `403`; `403` para dar de alta `employee`/`partner`; nunca `employee`/`partner` en `roles` ni `reference_pay` en el JSON; el oculto contado en `hidden_match_count`. Mutaciones: `canSee` devuelve `true` para `employee` → falla; `canRetire(operator, supplier)` devuelve `true` → falla |
+  | El mismo barrido como Administrador | todo visible y permitido |
   | Barrido de aislamiento (T-B801 de 001) para las 2 rutas | `404` con ids de otra empresa |
   | Test de rutas contra el contrato | `assignPartyRole` y `removePartyRole` salen de `pendingOperations` |
 - **Green**: pasa la tabla.
 
 **T-003-B604 — Implementar los handlers de roles** (decisión de permiso por el rol de la ruta antes
-de buscar; `DELETE` sin cuerpo).
+de buscar: dar de alta en `PUT`, retirar en `DELETE`; `DELETE` sin cuerpo).
 
 **Checkpoint Fase 6**: `make check` en verde + prueba independiente.
 
@@ -527,12 +568,13 @@ de buscar; `DELETE` sin cuerpo).
 ### Fase 7 — Historia 5: archivar y restaurar (P2)
 
 **Objetivo**: archivar oculta al tercero de listas y búsquedas sin borrar nada; restaurar lo devuelve;
-el Operador solo archiva clientes puros.
+el Operador solo archiva y restaura clientes puros (no proveedores).
 
 **Prueba independiente**: archivar un cliente, no verlo en `GET /parties`, verlo con
-`include_archived=true` y en la consulta de posibles duplicados, restaurarlo.
+`include_archived=true` y en la consulta de posibles duplicados, restaurarlo; como Operador, intentar
+archivar un proveedor (`403`).
 
-**T-003-B701 [T] — Servicio de archivo** · Historia 5, FR-006, DD-3, P-7, INV-3, INV-10
+**T-003-B701 [T] — Servicio de archivo** · Historia 5, FR-006, DD-3, DD-5, P-1, P-7, INV-3, INV-10
 - **Red** (integración):
 
   | Caso | Esperado |
@@ -542,7 +584,8 @@ el Operador solo archiva clientes puros.
   | `Restore` | `archived_at` `NULL`; vuelve a `List`; `party.restored {}` |
   | Un archivado en `FindPossibleDuplicates` | aparece con `Archived` true |
   | `Update`, `AssignRole` y `RemoveRole` sobre un archivado | permitidos; sigue archivado |
-  | Como operador: `Archive` de un cliente puro / de un `customer + supplier` / de un `customer + employee` | ok / `authz.ErrForbidden` / `authz.ErrForbidden` (gestionar **todos** los roles, incluidos los que no ve) |
+  | Como operador: `Archive` de un cliente puro / de un proveedor puro / de un `customer + supplier` / de un `customer + employee` | ok / `authz.ErrForbidden` / `authz.ErrForbidden` / `authz.ErrForbidden` (retirar **todos** los roles, incluidos los que no ve; P-1) |
+  | Como operador: `Restore` de un proveedor archivado | `authz.ErrForbidden` |
   | Como operador: `Archive` de un tercero solo `employee` | `ErrNotFound` |
   | Las filas siguen existiendo (consulta directa como rol de empresa) | sí (INV-3) |
 - **Green**: pasa la tabla.
@@ -550,9 +593,10 @@ el Operador solo archiva clientes puros.
 **T-003-B702 — Implementar `Archive` y `Restore`** (query `SetPartyArchived`, bajo `LockParty`).
 
 **T-003-B703 [T] — Endpoints de archivo** · contrato, INV-11
-- **Red** (HTTP + contrato): `200` con `Party` en ambos; `403` y `404` según la regla; el barrido de
-  visibilidad de T-003-B603 suma `archiveParty` y `restoreParty`; barrido de aislamiento para las 2
-  rutas; las 2 operaciones salen de `pendingOperations`.
+- **Red** (HTTP + contrato): `200` con `Party` en ambos; `403` (incluido el Operador con un proveedor)
+  y `404` según la regla; el barrido de visibilidad y permisos de T-003-B603 suma `archiveParty` y
+  `restoreParty`; barrido de aislamiento para las 2 rutas; las 2 operaciones salen de
+  `pendingOperations`.
 - **Green**: pasa la tabla.
 
 **T-003-B704 — Implementar los handlers de archivo.**
@@ -589,10 +633,11 @@ supuesto (ADR-032 §6, S-1).
 ### Fase 9 — SC-001 de punta a punta y cierre
 
 **Objetivo**: demostrar por la API el recorrido de la agenda (alta rápida, búsqueda, duplicado,
-roles, visibilidad, archivo); dejar la documentación viva al día, incluido el procedimiento del
-requisito de despliegue D-1.
+roles, visibilidad y permisos, archivo); dejar la documentación viva al día, incluidos los
+procedimientos de los requisitos de despliegue D-1 y D-2.
 
-**Prueba independiente**: el escenario de T-003-B901 en verde.
+**Prueba independiente**: el escenario de T-003-B901 en verde y la verificación de D-1 y D-2
+anotada (T-003-B902).
 
 **T-003-B901 [T] — Escenario de la agenda solo con la API** · SC-001, FR-001 a FR-009, INV-6, R-9
 - **Red** (HTTP de punta a punta con `apitest`, un solo test):
@@ -604,24 +649,35 @@ requisito de despliegue D-1.
   | Operador: `GET /parties?q=perez`, `?q=PÉREZ`, `?q=8901` | "Juan Pérez" en los tres |
   | Operador: `POST /parties/possible-duplicates` con `{"phones": ["011 15 4567-8901"]}` | 1 coincidencia, `matched_on: ["phone"]` |
   | Operador: `POST /parties` "J. Perez" con el mismo teléfono escrito así | `201` (el duplicado no bloquea) |
-  | Admin: crea "Vidriería Norte" (`supplier`), "Carlos Gómez" (`employee`, 2.500.000 ARS por día) y "Ana Ruiz" (`partner` y `employee`) | `201` cada uno |
+  | Operador: `POST /parties` "Vidriería Norte" con `roles: ["supplier"]`; `PATCH` de su teléfono (P-1) | `201`; `200` |
+  | Admin: crea "Carlos Gómez" (`employee`, 2.500.000 ARS por día) y "Ana Ruiz" (`partner` y `employee`) | `201` cada uno |
   | Operador: `GET /parties` | Juan Pérez, J. Perez y Vidriería Norte (con `roles: ["supplier"]`); ni Carlos ni Ana |
-  | Operador: `GET` de Carlos / `PATCH` de Vidriería Norte | `404` / `403` |
+  | Operador: `GET` de Carlos | `404` |
   | Operador: `PUT /parties/{vidrieria}/roles/customer` | `200`, `roles: ["customer","supplier"]` |
+  | Operador: `DELETE /parties/{vidrieria}/roles/supplier` / `POST /parties/{vidrieria}/archive` | `403` / `403` (P-1) |
   | Admin: `DELETE /parties/{vidrieria}/roles/supplier`; después `DELETE …/roles/customer` | `204`; `409 invalid_state` |
   | Operador: `POST /parties/{j-perez}/archive`; `GET /parties`; `GET /parties?include_archived=true`; `POST …/restore` | `200`; sin "J. Perez"; con "J. Perez" `archived: true`; `200` |
   | `pendingOperations` | vacía (y se borra la lista del test) |
 - **Green**: pasa la tabla, sin cambios de código de producción en esta tarea.
 
-**T-003-B902 — Documentación viva y requisito D-1** (plan §12.3, §16, §17): términos de §17 en
-`docs/glosario.md` (si no se aplicaron con la aprobación); en `docs/modelo-dominio.md`, una sección
-"Terceros" corta (roles como filas, archivo, quitar un rol con saldo desde 007); **el procedimiento de
-verificación del requisito D-1** (canario en `GET /api/v1/parties?q=…` y búsqueda en los registros de
-cada componente de la cadena) en la documentación de operación del despliegue, con la primera
-verificación anotada para el servidor; estado de la implementación en el plan y en esta sección; las
-vistas de `docs/diagramas/` que listen módulos o tablas, según `docs/diagramas/README.md`.
+**T-003-B902 — Documentación viva y requisitos D-1 y D-2** (plan §12.3, §16, §17):
+- términos de §17 en `docs/glosario.md` (si no se aplicaron con la aprobación); en
+  `docs/modelo-dominio.md`, una sección "Terceros" corta (roles como filas, archivo, quitar un rol con
+  saldo desde 007);
+- **el procedimiento de verificación de D-1 y D-2** en la documentación de operación del despliegue:
+  (1) canario en `GET /api/v1/parties?q=<canario-url>`; (2) **cuerpo canario** con valores
+  reconocibles e inventados en `POST /api/v1/parties/possible-duplicates` (teléfono, email
+  `d2-canary-<fecha>@example.test` y documento canario); (3) búsqueda de cada canario en los registros
+  de **cada** componente de la cadena (servidor, proxy, APM o *tracing*, registros de acceso);
+  resultado esperado: **cero apariciones**; con la primera verificación anotada (fecha, entorno,
+  componentes, resultado) para el servidor;
+- `docs/diagramas/07-permisos.html` y `docs/diagramas/manifest.json` con `suppliers.manage_contact`,
+  según `docs/diagramas/README.md`;
+- estado de la implementación en el plan y en esta sección; las vistas de `docs/diagramas/` que
+  listen módulos o tablas.
 
-**Checkpoint Fase 9**: `make check` en verde + la verificación de D-1 anotada.
+**Checkpoint Fase 9**: `make check` en verde + la verificación de D-1 y D-2 anotada (cero
+apariciones de los canarios en todos los componentes revisados).
 
 ---
 
@@ -637,10 +693,11 @@ vistas de `docs/diagramas/` que listen módulos o tablas, según `docs/diagramas
 | FR-006 Archivar y restaurar (P-7) | T-003-B701..B704 |
 | FR-007 WhatsApp y llamada (P-3) | T-003-B301 (`WhatsAppNumber`), T-003-B201, T-003-B403 (mínimo aceptado) |
 | FR-008 Dato de referencia del empleado (P-10) | T-003-B101, T-003-B301, T-003-B601, T-003-B603 |
-| FR-009 Matriz de permisos por rol del tercero (P-1) | T-003-B301, T-003-B401, T-003-B603, T-003-B703, T-003-B901 |
+| FR-009 Matriz de permisos por rol del tercero (P-1, variante del usuario) | T-003-B204, T-003-B205, T-003-B301, T-003-B401, T-003-B601, T-003-B603, T-003-B701, T-003-B703, T-003-B901 |
+| FR-007 de 001 (fila nueva "Proveedores: alta y edición de datos de contacto") | T-003-B204, T-003-B205 |
 | Historia 1 (1, 2, 4, 5) / (3) | T-003-B401, T-003-B403 / T-003-B501, T-003-B503 |
 | Historia 2 (1, 5, 6) / (2) / (3, 4) | T-003-B401, T-003-B403 / spec 004 / spec 007 |
-| Historia 3 (1 a 4) | T-003-B401, T-003-B601, T-003-B603 |
+| Historia 3 (1 a 4) | T-003-B401, T-003-B601, T-003-B603, T-003-B701 |
 | Historia 4 (1 a 3) / (4, 5) | T-003-B601, T-003-B603 / spec 007 |
 | Historia 5 (1 a 3, 5) / (4) | T-003-B701, T-003-B703 / specs 007 y 009 (saldo visible) |
 | SC-001 | T-003-B901 (por la API); medición en el celular: sección Frontend |
@@ -649,27 +706,28 @@ vistas de `docs/diagramas/` que listen módulos o tablas, según `docs/diagramas
 | INV-2 | T-003-B301, T-003-B401 |
 | INV-3, INV-4 | T-003-B101, T-003-B701 |
 | INV-5 | T-003-B101 (par del email), T-003-B401 |
-| INV-6 / DD-5 | T-003-B301, T-003-B401, T-003-B501, T-003-B603, T-003-B703 |
+| INV-6 / DD-5 (tres niveles por rol) | T-003-B301, T-003-B401, T-003-B501, T-003-B601, T-003-B603, T-003-B701, T-003-B703 |
 | INV-7 | T-003-B103, T-003-B601 |
 | INV-8 / ADR-029 | T-003-B101, T-003-B301, T-003-B601 |
 | INV-9 / DD-14 | Filas de auditoría de T-003-B401, B601, B701; T-003-B501 (la consulta no audita) |
 | INV-10 / DD-15 | T-003-B401, B601, B701 |
 | INV-11 | T-003-B403, B503, B603, B703 |
 | INV-12 / DD-7 (forma exacta única, clave de aviso, WhatsApp) | T-003-B101, T-003-B301, T-003-B401, T-003-B403 |
-| INV-13 / DD-21 / requisito D-1 | T-003-B403, T-003-B503 (captura del log), T-003-B902 (procedimiento y verificación) |
+| INV-13 / DD-21 / requisitos D-1 y D-2 | T-003-B403 (log del servidor, URL), T-003-B503 (log del servidor, cuerpo), T-003-B902 (procedimiento y verificación en todos los componentes) |
 | INV-14 / DD-16 / ADR-031 §4 y §5 | T-003-B203, T-003-B601 |
 | INV-15 | T-003-B301, T-003-B401 |
 | DD-9 (teléfonos cortos, consulta por `POST`) | T-003-B501, T-003-B503, T-003-B901 |
-| DD-13 contrato y `pendingOperations` | T-003-B201, T-003-B202, T-003-B901 |
+| DD-13 contratos (003, 001 v0.7.0) y `pendingOperations` | T-003-B201, T-003-B202, T-003-B204, T-003-B205, T-003-B901 |
 | ADR-032 / S-1 | T-003-B301, T-003-B401, T-003-B801 |
 | DD-1 fronteras | T-003-B103, T-003-B104, T-003-B203 |
-| S-4 (sqlc y columnas generadas) / S-5 (regla de locks) / S-6 (rutas de chi) | T-003-B102 / T-003-B103 / T-003-B503 |
+| S-4 (sqlc y columnas generadas) / S-5 (regla de locks) / S-6 (rutas de chi) / S-9 (listas de permisos en tests) | T-003-B102 / T-003-B103 / T-003-B503 / T-003-B204 |
 
 ---
 
 ## Frontend
 
-*Reservado para el `frontend-architect`*, que escribe esta sección y `ui.md` de 003 después de la
-aprobación de la spec y del plan. Insumos: la tabla "Coordinación con la sección Frontend" de arriba,
-el contrato `contracts/openapi.yaml`, ADR-015 a ADR-023, ADR-027 y ADR-030, y la medición de SC-001
-(cargar un cliente desde el celular en menos de 30 segundos), que corresponde a esta sección.
+*Reservado para el `frontend-architect`*, que escribe esta sección y `ui.md` de 003 ahora que la spec
+y el plan están aprobados. Insumos: la tabla "Coordinación con la sección Frontend" de arriba (incluido
+el permiso `suppliers.manage_contact`, cuyos tipos ya regenera la rama de T-003-B205), el contrato
+`contracts/openapi.yaml`, ADR-015 a ADR-023, ADR-027 y ADR-030, y la medición de SC-001 (cargar un
+cliente desde el celular en menos de 30 segundos), que corresponde a esta sección.

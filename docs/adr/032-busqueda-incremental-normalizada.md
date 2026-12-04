@@ -1,9 +1,10 @@
 # ADR-032: Búsqueda incremental por texto: normalización en Go, columna de búsqueda y búsqueda por contenido acotada por empresa
 
-**Status**: Proposed (pendiente de aprobación con el plan de 003)
-**Fecha**: 2026-12-04 (corregido el mismo día con la revisión 1 del PR #91: una columna de búsqueda
-por **cada** campo de texto buscable, incluido el email, y el término en la URL con requisito de
-despliegue)
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04)
+**Fecha**: 2026-12-04 (corregido antes de aprobarse con las revisiones 1 y 2 del PR #91: una columna
+de búsqueda por **cada** campo de texto buscable, incluido el email; el término en la URL con
+requisito de despliegue; los identificadores completos en el cuerpo de un `POST`, con su propio
+requisito de despliegue)
 **Origen**: spec 003 (`specs/003-terceros/plan.md`, DD-6, DD-21; FR-004, P-6); lo pueden usar 004
 (búsqueda de proyectos, FR-007 de 004) y las specs siguientes
 
@@ -47,7 +48,8 @@ letras no ASCII (`net/mail` admite direcciones Unicode, y el email de usuario de
    verificable**: ningún componente (servidor, proxy inverso, *tracing*, registro de accesos)
    registra el *query string* de esa ruta (en 003, el requisito D-1). Los criterios que identifican
    a una persona completa (teléfono, email o documento enteros, como los de la consulta de
-   duplicados de 003) no van en la URL sino en el cuerpo de un `POST`.
+   duplicados de 003) no van en la URL sino en el cuerpo de un `POST`, con su propio requisito
+   verificable: ningún componente registra esos cuerpos (en 003, el requisito D-2).
 6. **Compuerta de performance**: el plan que adopte este ADR mide la búsqueda con el volumen
    supuesto. Si una empresa supera ese volumen o la compuerta falla, la salida es un índice GIN de
    trigramas (`pg_trgm`) sobre las columnas normalizadas, con un ADR nuevo.
@@ -66,8 +68,8 @@ letras no ASCII (`net/mail` admite direcciones Unicode, y el email de usuario de
 - Un paquete de `platform` no depende de ningún dominio: 004 lo reutiliza sin importar `party`.
 - El término de búsqueda es lo que el usuario va tecleando (casi siempre parcial) y se pide en cada
   pausa del tecleo: un `GET` de lista es la forma natural y coincide con las listas de 001 y 002. El
-  riesgo de que quede en un registro se controla con un requisito de despliegue verificable, no con
-  una forma de pedido distinta para cada lista.
+  riesgo de que quede en un registro se controla con requisitos de despliegue verificables (uno para
+  la URL y otro para los cuerpos), no con una forma de pedido distinta para cada lista.
 
 ## Alternativas consideradas
 
@@ -89,7 +91,7 @@ letras no ASCII (`net/mail` admite direcciones Unicode, y el email de usuario de
   tokeniza mal teléfonos y documentos.
 - **`ILIKE` sin normalizar**: "perez" no encuentra "Pérez".
 - **Buscar con `POST` y el término en el cuerpo**: saca el término de la URL, pero rompe la
-  convención de las listas (paginación y filtros como query) y no cambia el riesgo de los registros
+  convención de las listas (paginación y filtros como query) y no elimina el riesgo de los registros
   de cuerpos; se prefiere el requisito de despliegue.
 - **Buscar en el cliente** (descargar la agenda completa): datos personales de toda la agenda en cada
   celular y transferencia innecesaria en redes móviles.
@@ -102,5 +104,5 @@ letras no ASCII (`net/mail` admite direcciones Unicode, y el email de usuario de
   test por entidad); **cambiar `Fold` obliga a recalcular las columnas existentes** (una tarea de
   migración con el mismo código Go); `Fold` solo cubre letras latinas (suficiente para un producto en
   español); la búsqueda por contenido recorre las filas de la empresa, aceptable hasta el volumen
-  supuesto y con salida definida si se supera; cada despliegue tiene que verificar que no registra el
-  *query string* de las rutas de búsqueda.
+  supuesto y con salida definida si se supera; cada despliegue tiene que verificar que no registra ni
+  el *query string* de las rutas de búsqueda ni los cuerpos con identificadores completos.

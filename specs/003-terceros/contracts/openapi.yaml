@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   summary: Agenda de terceros (clientes, proveedores, empleados y socios), roles, búsqueda incremental, posibles duplicados y archivo.
   description: |
-    Contrato **canónico** de la spec 003 (`specs/003-terceros/spec.md`). Borrador, pendiente de
-    aprobación junto con la spec y el plan (2026-12-04; corregido con la revisión 1 del PR #91).
+    Contrato **canónico** de la spec 003 (`specs/003-terceros/spec.md`). Aprobado junto con la spec y
+    el plan el 2026-12-04.
 
     Los tipos del cliente se derivan de este archivo. Los handlers Go se escriben a mano y los tests
     validan cada request y response contra este documento (ADR-014; el validador carga los contratos
@@ -36,33 +36,46 @@ info:
     - Una escritura sin cambios reales responde con el recurso (o `204`) y no modifica `updated_at`.
 
     **Datos personales y URL** (plan DD-21). Los criterios de los posibles duplicados (teléfonos, email,
-    documento completos) viajan en el **cuerpo** de un `POST`, nunca en la URL. El término de búsqueda
-    `q` de `GET /parties` sí va en la URL, por la convención de las listas; el despliegue tiene que
-    cumplir el requisito D-1 del plan (ningún componente registra el *query string* de
-    `/api/v1/parties`).
+    documento completos) viajan en el **cuerpo** de un `POST`, nunca en la URL; el despliegue cumple el
+    requisito D-2 del plan (ningún componente registra esos cuerpos). El término de búsqueda `q` de
+    `GET /parties` sí va en la URL, por la convención de las listas; el despliegue cumple el requisito
+    D-1 (ningún componente registra el *query string* de `/api/v1/parties`).
 
     **Teléfonos** (plan DD-7). De cada teléfono se guarda el número tal como se escribió y su **forma
     exacta**: `+` si el número empieza con `+`, seguido de todos sus dígitos (6 a 15). Dos teléfonos
     de un mismo tercero no pueden tener la misma forma exacta. La **clave de aviso** de duplicados son
     los últimos 8 dígitos de la forma exacta, o todos si tiene menos de 8.
 
-    **Permisos y visibilidad** (plan DD-5; spec P-1; matriz FR-007 de 001). Todas las rutas exigen el
-    permiso `customers.manage`, que tienen el Administrador y el Operador; además, cada operación
-    aplica una regla según los roles del tercero:
-    - **Ver** un rol: `customer` con `customers.manage`; `supplier` con `suppliers.view_contact`;
+    **Permisos y visibilidad** (plan DD-5; spec P-1 aprobada; matriz FR-007 de 001). Todas las rutas
+    exigen el permiso `customers.manage`, que tienen el Administrador y el Operador; además, cada
+    operación aplica una regla según los roles del tercero, con tres niveles por rol:
+    - **Ver** el rol: `customer` con `customers.manage`; `supplier` con `suppliers.view_contact`;
       `employee` y `partner` con `party_finances.manage` (solo Administrador).
-    - **Gestionar** un rol (asignarlo, quitarlo, cambiar sus datos, crear un tercero con él):
-      `customer` con `customers.manage`; `supplier`, `employee` y `partner` con
-      `party_finances.manage`.
+    - **Dar de alta** el rol (crear un tercero con él, asignarlo, cambiar sus datos) y **editar los
+      datos de contacto** a través de él: `customer` con `customers.manage`; `supplier` con
+      `suppliers.manage_contact` (Administrador y Operador; permiso agregado en la v0.7.0 del contrato
+      de 001); `employee` y `partner` con `party_finances.manage`.
+    - **Retirar** el rol (quitarlo, o archivar o restaurar un tercero que lo tiene): `customer` con
+      `customers.manage`; `supplier`, `employee` y `partner` con `party_finances.manage` (solo
+      Administrador).
+
+    Reglas por operación:
     - Un tercero es **visible** si tiene al menos un rol activo que el usuario puede ver. Un tercero no
       visible no existe para ese usuario: `404` en toda operación por id y fuera de listas y búsquedas.
     - De un tercero visible, el usuario recibe solo los roles que puede ver (`roles`), y el dato de
-      referencia del empleado solo si puede gestionar ese rol.
-    - **Editar los datos** de un tercero exige gestionar al menos uno de sus roles activos; **archivar
-      o restaurar**, gestionarlos todos (incluidos los que el usuario no ve). Si el tercero es visible
-      pero no se cumple la regla, `403`.
-    - En `POST /parties` y en `PUT`/`DELETE /parties/{partyId}/roles/{role}`, un rol que el usuario no
-      puede gestionar responde `403` antes de buscar el tercero y antes de validar los campos.
+      referencia del empleado solo si puede dar de alta ese rol.
+    - **Editar los datos** de un tercero exige poder editar el contacto a través de al menos uno de sus
+      roles activos; **archivar o restaurar** exige poder retirar **todos** sus roles activos (incluidos
+      los que el usuario no ve). Si el tercero es visible pero no se cumple la regla, `403`.
+    - En `POST /parties` (dar de alta cada rol pedido), en `PUT /parties/{partyId}/roles/{role}` (dar
+      de alta `role`) y en `DELETE /parties/{partyId}/roles/{role}` (retirar `role`), un rol que el
+      usuario no puede dar de alta o retirar responde `403` antes de buscar el tercero y antes de
+      validar los campos.
+
+    Para el Operador esto significa: ve clientes y proveedores (y de cada uno solo esos roles); crea y
+    edita clientes y proveedores; agrega el rol de cliente o de proveedor a un tercero que ve; quita el
+    rol de cliente y archiva o restaura los terceros que solo son clientes; no quita el rol de
+    proveedor ni archiva o restaura un tercero que lo tenga; no ve empleados ni socios.
 
     **Valor de `FieldError.field` en los `422` de este contrato**: la convención de rutas con punto de
     002 (nombres de propiedades en `snake_case` unidos con `.`; se informa la hoja que falla), y para
@@ -77,19 +90,21 @@ info:
     se archiva).
 
     **Dependencia con el contrato de 001**: este archivo referencia componentes compartidos de
-    `specs/001-empresas-usuarios/contracts/openapi.yaml` v0.6.0 (`Problem`, `Money`, respuestas y
-    `sessionCookie`; DD-17 de 001). No agrega valores a `ErrorCode` ni a `FieldError.code`: el contrato
-    de 001 **no cambia**.
+    `specs/001-empresas-usuarios/contracts/openapi.yaml` (`Problem`, `Money`, respuestas y
+    `sessionCookie`; DD-17 de 001) y requiere su **v0.7.0**, que agrega `suppliers.manage_contact` a
+    `Permission` (plan de 003 §8.2, tarea T-003-B205). No agrega valores a `ErrorCode` ni a
+    `FieldError.code`.
 
     **Lo que agrega la spec 007** (no forma parte de esta versión): el `409` con un código nuevo
     (`role_has_balance`) y los saldos por moneda en `DELETE /parties/{partyId}/roles/{role}` cuando el
     rol tiene saldo distinto de cero, y los recursos de cuenta corriente de la ficha.
 
     Historial:
-    - 0.1.0: versión inicial (borrador del 2026-12-04). Antes de publicarse, corregida con la revisión
-      1 del PR #91: posibles duplicados por `POST` con cuerpo, teléfonos cortos comparados completos,
-      unicidad por la forma exacta del teléfono, `whatsapp_number` nulo con menos de 8 dígitos y email
-      buscado sin acentos.
+    - 0.1.0: versión inicial, aprobada el 2026-12-04. Antes de aprobarse se corrigió con las
+      revisiones 1 y 2 del PR #91 (posibles duplicados por `POST` con cuerpo, teléfonos cortos
+      comparados completos, unicidad por la forma exacta del teléfono, `whatsapp_number` nulo con
+      menos de 8 dígitos, email buscado sin acentos) y con la variante de P-1 elegida por el usuario
+      (el Operador da de alta y edita proveedores, pero no los retira).
 servers:
   - url: /api/v1
 tags:
@@ -143,9 +158,10 @@ paths:
       operationId: createParty
       summary: Crear un tercero con uno o más roles (Historias 1 y 3)
       description: |
-        Cada rol de `roles` tiene que poder gestionarlo el usuario (si no, `403`). El tercero necesita
-        al menos un teléfono o un email (spec P-2). Un posible duplicado **no** impide crear: la
-        interfaz lo consulta antes con `findPossibleDuplicates`.
+        Cada rol de `roles` tiene que poder darlo de alta el usuario (si no, `403`; el Operador puede
+        `customer` y `supplier`). El tercero necesita al menos un teléfono o un email (spec P-2). Un
+        posible duplicado **no** impide crear: la interfaz lo consulta antes con
+        `findPossibleDuplicates`.
 
         Valores exactos de `field` en el `422` y sus códigos:
         - `name`: `required`, `too_long`, `invalid_value` (contiene `NUL`).
@@ -204,8 +220,9 @@ paths:
       description: |
         **Es una consulta**: no crea ni cambia nada, no audita y se puede repetir sin efectos. Usa
         `POST` solo para que teléfonos, email y documento viajen en el cuerpo y no en la URL (plan
-        DD-21). Como todo `POST`, uno de origen cruzado recibe `403` (CSRF, DD-30 de 001); la respuesta
-        lleva `Cache-Control: no-store`.
+        DD-21); el despliegue cumple el requisito D-2 (ningún componente registra este cuerpo). Como
+        todo `POST`, uno de origen cruzado recibe `403` (CSRF, DD-30 de 001); la respuesta lleva
+        `Cache-Control: no-store`.
 
         Coincidencias (spec P-5): un teléfono, si su clave de aviso (los últimos 8 dígitos de su forma
         exacta, o el número completo si tiene 6 o 7 dígitos) es igual a la de un teléfono guardado; un
@@ -280,13 +297,14 @@ paths:
       operationId: updateParty
       summary: Editar los datos de un tercero (Historia 1.4)
       description: |
-        Exige gestionar al menos uno de los roles activos del tercero (si es visible pero no, `403`).
-        Solo cambian los campos presentes. `null` borra `tax_id`, `email`, `address` o `notes`;
-        `name`, `kind` y `phones` no admiten `null` (`400`). `phones` reemplaza la lista completa (en
-        ese orden; el primero es el principal); `[]` la vacía. Un objeto vacío responde `400`. El
-        resultado tiene que conservar al menos un teléfono o un email (si no, `422` con `field` =
-        `phones` y `required`, aunque `phones` no venga en el cuerpo). Los roles se cambian con
-        `/parties/{partyId}/roles/{role}`. Un tercero archivado se puede editar y sigue archivado.
+        Exige poder editar el contacto a través de al menos uno de los roles activos del tercero (el
+        Operador, si es cliente o proveedor); si es visible pero no, `403`. Solo cambian los campos
+        presentes. `null` borra `tax_id`, `email`, `address` o `notes`; `name`, `kind` y `phones` no
+        admiten `null` (`400`). `phones` reemplaza la lista completa (en ese orden; el primero es el
+        principal); `[]` la vacía. Un objeto vacío responde `400`. El resultado tiene que conservar al
+        menos un teléfono o un email (si no, `422` con `field` = `phones` y `required`, aunque
+        `phones` no venga en el cuerpo). Los roles se cambian con `/parties/{partyId}/roles/{role}`.
+        Un tercero archivado se puede editar y sigue archivado.
 
         Valores exactos de `field` en el `422`: los mismos que en `createParty` para `name`, `kind`,
         `tax_id`, `email`, `address`, `notes`, `phones` y `phones.N.*`, validados solo si están
@@ -331,9 +349,10 @@ paths:
       operationId: archiveParty
       summary: Archivar un tercero (Historia 5, FR-006)
       description: |
-        Exige gestionar todos los roles activos del tercero (el Operador, solo terceros que son
-        únicamente clientes); si es visible pero no, `403`. Se permite con saldo distinto de cero
-        (spec P-7). Archivar uno ya archivado responde `200` sin cambios.
+        Exige poder retirar todos los roles activos del tercero (el Operador, solo terceros que son
+        únicamente clientes; un tercero con rol de proveedor lo archiva solo el Administrador); si es
+        visible pero no, `403`. Se permite con saldo distinto de cero (spec P-7). Archivar uno ya
+        archivado responde `200` sin cambios.
       security:
         - sessionCookie: []
       responses:
@@ -387,12 +406,13 @@ paths:
       operationId: assignPartyRole
       summary: Asignar un rol, o cambiar sus datos (Historias 3.4 y 4)
       description: |
-        Exige gestionar `role` (si no, `403` antes de buscar el tercero). Si el rol no está, lo
-        agrega; si estaba quitado, lo reactiva con su historia (spec P-8); si está activo, solo
-        reemplaza sus datos. El cuerpo lleva los datos del rol: en `employee`, `reference_pay`
-        (`null` lo borra; ausente lo deja como está); en los demás roles, un objeto vacío
-        (`reference_pay` presente → `422`, `field` = `reference_pay`, `invalid_value`). Asignar un rol
-        activo sin cambios responde `200` sin cambios. Se permite en un tercero archivado.
+        Exige poder dar de alta `role` (si no, `403` antes de buscar el tercero; el Operador puede
+        `customer` y `supplier`). Si el rol no está, lo agrega; si estaba quitado, lo reactiva con su
+        historia (spec P-8); si está activo, solo reemplaza sus datos. El cuerpo lleva los datos del
+        rol: en `employee`, `reference_pay` (`null` lo borra; ausente lo deja como está); en los demás
+        roles, un objeto vacío (`reference_pay` presente → `422`, `field` = `reference_pay`,
+        `invalid_value`). Asignar un rol activo sin cambios responde `200` sin cambios. Se permite en
+        un tercero archivado.
 
         Valores exactos de `field` en el `422`: `reference_pay` (`invalid_value`),
         `reference_pay.amount` (`required`), `reference_pay.amount.amount_cents` (`required`,
@@ -434,13 +454,14 @@ paths:
       operationId: removePartyRole
       summary: Quitar un rol (Historia 4.2 y 4.3)
       description: |
-        Exige gestionar `role` (si no, `403` antes de buscar el tercero). El rol deja de estar activo
-        y conserva su historia y sus datos (spec P-8). Responde `409 invalid_state` si es el único rol
-        activo del tercero, contando los que el usuario no ve. Quitar un rol que el tercero no tiene
-        activo responde `204` sin cambios. Responde sin cuerpo porque, después de quitar el rol, el
-        tercero puede dejar de ser visible para quien lo quitó (plan DD-20); la interfaz vuelve a
-        pedir la ficha. Desde la spec 007, un rol con saldo distinto de cero responderá `409` con otro
-        código y los saldos (no forma parte de esta versión).
+        Exige poder retirar `role` (si no, `403` antes de buscar el tercero; el Operador solo puede
+        quitar `customer`). El rol deja de estar activo y conserva su historia y sus datos (spec
+        P-8). Responde `409 invalid_state` si es el único rol activo del tercero, contando los que el
+        usuario no ve. Quitar un rol que el tercero no tiene activo responde `204` sin cambios.
+        Responde sin cuerpo porque, después de quitar el rol, el tercero puede dejar de ser visible
+        para quien lo quitó (plan DD-20); la interfaz vuelve a pedir la ficha. Desde la spec 007, un
+        rol con saldo distinto de cero responderá `409` con otro código y los saldos (no forma parte
+        de esta versión).
       security:
         - sessionCookie: []
       responses:
@@ -636,8 +657,8 @@ components:
           $ref: '#/components/schemas/PartyRole'
         reference_pay:
           description: |
-            Solo en `employee`, y solo para quien puede gestionar ese rol (Administrador). `null` = sin
-            dato de referencia.
+            Solo en `employee`, y solo para quien puede dar de alta ese rol (Administrador). `null` =
+            sin dato de referencia.
           oneOf:
             - $ref: '#/components/schemas/ReferencePay'
             - type: 'null'

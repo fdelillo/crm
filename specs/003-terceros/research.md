@@ -1,10 +1,13 @@
 # Research: Terceros (backend)
 
 **Spec**: [`spec.md`](spec.md) · **Plan**: [`plan.md`](plan.md) · **Fecha**: 2026-12-04
-**Estado**: Borrador, pendiente de aprobación junto con la spec y el plan.
+**Estado**: Aprobado (2026-12-04), junto con la spec y el plan.
 **Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: R-5 separa la unicidad
 exacta del teléfono de la clave de aviso y fija la regla de los números cortos; R-7 suma la columna
 de búsqueda del email; R-10 pasa a `POST`; R-16 nuevo (por qué la búsqueda queda en `GET`).
+**Revisión 2 y aprobación (2026-12-04)**: R-10 suma el requisito de despliegue de los cuerpos (D-2);
+R-11 suma cómo se modela la variante de P-1 elegida por el usuario (permiso nuevo
+`suppliers.manage_contact`).
 
 Alternativas evaluadas por decisión. Criterios que se repiten (los de 001 y 002): (1) simplicidad
 para un equipo con Go intermedio, (2) seguridad del aislamiento, de los datos personales y del
@@ -130,16 +133,33 @@ Forma de la consulta:
 | Alta en dos pasos: `409 possible_duplicate` y reenvío con confirmación | El servidor garantiza el aviso | Dos pedidos en el caso con duplicado; un `ErrorCode` nuevo que no es un error; el usuario se entera al final | Descartada |
 | El alta devuelve los duplicados en la respuesta | Un pedido | Avisa cuando ya se creó el duplicado | Descartada |
 
-Teléfonos cortos en el aviso: ver R-5 (se comparan completos).
-
-## R-11 Visibilidad por rol del tercero → DD-5, P-1
+Cómo se verifica que el cuerpo no queda registrado (revisión 2 del PR #91):
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **Permiso base en la ruta (`customers.manage`) + reglas por rol del tercero en el servicio, con los permisos existentes de la matriz (`authz.Can`)** | La matriz sigue siendo el único lugar que mapea rol → capacidad (ADR-013); sin permisos ni contrato nuevos | La regla fina vive en el servicio (ADR-013 lo admite) y necesita tests propios | **Elegida** |
-| Permisos nuevos (`parties.view_employees`…) | Más explícito | Cambia la matriz de FR-007, el contrato de 001 y el frontend sin que la spec lo pida | Descartada |
+| **Requisito de despliegue propio, D-2, con un cuerpo canario en `POST /parties/possible-duplicates` que no aparece en los registros de ningún componente** | Separado de D-1, cada uno con su canario y su ámbito (URL contra cuerpo); se verifica igual en cada entorno | Una verificación más en cada entorno | **Elegida** (decisión del usuario) |
+| Ampliar D-1 para que cubra cuerpos | Un requisito menos | Mezcla dos condiciones distintas (no registrar la URL de una ruta y no registrar los cuerpos de otra) | Descartada |
+| Afirmarlo sin verificar ("ningún componente registra cuerpos") | Nada que hacer | Un proxy o APM que registra cuerpos de `POST` no se detectaría (hallazgo de la revisión 2) | Descartada |
+
+Teléfonos cortos en el aviso: ver R-5 (se comparan completos).
+
+## R-11 Visibilidad y permisos por rol del tercero → DD-5, P-1
+
+| Opción | A favor | En contra | Veredicto |
+|---|---|---|---|
+| **Permiso base en la ruta (`customers.manage`) + reglas por rol del tercero en el servicio, con los permisos de la matriz (`authz.Can`)** | La matriz sigue siendo el único lugar que mapea rol → capacidad (ADR-013) | La regla fina vive en el servicio (ADR-013 lo admite) y necesita tests propios | **Elegida** |
 | RLS por rol del usuario | En la base | El rol de PostgreSQL es por empresa, no por usuario (ADR-005); habría que pasar el rol del usuario por sesión de base | Descartada |
 | Endpoints separados por rol (`/customers`, `/suppliers`…) | Permiso por ruta | Un tercero con dos roles aparece en dos recursos; la búsqueda es de la agenda | Descartada |
+
+Cómo modelar la variante de P-1 aprobada (el Operador da de alta proveedores y edita su contacto,
+pero no les quita el rol ni los archiva):
+
+| Opción | A favor | En contra | Veredicto |
+|---|---|---|---|
+| **Permiso nuevo `suppliers.manage_contact` (Administrador y Operador) para dar de alta el rol de proveedor y editar su contacto; `suppliers.view_contact` sigue siendo "ver"; retirar el proveedor sigue en `party_finances.manage`** | Cada permiso dice lo que permite; un permiso por fila de FR-007 (ADR-013); cambio aditivo: un valor más en el enum `Permission` del contrato de 001 (*minor*, v0.7.0) y en `/me`; el frontend no tiene mapas exhaustivos sobre `Permission`, así que solo se regeneran los tipos | Toca 001: spec (fila de FR-007), `internal/authz`, su test de matriz y el contrato; dos permisos que hoy tienen los mismos roles | **Elegida** |
+| Reinterpretar `suppliers.view_contact` como "ver, dar de alta y editar el contacto" | Ningún cambio de código ni de enum; solo descripciones (contrato de 001 *patch*) | Un permiso llamado "ver" que habilita escrituras: un error de lectura de quien mantenga la autorización (o de un rol futuro de solo lectura) concede escrituras sin querer; renombrarlo después rompe el enum | Descartada |
+| Permiso nuevo que reemplace a `suppliers.view_contact` (renombrarlo) | Un solo permiso para proveedores | Quitar un valor del enum es un cambio *major* del contrato de 001 | Descartada |
+| Sin permiso: reglas por rol del usuario dentro de `party` (`if role == operator`) | Nada que tocar en 001 | Contradice ADR-013 ("no hay chequeo de rol por endpoint fuera de la matriz") | Descartada |
 
 ## R-12 Preparar la regla del saldo de 007 → DD-16, ADR-031
 

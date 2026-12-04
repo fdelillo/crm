@@ -1,11 +1,12 @@
 # Modelo de datos: Terceros
 
 **Spec**: [`spec.md`](spec.md) · **Plan**: [`plan.md`](plan.md) · **ADR**: ADR-005, ADR-008, ADR-029, ADR-031, ADR-032
-**Estado**: Borrador, pendiente de aprobación junto con la spec y el plan (2026-12-04).
+**Estado**: Aprobado (2026-12-04), junto con la spec y el plan.
 **Revisión 2026-12-04 (PR #91, revisión 1 de Codex; decisiones del usuario)**: `party_phones` guarda la
 **forma exacta** del número (`normalized_number`) y la unicidad dentro de un tercero es sobre ella; la
 `match_key` (últimos 8 dígitos, o el número completo si tiene 6 o 7) queda solo para el aviso de
-duplicados; `parties.email_search` hace que el email se busque sin acentos.
+duplicados; `parties.email_search` hace que el email se busque sin acentos. La revisión 2 y la
+variante de P-1 no cambian el esquema (los permisos no son RLS, §3.1).
 
 DDL **conceptual**: define tablas, tipos, constraints, índices, políticas y privilegios. No es una
 migración ejecutable: la migración goose la escribe quien implementa (T-003-B102), respetando esto.
@@ -199,9 +200,9 @@ así un cambio de regla no exige migrar datos.
 
 Las tres tablas: `ENABLE` + `FORCE ROW LEVEL SECURITY` y la política estándar `tenant_isolation`
 (`FOR ALL TO PUBLIC`, `USING` y `WITH CHECK` `tenant_id = (SELECT app.current_tenant_id())`). Ninguna
-política adicional: ningún rol de sistema las lee. La visibilidad **por rol del usuario** (Operador)
-no es RLS: el rol de PostgreSQL es por empresa, no por usuario (ADR-005); la aplica el servicio
-(DD-5, INV-6).
+política adicional: ningún rol de sistema las lee. La visibilidad y los permisos **por rol del
+usuario** (Operador) no son RLS: el rol de PostgreSQL es por empresa, no por usuario (ADR-005); los
+aplica el servicio (DD-5, INV-6).
 
 ### 3.2 Privilegios
 
@@ -293,9 +294,9 @@ duplicados no escribe ni audita: es una consulta (DD-21).
 
 | Dato | Dónde | Clasificación | Tratamiento |
 |---|---|---|---|
-| Nombre, documento (DNI/CUIT/CUIL), teléfonos, email, dirección | `parties`, `party_phones` | Personal si el tercero es una persona humana; comercial si es empresa | Aislado por empresa (RLS); `Cache-Control: no-store` en toda la API (DD-28 de 001); **nunca** en logs ni en `audit_log.data` (INV-9, INV-13). Los criterios de duplicados viajan en el cuerpo de un `POST` (DD-21); el término de búsqueda `q` viaja en la URL, con el requisito de despliegue D-1 (plan §12.3) |
+| Nombre, documento (DNI/CUIT/CUIL), teléfonos, email, dirección | `parties`, `party_phones` | Personal si el tercero es una persona humana; comercial si es empresa | Aislado por empresa (RLS); `Cache-Control: no-store` en toda la API (DD-28 de 001); **nunca** en logs ni en `audit_log.data` (INV-9, INV-13). Los criterios de duplicados viajan en el cuerpo de un `POST` (DD-21), con el requisito de despliegue D-2 (ningún componente registra ese cuerpo); el término de búsqueda `q` viaja en la URL, con el requisito D-1 (ningún componente registra el *query string*) (plan §12.3) |
 | Notas | `parties.notes` | Texto libre: puede contener datos personales | Igual que arriba; se muestra a usuarios de la empresa según la visibilidad del rol (DD-5) |
-| Dato de referencia del empleado | `party_roles.reference_pay_*` | Laboral, sensible | Solo lo recibe quien gestiona el rol de empleado (Administrador, INV-6) |
+| Dato de referencia del empleado | `party_roles.reference_pay_*` | Laboral, sensible | Solo lo recibe quien puede dar de alta el rol de empleado (Administrador, INV-6) |
 | `search_name`, `email_search`, `normalized_number`, `match_key`, `document_key` | derivados | Igual que su origen | Nunca salen en la API ni en logs |
 
 **Retención**: indefinida mientras exista la empresa; archivar no borra (ADR-031 §6). La supresión a
@@ -309,4 +310,5 @@ pedido del titular (Ley 25.326) queda fuera del MVP (P-7); necesitaría anonimiz
 |---|---|---|---|
 | 11 | `00011_parties.sql` | Las tres tablas (§2), RLS y privilegios (§3); `Down` las borra | T-003-B102 |
 
-Sin *backfill*: no hay terceros previos. Sin cambios en tablas de 001 ni de 002.
+Sin *backfill*: no hay terceros previos. Sin cambios en tablas de 001 ni de 002 (el permiso nuevo
+`suppliers.manage_contact` es código y contrato, no esquema: plan §8.2).
