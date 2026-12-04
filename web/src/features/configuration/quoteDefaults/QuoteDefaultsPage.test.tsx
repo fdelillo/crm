@@ -25,6 +25,12 @@ async function renderDefaults(
   const defaults = serveQuoteDefaults(options)
   const view = renderApp(['/settings/quote-defaults'])
   await screen.findByRole('heading', { level: 1, name: title })
+  // The header paints before the values arrive: wait for the form or the read-only view.
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('region', { name: 'Cargando las condiciones' }),
+    ).not.toBeInTheDocument(),
+  )
   return { ...view, defaults, user: userEvent.setup() }
 }
 
