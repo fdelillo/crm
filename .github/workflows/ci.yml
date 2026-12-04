@@ -255,6 +255,9 @@ jobs:
           cp "$(mkcert -CAROOT)/rootCA.pem" "$RUNNER_TEMP/mkcert-root-ca.pem"
           cd web
           npx playwright install --with-deps chromium
+          # The collector registers one test account (root-session); the Playwright groups may have
+          # used the signup limit per IP, so the server restarts first (T-F702).
+          node scripts/manage-e2e-server.mjs restart
           node scripts/collect-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence"
       - name: Open saved traces in Chrome DevTools Performance
         if: always() && matrix.browser == 'webkit'

@@ -1,16 +1,28 @@
 // T-F704: repeated, interleaved anonymous measurements; NFR-F03 is reported, never weakened.
 import { createHash } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
-import { arch, cpus, freemem, platform, release, totalmem } from 'node:os'
+import {
+  arch,
+  cpus,
+  freemem,
+  platform,
+  release,
+  tmpdir,
+  totalmem,
+} from 'node:os'
 import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 
 const [directory] = process.argv.slice(2)
@@ -92,17 +104,22 @@ const environment = {
     'Trace timestamps and LCP breakdown are observed; simulated LCP/FCP are separate model outputs.',
     'The two devtools-throttled runs are diagnostic only and excluded from NFR-F03 statistics.',
     'One discarded simulate warm-up per route runs first and is excluded from NFR-F03 statistics.',
+    'login and root run signed out, in the anonymous profile the CLI launches for each run; root redirects to /login.',
+    'root-session (NFR-F2, ui.md 9.3) runs in one Chrome with a test account created through the interface just before the runs; its runs keep no trace or devtools log, because those carry the session cookie.',
   ],
 }
 save('environment.json', environment)
 // T-F704: the first run of the job meets a cold runner (benchmarkIndex ~1760-1790 against ~2400
 // later) and Lantern scales that CPU by 4, so it is kept as evidence but never counted.
-const plan = [
-  { method: 'simulate', pair: 0, route: 'login', warmup: true },
-  { method: 'simulate', pair: 0, route: 'root', warmup: true },
-]
+const routes = ['login', 'root', 'root-session']
+const plan = routes.map((route) => ({
+  method: 'simulate',
+  pair: 0,
+  route,
+  warmup: true,
+}))
 for (let pair = 1; pair <= 5; pair++) {
-  for (const route of pair % 2 ? ['login', 'root'] : ['root', 'login']) {
+  for (const route of pair % 2 ? routes : [...routes].reverse()) {
     plan.push({ method: 'simulate', pair, route })
   }
 }
@@ -113,6 +130,53 @@ save(
   'run-plan.json',
   plan.map((run, index) => ({ order: index + 1, ...run })),
 )
+// NFR-F2: a Chrome of our own with a signed-in test account. The email, the password and the cookie
+// live only in this process and in this browser profile; nothing of them is written anywhere.
+const sessionProfile = mkdtempSync(join(tmpdir(), 'crm-lighthouse-session-'))
+let sessionChrome
+async function startSessionChrome() {
+  sessionChrome = spawn(
+    chromePath,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      // Two of the flags the CLI's launcher adds; without them a macOS Chrome waits on the keychain.
+      '--use-mock-keychain',
+      '--password-store=basic',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${sessionProfile}`,
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  )
+  const portFile = join(sessionProfile, 'DevToolsActivePort')
+  for (let attempt = 0; !existsSync(portFile); attempt++) {
+    if (attempt > 100) throw new Error('The signed-in Chrome did not start')
+    await sleep(100)
+  }
+  const port = Number(readFileSync(portFile, 'utf8').split('\n')[0])
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
+  const context = browser.contexts()[0]
+  const page = await context.newPage()
+  await page.goto('https://localhost:8443/signup')
+  await page.getByLabel('Tu nombre').fill('Persona de prueba')
+  await page.getByLabel('Email').fill(`perf-${randomUUID()}@example.test`)
+  await page.getByLabel('Contraseña').fill('Performance test password 123!')
+  await page
+    .getByLabel('Nombre de la empresa')
+    .fill('Empresa de prueba de performance')
+  await page.getByRole('radio', { name: 'Genérico' }).check()
+  await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await page
+    .getByRole('heading', { level: 1 })
+    .filter({ hasText: 'Hola' })
+    .waitFor()
+  await page.goto('about:blank')
+  for (const other of context.pages()) if (other !== page) await other.close()
+  await browser.close() // disconnects; the Chrome process keeps running
+  return port
+}
+
 const requiredAudits = [
   'largest-contentful-paint',
   'first-contentful-paint',
@@ -126,22 +190,30 @@ const requiredAudits = [
   'screenshot-thumbnails',
   'final-screenshot',
 ]
+let sessionPort
 try {
+  sessionPort = await startSessionChrome()
   for (const [index, run] of plan.entries()) {
+    const signedIn = run.route === 'root-session'
     const prefix = `${run.warmup ? 'warmup' : run.method}-${String(run.pair).padStart(2, '0')}-${run.route}`
     const url = `https://localhost:8443/${run.route === 'login' ? 'login' : ''}`
     const args = [
       cli,
       url,
-      `--chrome-path=${chromePath}`,
-      '--chrome-flags=--headless=new --no-sandbox',
+      ...(signedIn
+        ? [`--port=${sessionPort}`]
+        : [
+            `--chrome-path=${chromePath}`,
+            '--chrome-flags=--headless=new --no-sandbox',
+          ]),
       '--preset=perf',
       '--form-factor=mobile',
       `--throttling-method=${run.method}`,
       '--only-categories=performance',
       '--output=json',
       '--output=html',
-      '--save-assets',
+      // A signed-in run keeps no trace or devtools log: their request headers carry the cookie.
+      ...(signedIn ? [] : ['--save-assets']),
       `--output-path=${join(output, prefix)}`,
     ]
     const record = {
@@ -177,12 +249,14 @@ try {
         `CLI exited ${result.status}; see ${prefix}.log`
       throw new Error(record.error)
     }
-    for (const suffix of [
-      '.report.json',
-      '.report.html',
-      '-0.trace.json',
-      '-0.devtoolslog.json',
-    ]) {
+    for (const suffix of signedIn
+      ? ['.report.json', '.report.html']
+      : [
+          '.report.json',
+          '.report.html',
+          '-0.trace.json',
+          '-0.devtoolslog.json',
+        ]) {
       if (!existsSync(join(output, prefix + suffix)))
         throw new Error(`Missing evidence: ${prefix}${suffix}`)
     }
@@ -206,6 +280,20 @@ try {
     }
     if (!Number.isFinite(report.environment.benchmarkIndex))
       throw new Error('Missing benchmarkIndex')
+    const finalPath = new URL(report.finalDisplayedUrl).pathname
+    const labelsRequested = report.audits[
+      'network-requests'
+    ].details.items.some(
+      (request) => new URL(request.url).pathname === '/api/v1/settings/labels',
+    )
+    if (signedIn) {
+      if (finalPath !== '/')
+        throw new Error(`session lost: ${prefix} ended at ${finalPath}`)
+      if (!labelsRequested)
+        throw new Error(`${prefix} never requested /api/v1/settings/labels`)
+    }
+    record.finalPath = finalPath
+    record.labelsRequested = labelsRequested
     const metrics = report.audits.metrics.details.items[0]
     record.environment = report.environment
     record.configSettings = report.configSettings
@@ -220,7 +308,7 @@ try {
     save('runs.json', runs)
   }
   const statistics = {}
-  for (const route of ['login', 'root']) {
+  for (const route of routes) {
     const routeRuns = runs.filter(
       (run) => run.route === route && run.method === 'simulate' && !run.warmup,
     )
@@ -240,7 +328,42 @@ try {
       },
     }
   }
-  save('statistics.json', statistics)
+  // NFR-F2 (ui.md 9.3): reported, never blocking, like login and root.
+  const { 'root-session': rootSession, ...anonymous } = statistics
+  save('statistics.json', {
+    ...anonymous,
+    rootSession: {
+      ...rootSession,
+      finalPaths: runs
+        .filter(
+          (run) =>
+            run.route === 'root-session' &&
+            !run.warmup &&
+            run.method === 'simulate',
+        )
+        .map((run) => run.finalPath),
+      labelsRequested: runs
+        .filter(
+          (run) =>
+            run.route === 'root-session' &&
+            !run.warmup &&
+            run.method === 'simulate',
+        )
+        .every((run) => run.labelsRequested),
+      budgetMs: 2500,
+    },
+  })
 } finally {
   save('runs.json', runs)
+  if (sessionChrome && sessionChrome.exitCode === null) {
+    const exited = new Promise((done) => sessionChrome.once('exit', done))
+    sessionChrome.kill()
+    await exited
+  }
+  rmSync(sessionProfile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  })
 }
