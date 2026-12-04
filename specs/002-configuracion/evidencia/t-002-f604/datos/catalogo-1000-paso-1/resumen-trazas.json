@@ -1,0 +1,143 @@
+[
+  {
+    "file": "trace-1.json",
+    "windowMs": 590,
+    "categoriesMs": {
+      "Scripting": 220,
+      "System": 0,
+      "Rendering": 255.8,
+      "Painting": 12.3
+    },
+    "mainThreadBusyMs": 488.2,
+    "idleMs": 101.8,
+    "profileSampledMs": 607.6,
+    "formatMoneyMs": 17.3,
+    "numberFormatNamedMs": 0,
+    "linkMs": 87.6,
+    "linkFrames": [
+      "(anonymous)",
+      "resolveTo",
+      "useResolvedPath",
+      "useHref",
+      "useNavigateStable",
+      "useNavigate",
+      "useLinkClickHandler",
+      "useLocation",
+      "useInRouterContext",
+      "usePrefetchBehavior"
+    ]
+  },
+  {
+    "file": "trace-2.json",
+    "windowMs": 577.5,
+    "categoriesMs": {
+      "Rendering": 259.4,
+      "Painting": 13,
+      "Scripting": 203.4,
+      "System": 0.2
+    },
+    "mainThreadBusyMs": 475.9,
+    "idleMs": 101.6,
+    "profileSampledMs": 598.8,
+    "formatMoneyMs": 26.2,
+    "numberFormatNamedMs": 0,
+    "linkMs": 72.9,
+    "linkFrames": [
+      "useResolvedPath",
+      "useHref",
+      "(anonymous)",
+      "useNavigateStable",
+      "useNavigate",
+      "useLinkClickHandler",
+      "resolveTo",
+      "useInRouterContext",
+      "useLocation",
+      "usePrefetchBehavior",
+      "createPath"
+    ]
+  },
+  {
+    "file": "trace-3.json",
+    "windowMs": 610.1,
+    "categoriesMs": {
+      "Scripting": 228.5,
+      "System": 0,
+      "Rendering": 262.4,
+      "Painting": 13.6
+    },
+    "mainThreadBusyMs": 504.6,
+    "idleMs": 105.5,
+    "profileSampledMs": 635.5,
+    "formatMoneyMs": 31.4,
+    "numberFormatNamedMs": 0,
+    "linkMs": 86.2,
+    "linkFrames": [
+      "(anonymous)",
+      "usePrefetchBehavior",
+      "useResolvedPath",
+      "useLinkClickHandler",
+      "resolveTo",
+      "useHref",
+      "useNavigateStable",
+      "useNavigate",
+      "useLocation",
+      "useInRouterContext"
+    ]
+  },
+  {
+    "file": "trace-4.json",
+    "windowMs": 621.4,
+    "categoriesMs": {
+      "Scripting": 244.7,
+      "System": 0,
+      "Rendering": 260,
+      "Painting": 13.5
+    },
+    "mainThreadBusyMs": 518.2,
+    "idleMs": 103.1,
+    "profileSampledMs": 639.7,
+    "formatMoneyMs": 29.8,
+    "numberFormatNamedMs": 0,
+    "linkMs": 82.5,
+    "linkFrames": [
+      "(anonymous)",
+      "useResolvedPath",
+      "useHref",
+      "useInRouterContext",
+      "usePrefetchBehavior",
+      "resolveTo",
+      "useLocation",
+      "useLinkClickHandler",
+      "useNavigateStable",
+      "useNavigate"
+    ]
+  },
+  {
+    "file": "trace-5.json",
+    "windowMs": 606.1,
+    "categoriesMs": {
+      "Scripting": 228.2,
+      "System": 0,
+      "Rendering": 261.3,
+      "Painting": 14.7
+    },
+    "mainThreadBusyMs": 504.2,
+    "idleMs": 101.9,
+    "profileSampledMs": 630.5,
+    "formatMoneyMs": 26.7,
+    "numberFormatNamedMs": 0,
+    "linkMs": 79.4,
+    "linkFrames": [
+      "(anonymous)",
+      "useLocation",
+      "useNavigateStable",
+      "useNavigate",
+      "useLinkClickHandler",
+      "useHref",
+      "useResolvedPath",
+      "resolveTo",
+      "usePrefetchBehavior",
+      "useInRouterContext"
+    ]
+  }
+]
