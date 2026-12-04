@@ -949,6 +949,25 @@ referencia", archivar y restaurar desde la lista (foco en «+ Nuevo ítem» con 
 "4500.50" guardado como "USD 4.500,50 por unidad". Pendiente para las pruebas manuales: el teclado
 numérico de un celular real.
 
+**Fase F5 completa (2026-12-03)**: T-002-F501 (#85, `41deaef`) y T-002-F502 (#86, `d87af9a`) en
+`main`, cada una con "merge OK" de Codex. T-002-F501 agregó en el shell un pestillo (`namesSettled`):
+`<main>` espera solo la primera lectura de nombres, para cortar un bucle con `retryOnMount` y no perder
+un formulario si una relectura falla (`ui.md` §9.3). La revisión 1 del #85 pidió medir el largo de los
+nombres antes de recortar; se rechazó con argumento (todos los esquemas de 002 miden y mandan el valor
+recortado) y Codex lo aceptó en la revisión 2: `toLabelsUpdate` y `toQuoteDefaultsUpdate` mandan los
+valores recortados. En el #85 el CI falló por requests que escapaban de MSW 3 a la red cuando un test
+abortaba en el cleanup una respuesta retenida (`delay('infinite')`); los tests que retienen una
+respuesta usan `gate()` y lo liberan en un `finally`, y ya no queda ningún `delay('infinite')`. El
+usuario aprobó las ayudas de "Cliente" ("Persona o empresa a la que le vendés.") y "Presupuesto"
+("Propuesta de precio que le hacés a un cliente.") en S-18, que §14.6 no fijaba. Menor de Codex
+pendiente: el *skeleton* "Cargando los nombres" de S-18 no tiene test (en una carga normal no se ve,
+porque el shell espera los nombres). Checkpoint cumplido: `npm run check` en verde, los seis checks
+del CI y la prueba independiente en Chromium contra el binario con HTTPS (2026-12-03): renombrar
+Proyecto y Presupuesto cambia Ajustes, Etapas y Datos de la empresa sin recargar; al recargar `/` no
+aparecen los nombres por defecto; 30 días y un texto de condiciones, vistos en solo lectura por un
+Operador; con `/settings/labels` cortado la app arranca con los nombres por defecto. Para el
+rediseño: a 375 px el toast queda tapado por la barra inferior.
+
 **Aprobado (2026-10-26)** junto con `ui.md`: el usuario aprobó P-F1 a P-F4 con las opciones
 recomendadas ("ok sigamos con la recomendacion"; `ui.md` §24) y ADR-030 pasó a *Accepted*. Ninguna
 fase empezada. Se empieza por **T-002-F001**, que va en la rama única de T-002-B201 y T-002-B202
