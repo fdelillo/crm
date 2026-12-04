@@ -2,9 +2,18 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 
-const [directory] = process.argv.slice(2)
+const argv = process.argv.slice(2)
+const [directory] = argv.filter((argument) => !argument.startsWith('--'))
 if (!directory)
-  throw new Error('Usage: validate-performance-evidence.mjs DIRECTORY')
+  throw new Error(
+    'Usage: validate-performance-evidence.mjs DIRECTORY [--allowed-tls-issuer=TEXT]',
+  )
+// The one text allowed to look like an address in securityDetails.issuer: the exact issuer of the
+// local server's certificate (tls-issuer.mjs), given by the caller. Without it there is no exception.
+const allowedTlsIssuer =
+  argv
+    .find((argument) => argument.startsWith('--allowed-tls-issuer='))
+    ?.slice('--allowed-tls-issuer='.length) || process.env.ALLOWED_TLS_ISSUER
 const sensitiveHeader =
   /^(?:cookie|set-cookie|authorization|proxy-authorization)$/i
 const sensitiveParameter =
@@ -59,18 +68,15 @@ const checkEmails = (text, file) => {
     throw new Error(`Email address that is not from example.test in ${file}`)
   }
 }
-// The only place a "user@host" may appear: the issuer that mkcert writes in the certificate of the
-// local server, as the devtools log records it (securityDetails.issuer). The host is a bare name or
-// ends in .local, so a real address such as ana@empresa.com does not fit even there.
-const mkcertIssuer = /^mkcert [^@\s]+@[^@\s.]+(?:\.local)? \([^)]*\)$/
-const isMkcertIssuer = (path, value) =>
+const isAllowedTlsIssuer = (path, value) =>
+  allowedTlsIssuer !== undefined &&
   path.at(-1) === 'issuer' &&
   path.at(-2) === 'securityDetails' &&
-  mkcertIssuer.test(value)
+  value === allowedTlsIssuer
 const checkObject = (value, file, path = []) => {
   if (typeof value === 'string') {
     checkUrls(value, file)
-    if (!isMkcertIssuer(path, value)) checkEmails(value, file)
+    if (!isAllowedTlsIssuer(path, value)) checkEmails(value, file)
     if (
       /(?:^|[\r\n])(?:Cookie|Set-Cookie|Authorization|Proxy-Authorization)\s*:\s*\S/i.test(
         value,

@@ -271,7 +271,10 @@ jobs:
         run: |
           set -euo pipefail
           cd web
-          node scripts/validate-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence"
+          # The devtools logs record the issuer of the local certificate ("mkcert user@host (name)"),
+          # which looks like an address; only that exact text is allowed, read from the certificate.
+          node scripts/validate-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence" \
+            --allowed-tls-issuer="$(node scripts/tls-issuer.mjs ../.certs/localhost.pem)"
           echo 'safe=true' >> "$GITHUB_OUTPUT"
       - name: Upload Lighthouse reports
         if: always() && matrix.browser == 'webkit' && steps.performance-upload.outputs.safe == 'true'

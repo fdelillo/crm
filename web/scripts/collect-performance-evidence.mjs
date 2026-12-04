@@ -21,9 +21,9 @@ import {
   totalmem,
 } from 'node:os'
 import { join, resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
+import { waitForDebuggingPort } from './chrome-port.mjs'
 import { createCleanup, exitOnSignals } from './exit-cleanup.mjs'
 
 const [directory] = process.argv.slice(2)
@@ -142,7 +142,10 @@ function runCli(args, log) {
     const child = spawn(process.execPath, args, { stdio: ['ignore', log, log] })
     currentCli = child
     const timer = setTimeout(() => child.kill(), 180000)
-    child.once('error', (error) => done({ error }))
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      done({ error })
+    })
     child.once('exit', (status, signal) => {
       clearTimeout(timer)
       done(
@@ -157,10 +160,10 @@ function runCli(args, log) {
 // (including a failed write of the results) and on SIGINT or SIGTERM, once.
 const cleanup = createCleanup([
   () => {
-    if (currentCli?.exitCode === null) currentCli.kill()
+    if (currentCli?.pid && currentCli.exitCode === null) currentCli.kill()
   },
   async () => {
-    if (sessionChrome && sessionChrome.exitCode === null) {
+    if (sessionChrome?.pid && sessionChrome.exitCode === null) {
       const exited = new Promise((done) => sessionChrome.once('exit', done))
       sessionChrome.kill()
       await exited
@@ -190,12 +193,7 @@ async function startSessionChrome() {
     ],
     { stdio: 'ignore' },
   )
-  const portFile = join(sessionProfile, 'DevToolsActivePort')
-  for (let attempt = 0; !existsSync(portFile); attempt++) {
-    if (attempt > 100) throw new Error('The signed-in Chrome did not start')
-    await sleep(100)
-  }
-  const port = Number(readFileSync(portFile, 'utf8').split('\n')[0])
+  const port = await waitForDebuggingPort(sessionChrome, sessionProfile)
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
   const context = browser.contexts()[0]
   const page = await context.newPage()

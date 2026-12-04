@@ -14,7 +14,7 @@ const script = join(
 )
 const folders = []
 
-function run(files) {
+function run(files, args = []) {
   const directory = mkdtempSync(join(tmpdir(), 'evidence-'))
   folders.push(directory)
   for (const [name, contents] of Object.entries(files)) {
@@ -24,7 +24,7 @@ function run(files) {
       typeof contents === 'string' ? contents : JSON.stringify(contents),
     )
   }
-  const result = spawnSync(process.execPath, [script, directory], {
+  const result = spawnSync(process.execPath, [script, directory, ...args], {
     encoding: 'utf8',
   })
   return { status: result.status, output: result.stdout + result.stderr }
@@ -104,52 +104,86 @@ describe('validate-performance-evidence', () => {
     expect(result.status).toBe(0)
   })
 
-  it('accepts the mkcert issuer of the local certificate in securityDetails', () => {
-    const result = run({
-      'simulate-01-login-0.devtoolslog.json': [
-        {
-          params: {
-            response: {
-              securityDetails: {
-                issuer: 'mkcert runner@build-host.local (Runner)',
-              },
-            },
-          },
-        },
+  describe('allowed TLS issuer', () => {
+    const issuer = 'mkcert runner@build-host.local (Runner)'
+    const devtoolsLog = (value, key = 'securityDetails') => [
+      { params: { response: { [key]: { issuer: value } } } },
+    ]
+    const allow = (value = issuer) => [`--allowed-tls-issuer=${value}`]
+
+    it('rejects the mkcert issuer when nothing is allowed', () => {
+      const result = run({
+        'simulate-01-login-0.devtoolslog.json': devtoolsLog(issuer),
+      })
+      expect(result.status).not.toBe(0)
+      expect(result.output).toMatch(/email address/i)
+    })
+
+    it('accepts exactly the allowed issuer in securityDetails', () => {
+      const result = run(
+        { 'simulate-01-login-0.devtoolslog.json': devtoolsLog(issuer) },
+        allow(),
+      )
+      expect(result.status).toBe(0)
+    })
+
+    it('accepts the allowed issuer given by the environment', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'evidence-'))
+      folders.push(directory)
+      writeFileSync(
+        join(directory, 'simulate-01-login-0.devtoolslog.json'),
+        JSON.stringify(devtoolsLog(issuer)),
+      )
+      const result = spawnSync(process.execPath, [script, directory], {
+        encoding: 'utf8',
+        env: { ...process.env, ALLOWED_TLS_ISSUER: issuer },
+      })
+      expect(result.status).toBe(0)
+    })
+
+    it('accepts an allowed issuer with a dotted host when it is exactly the allowed one', () => {
+      const dotted = 'mkcert runner@a.b.example.local (Runner)'
+      const result = run(
+        { 'simulate-01-login-0.devtoolslog.json': devtoolsLog(dotted) },
+        allow(dotted),
+      )
+      expect(result.status).toBe(0)
+    })
+
+    it.each([
+      [
+        'an address inside the parentheses',
+        'mkcert runner@host (ana@empresa.com)',
       ],
+      ['another address with the same shape', 'mkcert ana@empresa.local (Ana)'],
+      ['the allowed issuer plus a suffix', `${issuer} ana@empresa.com`],
+      ['the allowed issuer plus a prefix', `ana@empresa.com ${issuer}`],
+    ])('rejects %s even when an issuer is allowed', (_, value) => {
+      const result = run(
+        { 'simulate-01-login-0.devtoolslog.json': devtoolsLog(value) },
+        allow(),
+      )
+      expect(result.status).not.toBe(0)
+      expect(result.output).toMatch(/email address/i)
     })
-    expect(result.status).toBe(0)
-  })
 
-  it.each([
-    [
-      'a real address after mkcert, in a text field',
-      { text: 'mkcert ana@empresa.com' },
-    ],
-    [
-      'a real address in the issuer of securityDetails',
-      { securityDetails: { issuer: 'mkcert ana@empresa.com (Ana)' } },
-    ],
-    [
-      'an mkcert issuer outside securityDetails',
-      { other: { issuer: 'mkcert runner@build-host.local (Runner)' } },
-    ],
-    [
-      'something else in the issuer of securityDetails',
-      { securityDetails: { issuer: 'ana@empresa.com' } },
-    ],
-  ])('rejects %s', (_, report) => {
-    const result = run({ 'simulate-01-login.report.json': report })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toMatch(/email address/i)
-  })
-
-  it('rejects an mkcert issuer in a text file', () => {
-    const result = run({
-      'simulate-01-login.log':
-        'issuer: mkcert runner@build-host.local (Runner)',
+    it('rejects the allowed issuer outside securityDetails', () => {
+      const result = run(
+        {
+          'simulate-01-login-0.devtoolslog.json': devtoolsLog(issuer, 'other'),
+        },
+        allow(),
+      )
+      expect(result.status).not.toBe(0)
     })
-    expect(result.status).not.toBe(0)
+
+    it('rejects the allowed issuer in a text file', () => {
+      const result = run(
+        { 'simulate-01-login.log': `issuer: ${issuer}` },
+        allow(),
+      )
+      expect(result.status).not.toBe(0)
+    })
   })
 
   it.each([
