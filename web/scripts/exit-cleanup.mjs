@@ -71,5 +71,5 @@ export async function terminateChild(
   const killed = waitForExit(child, killMs)
   child.kill('SIGKILL')
   if (!(await killed))
-    throw new Error(`Chrome did not exit after SIGKILL (pid ${child.pid})`)
+    throw new Error(`Process did not exit after SIGKILL (pid ${child.pid})`)
 }
