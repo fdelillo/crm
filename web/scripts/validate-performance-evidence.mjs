@@ -54,18 +54,23 @@ const checkEmails = (text, file) => {
   for (const match of text.matchAll(emailShape)) {
     const [address, domain, tld] = match
     if (publicExamples.has(address)) continue
-    // The TLS certificate of the local server names its mkcert issuer "mkcert user@host".
-    if (text.slice(Math.max(0, match.index - 7), match.index) === 'mkcert ')
-      continue
     if (domain.toLowerCase() === 'example.test') continue
     if (assetExtensions.has(tld.toLowerCase())) continue
     throw new Error(`Email address that is not from example.test in ${file}`)
   }
 }
-const checkObject = (value, file) => {
+// The only place a "user@host" may appear: the issuer that mkcert writes in the certificate of the
+// local server, as the devtools log records it (securityDetails.issuer). The host is a bare name or
+// ends in .local, so a real address such as ana@empresa.com does not fit even there.
+const mkcertIssuer = /^mkcert [^@\s]+@[^@\s.]+(?:\.local)? \([^)]*\)$/
+const isMkcertIssuer = (path, value) =>
+  path.at(-1) === 'issuer' &&
+  path.at(-2) === 'securityDetails' &&
+  mkcertIssuer.test(value)
+const checkObject = (value, file, path = []) => {
   if (typeof value === 'string') {
     checkUrls(value, file)
-    checkEmails(value, file)
+    if (!isMkcertIssuer(path, value)) checkEmails(value, file)
     if (
       /(?:^|[\r\n])(?:Cookie|Set-Cookie|Authorization|Proxy-Authorization)\s*:\s*\S/i.test(
         value,
@@ -84,7 +89,7 @@ const checkObject = (value, file) => {
     if (sensitiveHeader.test(key) && entry && JSON.stringify(entry) !== '[]') {
       throw new Error(`Sensitive HTTP header ${key} in ${file}`)
     }
-    checkObject(entry, file)
+    checkObject(entry, file, [...path, key])
   }
 }
 let count = 0

@@ -1,0 +1,94 @@
+// @vitest-environment node
+// T-002-F604: the cleanup of the signed-in Chrome and its profile runs once, whatever fails and
+// whatever ends the process.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createCleanup, exitOnSignals } from './exit-cleanup.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const folders = []
+afterEach(() => {
+  for (const folder of folders.splice(0)) {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+describe('createCleanup', () => {
+  it('runs every step once, in order, however many times it is called', async () => {
+    const calls = []
+    const cleanup = createCleanup([
+      () => calls.push('chrome'),
+      async () => calls.push('profile'),
+    ])
+    await Promise.all([cleanup(), cleanup()])
+    await cleanup()
+    expect(calls).toEqual(['chrome', 'profile'])
+  })
+
+  it('runs the later steps when an earlier one fails, and then reports the failure', async () => {
+    const calls = []
+    const cleanup = createCleanup([
+      () => {
+        throw new Error('chrome did not exit')
+      },
+      () => calls.push('profile'),
+    ])
+    await expect(cleanup()).rejects.toThrow('chrome did not exit')
+    expect(calls).toEqual(['profile'])
+    // Idempotent also after a failure: the second call does not run the steps again.
+    await expect(cleanup()).rejects.toThrow('chrome did not exit')
+    expect(calls).toEqual(['profile'])
+  })
+})
+
+describe('exitOnSignals', () => {
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ])(
+    'cleans up and exits with 128 + the signal on %s',
+    async (signal, code) => {
+      const handlers = new Map()
+      const exits = []
+      const calls = []
+      exitOnSignals(createCleanup([() => calls.push('cleanup')]), {
+        once: (name, handler) => handlers.set(name, handler),
+        exit: (status) => exits.push(status),
+      })
+      await handlers.get(signal)()
+      expect(calls).toEqual(['cleanup'])
+      expect(exits).toEqual([code])
+    },
+  )
+
+  it('removes a real directory when a real process gets SIGTERM', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'exit-cleanup-'))
+    folders.push(directory)
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { rmSync } from 'node:fs'
+         import { createCleanup, exitOnSignals } from ${JSON.stringify(join(here, 'exit-cleanup.mjs'))}
+         exitOnSignals(createCleanup([() => rmSync(${JSON.stringify(directory)}, { recursive: true })]))
+         console.log('ready')
+         setInterval(() => {}, 1000)`,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    )
+    await new Promise((ready) => child.stdout.once('data', ready))
+    const exited = new Promise((done) =>
+      child.once('exit', (status) => done(status)),
+    )
+    child.kill('SIGTERM')
+    expect(await exited).toBe(143)
+    await sleep(50)
+    expect(existsSync(directory)).toBe(false)
+  })
+})

@@ -104,13 +104,52 @@ describe('validate-performance-evidence', () => {
     expect(result.status).toBe(0)
   })
 
-  it('accepts the mkcert issuer of the local certificate', () => {
+  it('accepts the mkcert issuer of the local certificate in securityDetails', () => {
     const result = run({
-      'simulate-01-login.report.json': {
-        issuer: 'mkcert runner@build-host.local (Runner)',
-      },
+      'simulate-01-login-0.devtoolslog.json': [
+        {
+          params: {
+            response: {
+              securityDetails: {
+                issuer: 'mkcert runner@build-host.local (Runner)',
+              },
+            },
+          },
+        },
+      ],
     })
     expect(result.status).toBe(0)
+  })
+
+  it.each([
+    [
+      'a real address after mkcert, in a text field',
+      { text: 'mkcert ana@empresa.com' },
+    ],
+    [
+      'a real address in the issuer of securityDetails',
+      { securityDetails: { issuer: 'mkcert ana@empresa.com (Ana)' } },
+    ],
+    [
+      'an mkcert issuer outside securityDetails',
+      { other: { issuer: 'mkcert runner@build-host.local (Runner)' } },
+    ],
+    [
+      'something else in the issuer of securityDetails',
+      { securityDetails: { issuer: 'ana@empresa.com' } },
+    ],
+  ])('rejects %s', (_, report) => {
+    const result = run({ 'simulate-01-login.report.json': report })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toMatch(/email address/i)
+  })
+
+  it('rejects an mkcert issuer in a text file', () => {
+    const result = run({
+      'simulate-01-login.log':
+        'issuer: mkcert runner@build-host.local (Runner)',
+    })
+    expect(result.status).not.toBe(0)
   })
 
   it.each([

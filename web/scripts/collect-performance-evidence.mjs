@@ -1,6 +1,6 @@
 // T-F704: repeated, interleaved anonymous measurements; NFR-F03 is reported, never weakened.
 import { createHash } from 'node:crypto'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import {
   closeSync,
   existsSync,
@@ -24,6 +24,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
+import { createCleanup, exitOnSignals } from './exit-cleanup.mjs'
 
 const [directory] = process.argv.slice(2)
 if (!directory)
@@ -134,6 +135,46 @@ save(
 // live only in this process and in this browser profile; nothing of them is written anywhere.
 const sessionProfile = mkdtempSync(join(tmpdir(), 'crm-lighthouse-session-'))
 let sessionChrome
+let currentCli
+// Asynchronous, not spawnSync: a SIGTERM must be handled while a Lighthouse run is in progress.
+function runCli(args, log) {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, { stdio: ['ignore', log, log] })
+    currentCli = child
+    const timer = setTimeout(() => child.kill(), 180000)
+    child.once('error', (error) => done({ error }))
+    child.once('exit', (status, signal) => {
+      clearTimeout(timer)
+      done(
+        status === null
+          ? { error: new Error(`CLI ended by ${signal}`) }
+          : { status },
+      )
+    })
+  })
+}
+// Chrome and its profile hold the session cookie: they go away on success, on any failure
+// (including a failed write of the results) and on SIGINT or SIGTERM, once.
+const cleanup = createCleanup([
+  () => {
+    if (currentCli?.exitCode === null) currentCli.kill()
+  },
+  async () => {
+    if (sessionChrome && sessionChrome.exitCode === null) {
+      const exited = new Promise((done) => sessionChrome.once('exit', done))
+      sessionChrome.kill()
+      await exited
+    }
+  },
+  () =>
+    rmSync(sessionProfile, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    }),
+])
+exitOnSignals(cleanup)
 async function startSessionChrome() {
   sessionChrome = spawn(
     chromePath,
@@ -234,10 +275,7 @@ try {
     const log = openSync(join(output, `${prefix}.log`), 'w')
     let result
     try {
-      result = spawnSync(process.execPath, args, {
-        stdio: ['ignore', log, log],
-        timeout: 180000,
-      })
+      result = await runCli(args, log)
     } finally {
       closeSync(log)
     }
@@ -354,16 +392,9 @@ try {
     },
   })
 } finally {
-  save('runs.json', runs)
-  if (sessionChrome && sessionChrome.exitCode === null) {
-    const exited = new Promise((done) => sessionChrome.once('exit', done))
-    sessionChrome.kill()
-    await exited
+  try {
+    save('runs.json', runs)
+  } finally {
+    await cleanup()
   }
-  rmSync(sessionProfile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  })
 }
