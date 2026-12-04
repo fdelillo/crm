@@ -1,0 +1,101 @@
+{
+  "login": {
+    "samples": [
+      1950.371,
+      1951.461,
+      1952.438,
+      2044.46,
+      2046.4299999999998
+    ],
+    "medianLcpMs": 1952.438,
+    "p75LcpMs": 2044.46,
+    "percentileMethod": "nearest rank: ceil(0.75 * 5), fourth of five sorted simulated samples",
+    "benchmarkIndex": [
+      2726,
+      2713,
+      2733,
+      2658.5,
+      2747
+    ],
+    "observedLcpMs": [
+      172,
+      164,
+      171,
+      175,
+      172
+    ],
+    "discardedWarmup": {
+      "lcpMs": 1951.766,
+      "benchmarkIndex": 2734.5
+    }
+  },
+  "root": {
+    "samples": [
+      1904.2565,
+      2198.1655,
+      2203.183,
+      2231,
+      2235
+    ],
+    "medianLcpMs": 2203.183,
+    "p75LcpMs": 2231,
+    "percentileMethod": "nearest rank: ceil(0.75 * 5), fourth of five sorted simulated samples",
+    "benchmarkIndex": [
+      2751.5,
+      2714,
+      2761,
+      2769.5,
+      2706.5
+    ],
+    "observedLcpMs": [
+      253,
+      239,
+      243,
+      213,
+      128
+    ],
+    "discardedWarmup": {
+      "lcpMs": 2201.159,
+      "benchmarkIndex": 2720
+    }
+  },
+  "rootSession": {
+    "samples": [
+      1916.8989000000001,
+      2059.0767,
+      2059.8955,
+      2064.1996,
+      2178.8867
+    ],
+    "medianLcpMs": 2059.8955,
+    "p75LcpMs": 2064.1996,
+    "percentileMethod": "nearest rank: ceil(0.75 * 5), fourth of five sorted simulated samples",
+    "benchmarkIndex": [
+      2270,
+      2314,
+      2306,
+      2243.5,
+      2241.5
+    ],
+    "observedLcpMs": [
+      275,
+      232,
+      242,
+      257,
+      275
+    ],
+    "discardedWarmup": {
+      "lcpMs": 2149.6684,
+      "benchmarkIndex": 2233.5
+    },
+    "finalPaths": [
+      "/",
+      "/",
+      "/",
+      "/",
+      "/"
+    ],
+    "labelsRequested": true,
+    "budgetMs": 2500
+  }
+}

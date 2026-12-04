@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { base, problemResponse } from '@/test/company'
 import {
   adminSession,
@@ -10,6 +10,7 @@ import {
   screenCatalogOneArchived,
   type CatalogServer,
   type CatalogServerOptions,
+  buildCatalogItem,
 } from '@/test/configuration'
 import {
   invalidateCatalogList,
@@ -19,6 +20,7 @@ import {
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
+import { describeCatalogPrice } from './labels'
 
 const title = 'Catálogo'
 const forbiddenTitle = 'No tenés acceso a esta sección'
@@ -57,6 +59,9 @@ async function openArchived(user: UserEvent, count: number) {
 // T-002-F402 (Historia 4, FR-005, FR-008, BR-F1, BR-F8, BR-F12, INV-F6, INV-F8, INV-F13, DD-F7, DD-F17).
 describe('CatalogPage', () => {
   beforeAll(preloadCatalogModules)
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
   describe('reading', () => {
     it('shows a busy region while the catalog loads', async () => {
@@ -82,6 +87,42 @@ describe('CatalogPage', () => {
       await waitFor(() =>
         expect(screen.queryByRole('region', region)).not.toBeInTheDocument(),
       )
+    })
+
+    // T-002-F604 (DD-F18 step 1, INV-F14): a long list does not build one formatter per row.
+    it('shows 200 cards with their price described and builds at most one formatter per currency', async () => {
+      const items = Array.from({ length: 200 }, (_, index) =>
+        buildCatalogItem({
+          name: `Ítem de la lista larga ${String(index).padStart(3, '0')}`,
+          reference_price:
+            index % 5 === 4
+              ? null
+              : {
+                  amount_cents: 100000 + index * 100,
+                  currency: index % 2 ? 'USD' : 'ARS',
+                },
+        }),
+      )
+      serveCatalog({ items })
+      const constructed = vi.spyOn(Intl, 'NumberFormat')
+      renderApp(['/settings/catalog'])
+      await screen.findByRole('heading', { level: 1, name: title })
+      await screen.findByText(items[0]!.name)
+
+      const cards = within(activeList()).getAllByRole('listitem')
+      expect(cards).toHaveLength(200)
+      // Counted before the oracle below, which formats prices too.
+      const created = constructed.mock.calls.filter(
+        ([, options]) => options?.style === 'currency',
+      )
+      for (const [index, card] of cards.entries()) {
+        const item = items.find((candidate) =>
+          card.textContent?.startsWith(candidate.name),
+        )!
+        expect(item, `card ${index}`).toBeDefined()
+        expect(card.textContent).toContain(describeCatalogPrice(item))
+      }
+      expect(created.length).toBeLessThanOrEqual(2)
     })
 
     it('offers to retry with the error code when the list cannot be read', async () => {

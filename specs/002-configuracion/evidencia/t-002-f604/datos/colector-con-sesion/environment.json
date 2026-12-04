@@ -1,0 +1,66 @@
+{
+  "sourceSha": "4e13027b344e65c5d4582a5d28e5f30dc674abde",
+  "pullRequestHeadSha": null,
+  "binarySha256": "84189f61023e3684f31865559e3300a2c5a31f66751b23b121811743327292eb",
+  "lighthouseVersion": "13.5.0",
+  "node": "v26.8.1",
+  "chrome": "Google Chrome for Testing 156.0.8078.4",
+  "runner": {
+    "os": "darwin",
+    "architecture": "x64",
+    "imageOS": null,
+    "imageVersion": null,
+    "kernel": "25.6.0",
+    "cpu": [
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      }
+    ],
+    "memoryBytes": 17179869184,
+    "freeMemoryBytesAtStart": 974405632,
+    "githubRunId": null,
+    "githubRunAttempt": null,
+    "job": null
+  },
+  "auditAliases": {
+    "lcp-phases-insight": "lcp-breakdown-insight (the audit ID shipped by Lighthouse 13.5.0)"
+  },
+  "notes": [
+    "Every Lighthouse CLI invocation launches its own temporary anonymous Chrome profile.",
+    "No existing Playwright session, cookies, authentication headers, or storage are reused.",
+    "Trace timestamps and LCP breakdown are observed; simulated LCP/FCP are separate model outputs.",
+    "The two devtools-throttled runs are diagnostic only and excluded from NFR-F03 statistics.",
+    "One discarded simulate warm-up per route runs first and is excluded from NFR-F03 statistics.",
+    "login and root run signed out, in the anonymous profile the CLI launches for each run; root redirects to /login.",
+    "root-session (NFR-F2, ui.md 9.3) runs in one Chrome with a test account created through the interface just before the runs; its runs keep no trace or devtools log, because those carry the session cookie."
+  ]
+}

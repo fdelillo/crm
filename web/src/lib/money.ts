@@ -34,13 +34,28 @@ export function formatMoneyInput(amountCents: number): string {
   return `${groupThousands(integerPart)},${decimals}`
 }
 
+// DD-F18 step 1, INV-F14: building an Intl.NumberFormat is the expensive part, so there is one per
+// currency, created the first time that currency is formatted (not on import).
+const formatters = new Map<Currency, Intl.NumberFormat>()
+
+function formatterFor(currency: Currency): Intl.NumberFormat {
+  let formatter = formatters.get(currency)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'code',
+    })
+    formatters.set(currency, formatter)
+  }
+  return formatter
+}
+
 export function formatMoney(amountCents: number, currency: Currency): string {
   // Intl accepts a decimal string and formats it exactly, with no float in between.
-  return new Intl.NumberFormat('es-AR', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'code',
-  }).format(splitCents(amountCents).join('.') as unknown as number)
+  return formatterFor(currency).format(
+    splitCents(amountCents).join('.') as unknown as number,
+  )
 }
 
 export function parseMoneyInput(text: string): ParsedMoney {

@@ -255,6 +255,9 @@ jobs:
           cp "$(mkcert -CAROOT)/rootCA.pem" "$RUNNER_TEMP/mkcert-root-ca.pem"
           cd web
           npx playwright install --with-deps chromium
+          # The collector registers one test account (root-session); the Playwright groups may have
+          # used the signup limit per IP, so the server restarts first (T-F702).
+          node scripts/manage-e2e-server.mjs restart
           node scripts/collect-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence"
       - name: Open saved traces in Chrome DevTools Performance
         if: always() && matrix.browser == 'webkit'
@@ -268,7 +271,10 @@ jobs:
         run: |
           set -euo pipefail
           cd web
-          node scripts/validate-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence"
+          # The devtools logs record the issuer of the local certificate ("mkcert user@host (name)"),
+          # which looks like an address; only that exact text is allowed, read from the certificate.
+          node scripts/validate-performance-evidence.mjs "$RUNNER_TEMP/lighthouse-evidence" \
+            --allowed-tls-issuer="$(node scripts/tls-issuer.mjs ../.certs/localhost.pem)"
           echo 'safe=true' >> "$GITHUB_OUTPUT"
       - name: Upload Lighthouse reports
         if: always() && matrix.browser == 'webkit' && steps.performance-upload.outputs.safe == 'true'

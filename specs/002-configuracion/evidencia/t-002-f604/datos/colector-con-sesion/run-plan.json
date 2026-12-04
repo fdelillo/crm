@@ -1,0 +1,125 @@
+[
+  {
+    "order": 1,
+    "method": "simulate",
+    "pair": 0,
+    "route": "login",
+    "warmup": true
+  },
+  {
+    "order": 2,
+    "method": "simulate",
+    "pair": 0,
+    "route": "root",
+    "warmup": true
+  },
+  {
+    "order": 3,
+    "method": "simulate",
+    "pair": 0,
+    "route": "root-session",
+    "warmup": true
+  },
+  {
+    "order": 4,
+    "method": "simulate",
+    "pair": 1,
+    "route": "login"
+  },
+  {
+    "order": 5,
+    "method": "simulate",
+    "pair": 1,
+    "route": "root"
+  },
+  {
+    "order": 6,
+    "method": "simulate",
+    "pair": 1,
+    "route": "root-session"
+  },
+  {
+    "order": 7,
+    "method": "simulate",
+    "pair": 2,
+    "route": "root-session"
+  },
+  {
+    "order": 8,
+    "method": "simulate",
+    "pair": 2,
+    "route": "root"
+  },
+  {
+    "order": 9,
+    "method": "simulate",
+    "pair": 2,
+    "route": "login"
+  },
+  {
+    "order": 10,
+    "method": "simulate",
+    "pair": 3,
+    "route": "login"
+  },
+  {
+    "order": 11,
+    "method": "simulate",
+    "pair": 3,
+    "route": "root"
+  },
+  {
+    "order": 12,
+    "method": "simulate",
+    "pair": 3,
+    "route": "root-session"
+  },
+  {
+    "order": 13,
+    "method": "simulate",
+    "pair": 4,
+    "route": "root-session"
+  },
+  {
+    "order": 14,
+    "method": "simulate",
+    "pair": 4,
+    "route": "root"
+  },
+  {
+    "order": 15,
+    "method": "simulate",
+    "pair": 4,
+    "route": "login"
+  },
+  {
+    "order": 16,
+    "method": "simulate",
+    "pair": 5,
+    "route": "login"
+  },
+  {
+    "order": 17,
+    "method": "simulate",
+    "pair": 5,
+    "route": "root"
+  },
+  {
+    "order": 18,
+    "method": "simulate",
+    "pair": 5,
+    "route": "root-session"
+  },
+  {
+    "order": 19,
+    "method": "devtools",
+    "pair": 1,
+    "route": "login"
+  },
+  {
+    "order": 20,
+    "method": "devtools",
+    "pair": 1,
+    "route": "root"
+  }
+]

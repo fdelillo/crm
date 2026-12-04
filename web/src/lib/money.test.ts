@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   MAX_AMOUNT_CENTS,
@@ -85,6 +85,66 @@ describe('formatMoney', () => {
       expect(() => formatMoney(cents, 'ARS')).toThrow()
     },
   )
+})
+
+// T-002-F604 (DD-F18 step 1, INV-F14): one Intl.NumberFormat per currency, created on first use.
+describe('formatMoney formatter reuse', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const oracle = (cents: string, currency: string) =>
+    new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'code',
+    }).format(cents as unknown as number)
+
+  it('creates one formatter per currency, not one per call', async () => {
+    vi.resetModules()
+    const { formatMoney: fresh } = await import('./money')
+    const constructed = vi.spyOn(Intl, 'NumberFormat')
+
+    const texts = [
+      fresh(450000, 'ARS'),
+      fresh(5, 'ARS'),
+      fresh(0, 'ARS'),
+      fresh(450000, 'USD'),
+      fresh(99, 'USD'),
+    ]
+    // Read before the oracle below, which constructs formatters too.
+    const made = [...constructed.mock.calls]
+
+    expect(made).toEqual([
+      [
+        'es-AR',
+        { style: 'currency', currency: 'ARS', currencyDisplay: 'code' },
+      ],
+      [
+        'es-AR',
+        { style: 'currency', currency: 'USD', currencyDisplay: 'code' },
+      ],
+    ])
+    expect(texts).toEqual([
+      oracle('4500.00', 'ARS'),
+      oracle('0.05', 'ARS'),
+      oracle('0.00', 'ARS'),
+      oracle('4500.00', 'USD'),
+      oracle('0.99', 'USD'),
+    ])
+  })
+
+  it('gives the same text on a second pass: the reused formatter keeps no state', async () => {
+    vi.resetModules()
+    const { formatMoney: fresh } = await import('./money')
+    const table = [0, 1, 450000, 9007199254740991] as const
+    const pass = () =>
+      (['ARS', 'USD'] as const).flatMap((currency) =>
+        table.map((cents) => fresh(cents, currency)),
+      )
+    const first = pass()
+    expect(pass()).toEqual(first)
+  })
 })
 
 describe('formatMoneyInput', () => {
