@@ -665,9 +665,11 @@ anotada (T-003-B902).
   `docs/modelo-dominio.md`, una sección "Terceros" corta (roles como filas, archivo, quitar un rol con
   saldo desde 007);
 - **el procedimiento de verificación de D-1 y D-2** en la documentación de operación del despliegue:
-  (1) canario en `GET /api/v1/parties?q=<canario-url>`; (2) **cuerpo canario** con valores
-  reconocibles e inventados en `POST /api/v1/parties/possible-duplicates` (teléfono, email
-  `d2-canary-<fecha>@example.test` y documento canario); (3) búsqueda de cada canario en los registros
+  (1) canario en `GET /api/v1/parties?q=<canario-url>`; (2) **cuerpos canario** con valores
+  reconocibles e inventados en cada ruta de D-2: `POST /api/v1/parties/possible-duplicates`
+  (teléfono, email `d2-canary-<fecha>@example.test` y documento canario), `POST /api/v1/parties` (un
+  tercero de prueba con datos canario), `PATCH` de ese tercero y `PUT …/roles/employee` con un dato de
+  referencia canario (plan §12.3; el tercero de prueba se archiva al terminar); (3) búsqueda de cada canario en los registros
   de **cada** componente de la cadena (servidor, proxy, APM o *tracing*, registros de acceso);
   resultado esperado: **cero apariciones**; con la primera verificación anotada (fecha, entorno,
   componentes, resultado) para el servidor;

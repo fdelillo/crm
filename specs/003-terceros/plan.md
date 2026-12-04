@@ -915,16 +915,21 @@ registros de acceso del proveedor.
 
 - **D-1 (URL)**: ningún componente registra el *query string* de las rutas bajo
   `/api/v1/parties`.
-- **D-2 (cuerpos)**: ningún componente registra el cuerpo de `POST /api/v1/parties/possible-duplicates`
-  (ni, en general, los cuerpos de las rutas de terceros, que llevan datos personales).
+- **D-2 (cuerpos)**: ningún componente registra el cuerpo de las rutas de terceros que reciben datos
+  personales: `POST /api/v1/parties`, `PATCH /api/v1/parties/{partyId}`,
+  `PUT /api/v1/parties/{partyId}/roles/{role}` y `POST /api/v1/parties/possible-duplicates`.
 
 **Verificación por canario** (antes de habilitar un entorno y después de cambiar cualquier componente
 de la cadena), con una sesión de prueba de ese entorno:
 
 1. D-1: `GET /api/v1/parties?q=<canario-url>`, con un valor único (p. ej. `d1-canary-<fecha>`).
-2. D-2: `POST /api/v1/parties/possible-duplicates` con un cuerpo de valores reconocibles y únicos, p.
-   ej. `{"phones": ["+99 <canario-teléfono>"], "email": "d2-canary-<fecha>@example.test",
-   "tax_id": "<canario-documento>"}` (valores inventados, sin datos reales).
+2. D-2: un cuerpo de valores reconocibles y únicos (valores inventados, sin datos reales) en **cada**
+   ruta de D-2: `POST /api/v1/parties/possible-duplicates` con
+   `{"phones": ["+99 <canario-teléfono>"], "email": "d2-canary-<fecha>@example.test",
+   "tax_id": "<canario-documento>"}`; `POST /api/v1/parties` que crea un tercero de prueba con
+   otros valores canario (nombre, teléfono, email, documento, dirección y notas); `PATCH` de ese
+   tercero con valores canario nuevos; y `PUT …/roles/employee` con un dato de referencia canario.
+   El tercero de prueba se archiva al terminar.
 3. Buscar **cada** canario en los registros de **cada** componente durante su ventana de retención.
    Resultado esperado: cero apariciones de cualquiera de los canarios.
 4. Anotar fecha, entorno, componentes revisados y resultado en el documento de operación del
