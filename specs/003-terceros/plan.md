@@ -1,0 +1,936 @@
+# Plan técnico (backend): Terceros
+
+**Spec**: [`spec.md`](spec.md) (Borrador, pendiente de aprobación) · **Fecha**: 2026-12-04 · **Autor**: `backend-architect`
+**Estado**: **Propuesto, pendiente de aprobación.** Depende de las respuestas a P-1 a P-12 de la spec
+(resumen en §14.2). El diseño está escrito con las opciones recomendadas; si el usuario elige otra,
+cada fila de §14.2 dice qué secciones cambian. Los ADR-031 y ADR-032 están *Proposed*.
+
+Artefactos de esta spec:
+
+| Archivo | Contenido |
+|---|---|
+| `plan.md` (este) | Contexto técnico, Constitution Check, arquitectura, invariantes, decisiones `DD-n`, errores, seguridad, paquetes, operación |
+| [`research.md`](research.md) | Alternativas evaluadas por decisión |
+| [`data-model.md`](data-model.md) | Tablas, DDL conceptual, índices de búsqueda y duplicados, RLS, privilegios, ER, auditoría, datos personales |
+| [`contracts/openapi.yaml`](contracts/openapi.yaml) | Contrato HTTP **canónico** de 003 (OpenAPI 3.1, `$ref` a los componentes compartidos de 001) |
+| [`tasks.md`](tasks.md) | Plan TDD: sección Backend (este arquitecto) y lugar de la sección Frontend (`frontend-architect`) |
+| `ui.md` | Lo escribe el `frontend-architect` (no existe todavía) |
+| [`docs/adr/031`](../../docs/adr/031-terceros-roles-como-filas-sin-borrado-fisico.md) | Agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes (*Proposed*) |
+| [`docs/adr/032`](../../docs/adr/032-busqueda-incremental-normalizada.md) | Búsqueda incremental: normalización en Go, columna de búsqueda, contenido acotado por empresa (*Proposed*) |
+
+Convención de identificadores (como DD-17 de 002): en este plan `DD-n`, `INV-n`, `S-n`, `R-n` y `P-n`
+son de **003**. Las de 001 y 002 se citan con su spec ("DD-40 de 001", "INV-8 de 002"). En el código,
+los comentarios citan `003/DD-5`, `003/INV-6` y las tareas `T-003-Bnnn`.
+
+---
+
+## 1. Contexto técnico
+
+**Brownfield.** 001 y 002 están completas en backend (`main` en `2076459`); el frontend de 002 está en
+curso. 003 agrega un módulo de dominio nuevo, `party`, que ADR-001 ya anticipa, y un paquete técnico
+chico, `platform/textsearch` (ADR-032). No toca tablas ni contratos de 001 ni de 002.
+
+**Validación del stack**: detecté Go 1.27 (`toolchain go1.27.4`), chi v5.3.2, sqlc + pgx v5.11, goose
+embebido, PostgreSQL 18 con un rol por empresa y RLS forzada, tests con `testing` nativo (sin
+testify), `make check` como checkpoint y `make check-all` con el frontend. Diseño sobre eso. **003 no
+agrega dependencias** (ni de Go ni extensiones de PostgreSQL).
+
+| Aspecto | Decisión en 003 | Fuente |
+|---|---|---|
+| Módulo nuevo | `internal/party` (nombre de ADR-001) | DD-1 |
+| Paquete técnico nuevo | `internal/platform/textsearch` (`Fold`, `EscapeLike`, `Digits`) | DD-6, ADR-032 |
+| Persistencia | 3 tablas de empresa en `app`, migración `00011` | `data-model.md` |
+| Modelo | Agenda única; roles como filas con retiro lógico; teléfonos en tabla propia | DD-2, DD-4, DD-7, ADR-031 |
+| Aislamiento | Checklist de `data-model.md` §6 de 001, con una excepción declarada (`party_phones` con `DELETE`) | ADR-005, §5.1 |
+| Permisos | Matriz estática existente (`customers.manage`, `suppliers.view_contact`, `party_finances.manage`), sin permisos nuevos | DD-5, ADR-013 |
+| Dinero | Dato de referencia del empleado como `Money` + período | DD-11, ADR-029 |
+| Contrato | Archivo propio de 003 con `$ref` a 001; **el contrato de 001 no cambia** | DD-13 |
+| Errores | RFC 9457 existente; ningún `ErrorCode` ni código de campo nuevo | DD-12 |
+| Integración con 007 | Interfaz `party.RoleBalances` + protocolo de locks; implementación sin saldos en 003 | DD-16, ADR-031 |
+
+**Arquetipo**: API / servicio de recursos (CRUD con reglas de visibilidad y una búsqueda), que deja
+preparado un punto de extensión para 007. No hay worker, integración externa ni archivos.
+
+**Escala supuesta**: la de S-3 de 001 (~1.000 empresas, < 20 req/s, una instancia). Por empresa,
+hasta ~10.000 terceros con hasta 5 teléfonos cada uno (S-1). La búsqueda incremental genera un
+pedido por pausa de tecleo (la UI aplica un *debounce*; lo fija `ui.md`).
+
+---
+
+## 2. Constitution Check
+
+| Principio | Estado | Cómo se cumple / justificación |
+|---|:---:|---|
+| **I. Simplicidad primero** | ✅ | Tres tablas y un módulo. Cargar un cliente es **un** pedido con nombre y teléfono (SC-001). Un solo concepto de retiro (archivar, P-7). Sin motor de búsqueda, sin caché, sin colas. Se descarta lo que la spec no pide: fusionar duplicados, detección por nombre, campos personalizados, carga estructurada de teléfonos. |
+| **II. Genérico por configuración** | ✅ | Ningún código por rubro. El nombre "Cliente" ya es configurable (002, `EntityLabel`) y lo resuelve la UI (ADR-030). Lo único específico es de **país** (teléfonos argentinos, CUIT/DNI), coherente con un producto que opera en ARS; queda como supuesto S-2. |
+| **III. Aislamiento entre empresas** | ✅ | Las 3 tablas: `tenant_id NOT NULL` con FK, FK compuestas entre ellas, RLS habilitada y forzada, `tenant_isolation`. Los barridos de catálogo y aislamiento de 001 las cubren solos; cada ruta nueva entra en los barridos HTTP de aislamiento y de permisos (T-B801/T-B802 de 001). Ninguna query de sistema. |
+| **IV. Integridad del dinero** | ✅ | El único importe es el dato de referencia del empleado: `bigint` de centavos + moneda, los tres campos juntos (`CHECK`, ADR-029). No es un movimiento. 003 no calcula saldos; deja fijado cómo 007 impide quitar un rol con saldo sin carreras (DD-16, INV-14). Los roles y terceros no se borran: la historia de las cuentas de 007 queda siempre resoluble (ADR-031). |
+| **V. Spec Driven Development** | ⚠️ | La spec está **pendiente de aprobación** (P-1 a P-12). Este plan no habilita implementar hasta que el usuario apruebe la spec y el plan. |
+| **VI. Tests primero** | ✅ | Todas las fases son TDD con `[T]` antes del código. El contrato se valida en cada test HTTP con el validador de 001, que pasa a cargar 001, 002 y 003. |
+| **VII. Mobile-first** | ✅ | Búsqueda por contenido y por los últimos números del teléfono; respuestas paginadas de 20; "WhatsApp" listo para usar (`whatsapp_number`). Ninguna decisión depende de la UI actual. |
+| **Stack** | ✅ | Go, PostgreSQL, OpenAPI, monolito modular. Sin dependencias nuevas. |
+| **Convenciones** | ✅ | Documentación en español; tablas, columnas, rutas e identificadores en inglés con los nombres del glosario (`Party`, `PartyRole`, `Customer`…). Términos nuevos en §17. Fechas `timestamptz` en UTC. |
+
+Única condición: la aprobación de la spec (principio V). El resto no tiene excepciones.
+
+---
+
+## 3. Resumen ejecutivo
+
+Un módulo nuevo, `party`, es dueño de tres tablas: `parties` (datos de contacto, con una columna de
+búsqueda normalizada y una clave de documento generada), `party_roles` (una fila por tercero y rol,
+que se quita y se reactiva sin borrarse) y `party_phones` (hasta cinco por tercero, reemplazados
+completos). La búsqueda normaliza en Go (minúsculas y sin acentos) y busca por contenido dentro de
+las filas de una empresa, sin extensiones (ADR-032). El aviso de duplicados es una consulta aparte
+que la UI hace mientras se carga; el alta nunca falla por duplicado. La visibilidad por rol del
+tercero (el Operador no ve empleados ni socios) la decide el servicio con los permisos que ya existen
+en la matriz. Nada se borra físicamente salvo los teléfonos reemplazados (ADR-031). Para 007 queda
+una interfaz, `party.RoleBalances`, que se consulta al quitar un rol dentro de la misma transacción y
+después del lock de la fila del rol; en 003 no encuentra saldos.
+
+---
+
+## 4. Arquitectura
+
+### 4.1 Componentes
+
+```mermaid
+graph TB
+    subgraph Binario["Binario crm (serve)"]
+        API["Router chi /api/v1<br/>no-store, auth, RequirePermission"]
+        APP["internal/app<br/>BuildAPIRouter, routes_parties.go"]
+        AUTHN["identity.Authenticate"]
+        AUTHZ["authz<br/>customers.manage en la ruta;<br/>Can por rol del tercero"]
+        PARTY["party (nuevo)<br/>terceros, roles, teléfonos,<br/>búsqueda, duplicados"]
+        PORT["party.RoleBalances<br/>(interfaz; 003 usa NoLedgers)"]
+        TS["platform/textsearch (nuevo)<br/>Fold, EscapeLike, Digits"]
+        AUD["platform/audit"]
+        DBP["platform/db<br/>TxRunner"]
+        LEDGER["ledger (spec 007, futuro)"]
+    end
+    PG[("PostgreSQL 18<br/>RLS forzada")]
+
+    API --> AUTHN --> AUTHZ --> PARTY
+    APP -.->|"cablea, inyecta NoLedgers"| PARTY
+    PARTY --> PORT
+    LEDGER -.->|"satisface en 007"| PORT
+    PARTY --> TS
+    PARTY --> AUD
+    PARTY --> DBP
+    DBP --> PG
+```
+
+**Reglas de dependencia** (se agregan a `depguard`, T-003-B104):
+
+- `party` importa `platform/*` y `authz`. **No** importa `identity`, `tenant`, `settings`,
+  `industrytemplate` ni `app`, ni el `store` de otro módulo. Declara su `RequestMeta{IP, UserAgent}`
+  (como `settings`, DD-1 de 002).
+- Ningún módulo existente importa `party` ni `party/store`. Las specs 004 a 010 que lo necesiten
+  declaran su propia interfaz chica y la satisface `*party.Service` (ADR-001), o importan `party` si
+  su plan lo decide en un solo sentido.
+- `platform/textsearch` no importa nada del proyecto (regla `platform-has-no-domain`).
+- El módulo de cuentas corrientes de 007 podrá importar `party` (dependencia `ledger → party`);
+  `party` nunca lo importa: lo conoce solo por `party.RoleBalances` (ADR-031 §5).
+
+### 4.2 Cargar un cliente con aviso de duplicado (Historia 1.1 y 1.3; DD-9, SC-001)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Operador
+    participant H as party HTTP
+    participant S as party.Service
+    participant DB as PostgreSQL
+
+    U->>H: GET /parties/possible-duplicates?phone=011 15 4567-8901
+    H->>H: RequirePermission customers.manage
+    H->>S: FindPossibleDuplicates(p, probe)
+    S->>S: normalizar (dígitos, últimos 8)
+    S->>DB: BEGIN, SET LOCAL ROLE crm_t_HEX
+    S->>DB: FindPartiesByPhoneKeys (tenant_id, match_key)
+    S->>DB: roles activos de las coincidencias
+    S->>S: separar visibles y ocultas (DD-5)
+    S-->>H: 1 visible ("Juan Pérez", cliente), 1 oculta
+    H-->>U: 200 matches y hidden_match_count 1
+    Note over U: la UI avisa y el usuario decide continuar
+    U->>H: POST /parties {name, phones, roles [customer]}
+    H->>H: decodificar (400) y roles gestionables (403)
+    H->>S: Create(p, in, meta)
+    S->>S: validar campos y contacto (422)
+    S->>DB: INSERT parties (search_name = Fold(name))
+    S->>DB: INSERT party_roles por conjuntos
+    S->>DB: INSERT party_phones por conjuntos
+    S->>DB: INSERT audit_log party.created
+    S->>DB: COMMIT
+    H-->>U: 201 Party
+```
+
+El alta es **un** pedido; la consulta de duplicados es opcional y no bloquea (P-5). Dos altas
+simultáneas con el mismo teléfono se guardan las dos: es un aviso, no una regla.
+
+### 4.3 Quitar un rol (Historia 4.2 y 4.3; DD-4, DD-16, INV-1, INV-14)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Administrador
+    participant H as party HTTP
+    participant S as party.Service
+    participant B as RoleBalances
+    participant DB as PostgreSQL
+
+    A->>H: DELETE /parties/{id}/roles/supplier
+    H->>H: RequirePermission customers.manage y rol gestionable (403 antes de buscar)
+    H->>S: RemoveRole(p, id, supplier, meta)
+    S->>DB: BEGIN y SET LOCAL ROLE crm_t_HEX
+    S->>DB: LockParty (FOR NO KEY UPDATE)
+    alt no existe, es de otra empresa o no es visible
+        S-->>H: ErrNotFound
+        H-->>A: 404 not_found
+    else el rol no está activo
+        S-->>H: sin cambios
+        H-->>A: 204 (sin auditoría)
+    else es el único rol activo
+        S-->>H: ErrLastRole
+        H-->>A: 409 invalid_state
+    else se puede evaluar
+        S->>DB: LockPartyRole (FOR NO KEY UPDATE)
+        S->>B: NonZeroBalances(ctx, tx, tenant, id, supplier)
+        alt hay saldo distinto de cero (solo desde 007)
+            B-->>S: saldos por moneda
+            S-->>H: RoleHasBalanceError
+            H-->>A: 409 role_has_balance (lo agrega 007)
+        else sin saldo (siempre en 003)
+            B-->>S: ninguno
+            S->>DB: UPDATE party_roles SET removed_at
+            S->>DB: INSERT audit_log party.role_removed
+            S->>DB: COMMIT
+            H-->>A: 204
+        end
+    end
+```
+
+Por qué en este orden: el lock de `parties` serializa todas las escrituras del tercero (INV-1: dos
+bajas simultáneas de sus dos roles no lo dejan sin roles); el lock de `party_roles` es el que 007
+toma antes de mover el saldo de esa cuenta (ADR-031 §4), así que la consulta de saldos ve un estado
+estable hasta el `COMMIT`.
+
+### 4.4 Búsqueda incremental (Historia 1.2; DD-6, ADR-032)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant H as party HTTP
+    participant S as party.Service
+    participant DB as PostgreSQL
+
+    U->>H: GET /parties?q=Pere&limit=20
+    H->>H: validar query (400 si limit, offset, role o q son inválidos)
+    H->>S: List(p, filter)
+    S->>S: término = Fold(q), patrón = % + EscapeLike(término) + %
+    S->>S: roles visibles del usuario (DD-5)
+    S->>DB: ListParties (tenant_id, roles visibles, archivado, patrón, limit + 1)
+    S->>DB: ListRolesForParties y PrimaryPhonesForParties (una consulta cada una)
+    S-->>H: Page (has_more si vinieron limit + 1)
+    H-->>U: 200 PartyList
+```
+
+### 4.5 Ciclo de vida
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Tercero" as P {
+        [*] --> Activo
+        Activo --> Activo: editar, asignar o quitar roles
+        Activo --> Archivado: archivar
+        Archivado --> Archivado: editar, asignar o quitar roles
+        Archivado --> Activo: restaurar
+    }
+    state "Rol de un tercero" as R {
+        [*] --> RolActivo: asignar
+        RolActivo --> RolActivo: cambiar sus datos
+        RolActivo --> Quitado: quitar (no es el último y sin saldo)
+        Quitado --> RolActivo: volver a asignar (misma fila)
+    }
+```
+
+Ni el tercero ni el rol tienen estado final: nada se borra (ADR-031).
+
+### 4.6 Relación con las specs siguientes (que todavía no existen)
+
+| Spec | Qué consume de 003 | Cómo, previsto (lo confirma su plan) | Qué le queda a esa spec |
+|---|---|---|---|
+| 004 Proyectos | Cliente del proyecto; sección "Proyectos" de la ficha (Historia 2.2) | FK compuesta hacia `party_roles(tenant_id, party_id, role)` con el rol `customer`, o hacia `parties` más verificación (data-model §1). Lee por una interfaz chica que **declara `project`** y satisface `*party.Service` | No ofrecer terceros archivados ni sin rol de cliente activo al crear un proyecto; leer la fila del rol con `FOR SHARE` (choca con el `FOR NO KEY UPDATE` de quitar el rol) para que un proyecto no nazca sobre un rol que se está quitando. Decidir si quitar el rol de cliente con proyectos abiertos se impide (otra implementación de una interfaz que declare `party`, como `RoleBalances`). `GET /projects?customer_id=` para la ficha |
+| 005 Presupuestos | Datos del cliente para el PDF; teléfono principal para "Enviar por WhatsApp" | `GET /parties/{id}`: `phones[0].whatsapp_number` (DD-7) | Decidir si el PDF copia los datos del cliente al emitirse (como copia el catálogo) |
+| 006 Cuentas de dinero | Tercero opcional de un movimiento (FR-002 de 006) | FK compuesta nullable a `parties(tenant_id, id)` | Si se ofrecen terceros archivados en los filtros (sí, para consultar) |
+| 007 Cuentas corrientes | Roles como destino de las cuentas; regla "no se quita un rol con saldo"; ficha con saldos; dato de referencia del empleado | FK `(tenant_id, party_id, role) → party_roles`; implementa `party.RoleBalances` y `internal/app` lo inyecta en lugar de `NoLedgers`; **toma `LockPartyRole` antes de mover el saldo** de una cuenta (ADR-031 §4, INV-7) | Agregar `role_has_balance` a `ErrorCode` (contrato de 001, *minor*, y el mapa del frontend en la misma rama, como DD-13 de 002), el `409` de `DELETE /parties/{id}/roles/{role}` con los saldos, y su mapeo en `party/http.go`. Decidir si se puede registrar un movimiento en un rol quitado o un tercero archivado. Precargar el dato de referencia al cargar un cargo (P-10; agregarlo a su spec). El Operador ve saldos solo de clientes (`balances.view`) |
+| 009 Reportes | Terceros por rol, también archivados | Por `party_roles` | Incluir archivados con saldo en "Te deben" / "Les debés" (P-7) |
+| 010 Cheques | Cliente de origen y proveedor endosatario | Como 007 | — |
+
+---
+
+## 5. Invariantes
+
+### 5.1 Invariantes de 001 y 002 que este diseño toca
+
+| De | Qué garantiza | Cómo lo toca 003 | Efecto |
+|---|---|---|---|
+| INV-01, INV-07 de 001, checklist §6 | RLS forzada y `tenant_isolation` en toda tabla; FK compuestas | Las 3 tablas cumplen; `parties` y `party_roles` dejan `UNIQUE (tenant_id, …)` para las FK de 004 a 010 | Preserva |
+| Checklist §6 de 001, punto 4, y barrido T-B110 | `DELETE` solo en tablas mutables; hoy ninguna tabla de empresa tiene `DELETE` | `party_phones` recibe `DELETE` (y ningún `UPDATE`) para reemplazar la lista | **Altera** la lista declarada del barrido (`tablesWithCompanyDelete = [party_phones]`, `tablesWithoutCompanyUpdate = [audit_log, party_phones]`), decisión DD-7 |
+| INV-04 de 001 | Toda query filtra por `tenant_id` además de la RLS | Ninguna query de sistema; T-B112 recorre `party/store/*.sql` sin excepciones | Preserva |
+| INV-12 de 001 | Permiso antes de buscar; ajeno → `404` | Permiso base en la ruta; las reglas por rol del tercero se deciden antes de buscar cuando dependen de la ruta o del cuerpo (rol a gestionar), y después cuando dependen de los roles del tercero; un tercero no visible responde `404` igual que uno ajeno | Preserva y precisa (DD-5) |
+| ADR-013 | La matriz es el único lugar que mapea rol → capacidad | `party` mapea **rol del tercero** → permiso de la matriz y pregunta `authz.Can`; no mira el rol del usuario directamente | Preserva |
+| DD-40 de 001, INV-8 de 002 | Destinos de FK solo con `FOR NO KEY UPDATE`; nunca bloquear `tenants` ni `users` | `parties` y `party_roles` solo con `FOR NO KEY UPDATE`; `party` no bloquea tablas ajenas (regla de `rowlocks_test` extendida) | Preserva y extiende |
+| INV-15, INV-32 de 001; DD-37 (5) | Auditoría append-only; `data` sin texto libre | Acciones nuevas con enumerados y listas de campos; nunca datos personales (INV-9) | Preserva |
+| INV-21, INV-22 de 001 | `no-store` en toda la API | Rutas en el router existente | Preserva |
+| DD-13 de 002 | El validador de tests carga una lista explícita de contratos y verifica que todos los `$ref` resuelvan | `contract.Documents` suma el de 003; se reintroduce `pendingOperations` para las 9 operaciones de 003 hasta implementarlas | Preserva |
+| DD-17 de 001 | Componentes compartidos en el contrato de 001 | Se usan por `$ref`; no se agrega ninguno | Preserva (el contrato de 001 no cambia) |
+
+### 5.2 Invariantes nuevas
+
+Se rompen sin que falle la compilación; cada una tiene un test que la vigila.
+
+| ID | Invariante | Dónde vive | Test |
+|---|---|---|---|
+| INV-1 | Entre transacciones confirmadas, todo tercero tiene **al menos un rol activo**. Toda escritura de roles corre bajo `LockParty` y cuenta los roles activos de la lista resultante, incluidos los que el usuario no ve | `party` (servicio) | T-003-B601 (incluida concurrencia) |
+| INV-2 | Todo tercero tiene **al menos un teléfono o un email**, evaluado sobre el resultado de cada alta o edición bajo `LockParty` | `party` (servicio) | T-003-B301, T-003-B401 |
+| INV-3 | Ninguna fila de `parties` ni de `party_roles` se borra físicamente: ningún rol de runtime tiene `DELETE` (ADR-031). `party_phones` es la única tabla de 003 con `DELETE` | Migración | T-003-B101, barrido T-B110 de 001 |
+| INV-4 | `id`, `tenant_id` y `created_at` de las 3 tablas, y `party_roles.party_id` y `party_roles.role`, no se pueden actualizar (privilegio por columna) | Migración | T-003-B101 |
+| INV-5 | `parties.search_name` = `textsearch.Fold(name)` después de cada escritura que toca `name` (se escribe en la misma sentencia) | `party/store` | T-003-B401 |
+| INV-6 | **Visibilidad**: ninguna respuesta incluye un tercero sin un rol visible para el usuario, un rol que no puede ver, ni el dato de referencia del empleado a quien no puede gestionar ese rol. Todas las operaciones usan las mismas dos funciones puras (`canSee`, `canManage`) | `party` | T-003-B301 (funciones), barrido de visibilidad de T-003-B603 |
+| INV-7 | Las filas de `parties` y `party_roles` solo se bloquean con `FOR NO KEY UPDATE`. Orden: `parties` → `party_roles` → escrituras → auditoría. `party` no bloquea tablas de otros módulos | `party/store` | Regla de `rowlocks_test` (T-003-B103) |
+| INV-8 | El dato de referencia es un trío completo (centavos en `[0, 2^53 − 1]`, `ARS`\|`USD`, período) o nada, y solo en un rol `employee` | `CHECK`, `party.ReferencePay` | T-003-B101, T-003-B301 |
+| INV-9 | El `data` de las acciones de auditoría de terceros solo lleva enumerados y listas de nombres de campos: nunca nombres, documentos, teléfonos, emails, direcciones, notas ni importes | `party` | Claves exactas en cada test de operación |
+| INV-10 | Una escritura sin cambios reales no escribe, no audita y no mueve `updated_at` (editar con los mismos valores, archivar lo archivado, restaurar lo activo, asignar un rol activo sin cambios, quitar un rol inactivo) | `party` | T-003-B401, B601, B701 |
+| INV-11 | Todas las rutas exigen `customers.manage`; un rol a gestionar que el usuario no puede gestionar responde `403` antes de buscar; un tercero no visible, `404`; uno visible sin la regla de la operación, `403` | `internal/app`, `party` | T-003-B403, B503, B603, B703 y los barridos de T-B801/T-B802 de 001 |
+| INV-12 | Un teléfono guardado tiene de 6 a 15 dígitos; `match_key` = sus últimos 8 dígitos (columna generada) y no se repite dentro de un tercero. La clave que calcula Go para consultar (`phoneMatchKey`, `documentKey`) es la misma que generan las columnas | Migración, `party` | T-003-B101 (tabla de equivalencia Go ↔ SQL), T-003-B301 |
+| INV-13 | Ningún dato personal llega a los logs: `party` no agrega líneas de log con datos del request, y el log de request no registra el *query string* | `party`, `httpx` (existente) | T-003-B403 (captura del log) |
+| INV-14 | Quitar un rol consulta `RoleBalances` dentro de la misma transacción, **después** de `LockPartyRole`; si hay saldos, devuelve `RoleHasBalanceError` sin escribir ni auditar | `party` | T-003-B601 (con un `RoleBalances` sustituto) |
+| INV-15 | Todo patrón `LIKE` que se arma con texto del usuario pasa por `textsearch.EscapeLike` y usa `ESCAPE '\'`; el término se normaliza con el mismo `Fold` que la columna | `party` | T-003-B301, T-003-B401 (búsqueda de `%` y `_` literales) |
+
+---
+
+## 6. Decisiones locales (`DD-n`)
+
+Las estructurales están en ADR-031 (roles y retiro lógico, contrato con 007) y ADR-032 (búsqueda).
+Alternativas completas en `research.md`.
+
+| ID | Decisión | Por qué | Trade-off |
+|---|---|---|---|
+| **DD-1** | **Módulo `party`** dueño de las 3 tablas. Importa `platform/*` y `authz`; declara su `RequestMeta`. Sus rutas las monta `internal/app` (`routes_parties.go`) dentro de un grupo con `identity.Authenticate`. `BuildAPIRouter` suma un parámetro `*party.Service`. | ADR-001 anticipa el nombre. Un módulo que no depende de identidad ni de configuración se prueba solo y no crea ciclos con 004 a 010. | Cambian las llamadas a `BuildAPIRouter` (tests, `serve.go`) y el texto de la mutación del guard de `crm serve`, como en 002 (R-7). |
+| **DD-2** | **Agenda única con roles como filas** (`parties`, `party_roles` con `UNIQUE (tenant_id, party_id, role)`); los datos de un rol en su fila. | ADR-031: FK real hacia el rol para 007; una persona con dos roles es un registro. | Un `JOIN` en las lecturas; se resuelve con una consulta por página, no por fila (§11.2). |
+| **DD-3** | **Archivar, nunca eliminar** (P-7). Un archivado no aparece en listas ni búsquedas por defecto (sí con `include_archived`); el aviso de posibles duplicados **sí** lo incluye, para ofrecer restaurarlo. Se puede editar y cambiarle roles. Archivar con saldo se permite. | Un concepto; referencias de 004 a 010 siempre resolubles (ADR-031). | Datos personales conservados; la supresión a pedido queda para un ADR futuro. |
+| **DD-4** | **Quitar un rol es lógico** (`removed_at`) y volver a asignarlo reactiva la **misma fila** (`INSERT … ON CONFLICT … DO UPDATE SET removed_at = NULL`), con su dato de referencia (P-8). Nunca se queda sin roles (INV-1, `409 invalid_state`). | La cuenta de 007 sigue apuntando al rol; el usuario recupera la historia. | Quitar y volver a asignar no deja un período "sin rol" en los datos (sí en la auditoría). |
+| **DD-5** | **Visibilidad y gestión por rol del tercero** (P-1), con los permisos existentes: ver `customer` = `customers.manage`, `supplier` = `suppliers.view_contact`, `employee`/`partner` = `party_finances.manage`; gestionar `customer` = `customers.manage`, el resto = `party_finances.manage`. Todas las rutas exigen `customers.manage` (la tienen los dos roles). Visible = algún rol activo visible. Editar datos = gestionar algún rol activo; archivar/restaurar = gestionarlos todos. Reglas en dos funciones puras (`canSee`, `canManage`) sobre `authz.Can`. Tabla completa en §8.4. | La matriz de 001 sigue siendo el único mapa rol → capacidad (ADR-013); sin permisos nuevos ni cambios de contrato de 001. Un tercero oculto responde `404`, como uno ajeno: no revela nada. | La regla fina vive en el servicio y necesita su barrido propio (T-003-B603). Un Operador que quita el rol de cliente a un tercero que además es empleado deja de verlo: la respuesta es `204` (§8.1). |
+| **DD-6** | **Búsqueda** (ADR-032, P-6): `textsearch.Fold` en Go; `search_name` escrito por el servicio; `LIKE` por contenido sobre `search_name` y `email`, y sobre `tax_id` y `party_phones.digits` si el término es numérico (≥ 3 dígitos y, fuera de ellos, solo separadores); orden "empieza con" primero, después alfabético, desempate por `id`; patrón con `EscapeLike`. Sin extensiones. | Independiente del *locale* de la base; probado sin base; costo acotado por empresa. | Recorre las filas de una empresa (compuerta T-003-B801); cambiar `Fold` exige recalcular `search_name`. |
+| **DD-7** | **Teléfonos** (P-3): tabla `party_phones`, hasta 5, posición 1 = principal; se guardan `number` (como se escribió) y `digits`; `match_key` generada (últimos 8). El `PATCH` con `phones` reemplaza la lista (`DELETE` + `INSERT` por conjuntos) solo si cambió. **WhatsApp** derivado al leer, en Go (`Phone.WhatsAppNumber`): `+` inicial → los dígitos tal cual; sin `+` y 10 dígitos → `549` + dígitos; sin `+`, 11 dígitos y `0` inicial → `549` + los 10 restantes; sin `+`, 12 dígitos con `54` inicial → `549` + los 10 restantes; sin `+`, 13 dígitos con `549` inicial → tal cual; cualquier otro caso → `null`. | Carga libre y rápida; duplicados robustos ante "0", "15" y "+54 9"; la regla de WhatsApp se corrige sin migrar. | El "15" intercalado (12 dígitos con `0` inicial) no da WhatsApp. `party_phones` es la primera tabla de empresa con `DELETE` (excepción declarada, §5.1). |
+| **DD-8** | **Documento** (P-4): se aceptan dígitos, espacios, puntos y guiones (≤ 20 caracteres); se guardan solo los dígitos; 7, 8 u 11 dígitos o `422 invalid_format`; **sin** verificar el dígito verificador (la UI lo advierte con `web/src/lib/cuit.ts`). `document_key` generada: los dígitos 3 a 10 de un CUIT/CUIL o el DNI con ceros a la izquierda hasta 8. | Ayuda sin bloquear; detecta el DNI contenido en un CUIT. | Un CUIT de empresa (30-…) coincide con un DNI igual a sus dígitos centrales: falso positivo raro y solo un aviso. |
+| **DD-9** | **Posibles duplicados** (P-5): `GET /parties/possible-duplicates` con `phone` (hasta 5), `email`, `tax_id` y `exclude_party_id`. Coincidencias por `match_key`, email (normalizado igual que al guardar) y `document_key`; incluye archivados; hasta 10 visibles, alfabéticas, con `matched_on`; las ocultas solo se cuentan. Un valor que no se puede normalizar no coincide (no es error). | Avisa mientras se carga sin bloquear el alta (un pedido, SC-001). | Un cliente de la API que no consulta no avisa; el aviso es de la UI. |
+| **DD-10** | **Datos y validación** (P-2): nombre 1..120 (obligatorio), `kind` (`person` por defecto), email ≤ 254 en minúsculas con la validación de formato de 001, dirección ≤ 300, notas ≤ 2.000; textos según las convenciones de 002 (largo en runas sobre lo recibido, sin espacios en los extremos, `NUL` rechazado, opcional vacío = `null`). La regla de contacto se informa como `phones` → `required`. Orden de evaluación: decodificar (`400`) → roles gestionables (`403`) → campos (`422`) → reglas con estado (`404`, `409`). Rutas de campo con índice (`phones.0.number`). | Una regla de contacto para todos los roles; `field` compatible con React Hook Form. | El mensaje de `phones` → `required` lo redacta la UI como "un teléfono o un email". |
+| **DD-11** | **Dato de referencia del empleado** (P-10) en la fila del rol `employee`: `Money` (ADR-029) + período (`hour`, `day`, `week`, `fortnight`, `month`). Se envía al crear (`employee_reference_pay`) o con `PUT /parties/{id}/roles/employee`. Se conserva al quitar el rol. | Dato del rol en su fila; un `CHECK` impide ponerlo en otro rol. | Tres columnas nulas en los demás roles. |
+| **DD-12** | **Errores**: ningún `ErrorCode` nuevo. `invalid_state` (`409`) con un solo significado: quitar el único rol activo. Validaciones con los códigos de campo existentes (`required`, `too_long`, `invalid_format`, `invalid_value`). El `409` por saldo (`role_has_balance`) lo agrega 007. | No tocar el contrato de 001 ni el mapa exhaustivo del frontend sin necesidad. | El texto de `invalid_state` depende del endpoint en la UI (ya pasa en 001 y 002). |
+| **DD-13** | **Contrato** propio (`specs/003-terceros/contracts/openapi.yaml`, v0.1.0) con `$ref` a 001 v0.6.0, que no cambia. `contract.Documents` suma el de 003 y el test de resolución de `$ref` lo cubre. El test de rutas contra el contrato vuelve a admitir `pendingOperations` con las 9 operaciones de 003, que cada fase vacía y la Fase 9 deja en cero (como DD-13 de 002). | Un archivo por spec; sin tareas de frontend obligatorias en la Fase 2 (no hay códigos nuevos). | Un paso más al agregar una spec (una línea). |
+| **DD-14** | **Auditoría** de toda escritura (catálogo en `data-model.md` §6), con `data` limitado a enumerados y listas de campos (INV-9). | Varias personas cargan la agenda; quitar un rol o archivar cambia qué ve el resto. | Más filas en `audit_log` (volumen despreciable). |
+| **DD-15** | **Sin cambios, sin escritura** (INV-10), como DD-15 de 002. | Reintentos idempotentes y auditoría sin ruido. | El intento no queda en la auditoría (sí en el log de request). |
+| **DD-16** | **Puerto hacia 007** (ADR-031 §4 y §5): `party.RoleBalances` con `NonZeroBalances(ctx, tx, tenantID, partyID, role)`; en 003, `party.NoLedgers` (no encuentra saldos) inyectado por `internal/app`. `RemoveRole` lo llama después de `LockPartyRole`; un resultado no vacío produce `*RoleHasBalanceError{Role, Balances}` sin escribir. En 003, `http.go` **no** lo mapea (inalcanzable con `NoLedgers`; caería en `500`); 007 agrega el código, el `409` y el mapeo. | Deja decidida la carrera "quitar rol" contra "registrar movimiento" antes de que exista 007, sin un `ErrorCode` que nunca se emite. | Una interfaz con una implementación trivial hasta 007; el error se prueba solo a nivel de servicio en 003. |
+| **DD-17** | **Identificadores con prefijo de spec**: `T-003-Bnnn` (y `T-003-Fnnn`); en comentarios, `003/DD-n`, `003/INV-n`. | Como DD-17 de 002. | Identificadores más largos. |
+| **DD-18** | **`PATCH` con `party.Patch[T]` propio** (ausente vs. `null`); `name`, `kind` y `phones` no admiten `null` (`400`); `phones` reemplaza la lista. `PATCH` lee con `LockParty`, mezcla, compara, valida el resultado (INV-2) y escribe solo si cambió. | Mismo criterio que el catálogo de 002 sin acoplar `party` a `settings` por un tipo de tres líneas. | Un genérico repetido (se puede mover a `platform` cuando haya un tercer usuario). |
+| **DD-19** | **Lista paginada** por `limit` (1..100, default 20) y `offset` (0..10.000), con `has_more` (se piden `limit + 1`); sin cuenta total. Filtros `role` e `include_archived`. | Simple con y sin término; la búsqueda se refina escribiendo, no paginando. | Con altas concurrentes una fila puede repetirse o saltearse entre páginas. |
+| **DD-20** | **Roles como subrecurso**: `PUT /parties/{id}/roles/{role}` (asignar, reactivar o cambiar datos; devuelve `Party`) y `DELETE /parties/{id}/roles/{role}` (devuelve `204`: el tercero puede dejar de ser visible para quien quitó el rol). | Idempotente; el permiso sale de la ruta y se decide antes de buscar. | Dos rutas más; la UI vuelve a pedir la ficha después de quitar un rol. |
+
+---
+
+## 7. Modelo de datos (resumen)
+
+Detalle, DDL conceptual, privilegios y ER en [`data-model.md`](data-model.md).
+
+| Tabla | Qué guarda | Retiro | Destino de FK futura |
+|---|---|---|---|
+| `parties` | Contacto: nombre, `search_name`, tipo, documento y `document_key`, email, dirección, notas | Archivado (`archived_at`) | Sí (006; y de `party_roles`, `party_phones`) |
+| `party_roles` | Un rol por fila; dato de referencia del empleado | Quitado (`removed_at`), reactivable | Sí (004, 007, 010) |
+| `party_phones` | Hasta 5 teléfonos: número, etiqueta, dígitos, `match_key` | Se reemplazan (`DELETE`) | No |
+
+---
+
+## 8. Contrato de API
+
+### 8.1 Canónico
+
+[`contracts/openapi.yaml`](contracts/openapi.yaml) (OpenAPI 3.1, **v0.1.0**). Si este plan y el YAML
+se contradicen, **manda el YAML**. Reglas globales de 001 y 002 igual (base `/api/v1`, `no-store`,
+`405` con `Allow`, `403` por CSRF, `413`, `415`, `5XX`).
+
+| Método | Ruta | Propósito | Regla (DD-5) | Éxito | Errores propios |
+|---|---|---|---|---|---|
+| GET | `/parties` | Lista y búsqueda (`q`, `role`, `include_archived`, `limit`, `offset`) | solo visibles | 200 | 400 |
+| POST | `/parties` | Crear | gestionar cada rol pedido | 201 | 403, 422 |
+| GET | `/parties/possible-duplicates` | Posibles duplicados (`phone`×5, `email`, `tax_id`, `exclude_party_id`) | visibles + cuenta de ocultos | 200 | 400 |
+| GET | `/parties/{partyId}` | Ficha | visible | 200 | 404 |
+| PATCH | `/parties/{partyId}` | Editar datos | gestionar algún rol activo | 200 | 403, 404, 422 |
+| POST | `/parties/{partyId}/archive` | Archivar | gestionar todos sus roles | 200 | 403, 404 |
+| POST | `/parties/{partyId}/restore` | Restaurar | gestionar todos sus roles | 200 | 403, 404 |
+| PUT | `/parties/{partyId}/roles/{role}` | Asignar o cambiar datos del rol | gestionar `role` (antes de buscar) | 200 | 403, 404, 422 |
+| DELETE | `/parties/{partyId}/roles/{role}` | Quitar el rol | gestionar `role` (antes de buscar) | 204 | 403, 404, 409 `invalid_state` |
+
+Comunes: `401`; `403` (permiso base o CSRF); con body JSON, `400 malformed_request`, `413`, `415`. Un
+`{partyId}` que no es UUID o un `{role}` desconocido responden `404`. `chi` resuelve
+`/parties/possible-duplicates` antes que `/parties/{partyId}` (S-6; lo fija un test de rutas).
+
+### 8.2 Contrato de 001
+
+**No cambia.** 003 usa `Problem`, `Money`, las respuestas compartidas y `sessionCookie` por `$ref`. No
+agrega valores a `ErrorCode` ni a `FieldError.code`. Por eso no hay una tarea de frontend obligatoria
+en la misma rama que el contrato (a diferencia de T-002-F001).
+
+### 8.3 Significado de `invalid_state` (DD-12)
+
+| Endpoint | `invalid_state` significa |
+|---|---|
+| `DELETE /parties/{id}/roles/{role}` | Es el único rol activo del tercero (contando los que el usuario no ve) |
+
+### 8.4 Visibilidad y gestión (DD-5, P-1)
+
+| Rol del tercero | Ver (permiso) | Gestionar (permiso) | Administrador | Operador |
+|---|---|---|---|---|
+| `customer` | `customers.manage` | `customers.manage` | ve y gestiona | ve y gestiona |
+| `supplier` | `suppliers.view_contact` | `party_finances.manage` | ve y gestiona | solo ve |
+| `employee` | `party_finances.manage` | `party_finances.manage` | ve y gestiona | no ve |
+| `partner` | `party_finances.manage` | `party_finances.manage` | ve y gestiona | no ve |
+
+| Operación | Regla |
+|---|---|
+| Listar, buscar | Terceros con algún rol activo visible; de cada uno, sus roles visibles |
+| Posibles duplicados | Coincidencias visibles con detalle; ocultas, solo contadas |
+| Ver ficha | Visible, si no `404`. Dato de referencia del empleado solo si gestiona `employee` |
+| Crear | Gestionar cada rol pedido, si no `403` (antes de validar campos) |
+| Editar datos | Visible (`404`) y gestionar algún rol activo (`403`) |
+| Archivar, restaurar | Visible (`404`) y gestionar **todos** los roles activos (`403`) |
+| Asignar rol R | Gestionar R (`403`, antes de buscar) y tercero visible (`404`) |
+| Quitar rol R | Gestionar R (`403`, antes de buscar), tercero visible (`404`), no es el último rol (`409`) |
+
+Para el Operador, "asignar `customer` a un proveedor" es posible (el proveedor es visible), y deja al
+tercero con los dos roles: así un proveedor puede pasar a ser cliente sin intervención del
+Administrador.
+
+---
+
+## 9. Modelo de errores
+
+### 9.1 Taxonomía (agrega a §9.1 de 001 y de 002)
+
+| `code` | HTTP | Tipo | Cuándo | ¿Reintentar? |
+|---|---|---|---|---|
+| `invalid_state` | 409 | Rechazo definitivo | §8.3 | No; archivar en su lugar |
+| `validation_failed` | 422 | Rechazo definitivo | Campos inválidos (lista exacta por operación en el contrato), incluido un entero fuera de `int64` en `amount_cents` (decisión de 002) | No, corregir |
+| `malformed_request` | 400 | Rechazo definitivo | JSON inválido o que no es un objeto, campo desconocido, tipo equivocado (incluido `null` en `name`, `kind` o `phones`), miembro repetido, `PATCH` vacío, query inválida (`limit`, `offset`, `role`, `include_archived`, `q` > 100, más de 5 `phone`, `exclude_party_id` no UUID) | No |
+| `forbidden` | 403 | Rechazo definitivo | Sin el permiso base; rol a gestionar no gestionable; tercero visible sin la regla de la operación | No |
+| `not_found` | 404 | Rechazo definitivo | No existe, es de otra empresa, **no es visible** para el usuario, id no UUID o rol de la ruta desconocido | No |
+| `service_unavailable` | 503 | **Recuperable** | Base no disponible, `lock_timeout`/`statement_timeout` (sin cambios respecto de 001) | Sí, con backoff |
+| `internal` | 500 | Bug | Violación de un `CHECK` o de `party_phones_match_key_key` que el servicio debió atajar; `RoleHasBalanceError` en 003 (inalcanzable con `NoLedgers`) | No |
+
+Ninguna operación de 003 queda aplicada a medias: cada una es una transacción; un `5xx` deja el estado
+como estaba.
+
+### 9.2 Propagación
+
+```
+store (sqlc/pgx) ──► db.MapError ─────────► errores de party ──────────► party/http.go ─► httpx
+  pgx.ErrNoRows      db.ErrNotFound          party.ErrNotFound              404 not_found
+   (GetParty, LockParty: un tercero que el cliente nombra por id)
+  —                  —                       party.ErrNotFound              404 not_found
+   (tercero existente pero no visible para el usuario, DD-5)
+  —                  —                       authz.ErrForbidden             403 forbidden
+  —                  —                       party.ErrLastRole              409 invalid_state
+  —                  —                       party.FieldErrors              422 validation_failed
+  —                  —                       party.ErrMalformedChanges      400 malformed_request
+  —                  —                       *party.RoleHasBalanceError     (sin mapeo en 003 → 500; 007: 409)
+  23505 / 23514      (sin mapeo)             (no se traduce)                500 internal
+  resto              como en 001                                            como en 001
+```
+
+- El servicio valida **antes** de escribir; los `CHECK` y los índices únicos son la red.
+- `party/http.go` no reconoce errores de `platform/db`: lo que su mapa no reconoce lo responde
+  `httpx.WriteDBError`, como 001 y 002 (§9.2 de 002).
+- "No visible" y "no existe" son el mismo `ErrNotFound`: ninguna capa puede distinguirlos (INV-11).
+
+### 9.3 Errores centinela (firmas)
+
+```go
+// internal/party
+var (
+    ErrNotFound         = errors.New("party: not found")                 // 404: no existe, otra empresa o no visible
+    ErrLastRole         = errors.New("party: last active role")          // 409 invalid_state
+    ErrMalformedChanges = errors.New("party: malformed changes")         // 400 malformed_request
+)
+
+// FieldErrors: ruta del campo (con índices, "phones.0.number") → código de campo del contrato.
+// Nunca incluye el valor recibido.
+type FieldErrors map[string]string
+
+func (FieldErrors) Error() string
+
+// RoleHasBalanceError lo devuelve RemoveRole cuando RoleBalances informa saldos (desde 007).
+// No se escribe nada. En 003 es inalcanzable (NoLedgers) y http.go no lo mapea.
+type RoleHasBalanceError struct {
+    Role     Role
+    Balances []Balance
+}
+
+func (*RoleHasBalanceError) Error() string
+```
+
+`authz.ErrForbidden` (existente) es el `403` del servicio, como en `settings`.
+
+---
+
+## 10. Seguridad
+
+- **Autenticación**: la de 001 (sesión en cookie, `identity.Authenticate`).
+- **Autorización** (A01, el riesgo principal de esta spec): permiso base en el grupo de rutas antes de
+  leer el body; reglas por rol del tercero en el servicio con dos funciones puras sobre `authz.Can`
+  (INV-6); un tercero oculto responde `404` como uno ajeno. Un **barrido de visibilidad** propio
+  (T-003-B603) recorre las 9 operaciones como Operador con un tercero solo empleado, solo socio,
+  solo proveedor, cliente + empleado y cliente + proveedor, y compara cada respuesta con la tabla de
+  §8.4 (incluida la ausencia de `reference_pay` y de roles ocultos en el JSON). Los barridos de 001
+  (otra empresa y permisos) cubren cada ruta nueva.
+- **Exposición de datos** (A01/A04): el Operador nunca recibe el dato de referencia del empleado ni
+  los roles ocultos. `hidden_match_count` revela que un dato existe en un tercero oculto, dentro de la
+  misma empresa (P-5, aceptado).
+- **Validación de entrada**: contrato con `additionalProperties: false`; largos en runas sobre lo
+  recibido; `NUL` rechazado; enumerados cerrados; teléfonos y documentos con conjunto de caracteres
+  cerrado; `amount_cents` entero de 0 a 2^53 − 1.
+- **Inyección** (A03): solo sqlc, sin SQL dinámico; los patrones `LIKE` se escapan
+  (`EscapeLike`, `ESCAPE '\'`, INV-15) para que un `%` del usuario no se convierta en comodín ni
+  degrade la consulta.
+- **Datos personales** (Ley 25.326): nombre, documento, teléfonos, email y dirección de personas.
+  Aislados por empresa (RLS); `Cache-Control: no-store`; nunca en logs ni en auditoría (INV-9,
+  INV-13). Las búsquedas y los duplicados llevan datos personales en el *query string*: el log de
+  request de `httpx` registra el patrón de ruta, no la URL (verificado en
+  `internal/platform/httpx/middleware.go`); un proxy inverso que se agregue en el despliegue no debe
+  registrar el *query string* (S-7). Retención y supresión: §7 de `data-model.md`.
+- **Contenido almacenado**: nombres, etiquetas, direcciones y notas son texto del usuario que se
+  muestra en la SPA (React escapa) y, desde 005, en PDF y mensajes de WhatsApp, que deben tratarlo
+  como no confiable (S-8 de 002 se extiende a terceros).
+- **Enlaces**: `whatsapp_number` solo tiene dígitos (`^[0-9]{8,15}$`), así la UI arma
+  `https://wa.me/{n}` sin riesgo de inyectar otra URL.
+
+---
+
+## 11. Estructura de paquetes
+
+```
+internal/
+├── party/                         # módulo nuevo (DD-1)
+│   ├── doc.go
+│   ├── rules.go                   # Role, Kind, PayPeriod, Money, ReferencePay; canSee, canManage (puro)
+│   ├── contact.go                 # Phone, normalización de teléfonos, documento, email, textos; WhatsAppNumber (puro)
+│   ├── parties.go                 # Party, Summary, NewParty, Changes, Patch[T]; Create, Get, Update, Archive, Restore
+│   ├── roles.go                   # RoleAssignment, RoleData, RoleBalances, NoLedgers, Balance; AssignRole, RemoveRole
+│   ├── search.go                  # ListFilter, Page; List (usa textsearch)
+│   ├── duplicates.go              # DuplicateProbe, Duplicates; FindPossibleDuplicates
+│   ├── service.go                 # Service, NewService, RequestMeta, errores centinela, FieldErrors
+│   ├── http.go                    # RegisterRoutes, DTOs, decodificación, mapeo de errores
+│   └── store/
+│       ├── parties.sql            # lecturas, locks y escrituras de terceros y teléfonos
+│       ├── roles.sql              # roles
+│       ├── search.sql             # ListParties, duplicados
+│       └── (código generado por sqlc)
+├── platform/textsearch/           # paquete técnico nuevo (ADR-032): Fold, EscapeLike, Digits
+├── app/
+│   ├── api.go                     # BuildAPIRouter(+ *party.Service)
+│   └── routes_parties.go          # grupo con identity.Authenticate → party.RegisterRoutes
+└── testsupport/contract/          # Documents suma el contrato de 003
+db/migrations/00011_parties.sql
+```
+
+Por qué así en Go:
+
+- **Lo puro separado por archivo, no por paquete** (`rules.go`, `contact.go`): las funciones quedan
+  sin exportar y se prueban con tests del mismo paquete, sin base.
+- **`textsearch` en `platform`**: no sabe qué es un tercero; 004 lo usa para buscar proyectos sin
+  importar `party`.
+- **La interfaz la declara quien la consume** (`party.RoleBalances`): `party` dice qué necesita de las
+  cuentas corrientes; 007 la satisface sin que `party` la importe. Es el mismo patrón que
+  `industrytemplate.Seeder` en 001/002.
+- **El `db.Tx` explícito en la interfaz** hace visible que la consulta de saldos ocurre dentro de la
+  transacción de quitar el rol (ADR-001 §4).
+- **Un método en `Phone` (`WhatsAppNumber`)** en lugar de un campo guardado: el valor se deriva, no
+  se almacena, y el compilador obliga a pasar por la regla.
+
+### 11.1 Interfaces y tipos que definen las fronteras (firmas)
+
+```go
+// ---------- internal/platform/textsearch (ADR-032) ----------
+// Fold pasa a minúsculas, lleva las letras latinas con tilde, diéresis o virgulilla a su letra base
+// (también ñ → n y ç → c), une espacios repetidos y quita los de los extremos.
+func Fold(s string) string
+// EscapeLike antepone '\' a '\', '%' y '_' para usar s dentro de un patrón LIKE … ESCAPE '\'.
+func EscapeLike(s string) string
+// Digits devuelve solo los dígitos ASCII de s, en orden.
+func Digits(s string) string
+
+// ---------- internal/party ----------
+type Role string      // "customer" | "supplier" | "employee" | "partner"
+type Kind string      // "person" | "company"
+type PayPeriod string // "hour" | "day" | "week" | "fortnight" | "month"
+
+const (
+    RoleCustomer Role = "customer"
+    RoleSupplier Role = "supplier"
+    RoleEmployee Role = "employee"
+    RolePartner  Role = "partner"
+)
+
+type Money struct {
+    AmountCents int64  // [0, MaxAmountCents]
+    Currency    string // "ARS" | "USD"
+}
+const MaxAmountCents int64 = 1<<53 - 1
+
+type ReferencePay struct {
+    Amount Money
+    Period PayPeriod
+}
+
+type Phone struct {
+    Number string  // como lo escribió el usuario
+    Label  *string // nil = sin etiqueta
+}
+// WhatsAppNumber deriva el número internacional para wa.me según DD-7, o false si es ambiguo.
+func (p Phone) WhatsAppNumber() (string, bool)
+
+type RoleAssignment struct {
+    Role         Role
+    ReferencePay *ReferencePay // solo employee y solo si el usuario gestiona ese rol
+}
+
+type Party struct {
+    ID        uuid.UUID
+    Name      string
+    Kind      Kind
+    TaxID     *string
+    Phones    []Phone // posición 1 primero
+    Email     *string
+    Address   *string
+    Notes     *string
+    Roles     []RoleAssignment // solo los visibles para quien pidió, en el orden de Role
+    Archived  bool
+    CreatedAt time.Time
+    UpdatedAt time.Time
+}
+
+type Summary struct {
+    ID           uuid.UUID
+    Name         string
+    Kind         Kind
+    Roles        []Role // visibles
+    PrimaryPhone *Phone
+    Email        *string
+    Archived     bool
+}
+
+type NewParty struct {
+    Name                 string
+    Kind                 Kind // "" = person
+    TaxID                *string
+    Phones               []Phone
+    Email                *string
+    Address              *string
+    Notes                *string
+    Roles                []Role
+    EmployeeReferencePay *ReferencePay
+}
+
+// Patch distingue un campo ausente (Set == false) de uno presente, incluido null.
+type Patch[T any] struct {
+    Set   bool
+    Value T
+}
+
+type Changes struct { // PATCH /parties/{id}
+    Name    Patch[string]  // null → 400 al decodificar
+    Kind    Patch[Kind]    // null → 400
+    TaxID   Patch[*string] // null o "" → sin documento
+    Phones  Patch[[]Phone] // null → 400; [] vacía la lista
+    Email   Patch[*string]
+    Address Patch[*string]
+    Notes   Patch[*string]
+}
+
+type RoleData struct { // cuerpo de PUT /parties/{id}/roles/{role}
+    ReferencePay Patch[*ReferencePay] // solo employee; ausente = sin cambios; null = borrar
+}
+
+type ListFilter struct {
+    Query           string // sin normalizar; el servicio aplica Fold
+    Role            *Role
+    IncludeArchived bool
+    Limit           int // 1..100
+    Offset          int // 0..10000
+}
+type Page struct {
+    Items   []Summary
+    HasMore bool
+}
+
+type MatchField string // "phone" | "email" | "tax_id"
+type DuplicateProbe struct {
+    Phones  []string // hasta 5, como se escriben
+    Email   *string
+    TaxID   *string
+    Exclude *uuid.UUID
+}
+type DuplicateMatch struct {
+    Party     Summary
+    MatchedOn []MatchField
+}
+type Duplicates struct {
+    Matches          []DuplicateMatch // hasta 10, visibles
+    HiddenMatchCount int
+}
+
+// ---------- Puerto hacia las cuentas corrientes (ADR-031, DD-16) ----------
+
+// Balance es el saldo de una cuenta corriente en una moneda. Positivo: el tercero nos debe;
+// negativo: le debemos (convención del glosario). Nunca cero en NonZeroBalances.
+type Balance struct {
+    AmountCents int64
+    Currency    string
+}
+
+// RoleBalances la declara party y la satisface el módulo de cuentas corrientes (spec 007).
+// RemoveRole la llama dentro de su transacción, después de LockPartyRole; la implementación lee
+// con tx y no abre transacciones propias.
+type RoleBalances interface {
+    NonZeroBalances(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role Role) ([]Balance, error)
+}
+
+// NoLedgers es la implementación de 003: todavía no existen cuentas corrientes, así que nunca
+// informa saldos. internal/app la reemplaza por la de 007.
+type NoLedgers struct{}
+
+func (NoLedgers) NonZeroBalances(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role Role) ([]Balance, error)
+
+// ---------- Servicio ----------
+type RequestMeta struct {
+    IP        netip.Addr
+    UserAgent string
+}
+
+type Service struct{ /* runner db.TxRunner, audit audit.Recorder, balances RoleBalances, clock clock.Clock, logger *slog.Logger */ }
+
+// NewService entra en pánico con una dependencia nil (como settings.NewService).
+func NewService(runner db.TxRunner, recorder audit.Recorder, balances RoleBalances, c clock.Clock, logger *slog.Logger) *Service
+
+func (s *Service) List(ctx context.Context, p authz.Principal, f ListFilter) (Page, error)
+func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Party, error)
+func (s *Service) FindPossibleDuplicates(ctx context.Context, p authz.Principal, probe DuplicateProbe) (Duplicates, error)
+func (s *Service) Create(ctx context.Context, p authz.Principal, in NewParty, meta RequestMeta) (Party, error)
+func (s *Service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, ch Changes, meta RequestMeta) (Party, error)
+func (s *Service) Archive(ctx context.Context, p authz.Principal, id uuid.UUID, meta RequestMeta) (Party, error)
+func (s *Service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID, meta RequestMeta) (Party, error)
+func (s *Service) AssignRole(ctx context.Context, p authz.Principal, id uuid.UUID, role Role, data RoleData, meta RequestMeta) (Party, error)
+func (s *Service) RemoveRole(ctx context.Context, p authz.Principal, id uuid.UUID, role Role, meta RequestMeta) error
+
+// RegisterRoutes registra las rutas de §8.1 dentro de un grupo que ya tiene identity.Authenticate;
+// agrupa todas con authz.RequirePermission(authz.CustomersManage).
+func RegisterRoutes(r chi.Router, s *Service, logger *slog.Logger)
+
+// ---------- internal/app ----------
+func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service,
+    parties *party.Service, c clock.Clock, logger *slog.Logger) chi.Router
+func RegisterPartyRoutes(r chi.Router, users *identity.Service, parties *party.Service, logger *slog.Logger)
+
+// ---------- internal/testsupport/contract (DD-13) ----------
+var Documents = []string{
+    "specs/001-empresas-usuarios/contracts/openapi.yaml",
+    "specs/002-configuracion/contracts/openapi.yaml",
+    "specs/003-terceros/contracts/openapi.yaml",
+}
+```
+
+Funciones puras sin exportar (firmas; las prueba T-003-B301):
+
+```go
+func seePermission(r Role) authz.Permission    // 003/DD-5
+func managePermission(r Role) authz.Permission // 003/DD-5
+func canSee(user authz.Role, r Role) bool
+func canManage(user authz.Role, r Role) bool
+func normalizePhone(raw string) (number, digits string, fieldCode string)
+func phoneMatchKey(digits string) string // últimos 8; ≡ columna generada match_key (INV-12)
+func normalizeTaxID(raw string) (digits string, fieldCode string)
+func documentKey(taxID string) string    // ≡ columna generada document_key (INV-12)
+func normalizeEmail(raw string) (email string, fieldCode string)
+func numericQuery(q string) (digits string, ok bool) // ≥ 3 dígitos y solo separadores (DD-6)
+```
+
+### 11.2 Queries con lock
+
+Todas con `tenant_id` explícito (INV-04 de 001):
+
+| Query | Archivo | Modo | Uso |
+|---|---|---|---|
+| `LockParty` | `party/store/parties.sql` | `FOR NO KEY UPDATE` sobre `parties` | Primera sentencia de editar, archivar, restaurar, asignar y quitar roles |
+| `LockPartyRole` | `party/store/roles.sql` | `FOR NO KEY UPDATE` sobre `party_roles` | Después de `LockParty`, al quitar un rol y al cambiar sus datos; antes de `RoleBalances` (INV-14). Es el lock que 007 tiene que tomar antes de mover un saldo |
+
+`ActivatePartyRole` (`INSERT … ON CONFLICT … DO UPDATE`) bloquea la fila existente como parte del
+`UPDATE`; corre después de `LockParty`, así que no compite con otra escritura del tercero. La regla de
+`rowlocks_test` acepta `ON CONFLICT … DO UPDATE` (no es un `FOR UPDATE` explícito); si la regla lo
+rechazara, se agrega a sus excepciones con este motivo (T-003-B103).
+
+---
+
+## 12. Observabilidad y operación
+
+### 12.1 Qué se registra
+
+- **Logs de request**: los de 001 (`route` con el patrón chi, `status`, `duration_ms`, `tenant_id`,
+  `user_id`), sin *query string*. `party` **no agrega líneas de log** (INV-13): la traza de negocio es
+  la auditoría.
+- **Auditoría**: cada escritura (catálogo en `data-model.md` §6).
+- **Métricas**: ninguna nueva. La duración de `GET /parties` (búsqueda) se observa en el log de request
+  por `route`.
+
+### 12.2 Runbook: señal → qué mirar primero
+
+| Señal | Causa probable | Qué mirar / hacer |
+|---|---|---|
+| Sube `duration_ms` de `GET /parties` en una empresa | La empresa superó el volumen supuesto (S-1) o falta el índice `parties_search_name_idx` | `SELECT count(*) FROM app.parties` como el rol de esa empresa; `EXPLAIN` de `ListParties` (debe usar el índice por `tenant_id`); comparar con el resultado de T-003-B801. Si el volumen lo justifica, la salida es `pg_trgm` (ADR-032 §5) con un ADR nuevo |
+| `500` con `23505` en `party_phones_match_key_key` | El servicio dejó pasar dos teléfonos con los mismos últimos 8 dígitos en un tercero (bug) | Log del request (`err` con el nombre del índice); test que falta en T-003-B301 |
+| `500` con `23514` en una escritura de terceros | El servicio dejó pasar algo que la base rechaza (bug): p. ej. un documento de 9 dígitos o un dato de referencia en un rol que no es `employee` | `err` con el nombre del `CHECK` |
+| `409 invalid_state` reiterado al quitar roles | Comportamiento esperado (INV-1): el usuario intenta dejar un tercero sin roles | Nada; la UI sugiere archivar |
+| Un Operador reporta que "desapareció" un tercero | Le quitó el rol de cliente a un tercero que además es empleado o socio (DD-5) | Auditoría: `party.role_removed {role: customer}` del tercero; un Administrador puede reasignarlo |
+
+### 12.3 Operación
+
+No hay tareas periódicas, archivos, roles de base ni configuración nuevos. La migración `00011` crea
+las tablas sin *backfill*.
+
+---
+
+## 13. Performance
+
+| Operación | Target (servidor, p95) | Cómo |
+|---|---|---|
+| `GET /parties` con y sin `q` (búsqueda) | **< 100 ms** con 10.000 terceros y 20.000 teléfonos en la empresa | Recorrido acotado por `parties_search_name_idx`; tres consultas por página (lista, roles, teléfono principal); **compuerta T-003-B801**: la consulta `ListParties` con 10.000 terceros tiene p95 ≤ 50 ms en la base (texto y números, con y sin coincidencias) |
+| `GET /parties/possible-duplicates` | < 50 ms | Índices `(tenant_id, match_key)`, `(tenant_id, email)`, `(tenant_id, document_key)` |
+| `GET /parties/{id}` | < 50 ms | Tres lecturas por clave |
+| Escrituras | < 100 ms | Una transacción corta; un lock de fila por tercero |
+| SC-001 (alta desde el celular < 30 s) | Un solo pedido de alta; búsqueda inmediata | Escenario por la API en T-003-B901; la medición en el celular la hace el frontend |
+
+Si la compuerta de T-003-B801 falla, la fase se detiene: la salida es un índice GIN `pg_trgm` sobre
+`search_name` (y sobre `party_phones.digits`), que vuelve al arquitecto como ADR nuevo con la
+aprobación del usuario.
+
+---
+
+## 14. Supuestos y preguntas
+
+### 14.1 Supuestos
+
+No son decisiones del usuario sino verificaciones.
+
+| ID | Supuesto | Cómo se verifica | Impacto si es falso |
+|---|---|---|---|
+| S-1 | Por empresa: ≤ ~10.000 terceros, ≤ 5 teléfonos cada uno | Conversación con el primer cliente; compuerta T-003-B801 con ese volumen | `pg_trgm` (ADR-032 §5) |
+| S-2 | Las empresas operan en Argentina: un teléfono sin `+` es argentino; documentos DNI/CUIT/CUIL | — (alcance del producto) | Un número de otro país sin `+` daría un `whatsapp_number` equivocado; habría que pedir el `+` o agregar el país de la empresa |
+| S-3 | No hay terceros en producción que migrar | Estado de producción (P-1 de 001 abierta) | Una migración de datos aparte |
+| S-4 | sqlc v1.31.1 lee columnas generadas (`GENERATED ALWAYS AS … STORED`) de la migración y no las incluye en los parámetros de `INSERT` | T-003-B102 (`make generate`) | Respaldo: columnas comunes escritas por el servicio con `CHECK (match_key = right(digits, 8))` y el equivalente para `document_key` |
+| S-5 | La regla de `rowlocks_test` no confunde `INSERT … ON CONFLICT … DO UPDATE` con un `FOR UPDATE` | T-003-B103 | Excepción declarada en la regla, con el motivo de §11.2 |
+| S-6 | chi resuelve el segmento estático `possible-duplicates` antes que el parámetro `{partyId}` | Test de rutas en T-003-B503 | Mover la ruta a `/party-duplicates` (cambio de contrato antes de publicarlo) |
+| S-7 | Ningún componente del despliegue registra el *query string* de `/api/` (hoy no hay proxy inverso en el repositorio; el log de `httpx` no lo registra) | Revisión de la configuración de despliegue cuando exista | Datos personales en logs de terceros; configurar el proxy o pasar búsqueda y duplicados a `POST` |
+| S-8 | Los textos de terceros se tratan como no confiables en los PDF y mensajes de 005 (como S-8 de 002) | Plan de 005 | Inyección de contenido en el PDF |
+
+### 14.2 Preguntas (pendientes de aprobación)
+
+Detalle con opciones y porqué en [`spec.md`](spec.md), "Clarificaciones propuestas".
+
+| ID | Pregunta | Recomendada | Si se elige otra opción, cambia… |
+|---|---|---|---|
+| **P-1** | Qué ve y hace el Operador según el rol del tercero | A: ve clientes y proveedores (solo esos roles); gestiona clientes; proveedores solo lectura | B: `managePermission(supplier)` = `customers.manage` (DD-5, §8.4). C: `canSee` exige que **todos** los roles sean visibles (DD-5, barrido T-003-B603) |
+| **P-2** | Datos mínimos | A: nombre + teléfono o email para todos | B o C: INV-2 pasa a depender de los roles o desaparece (DD-10, T-003-B301) |
+| **P-3** | Teléfonos | A: hasta 5, etiqueta libre, principal = el primero, WhatsApp derivado sin ambigüedad | B: columnas estructuradas en `party_phones` y otra regla de WhatsApp; C: una columna en `parties` (DD-7, data-model §2.3) |
+| **P-4** | Documento | A: 7/8/11 dígitos, sin verificar el dígito verificador | B: sin `CHECK` de formato ni `document_key` útil; C: `invalid_tax_id` como 001 (DD-8) |
+| **P-5** | Posibles duplicados | A: últimos 8 dígitos, email, DNI en CUIT; con archivados; ocultos contados | B: claves exactas; C: además nombres (índice nuevo); D: sin `hidden_match_count` (DD-9, contrato) |
+| **P-6** | Búsqueda | A: contenido, sin mayúsculas ni acentos, números en teléfonos y documentos | B o C: patrón de prefijo (índice B-tree alcanza; ADR-032 cambia) |
+| **P-7** | Archivar en vez de eliminar | A: solo archivar; con saldo se permite; quien gestiona todos los roles | B: un puerto por spec para saber si hay referencias y `DELETE` en `parties` (ADR-031 cambia); C: archivar consulta `RoleBalances` |
+| **P-8** | Quitar un rol | A: lógico, reactivable, ≥ 1 rol, bloqueado con saldo (007) | B: `DELETE` de la fila y FK de 007 con `RESTRICT` (ADR-031 cambia) |
+| **P-9** | Ficha antes de 004 y 007 | A: sin secciones hasta que existan | B: solo UI; C: la Historia 2 sale de las fases de 003 |
+| **P-10** | Dato de referencia del empleado | A: `Money` + período | B: sin `reference_pay_period`; C: un texto (DD-11) |
+| **P-11** | FR-003 y saldos por rol | A: quedan como referencia, se verifican en 007 | B: solo texto de la spec |
+| **P-12** | Orden y forma de las historias | A: por prioridad, con Historia 5 | B: solo cambia la numeración de la trazabilidad en `tasks.md` |
+
+---
+
+## 15. Riesgos
+
+| ID | Riesgo | Prob. | Impacto | Mitigación |
+|---|---|:---:|:---:|---|
+| R-1 | Una regla de visibilidad olvidada en alguna operación expone empleados o socios al Operador | Media | **Alto** (datos laborales y de socios) | Dos funciones puras para todas las operaciones (INV-6); barrido de visibilidad de las 9 operaciones contra la tabla de §8.4 (T-003-B603), con la mutación que lo hace fallar |
+| R-2 | La búsqueda por contenido no alcanza el target con una empresa grande | Baja (S-1) | Medio | Compuerta T-003-B801 antes de cerrar; salida `pg_trgm` definida (ADR-032) |
+| R-3 | 007 mueve saldos sin tomar `LockPartyRole` y un rol se quita con saldo | Media | Alto (principio IV) | ADR-031 §4 lo deja como compromiso de 007; INV-7 e INV-14; la matriz de mantenimiento obliga a 007 a revisarlos; 007 hereda el test de concurrencia de T-003-B601 con su implementación real |
+| R-4 | La regla de WhatsApp deriva un número equivocado (p. ej. un fijo de otra provincia escrito con 10 dígitos que no tiene WhatsApp) | Media | Bajo | WhatsApp solo abre una conversación; el usuario ve el número. La regla vive en una función pura con tabla de casos (T-003-B301); cambiarla no exige migrar |
+| R-5 | Falsos positivos de duplicados por la regla de 8 dígitos o del DNI dentro de un CUIT de empresa | Media | Bajo | Es un aviso que no bloquea; `matched_on` dice qué coincidió |
+| R-6 | Cambiar `textsearch.Fold` deja `search_name` desactualizado en las filas existentes | Baja | Medio | ADR-032: cambiarla exige una tarea que recalcule; la matriz de mantenimiento lo recuerda |
+| R-7 | Cambios mecánicos en muchos tests (`BuildAPIRouter`) y en la mutación del guard de `crm serve` | Alta | Bajo | Una sola tarea los concentra (T-003-B203), como T-002-B205 |
+| R-8 | Pedido de supresión de datos personales de un tercero | Baja | Medio | Fuera del MVP (P-7); ADR-031 §6 deja el camino (anonimización con ADR nuevo) |
+| R-9 | Un `operationId` queda en `pendingOperations` sin ruta | Baja | Medio | La Fase 9 exige la lista vacía (T-003-B901) |
+| R-10 | Un Operador quita el rol de cliente a un tercero que además es empleado y luego no lo encuentra | Baja | Bajo | Comportamiento correcto de P-1; queda en la auditoría (runbook §12.2); la UI puede advertir antes de quitar el último rol visible |
+
+---
+
+## 16. Matriz de mantenimiento (documentación viva)
+
+La actualización de la documentación va **en el mismo cambio** que el código.
+
+| Cuando cambies… | También tenés que actualizar… |
+|---|---|
+| Un endpoint de terceros (ruta, payload, código) | `contracts/openapi.yaml` de 003 (versión) + §8 + las filas de aislamiento y permisos (T-B801/T-B802 de 001) + el barrido de visibilidad (T-003-B603) + `ui.md` de 003 |
+| La visibilidad o gestión por rol (`seePermission`, `managePermission`) | Spec (P-1, con aprobación) + DD-5 + §8.4 + descripción del contrato + T-003-B301 y T-003-B603 + matriz FR-007 de 001 si cambia un permiso (ADR-013) |
+| La normalización de búsqueda (`textsearch.Fold`) | ADR-032 + una tarea que recalcule `search_name` de todas las empresas + T-003-B301 + 004 si ya la usa |
+| La normalización de teléfonos, la clave de duplicados o la regla de WhatsApp | DD-7 + spec (P-3/P-5) + columna generada `match_key` (migración nueva) y `phoneMatchKey` juntas (INV-12) + T-003-B301 |
+| La normalización del documento o `document_key` | DD-8 + columna generada (migración) y `documentKey` juntas (INV-12) + T-003-B101 |
+| El modelo de datos de terceros | `data-model.md` + migración nueva + `fixture.CompanyInserters` + listas de T-B107/T-B110 de 001 |
+| Un lock nuevo sobre `parties` o `party_roles` | INV-7 + ADR-031 §4 + regla de `rowlocks_test` |
+| `RoleBalances` o el orden de quitar un rol | ADR-031 + DD-16 + INV-14 + T-003-B601 + el plan de 007 |
+| El catálogo de acciones de auditoría | `data-model.md` §6 + INV-9 + el test de la operación |
+| La lista de contratos que valida el backend | `contract.Documents` + DD-13 + `web/redocly.yaml` (frontend) |
+| Una spec que consume terceros (004 a 010) | §4.6 de este plan (marcar como resuelto) + su propio plan |
+| Un término nuevo | `docs/glosario.md` |
+
+---
+
+## 17. Términos para el glosario
+
+Se proponen como edición de `docs/glosario.md` (pendiente de aprobación) y se confirman en T-003-B902.
+
+| Término (ES) | Código (EN) | Definición |
+|---|---|---|
+| Rol de tercero | `PartyRole` | Cliente, proveedor, empleado o socio que cumple un tercero. Se quita y se vuelve a asignar sin perder su historia. |
+| Tipo de tercero | `PartyKind` | Persona o empresa. |
+| Documento | `TaxID` | CUIT, CUIL o DNI de un tercero, guardado solo con sus números. |
+| Teléfono principal | `PartyPhone` (posición 1) | El primero de los teléfonos de un tercero; el que se usa para WhatsApp. |
+| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números), email o documento. Se avisa; no impide guardar. |
+| Dato de referencia del empleado | `ReferencePay` | Importe, moneda y período (hora, día, semana, quincena, mes) acordados con un empleado, como ayuda para cargar cargos. No genera movimientos. |
+| Archivar (ampliación) | `Archive` | También aplica a terceros: deja de ofrecerlos sin borrarlos; se pueden restaurar. |
+
+---
+
+## 18. Hallazgos al leer el repositorio
+
+1. `docs/glosario.md` define "Archivar" solo para categorías e ítems de catálogo; con 003 aplica
+   también a terceros (edición propuesta, §17).
+2. La matriz de permisos de 001 dice "Proveedores: datos de contacto" sin aclarar si incluye el alta;
+   el código ya lo modela como lectura (`suppliers.view_contact`). P-1 lo confirma.
+3. La spec 007 no menciona el dato de referencia del empleado de FR-008 de 003 (P-10).
+4. La spec 006 (FR-002) permite un tercero opcional en un movimiento de caja, mientras el modelo de
+   dominio describe el "gasto directo" como "sin tercero con cuenta corriente". No es una
+   contradicción para 003 (el FK previsto es a `parties`, sin rol), pero 006 tendrá que aclarar qué
+   significa ese tercero.
+5. El test de rutas contra el contrato ya no tiene `pendingOperations` (002 la eliminó al cerrar,
+   T-002-B801); 003 la reintroduce para sus 9 operaciones (DD-13).
+6. `docs/modelo-dominio.md` no tiene una sección de terceros: el diagrama ya muestra
+   `Party → PartyRole → PartyLedger`. T-003-B902 agrega una sección corta (roles, archivo, saldo al
+   quitar un rol).

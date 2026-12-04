@@ -1,0 +1,848 @@
+openapi: 3.1.0
+info:
+  title: CRM - API 003 Terceros
+  version: 0.1.0
+  summary: Agenda de terceros (clientes, proveedores, empleados y socios), roles, búsqueda incremental, posibles duplicados y archivo.
+  description: |
+    Contrato **canónico** de la spec 003 (`specs/003-terceros/spec.md`). Borrador, pendiente de
+    aprobación junto con la spec y el plan (2026-12-04).
+
+    Los tipos del cliente se derivan de este archivo. Los handlers Go se escriben a mano y los tests
+    validan cada request y response contra este documento (ADR-014; el validador carga los contratos
+    de 001, 002 y 003, plan de 003 DD-13). Como en 002, los esquemas de los cuerpos de entrada
+    describen un pedido **válido**; un pedido inválido recibe `400` o `422` según la tabla de errores
+    de cada operación (la validación del request en los tests se aplica a las respuestas `2xx`, nota de
+    ADR-014).
+
+    Convenciones (las de 001 y 002 siguen vigentes y no se repiten en cada operación):
+    - Base: `/api/v1`. JSON en `snake_case`. Fechas ISO 8601 en UTC.
+    - Autenticación: cookie de sesión `__Host-crm_session` (ver contrato de 001).
+    - Todas las respuestas llevan `Cache-Control: no-store` (DD-28 de 001). Los terceros tienen datos
+      personales.
+    - Todo endpoint con body JSON exige `Content-Type: application/json` (si no, 415) y admite hasta
+      65 536 bytes (si no, 413).
+    - Un método que la ruta no admite responde `405`; un método no seguro de origen cruzado, `403`
+      (reglas globales de 001).
+    - Un recurso de otra empresa, o un id que no es UUID, responde `404` (INV-12 de 001). Un `role` de
+      la ruta que no es un rol válido también responde `404`.
+    - Textos: se guardan sin los espacios de los extremos; los largos máximos se miden sobre el valor
+      recibido; un texto vacío o solo con espacios en un campo obligatorio es `required`, y en uno
+      opcional equivale a `null`.
+    - Un valor fuera de un enum en el cuerpo (`kind`, un elemento de `roles`, `period`, `currency`) es
+      `422` con `invalid_value`, no `400` (como el `type` de una etapa en 002). Un tipo JSON equivocado
+      (un número donde va un texto, `null` donde no se admite) es `400`.
+    - Dinero: objeto `Money` de 001 (centavos enteros + moneda), nunca punto flotante (ADR-029).
+    - Una escritura sin cambios reales responde con el recurso (o `204`) y no modifica `updated_at`.
+
+    **Permisos y visibilidad** (plan DD-5; spec P-1; matriz FR-007 de 001). Todas las rutas exigen el
+    permiso `customers.manage`, que tienen el Administrador y el Operador; además, cada operación
+    aplica una regla según los roles del tercero:
+    - **Ver** un rol: `customer` con `customers.manage`; `supplier` con `suppliers.view_contact`;
+      `employee` y `partner` con `party_finances.manage` (solo Administrador).
+    - **Gestionar** un rol (asignarlo, quitarlo, cambiar sus datos, crear un tercero con él):
+      `customer` con `customers.manage`; `supplier`, `employee` y `partner` con
+      `party_finances.manage`.
+    - Un tercero es **visible** si tiene al menos un rol activo que el usuario puede ver. Un tercero no
+      visible no existe para ese usuario: `404` en toda operación por id y fuera de listas y búsquedas.
+    - De un tercero visible, el usuario recibe solo los roles que puede ver (`roles`), y el dato de
+      referencia del empleado solo si puede gestionar ese rol.
+    - **Editar los datos** de un tercero exige gestionar al menos uno de sus roles activos; **archivar
+      o restaurar**, gestionarlos todos (incluidos los que el usuario no ve). Si el tercero es visible
+      pero no se cumple la regla, `403`.
+    - En `POST /parties` y en `PUT`/`DELETE /parties/{partyId}/roles/{role}`, un rol que el usuario no
+      puede gestionar responde `403` antes de buscar el tercero y antes de validar los campos.
+
+    **Valor de `FieldError.field` en los `422` de este contrato**: la convención de rutas con punto de
+    002 (nombres de propiedades en `snake_case` unidos con `.`; se informa la hoja que falla), y para
+    los **arreglos**, que 002 dejó a la spec que los introdujera: el **índice del elemento, desde 0**,
+    como un segmento más de la ruta (`phones.0.number`, `phones.2.label`, `roles.1`). Es el formato de
+    nombres de campo de React Hook Form, así la interfaz lo asocia sin traducir. Un error de la lista
+    entera usa su nombre solo (`phones`, `roles`). Los parámetros de query y de ruta nunca generan
+    `422`: un valor inválido es `400 malformed_request` sin `errors` (query) o `404` (ruta).
+
+    Significado de `409 invalid_state` en este contrato (plan DD-12): solo en
+    `DELETE /parties/{partyId}/roles/{role}`, "es el único rol activo del tercero" (para darlo de baja
+    se archiva).
+
+    **Dependencia con el contrato de 001**: este archivo referencia componentes compartidos de
+    `specs/001-empresas-usuarios/contracts/openapi.yaml` v0.6.0 (`Problem`, `Money`, respuestas y
+    `sessionCookie`; DD-17 de 001). No agrega valores a `ErrorCode` ni a `FieldError.code`: el contrato
+    de 001 **no cambia**.
+
+    **Lo que agrega la spec 007** (no forma parte de esta versión): el `409` con un código nuevo
+    (`role_has_balance`) y los saldos por moneda en `DELETE /parties/{partyId}/roles/{role}` cuando el
+    rol tiene saldo distinto de cero, y los recursos de cuenta corriente de la ficha.
+
+    Historial:
+    - 0.1.0: versión inicial (borrador del 2026-12-04).
+servers:
+  - url: /api/v1
+tags:
+  - name: parties
+    description: Terceros (agenda), búsqueda, duplicados y archivo
+  - name: party-roles
+    description: Roles de un tercero
+
+paths:
+  /parties:
+    get:
+      tags: [parties]
+      operationId: listParties
+      summary: Lista y búsqueda incremental de terceros (Historia 1, FR-004)
+      description: |
+        Devuelve los terceros visibles para el usuario (ver "Permisos y visibilidad"). Sin `q`, en
+        orden alfabético. Con `q`: busca sin distinguir mayúsculas ni acentos el texto en cualquier
+        parte del nombre o del email; si `q` tiene al menos 3 dígitos y, fuera de ellos, solo
+        espacios, guiones, puntos, paréntesis, barras o `+`, busca también esos dígitos en los
+        teléfonos y en el documento. Primero los nombres que empiezan con `q` y después el resto,
+        cada grupo en orden alfabético (spec P-6, ADR-032). Por defecto excluye los archivados.
+        Un `role` que el usuario no puede ver devuelve una lista vacía.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/RoleFilter'
+        - $ref: '#/components/parameters/IncludeArchived'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Una página de terceros
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyList'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [parties]
+      operationId: createParty
+      summary: Crear un tercero con uno o más roles (Historias 1 y 3)
+      description: |
+        Cada rol de `roles` tiene que poder gestionarlo el usuario (si no, `403`). El tercero necesita
+        al menos un teléfono o un email (spec P-2). Un posible duplicado **no** impide crear: la
+        interfaz lo consulta antes con `findPossibleDuplicates`.
+
+        Valores exactos de `field` en el `422` y sus códigos:
+        - `name`: `required`, `too_long`, `invalid_value` (contiene `NUL`).
+        - `kind`: `invalid_value`.
+        - `tax_id`: `invalid_format` (tiene caracteres que no son dígitos, espacios, puntos ni
+          guiones, o no quedan 7, 8 u 11 dígitos), `too_long` (más de 20 caracteres recibidos).
+        - `email`: `invalid_format`, `too_long`.
+        - `address`: `too_long`, `invalid_value`. `notes`: `too_long`, `invalid_value`.
+        - `phones`: `required` (sin teléfonos y sin email), `too_long` (más de 5).
+        - `phones.N.number`: `required`, `too_long`, `invalid_format` (caracteres no admitidos, o menos
+          de 6 o más de 15 dígitos), `invalid_value` (repite los últimos 8 dígitos de otro teléfono del
+          mismo tercero).
+        - `phones.N.label`: `too_long`, `invalid_value`.
+        - `roles`: `required` (lista vacía). `roles.N`: `invalid_value` (rol desconocido o repetido).
+        - `employee_reference_pay`: `invalid_value` (viene sin el rol `employee` en `roles`).
+        - `employee_reference_pay.amount`: `required`. `employee_reference_pay.amount.amount_cents`:
+          `required`, `invalid_value` (fuera de 0 a 9007199254740991).
+        - `employee_reference_pay.amount.currency`: `required`, `invalid_value`.
+        - `employee_reference_pay.period`: `required`, `invalid_value`.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyCreate'
+      responses:
+        '201':
+          description: Tercero creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+  /parties/possible-duplicates:
+    get:
+      tags: [parties]
+      operationId: findPossibleDuplicates
+      summary: Posibles duplicados de un teléfono, email o documento (Historia 1.3, FR-005)
+      description: |
+        Ayuda para la carga: no cambia nada. Coincide un teléfono si sus últimos 8 dígitos son
+        iguales; un email, sin distinguir mayúsculas; un documento, si sus dígitos son iguales o si un
+        DNI está contenido en un CUIT/CUIL (dígitos 3 a 10) (spec P-5). Incluye terceros archivados.
+        Los valores que no se pueden normalizar (un teléfono con menos de 8 dígitos, un documento sin
+        7, 8 u 11 dígitos) no coinciden con nada y no son error. Las coincidencias con terceros que el
+        usuario no puede ver se informan solo en `hidden_match_count`. Hasta 10 coincidencias
+        visibles, en orden alfabético. Sin ningún criterio, responde la lista vacía.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/DuplicatePhone'
+        - $ref: '#/components/parameters/DuplicateEmail'
+        - $ref: '#/components/parameters/DuplicateTaxId'
+        - $ref: '#/components/parameters/ExcludePartyId'
+      responses:
+        '200':
+          description: Coincidencias
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PossibleDuplicates'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+  /parties/{partyId}:
+    parameters:
+      - $ref: '#/components/parameters/PartyId'
+    get:
+      tags: [parties]
+      operationId: getParty
+      summary: Ficha de un tercero (Historia 2), también archivado
+      description: |
+        Un tercero no visible para el usuario responde `404`. Proyectos (004) y cuentas corrientes
+        (007) no forman parte de este recurso.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Tercero
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+    patch:
+      tags: [parties]
+      operationId: updateParty
+      summary: Editar los datos de un tercero (Historia 1.4)
+      description: |
+        Exige gestionar al menos uno de los roles activos del tercero (si es visible pero no, `403`).
+        Solo cambian los campos presentes. `null` borra `tax_id`, `email`, `address` o `notes`;
+        `name`, `kind` y `phones` no admiten `null` (`400`). `phones` reemplaza la lista completa (en
+        ese orden; el primero es el principal); `[]` la vacía. Un objeto vacío responde `400`. El
+        resultado tiene que conservar al menos un teléfono o un email (si no, `422` con `field` =
+        `phones` y `required`, aunque `phones` no venga en el cuerpo). Los roles se cambian con
+        `/parties/{partyId}/roles/{role}`. Un tercero archivado se puede editar y sigue archivado.
+
+        Valores exactos de `field` en el `422`: los mismos que en `createParty` para `name`, `kind`,
+        `tax_id`, `email`, `address`, `notes`, `phones` y `phones.N.*`, validados solo si están
+        presentes (salvo la regla de contacto de arriba).
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyUpdate'
+      responses:
+        '200':
+          description: Tercero actualizado (o sin cambios)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+  /parties/{partyId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/PartyId'
+    post:
+      tags: [parties]
+      operationId: archiveParty
+      summary: Archivar un tercero (Historia 5, FR-006)
+      description: |
+        Exige gestionar todos los roles activos del tercero (el Operador, solo terceros que son
+        únicamente clientes); si es visible pero no, `403`. Se permite con saldo distinto de cero
+        (spec P-7). Archivar uno ya archivado responde `200` sin cambios.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Tercero archivado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+  /parties/{partyId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/PartyId'
+    post:
+      tags: [parties]
+      operationId: restoreParty
+      summary: Restaurar un tercero archivado (Historia 5)
+      description: Misma regla de permisos que archivar. Restaurar uno activo responde `200` sin cambios.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Tercero restaurado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+  /parties/{partyId}/roles/{role}:
+    parameters:
+      - $ref: '#/components/parameters/PartyId'
+      - $ref: '#/components/parameters/RolePath'
+    put:
+      tags: [party-roles]
+      operationId: assignPartyRole
+      summary: Asignar un rol, o cambiar sus datos (Historias 3.4 y 4)
+      description: |
+        Exige gestionar `role` (si no, `403` antes de buscar el tercero). Si el rol no está, lo
+        agrega; si estaba quitado, lo reactiva con su historia (spec P-8); si está activo, solo
+        reemplaza sus datos. El cuerpo lleva los datos del rol: en `employee`, `reference_pay`
+        (`null` lo borra; ausente lo deja como está); en los demás roles, un objeto vacío
+        (`reference_pay` presente → `422`, `field` = `reference_pay`, `invalid_value`). Asignar un rol
+        activo sin cambios responde `200` sin cambios. Se permite en un tercero archivado.
+
+        Valores exactos de `field` en el `422`: `reference_pay` (`invalid_value`),
+        `reference_pay.amount` (`required`), `reference_pay.amount.amount_cents` (`required`,
+        `invalid_value`), `reference_pay.amount.currency` (`required`, `invalid_value`),
+        `reference_pay.period` (`required`, `invalid_value`).
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleAssign'
+      responses:
+        '200':
+          description: Tercero con el rol asignado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [party-roles]
+      operationId: removePartyRole
+      summary: Quitar un rol (Historia 4.2 y 4.3)
+      description: |
+        Exige gestionar `role` (si no, `403` antes de buscar el tercero). El rol deja de estar activo
+        y conserva su historia y sus datos (spec P-8). Responde `409 invalid_state` si es el único rol
+        activo del tercero, contando los que el usuario no ve. Quitar un rol que el tercero no tiene
+        activo responde `204` sin cambios. Responde sin cuerpo porque, después de quitar el rol, el
+        tercero puede dejar de ser visible para quien lo quitó (plan DD-20); la interfaz vuelve a
+        pedir la ficha. Desde la spec 007, un rol con saldo distinto de cero responderá `409` con otro
+        código y los saldos (no forma parte de esta versión).
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Rol quitado (o el tercero no lo tenía activo)
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastRole'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie'
+
+  parameters:
+    PartyId:
+      name: partyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RolePath:
+      name: role
+      in: path
+      required: true
+      description: Un valor que no es un rol válido responde `404`.
+      schema:
+        $ref: '#/components/schemas/PartyRole'
+    SearchQuery:
+      name: q
+      in: query
+      required: false
+      description: |
+        Texto a buscar (spec P-6). Se ignoran los espacios de los extremos; vacío equivale a no
+        enviarlo. Más de 100 caracteres → `400`.
+      schema:
+        type: string
+        maxLength: 100
+    RoleFilter:
+      name: role
+      in: query
+      required: false
+      description: Solo terceros con ese rol activo. Un valor inválido → `400`.
+      schema:
+        $ref: '#/components/schemas/PartyRole'
+    IncludeArchived:
+      name: include_archived
+      in: query
+      required: false
+      description: Si es `true`, incluye los archivados (con `archived` = true). Default `false`.
+      schema:
+        type: boolean
+        default: false
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Tamaño de la página, de 1 a 100. Default 20. Fuera de rango → `400`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Cantidad de resultados a saltear, de 0 a 10000. Default 0. Fuera de rango → `400`.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 10000
+        default: 0
+    DuplicatePhone:
+      name: phone
+      in: query
+      required: false
+      description: Teléfono a comparar, tal como se escribe. Se puede repetir hasta 5 veces (más → `400`).
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 5
+        items:
+          type: string
+          maxLength: 30
+    DuplicateEmail:
+      name: email
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 254
+    DuplicateTaxId:
+      name: tax_id
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 20
+    ExcludePartyId:
+      name: exclude_party_id
+      in: query
+      required: false
+      description: Tercero a excluir de las coincidencias (el que se está editando). No UUID → `400`.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    # Respuestas compartidas de 001 (DD-17 de 001).
+    MalformedRequest:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest'
+    Unauthenticated:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated'
+    Forbidden:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden'
+    NotFound:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound'
+    PayloadTooLarge:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge'
+    UnsupportedMediaType:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType'
+    # El `field` de cada error sigue la convención de rutas con punto e índices de la descripción general.
+    ValidationFailed:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed'
+    ServerError:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError'
+    # Respuestas propias de 003.
+    LastRole:
+      description: Es el único rol activo del tercero (`code` = `invalid_state`); para darlo de baja, se archiva
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    # Componentes compartidos de 001 (DD-17 de 001; Money desde la v0.6.0).
+    Problem:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem'
+    Money:
+      $ref: '../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money'
+
+    PartyRole:
+      type: string
+      description: '`customer` = cliente, `supplier` = proveedor, `employee` = empleado, `partner` = socio.'
+      enum: [customer, supplier, employee, partner]
+
+    PartyKind:
+      type: string
+      description: '`person` = persona, `company` = empresa.'
+      enum: [person, company]
+
+    PayPeriod:
+      type: string
+      description: Período del dato de referencia del empleado (por hora, día, semana, quincena o mes).
+      enum: [hour, day, week, fortnight, month]
+
+    PartyName:
+      type: string
+      minLength: 1
+      maxLength: 120
+
+    ReferencePay:
+      type: object
+      description: Dato de referencia del empleado (FR-008, spec P-10). Solo informativo; no genera movimientos.
+      required: [amount, period]
+      additionalProperties: false
+      properties:
+        amount:
+          $ref: '#/components/schemas/Money'
+        period:
+          $ref: '#/components/schemas/PayPeriod'
+
+    Phone:
+      type: object
+      required: [number, label, whatsapp_number]
+      additionalProperties: false
+      properties:
+        number:
+          type: string
+          minLength: 1
+          maxLength: 30
+          description: Como lo escribió el usuario. Para "Llamar".
+        label:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 30
+        whatsapp_number:
+          type: [string, 'null']
+          pattern: '^[0-9]{8,15}$'
+          description: |
+            Número internacional solo con dígitos, listo para `https://wa.me/{whatsapp_number}`, o
+            `null` si no se puede derivar sin ambigüedad (spec P-3; plan DD-7). No se guarda: el
+            servidor lo deriva al responder.
+
+    PhoneInput:
+      type: object
+      required: [number]
+      additionalProperties: false
+      properties:
+        number:
+          type: string
+          minLength: 1
+          maxLength: 30
+          description: Dígitos, espacios, guiones, puntos, paréntesis, barras y un `+` inicial; de 6 a 15 dígitos.
+        label:
+          type: [string, 'null']
+          maxLength: 30
+          description: Vacío o solo espacios equivale a `null`.
+
+    RoleAssignment:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/PartyRole'
+        reference_pay:
+          description: |
+            Solo en `employee`, y solo para quien puede gestionar ese rol (Administrador). `null` = sin
+            dato de referencia.
+          oneOf:
+            - $ref: '#/components/schemas/ReferencePay'
+            - type: 'null'
+
+    Party:
+      type: object
+      required: [id, name, kind, tax_id, phones, email, address, notes, roles, archived, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          $ref: '#/components/schemas/PartyName'
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        tax_id:
+          type: [string, 'null']
+          pattern: '^([0-9]{7,8}|[0-9]{11})$'
+          description: Solo dígitos. DNI (7 u 8) o CUIT/CUIL (11). El dígito verificador no se verifica (spec P-4).
+        phones:
+          type: array
+          maxItems: 5
+          description: En orden; el primero es el principal.
+          items:
+            $ref: '#/components/schemas/Phone'
+        email:
+          type: [string, 'null']
+          maxLength: 254
+        address:
+          type: [string, 'null']
+          maxLength: 300
+        notes:
+          type: [string, 'null']
+          maxLength: 2000
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 4
+          description: |
+            Roles activos que el usuario puede ver, en el orden `customer`, `supplier`, `employee`,
+            `partner`.
+          items:
+            $ref: '#/components/schemas/RoleAssignment'
+        archived:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PartySummary:
+      type: object
+      description: Fila de la lista y de los posibles duplicados.
+      required: [id, name, kind, roles, primary_phone, email, archived]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          $ref: '#/components/schemas/PartyName'
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 4
+          description: Roles activos que el usuario puede ver, en el orden de `Party.roles`.
+          items:
+            $ref: '#/components/schemas/PartyRole'
+        primary_phone:
+          oneOf:
+            - $ref: '#/components/schemas/Phone'
+            - type: 'null'
+        email:
+          type: [string, 'null']
+          maxLength: 254
+        archived:
+          type: boolean
+
+    PartyList:
+      type: object
+      required: [items, has_more]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PartySummary'
+        has_more:
+          type: boolean
+          description: Hay más resultados después de esta página (pedir con `offset` + `limit`).
+
+    PartyCreate:
+      type: object
+      required: [name, roles]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: '#/components/schemas/PartyName'
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        tax_id:
+          type: [string, 'null']
+          maxLength: 20
+          description: Con o sin puntos, guiones o espacios; se guarda solo con dígitos (7, 8 u 11).
+        phones:
+          type: array
+          maxItems: 5
+          description: En orden; el primero es el principal. Default `[]`.
+          items:
+            $ref: '#/components/schemas/PhoneInput'
+        email:
+          type: [string, 'null']
+          maxLength: 254
+          description: Se guarda en minúsculas.
+        address:
+          type: [string, 'null']
+          maxLength: 300
+        notes:
+          type: [string, 'null']
+          maxLength: 2000
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PartyRole'
+        employee_reference_pay:
+          description: Solo con `employee` en `roles`. Default `null`.
+          oneOf:
+            - $ref: '#/components/schemas/ReferencePay'
+            - type: 'null'
+
+    PartyUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Solo cambian los campos presentes (ver `updateParty`).
+      properties:
+        name:
+          $ref: '#/components/schemas/PartyName'
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        tax_id:
+          type: [string, 'null']
+          maxLength: 20
+        phones:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/PhoneInput'
+        email:
+          type: [string, 'null']
+          maxLength: 254
+        address:
+          type: [string, 'null']
+          maxLength: 300
+        notes:
+          type: [string, 'null']
+          maxLength: 2000
+
+    RoleAssign:
+      type: object
+      additionalProperties: false
+      description: '`{}` para `customer`, `supplier` y `partner`; en `employee`, `reference_pay` es opcional.'
+      properties:
+        reference_pay:
+          oneOf:
+            - $ref: '#/components/schemas/ReferencePay'
+            - type: 'null'
+
+    MatchField:
+      type: string
+      enum: [phone, email, tax_id]
+
+    PossibleDuplicate:
+      type: object
+      required: [party, matched_on]
+      additionalProperties: false
+      properties:
+        party:
+          $ref: '#/components/schemas/PartySummary'
+        matched_on:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: Qué coincidió, en el orden `phone`, `email`, `tax_id`.
+          items:
+            $ref: '#/components/schemas/MatchField'
+
+    PossibleDuplicates:
+      type: object
+      required: [matches, hidden_match_count]
+      additionalProperties: false
+      properties:
+        matches:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/PossibleDuplicate'
+        hidden_match_count:
+          type: integer
+          minimum: 0
+          description: Terceros que coinciden pero que el usuario no puede ver (spec P-5).

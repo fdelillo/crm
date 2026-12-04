@@ -64,6 +64,8 @@ Reglas:
 | [028](028-configuracion-referenciable-sin-borrado-fisico.md) | Configuración por empresa referenciable: sin borrado físico, claves de sistema estables y alta por migración | Accepted (aprobado por el usuario con el plan de 002, 2026-10-23) | 002 |
 | [029](029-representacion-del-dinero.md) | Representación del dinero en la base y en la API: centavos `bigint` + moneda, objeto `Money`, tope 2^53 − 1 | Accepted (aprobado por el usuario con el plan de 002, 2026-10-23) | 002 |
 | [030](030-terminologia-configurable-en-la-interfaz.md) | Terminología configurable en la interfaz: nombres personalizados con género, hook `useTerminology` y espera de la lectura al arrancar | Accepted (aprobado por el usuario con `ui.md` de 002, 2026-10-26) | 002 (frontend) |
+| [031](031-terceros-roles-como-filas-sin-borrado-fisico.md) | Terceros: agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes | Proposed | 003 |
+| [032](032-busqueda-incremental-normalizada.md) | Búsqueda incremental por texto: normalización en Go, columna de búsqueda y búsqueda por contenido acotada por empresa | Proposed | 003 |
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -108,3 +110,13 @@ fija cómo la interfaz usa los nombres personalizados de Proyecto, Cliente y Pre
 la caché (`GET /settings/labels`), el contenido del shell espera esa lectura al arrancar y una
 función pura resuelve género, artículos y minúsculas. Rige para toda pantalla con sesión de 003 a
 010. Se apoya en ADR-023 (sin librería de i18n) sin cambiarlo.
+
+ADR-031 y ADR-032 (2026-12-04, `Proposed`, pendientes de aprobación con la spec y el plan de 003).
+ADR-031 fija el modelo de terceros que referencian las specs 004 a 010: una agenda única con los roles
+como filas (`party_roles`), sin borrado físico (un tercero se archiva, un rol se quita y se reactiva en
+la misma fila), los destinos de FK, el protocolo de locks entre "quitar un rol" y "mover el saldo de su
+cuenta corriente", y la interfaz `party.RoleBalances` que 007 va a satisfacer. Aplica a una entidad con
+datos personales la misma idea que ADR-028 aplica a la configuración; ADR-028 no cambia. ADR-032 fija
+cómo se busca por texto (normalización en Go con `platform/textsearch`, columna de búsqueda,
+coincidencia por contenido acotada por empresa, sin extensiones), con una compuerta de performance y
+`pg_trgm` como salida; lo puede reutilizar 004.
