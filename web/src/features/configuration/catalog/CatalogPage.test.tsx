@@ -61,8 +61,8 @@ describe('CatalogPage', () => {
   describe('reading', () => {
     it('shows a busy region while the catalog loads', async () => {
       serveCatalog()
-      // Held, then released: aborting a mocked response still in flight at cleanup lets the next
-      // test's request to the same origin skip MSW (MSW 3 intercepts at the socket).
+      // Held, then released (also when an assertion fails): aborting a mocked response still in flight
+      // at cleanup lets the next test's request to the same origin skip MSW (MSW 3 intercepts at the socket).
       const held = gate()
       server.use(
         http.get(`${base}/catalog-items`, async () => {
@@ -70,12 +70,18 @@ describe('CatalogPage', () => {
         }),
       )
       renderApp(['/settings/catalog'])
-      const loading = await screen.findByRole('region', {
-        name: 'Cargando el catálogo',
-      })
-      expect(loading).toHaveAttribute('aria-busy', 'true')
-      held.open()
-      await waitFor(() => expect(loading).not.toBeInTheDocument())
+      const region = { name: 'Cargando el catálogo' }
+      try {
+        expect(await screen.findByRole('region', region)).toHaveAttribute(
+          'aria-busy',
+          'true',
+        )
+      } finally {
+        held.open()
+      }
+      await waitFor(() =>
+        expect(screen.queryByRole('region', region)).not.toBeInTheDocument(),
+      )
     })
 
     it('offers to retry with the error code when the list cannot be read', async () => {

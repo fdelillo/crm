@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildLabels } from '@/test/fixtures'
-import { labelsSchema } from './schemas'
+import { labelsSchema, toLabelsUpdate } from './schemas'
 
 // T-002-F501 (002/INV-F10, DD-F3, ui.md §9): the names form; required with trimSpace, lengths in code points.
 function issuesOf(singular: string, plural = 'Proyectos') {
@@ -61,5 +61,36 @@ describe('labelsSchema', () => {
     expect(
       result.success ? [] : result.error.issues.map((i) => i.path.join('.')),
     ).toEqual(['customer.singular', 'quote.plural'])
+  })
+})
+
+// T-002-F502 (002/INV-F10): the PUT sends what the schema measured, the names trimmed.
+describe('toLabelsUpdate', () => {
+  it('sends every name trimmed with the server rule and keeps the genders', () => {
+    const labels = buildLabels()
+    expect(
+      toLabelsUpdate({
+        project: {
+          singular: ' Obra\u0085',
+          plural: '\u3000Obras ',
+          gender: 'feminine',
+        },
+        customer: { ...labels.customer, singular: '\u00a0Comitente' },
+        quote: labels.quote,
+      }),
+    ).toEqual({
+      project: { singular: 'Obra', plural: 'Obras', gender: 'feminine' },
+      customer: { ...labels.customer, singular: 'Comitente' },
+      quote: labels.quote,
+    })
+  })
+
+  it('keeps the U+FEFF the server does not trim', () => {
+    const labels = buildLabels()
+    const sent = toLabelsUpdate({
+      ...labels,
+      project: { ...labels.project, singular: '\uFEFFObra' },
+    })
+    expect(sent.project.singular).toBe('\uFEFFObra')
   })
 })

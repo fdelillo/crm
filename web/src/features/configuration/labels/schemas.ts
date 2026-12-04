@@ -12,6 +12,13 @@ import { trimSpace } from '@/lib/trimSpace'
 const genders: readonly GrammaticalGender[] = ['masculine', 'feminine']
 const entities = ['project', 'customer', 'quote'] as const
 
+/** The fields a 422 can name: the paths of the contract (002/§13.3). */
+export const labelFields = entities.flatMap((key) =>
+  (['singular', 'plural', 'gender'] as const).map(
+    (field) => `${key}.${field}` as const,
+  ),
+)
+
 export function labelsSchema(): z.ZodType<Labels, Labels> {
   const entity = z.object({
     singular: z.string(),
@@ -36,4 +43,18 @@ export function labelsSchema(): z.ZodType<Labels, Labels> {
             context.addIssue({ code: 'custom', path: [key, field], message })
         }
     }) as unknown as z.ZodType<Labels, Labels>
+}
+
+/** The body of the PUT: the names trimmed with the server's rule, the same value the schema measured. */
+export function toLabelsUpdate(values: Labels): Labels {
+  const entity = ({ singular, plural, gender }: Labels['project']) => ({
+    singular: trimSpace(singular),
+    plural: trimSpace(plural),
+    gender,
+  })
+  return {
+    project: entity(values.project),
+    customer: entity(values.customer),
+    quote: entity(values.quote),
+  }
 }

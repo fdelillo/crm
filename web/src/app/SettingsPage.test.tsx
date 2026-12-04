@@ -3,8 +3,10 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import {
   adminSession,
   operatorSession,
+  serveLabels,
   serveSession,
 } from '@/test/configuration'
+import { buildRenamedLabels } from '@/test/fixtures'
 import { renderApp } from '@/test/renderApp'
 import { preloadCategoriesModules } from '@/test/categoryScreen'
 import { preloadStagesModules } from '@/test/stageScreen'
@@ -92,5 +94,29 @@ describe('Settings page: Configuración section', () => {
       'href',
       '/settings/catalog',
     )
+  })
+
+  // T-002-F502
+  it('links every role to the names and to the quote conditions', async () => {
+    for (const session of [adminSession(), operatorSession()]) {
+      serveSession(session)
+      const { unmount } = renderApp(['/settings'])
+      await screen.findByRole('heading', { level: 1, name: 'Ajustes' })
+      expect(
+        screen.getByRole('link', { name: 'Nombres personalizados' }),
+      ).toHaveAttribute('href', '/settings/labels')
+      expect(
+        screen.getByRole('link', { name: 'Condiciones de los presupuestos' }),
+      ).toHaveAttribute('href', '/settings/quote-defaults')
+      unmount()
+    }
+  })
+
+  it('names the conditions link with the quote of the company', async () => {
+    serveLabels({ labels: buildRenamedLabels() })
+    await renderSettings()
+    expect(
+      screen.getByRole('link', { name: 'Condiciones de las cotizaciones' }),
+    ).toHaveAttribute('href', '/settings/quote-defaults')
   })
 })

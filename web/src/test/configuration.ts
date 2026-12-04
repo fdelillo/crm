@@ -5,6 +5,8 @@ import type {
   CatalogItemUpdate,
   Category,
   CategoryCreate,
+  Labels,
+  QuoteDefaults,
   SessionInfo,
   Stage,
   StageColor,
@@ -15,6 +17,7 @@ import type {
 import { base, problemResponse } from '@/test/company'
 import {
   buildCurrentUser,
+  buildLabels,
   buildSessionInfo,
   buildTenant,
 } from '@/test/fixtures'
@@ -586,6 +589,67 @@ export function serveCatalog(
           : HttpResponse.json(answer)
       },
     ),
+  )
+  return state
+}
+
+// T-002-F502: the names and the quote defaults, in memory. `writes` holds the PUT bodies in arrival order.
+export interface LabelsServer {
+  labels: Labels
+  writes: Labels[]
+}
+
+/** /me, /tenant and GET + PUT /settings/labels, answering what the server holds. */
+export function serveLabels(
+  options: { session?: SessionInfo; labels?: Labels } = {},
+): LabelsServer {
+  const state: LabelsServer = {
+    labels: options.labels ?? buildLabels(),
+    writes: [],
+  }
+  serveSession(options.session ?? adminSession())
+  server.use(
+    http.get(`${base}/settings/labels`, () => HttpResponse.json(state.labels)),
+    http.put(`${base}/settings/labels`, async ({ request }) => {
+      const body = (await request.json()) as Labels
+      state.writes.push(body)
+      state.labels = body
+      return HttpResponse.json(body)
+    }),
+  )
+  return state
+}
+
+export function buildQuoteDefaults(
+  overrides: Partial<QuoteDefaults> = {},
+): QuoteDefaults {
+  return { validity_days: 15, terms: null, ...overrides }
+}
+
+export interface QuoteDefaultsServer {
+  defaults: QuoteDefaults
+  writes: QuoteDefaults[]
+}
+
+/** /me, /tenant and GET + PUT /settings/quote-defaults, answering what the server holds. */
+export function serveQuoteDefaults(
+  options: { session?: SessionInfo; defaults?: QuoteDefaults } = {},
+): QuoteDefaultsServer {
+  const state: QuoteDefaultsServer = {
+    defaults: options.defaults ?? buildQuoteDefaults(),
+    writes: [],
+  }
+  serveSession(options.session ?? adminSession())
+  server.use(
+    http.get(`${base}/settings/quote-defaults`, () =>
+      HttpResponse.json(state.defaults),
+    ),
+    http.put(`${base}/settings/quote-defaults`, async ({ request }) => {
+      const body = (await request.json()) as QuoteDefaults
+      state.writes.push(body)
+      state.defaults = body
+      return HttpResponse.json(body)
+    }),
   )
   return state
 }

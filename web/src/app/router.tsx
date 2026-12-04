@@ -112,6 +112,22 @@ export const appRoutes: RouteObject[] = [
                 }),
               },
               {
+                path: 'settings/labels',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/configuration/labels/LabelsPage')
+                  ).LabelsPage,
+                }),
+              },
+              {
+                path: 'settings/quote-defaults',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/configuration/quoteDefaults/QuoteDefaultsPage')
+                  ).QuoteDefaultsPage,
+                }),
+              },
+              {
                 Component: RequirePermission,
                 children: [
                   {

@@ -3,6 +3,7 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { PageHeader } from '@/components/PageHeader'
 import { SettingsLinkList } from '@/components/SettingsLinkList'
 import { useTerminology } from '@/api/labels'
+import { quoteDefaultsTexts } from '@/features/configuration/quoteDefaults/texts'
 import { stageTexts } from '@/features/configuration/stages/texts'
 import { LogoutButton } from '@/features/auth/components/LogoutButton'
 export function SettingsPage() {
@@ -51,6 +52,11 @@ export function SettingsPage() {
               label: 'Categorías de ingresos y egresos',
             },
             { to: '/settings/catalog', label: 'Catálogo' },
+            { to: '/settings/labels', label: 'Nombres personalizados' },
+            {
+              to: '/settings/quote-defaults',
+              label: quoteDefaultsTexts(terms).title,
+            },
           ]}
         />
       </section>
