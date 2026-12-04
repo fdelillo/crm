@@ -55,6 +55,8 @@ linters:
               desc: platform/* must not import a domain module
             - pkg: github.com/fdelillo/crm/internal/settings
               desc: platform/* must not import a domain module
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: platform/* must not import a domain module
             - pkg: github.com/fdelillo/crm/internal/app
               desc: platform/* must not import the composition root
         # authz and industrytemplate only know platform/*.
@@ -71,6 +73,8 @@ linters:
               desc: authz and industrytemplate only import platform/*
             - pkg: github.com/fdelillo/crm/internal/settings
               desc: authz and industrytemplate only import platform/*
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: existing modules do not import party (003/DD-1)
         # identity never imports tenant (tenant -> identity is the only direction in 001).
         identity-does-not-import-tenant:
           files:
@@ -105,6 +109,30 @@ linters:
           deny:
             - pkg: github.com/fdelillo/crm/internal/settings
               desc: identity and tenant do not import settings; internal/app wires the Seeder (002/DD-1)
+        party-imports-only-platform-and-authz:
+          files:
+            - "**/internal/party/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/identity
+              desc: party declares its own ports and does not import identity (003/DD-1)
+            - pkg: github.com/fdelillo/crm/internal/tenant
+              desc: party declares its own ports and does not import tenant (003/DD-1)
+            - pkg: github.com/fdelillo/crm/internal/settings
+              desc: party declares its own ports and does not import settings (003/DD-1)
+            - pkg: github.com/fdelillo/crm/internal/industrytemplate
+              desc: party does not depend on industrytemplate (003/DD-1)
+            - pkg: github.com/fdelillo/crm/internal/app
+              desc: modules must not import the composition root
+        no-existing-module-imports-party:
+          files:
+            - "**/internal/identity/**"
+            - "**/internal/tenant/**"
+            - "**/internal/settings/**"
+            - "**/internal/industrytemplate/**"
+            - "**/internal/authz/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: existing domain modules must not depend on party (003/DD-1)
         # Nobody imports the store (sqlc code) of another module: a module never reads another module's tables.
         # Add one entry per module here when a spec adds a module (matrix in plan §16).
         no-foreign-store-in-identity:
@@ -115,6 +143,8 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/settings/store
               desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
         no-foreign-store-in-tenant:
           files:
             - "**/internal/tenant/**"
@@ -123,6 +153,8 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/settings/store
               desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
         no-foreign-store-in-settings:
           files:
             - "**/internal/settings/**"
@@ -130,6 +162,22 @@ linters:
             - pkg: github.com/fdelillo/crm/internal/identity/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/tenant/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/platform/audit/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/platform/outbox/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
+        no-foreign-store-in-party:
+          files:
+            - "**/internal/party/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/identity/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/tenant/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/settings/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/platform/audit/store
               desc: a module must not import the store of another module
@@ -146,6 +194,8 @@ linters:
             - pkg: github.com/fdelillo/crm/internal/tenant/store
               desc: only the owning module imports its store
             - pkg: github.com/fdelillo/crm/internal/settings/store
+              desc: only the owning module imports its store
+            - pkg: github.com/fdelillo/crm/internal/party/store
               desc: only the owning module imports its store
         # web (the embedded SPA, ADR-019) only imports the standard library and gzhttp.
         web-imports-only-stdlib-and-gzhttp:

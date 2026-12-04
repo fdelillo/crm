@@ -11,6 +11,7 @@ import (
 
 // Tables of the company configuration (spec 002): foreign key targets of later specs.
 var configurationTables = map[string]bool{"stages": true, "categories": true, "catalog_items": true, "tenant_settings": true}
+var partyTables = map[string]bool{"parties": true, "party_roles": true}
 
 // Analyze each SELECT scope separately: an unqualified lock on a JOIN locks
 // every relation, while OF limits it to the named aliases (DD-40).
@@ -40,6 +41,9 @@ func rowLockErrors(file, name, sql string) []string {
 			}
 			if configurationTables[table] && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: configuration rows only FOR NO KEY UPDATE")
+			}
+			if partyTables[table] && mode != "NO KEY UPDATE" {
+				errors = append(errors, "DD-40: party rows only FOR NO KEY UPDATE")
 			}
 			if table == "users" && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: users must use FOR NO KEY UPDATE")
@@ -82,6 +86,22 @@ func TestRowLockRuleScopes(t *testing.T) {
 		errs := rowLockErrors("internal/tenant/store/queries.sql", "LockTenant", `SELECT * FROM app.tenants WHERE id = @tenant_id FOR `+mode)
 		if (len(errs) > 0) != (mode != "NO KEY UPDATE") {
 			t.Fatalf("tenant mode %s: %v", mode, errs)
+		}
+	}
+}
+
+// T-003-B103, ADR-031: party rows are FK targets and only use the lock mode that permits FK KEY SHARE.
+func TestPartyRowLocks(t *testing.T) {
+	for _, table := range []string{"parties", "party_roles"} {
+		for _, mode := range []string{"UPDATE", "SHARE", "KEY SHARE", "NO KEY UPDATE"} {
+			got := rowLockErrors("internal/party/store/queries.sql", "LockParty", `SELECT id FROM app.`+table+` FOR `+mode)
+			if mode == "NO KEY UPDATE" {
+				if len(got) != 0 {
+					t.Errorf("%s FOR %s: %v, want none", table, mode, got)
+				}
+			} else if len(got) != 1 || got[0] != "DD-40: party rows only FOR NO KEY UPDATE" {
+				t.Errorf("%s FOR %s: %v, want party lock violation", table, mode, got)
+			}
 		}
 	}
 }

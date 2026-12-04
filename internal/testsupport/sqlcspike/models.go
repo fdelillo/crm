@@ -75,6 +75,48 @@ type AppOutboxMessage struct {
 	FailedAt      *time.Time
 }
 
+type AppParty struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Name        string
+	SearchName  string
+	Kind        string
+	TaxID       pgtype.Text
+	DocumentKey pgtype.Text
+	Email       pgtype.Text
+	EmailSearch pgtype.Text
+	Address     pgtype.Text
+	Notes       pgtype.Text
+	ArchivedAt  *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type AppPartyPhone struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	PartyID          uuid.UUID
+	Position         int32
+	Number           string
+	Label            pgtype.Text
+	NormalizedNumber string
+	MatchKey         pgtype.Text
+	CreatedAt        time.Time
+}
+
+type AppPartyRole struct {
+	ID                   uuid.UUID
+	TenantID             uuid.UUID
+	PartyID              uuid.UUID
+	Role                 string
+	RemovedAt            *time.Time
+	ReferencePayCents    pgtype.Int8
+	ReferencePayCurrency pgtype.Text
+	ReferencePayPeriod   pgtype.Text
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
 type AppSession struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID

@@ -135,6 +135,15 @@ func TestMigrations_DownAndUpRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := pgtest.OwnerPool(t)
+	if _, err := provider.DownTo(ctx, 10); err != nil {
+		t.Fatalf("down to 00010: %v", err)
+	}
+	if queryBool(t, pool, `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname IN ('parties', 'party_roles', 'party_phones'))`) {
+		t.Error("party tables still exist after reverting migration 00011")
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up after reverting 00011: %v", err)
+	}
 
 	if _, err := provider.DownTo(ctx, 0); err != nil {
 		t.Fatalf("down to 0: %v", err)
