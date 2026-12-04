@@ -386,7 +386,7 @@ test.describe('layout and sizes', () => {
           await trigger.click()
           const menu = page.getByRole('menu')
           await expect(menu).toBeVisible()
-          await expectInsideViewport(menu, width)
+          await expectInsideViewport(menu)
           await expectNoHorizontalScroll(page, width)
           await page.keyboard.press('Escape')
           await expect(menu).toBeHidden()
@@ -403,7 +403,7 @@ test.describe('layout and sizes', () => {
       try {
         const check = async (dialog: Locator) => {
           await openDialogSettled(dialog)
-          await expectInsideViewport(dialog, width)
+          await expectInsideViewport(dialog)
           await expectNoHorizontalScroll(page, width)
           await expectTargetsAtLeast44(dialog)
           await expectAllOptionCards(dialog)

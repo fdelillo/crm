@@ -79,7 +79,7 @@ export async function expectConfigurationTouchTargets(
         .getByText('Tiene que quedar al menos un administrador activo')
         .first(),
     ).toBeVisible()
-    await expectInsideViewport(menu, width)
+    await expectInsideViewport(menu)
     await page.keyboard.press('Escape')
   }
 
@@ -181,11 +181,21 @@ export async function expectNoHorizontalScroll(page: Page, width: number) {
   expect(body, `scrollWidth del body en ${where}`).toBeLessThanOrEqual(width)
 }
 
-// P-F2 (hallazgo 3): an open menu or dialog sits inside the viewport and its text is not cut.
-export async function expectInsideViewport(layer: Locator, width: number) {
+// P-F2 (hallazgo 3): the whole box of an open menu or dialog sits inside the viewport, in both
+// axes, and its text is not cut sideways. A dialog taller than the screen still has its box inside
+// (max-h and overflow-y-auto), so only its horizontal content must not overflow.
+export async function expectInsideViewport(layer: Locator) {
+  const viewport = layer.page().viewportSize()
+  expect(viewport).not.toBeNull()
   const bounds = await box(layer)
-  expect(bounds.x).toBeGreaterThanOrEqual(0)
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+  expect(bounds.x, 'borde izquierdo').toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width, 'borde derecho').toBeLessThanOrEqual(
+    viewport!.width,
+  )
+  expect(bounds.y, 'borde superior').toBeGreaterThanOrEqual(0)
+  expect(bounds.y + bounds.height, 'borde inferior').toBeLessThanOrEqual(
+    viewport!.height,
+  )
   expect(
     await layer.evaluate((element) => element.scrollWidth),
   ).toBeLessThanOrEqual(await layer.evaluate((element) => element.clientWidth))
