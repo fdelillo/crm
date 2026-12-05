@@ -739,6 +739,14 @@ ADR-027 y ADR-030.
 después del checkpoint de la Fase 2 del backend (contrato de 001 v0.7.0 y cero `$ref` sin resolver en
 el de 003).
 
+**Revisión 1 de Codex del PR #92 (2026-12-04)**, corregida antes de la aprobación: T-003-F501 suma la
+indicación del único rol visible (que no promete que archivar funcione si puede haber un rol oculto) y
+el escenario del Operador con un cliente con rol oculto y el `403` al archivar o restaurar;
+T-003-F401 y T-003-F501 prueban la cola por tercero en `api.test.tsx` (la segunda escritura no sale
+hasta que responde la primera, y la caché tras cada respuesta); T-003-F202 y T-003-F602 prueban con
+teclado una página de "Ver más" sin filas nuevas; T-003-F601 captura la consola con valores canario;
+T-003-F603 anota qué pasa al duplicar una pestaña (S-F9).
+
 ### Convenciones de esta sección
 
 Rigen las de la sección Frontend de [`tasks.md` de 001](../001-empresas-usuarios/tasks.md) y de
@@ -762,6 +770,7 @@ dependencias. Además:
   `taxId.test.ts`, `labels.test.ts`, `schemas.test.ts`, `PartiesPage.test.tsx` (agenda, búsqueda,
   filtros, "Ver más"), `PartyNewPage.test.tsx`, `PartyPage.test.tsx`, `PartyEditPage.test.tsx`,
   `PossibleDuplicates.test.tsx`, `PartyRoles.test.tsx`, `ReferencePay.test.tsx`,
+  `api.test.tsx` (hooks de mutación reales con MSW: la cola por tercero y la caché tras cada respuesta),
   `PartyArchive.test.tsx`; `lib/useHistoryStateValue.test.tsx`, `lib/useDebouncedValue.test.ts`;
   `components/ConfirmDialog.test.tsx`; E2E en `web/e2e/parties-agenda.spec.ts` y
   `web/e2e/parties-accessibility.spec.ts`.
@@ -777,7 +786,9 @@ dependencias. Además:
   "Vidriería Norte" (empresa, proveedor; "011 15 4321-0000", `whatsapp_number` `null`); "Laura Díaz"
   (cliente y proveedor; solo email); "Carlos Gómez" (empleado, dato de referencia ARS 25.000,00 por
   día); "Ana Ruiz" (socia y empleada); "J. Perez" (cliente, archivado, mismo teléfono que Juan escrito
-  "011 15 4567-8901"); un generador de N terceros para la paginación. Los handlers aplican la
+  "011 15 4567-8901"); "Rosa Medina" (cliente y empleada: para el Operador, una clienta con un rol
+  oculto, y el handler responde `403` si el Operador la archiva o la restaura, como el servidor); un
+  generador de N terceros para la paginación. Los handlers aplican la
   visibilidad de plan §8.4 según la sesión del test (Operador: sin Carlos ni Ana, sin roles ocultos ni
   `reference_pay`), así los tests de pantalla prueban lo que de verdad le llega a cada rol. Sesiones de
   Administrador y de Operador con las listas de `permissions` de la matriz de 001 v0.7.0 (S-F3).
@@ -831,6 +842,8 @@ Etapas, con el foco de vuelta en su disparador).
   | `canArchiveOrRestore` | Operador con `['customer']` / con `['customer','supplier']`; Administrador con `['supplier','employee']` | `true` / `false` / `true` |
   | `removableRoles` | Operador con `['customer','supplier']` / con `['customer']`; Administrador con `['supplier']` | `['customer']` / `[]` / `[]` (P-F6) |
   | `addableRoles` | Operador con `['customer']`; Administrador con `['customer']` | `['supplier']` / `['supplier','employee','partner']` |
+  | `seesAllRoles` | Administrador / Operador | `true` / `false` |
+  | `soleRoleHint` | Administrador con `['customer']`; Operador con `['customer']`; Operador con `['supplier']`; cualquiera con dos roles | `'archive'` / `'archiveOrAsk'` / `'ask'` / `null` (BR-F6) |
   | `canEditContact` | Operador con `['supplier']` | `true` |
   | `phoneExactForm` | `"11 4567-8901"`, `"+54 9 11 4567-8901"`, `" +1 (212) 555-0199 "`, `"011 15 4567-8901"`, `"123456"`, `"+123456789012345"` | `"1145678901"`, `"+5491145678901"`, `"+12125550199"`, `"0111545678901"`, `"123456"`, `"+123456789012345"` |
   | | `"12345"`, `"1234567890123456"`, `"11-4567-89x1"`, `"1 2+3456"`, `"+"`, `""` | `null` en todos |
@@ -957,6 +970,8 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10;
   | `/parties?role=employee` como Operador | se ignora: "Todos" marcado y `GET` sin `role` |
   | `has_more: true` → "Ver más resultados" | `GET` con `offset=20`; se agregan 20; el foco sigue en el botón; anuncio "Se agregaron 20 resultados." |
   | "Ver más" que trae la última página | el botón desaparece y el foco va al enlace de la primera fila nueva (INV-F9) |
+  | Con teclado (Tab hasta "Ver más resultados", Enter), la página siguiente llega **vacía** con `has_more: false` (otra persona archivó terceros antes de ese `offset`) | el botón desaparece; el foco va al `<h2>` "Resultados" (nunca a `<body>`); la región viva anuncia "No hay más resultados."; las filas cargadas siguen (INV-F9) |
+  | Lo mismo con una página que solo trae filas repetidas (INV-F8) y `has_more: false` / `has_more: true` | el foco va al `<h2>` "Resultados" / el foco sigue en el botón y se anuncia "No se agregaron resultados nuevos." |
   | La segunda página repite un id de la primera | una sola fila (INV-F8) |
   | `503` en "Ver más" | las filas siguen; `FormAlert` "No pudimos cargar más resultados." + "Reintentar", con el foco |
   | Ir a una ficha y volver con atrás | el campo dice "per" y la lista sale de la caché, sin *skeleton* |
@@ -1080,20 +1095,23 @@ a Carlos en la agenda, y `/parties/{id de Carlos}` dice "No encontramos a esta p
 **T-003-F401 [T] — C-10 Roles en la ficha: agregar, quitar y la cola por tercero** · Historia 3.2,
 3.3, 4.1 a 4.3; FR-002, FR-009; P-1, P-8; BR-F5, BR-F6, BR-F16; INV-F4, INV-F9, INV-F10; DD-F7,
 DD-F8, DD-F16, DD-F17; P-F6; `ui.md` §14.3, §15.3
-- **Red** (`PartyRoles.test.tsx`):
+- **Red** (`PartyRoles.test.tsx` y, para la cola, `api.test.tsx`):
 
   | Caso | Esperado |
   |---|---|
   | Administrador, tercero cliente y proveedor | "Quitar" en los dos; "Agregar rol" con "Empleado" y "Socio" |
   | Operador, el mismo tercero | "Quitar" solo en "Cliente"; sin "Agregar rol" (no le queda ningún rol para dar de alta) |
-  | Operador, tercero solo cliente | sin "Quitar"; "Para darlo de baja, archivalo."; "Agregar rol" con "Proveedor" |
+  | Operador, tercero solo cliente | sin "Quitar" (la indicación para darlo de baja llega con "Archivar", en T-003-F501); "Agregar rol" con "Proveedor" |
   | El Operador suma "Proveedor" | C-12 "¿Sumar a «…» como proveedor?" con "Después, solo un administrador puede quitarle ese rol."; confirmar → `PUT /parties/{id}/roles/supplier` con `{}`; toast "«…» ahora también es proveedor."; el foco va al `<h2>` "Roles" (el botón "Agregar rol" desaparece y el rol nuevo no tiene "Quitar" para él) |
   | El Administrador suma "Proveedor" / "Socio" | sin confirmación; `PUT` con `{}` |
   | El Administrador quita "Proveedor" | C-12 con el texto de BR-F6; `DELETE`; `204` → la ficha sin "Proveedor" y el toast sin esperar el `GET` de fondo (retenido con `gate()`); el foco va a "Agregar rol" (a "Cliente", único rol visible, no se le ofrece "Quitar") |
   | `DELETE` → `409 invalid_state` | toast "No se puede quitar el único rol." / "Para darlo de baja, archivalo."; la ficha se relee; el foco en el botón |
   | `DELETE` → `403` | el toast neutro de `partyRole`; la sesión se relee |
   | Ficha vieja con un solo rol en caché y un `DELETE` de ese rol (forzado en el test) | no escribe la caché; relee; `404` → "No encontramos a esta persona o empresa" |
-  | "Quitar" Proveedor y, mientras espera, "Agregar rol" | "Agregar rol" queda `aria-disabled` hasta que termina (INV-F4); con dos escrituras retenidas y liberadas en otro orden, la caché termina con el estado de la última enviada |
+  | UI: "Quitar" Proveedor con el `DELETE` retenido (`gate()`, liberado en `finally`) | "Quitando…" `aria-disabled` con el foco; "Agregar rol" y el resto de las acciones de escritura `aria-disabled`; al responder, vuelven a estar disponibles (INV-F4, BR-F16) |
+  | Cola (`api.test.tsx`, hooks reales con MSW y un `QueryClient` nuevo): `useRemovePartyRole(id).mutate({ role: 'supplier' })` con el `DELETE` retenido, y enseguida `useAssignPartyRole(id).mutate({ role: 'partner', body: {} })` | mientras el `DELETE` está retenido, el handler de MSW **no recibe** el `PUT` (el segundo pedido no sale); al liberar el `DELETE`, recién entonces llega el `PUT`; después de su `200`, `['parties','detail',id]` es la respuesta del `PUT` (sin proveedor, con socio) (INV-F4) |
+  | Caché después de cada respuesta, en orden (mismo test, con el `PUT` también retenido) | después del `204` del `DELETE`, y antes de liberar el `PUT`, la ficha en caché ya no tiene proveedor (DD-F8); después del `200` del `PUT`, la caché es exactamente esa respuesta |
+  | Mutación de la cola: quitarle el `scope` a `useAssignPartyRole` | la fila de la cola falla (el `PUT` llega mientras el `DELETE` está retenido); se ve fallar y se restaura |
   | Cancelar C-12 | el foco vuelve a "Quitar" (`returnFocusRef`) |
   | Ficha con la sesión del Operador | ningún texto "Empleado" ni "Socio" (INV-F10) |
 - **Green (implementación)**: `PartyRoleList`, `useAssignPartyRole`, `useRemovePartyRole` (DD-F8),
@@ -1147,9 +1165,14 @@ DD-F20; P-F4; `ui.md` §14.1, §14.3, §14.5, §15.4
   | "Restaurar" | `POST …/restore`; toast "Restauraste a «…»."; el foco va a "Archivar" |
   | Operador, ficha de un cliente y proveedor | sin "Archivar"; "Solo un administrador puede archivar a un proveedor." |
   | Operador, archivado con "Proveedor" | el aviso sin "Restaurar", con "Solo un administrador puede restaurar a un proveedor." |
-  | El Operador archiva y el servidor responde `403` (rol oculto) | "No tenés permiso para archivar a esta persona o empresa." sin mencionar roles; el foco en "Archivar" (INV-F10) |
+  | Indicación del único rol visible (BR-F6): Administrador con un tercero solo cliente / Operador con un tercero solo cliente / Operador con un tercero solo proveedor | "Para darlo de baja, archivalo." / "Para darlo de baja, archivalo; si no te deja, pedíselo a un administrador." / "Para darlo de baja, pedíselo a un administrador." |
+  | **Operador con un cliente con rol oculto** ("Rosa Medina", cliente y empleada: el handler la devuelve solo como cliente y responde `403` al archivarla, como el servidor) | la ficha muestra solo "Cliente", sin "Quitar", con "Para darlo de baja, archivalo; si no te deja, pedíselo a un administrador." y "Archivar" |
+  | La misma ficha: "Archivar" → `403` | ningún toast; el botón "Archivar" desaparece y en su lugar el aviso "No podés archivar a esta persona o empresa. Para darlo de baja, pedíselo a un administrador.", con el foco; ningún texto menciona "empleado", "socio" ni "otro rol" (INV-F10); la sesión se relee (manejador global); la caché del tercero no cambia |
+  | Salir de esa ficha y volver a entrar | "Archivar" se ofrece de nuevo (el rechazo se recuerda solo mientras la ficha está abierta) |
+  | Operador, archivado con rol oculto: "Restaurar" → `403` | el aviso "No podés restaurar a esta persona o empresa. Pedíselo a un administrador." en lugar del botón, con el foco |
   | `404` al archivar | estado "No encontrado" |
-  | "Archivar" y, mientras espera, "Agregar rol" | `aria-disabled` (INV-F4); con las respuestas liberadas en otro orden, la caché termina con `archived: true` y con el rol |
+  | UI: "Archivar" con el `POST` retenido | "Archivando…" `aria-disabled` con el foco; "Agregar rol", "Editar" y "Quitar" `aria-disabled` hasta la respuesta (INV-F4) |
+  | Cola (`api.test.tsx`): `useArchiveParty(id).mutate()` retenido y enseguida `useAssignPartyRole(id).mutate({ role: 'partner', body: {} })` | el `PUT` no llega a MSW mientras el `POST …/archive` está retenido; al liberarlo, sale el `PUT`; la caché tiene primero la respuesta del archivo (`archived: true`) y, después del `200` del `PUT`, esa respuesta (`archived: true` y con el socio) |
   | Ficha archivada | "Editar" y las acciones de roles siguen (BR-F21) |
   | Agenda: "Incluir archivados" | casilla con su etiqueta; URL `?include_archived=1` (`replace`); `GET` con `include_archived=true`; las filas archivadas con "Archivado"; el término se conserva |
   | Sin resultados para "perez" sin archivados | "Buscar también en archivados" marca la casilla y repite la búsqueda |
@@ -1190,6 +1213,7 @@ INV-F1, NFR-F2 (a), NFR-F8
   | Operador: a "Vidriería Norte" le suma "Cliente"; archiva y restaura a un cliente | estados esperados |
   | Administrador: a "Vidriería Norte" le quita "Proveedor" | la ficha queda con "Cliente" |
   | `localStorage` y `sessionStorage` al final | sin nombres, teléfonos, emails ni términos de búsqueda (NFR-F8) |
+  | **Consola** (NFR-F8): desde antes del primer `page.goto` y en las dos sesiones (Operador y Administrador), `page.on('console')` guarda el texto de cada mensaje y sus argumentos serializados (`jsonValue()`), y `page.on('pageerror')` cada error no atrapado. En el recorrido se usa además un tercero canario ficticio: nombre "Canario Consola", teléfono "11 5550-0199", email `canario-consola@example.test`, documento de prueba calculado, y la búsqueda "canariobusq" | ningún mensaje ni error contiene, sin distinguir mayúsculas, ninguno de los canarios, ni el teléfono escrito solo con dígitos ("1155500199"). Cubre la consola del **cliente**; los registros del despliegue los cubren D-1 y D-2 del plan (T-003-B902) |
 - **Green**: pasa, sin cambios de código de producción (si hace falta uno, va con su test en esta
   rama). **CI**: un grupo nuevo de Playwright, `parties`, después de un `restart`, con
   `parties-agenda.spec.ts` y `parties-accessibility.spec.ts` (2 registros y 4 pedidos de invitación,
@@ -1208,6 +1232,7 @@ NFR-F6, `ui.md` §18
   | Fila de la agenda y fila de teléfono | objetivos vecinos separados ≥ 8 px |
   | Teclado: buscar, Tab hasta la primera fila, Enter; volver con Alt+← | foco en el `<h1>` de la ficha; al volver, el campo con el término |
   | Teclado: quitar un rol; "Ver más resultados" | el foco en el destino de INV-F9 |
+  | Teclado, página vacía: 21 clientes sembrados por la API; la primera página muestra 20; desde una segunda sesión (`request` del Administrador) se archivan 2 de esos 20; Tab hasta "Ver más resultados" y Enter | la página siguiente llega vacía; el botón desaparece; el foco queda en el `<h2>` "Resultados" (`document.activeElement` no es `<body>`) |
 - **Green**: pasa.
 
 **T-003-F603 — Verificación manual de accesibilidad y medición de SC-001 en un celular real** ·
@@ -1220,7 +1245,9 @@ NFR-F2 (c), S-F4, S-F5, `ui.md` §18; P-F9
   y NVDA: anuncios de la búsqueda (uno por resultado, no por tecla), del aviso de duplicados y de "Ver
   más"; quitar un rol (destino del foco); C-11 y C-12; el teclado que abren el teléfono, el documento
   y el importe (S-F4); "WhatsApp" y "Llamar" abren lo esperado (S-F5); zoom 200 %;
-  `prefers-reduced-motion`. Resultado en el reporte de la fase, con cada hallazgo y su corrección (o
+  `prefers-reduced-motion`; en Chrome de Android y Safari de iOS, buscar un término, duplicar la
+  pestaña y anotar si la copia conserva la búsqueda, y cerrar y reabrir el navegador con restaurar la
+  sesión y anotar lo mismo (S-F9: se anota, no se corrige). Resultado en el reporte de la fase, con cada hallazgo y su corrección (o
   su decisión); lo que no se pueda verificar se dice. No bloquea el resto: la hace el usuario con las
   pruebas manuales al final.
 
@@ -1285,4 +1312,4 @@ pendiente hasta las pruebas manuales del final, como T-002-F603.
 | NFR-F5, NFR-F6 | T-003-F602 |
 | NFR-F7 | T-003-F101, T-003-F201 |
 | NFR-F8 | T-003-F102, T-003-F601 |
-| S-F1 / S-F2 / S-F3 / S-F4 y S-F5 / S-F6 / S-F8 | T-003-F202 / T-003-F102 / T-003-F101 / T-003-F603 / T-003-F202 / T-003-F601 |
+| S-F1 / S-F2 / S-F3 / S-F4, S-F5 y S-F9 / S-F6 / S-F8 | T-003-F202 / T-003-F102 / T-003-F101 / T-003-F603 / T-003-F202 / T-003-F601 |

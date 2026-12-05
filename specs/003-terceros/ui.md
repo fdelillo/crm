@@ -29,6 +29,12 @@ Las alternativas de cada decisión están en la columna "Descartado" de §22.
 |---|---|
 | — | Pendiente |
 
+**Cambios antes de la aprobación**:
+
+| Fecha | Origen | Cambio |
+|---|---|---|
+| 2026-12-04 | Revisión 1 de Codex del PR #92 (el usuario aprobó corregir los cuatro hallazgos) | (1) **Rol oculto y archivar**: la indicación del único rol visible ya no promete que archivar va a funcionar cuando puede haber un rol oculto (`soleRoleHint`, BR-F6), y un `403` al archivar o restaurar reemplaza el botón por un aviso con el foco (BR-F7, §9.3, §13.1). (2) **Cola por tercero**: el test verifica que la segunda escritura no sale hasta que responde la primera, y por separado la caché después de cada respuesta (INV-F4). (3) **"Ver más" sin filas nuevas**: el foco va al encabezado "Resultados" (INV-F9, §14.1). (4) **Consola**: el E2E captura la consola con valores canario (NFR-F8). Además: S-F9 (pestaña duplicada y persistencia de `history.state`, sin dar nada por hecho), RF-10 y P-F10 con la nota de privacidad |
+
 ---
 
 ## 0. Contexto y validación del stack
@@ -240,8 +246,8 @@ Sin cambios en los guards de 001. La barra de navegación muestra "Agenda" con
 | BR-F3 | S-21 ofrece como roles los que el usuario puede **dar de alta** (`canManage`): Operador `{Cliente}` y "Proveedor"; Administrador los cuatro. Llega con un rol marcado (BR-F2) y exige al menos uno. | P-1, plan DD-5 |
 | BR-F4 | "Editar" (S-22) aparece si el usuario puede editar el contacto a través de algún rol visible (`canEditContact`, §9). Con la matriz actual, siempre para los dos roles de usuario. Los roles no se editan en S-23: se cambian en la ficha. | Historia 1.4, plan §8.4 |
 | BR-F5 | "Agregar rol" (S-22) lista los roles que el tercero no tiene activos y que el usuario puede dar de alta. Si quien suma "Proveedor" no puede retirarlo (sin `party_finances.manage`: el Operador), se pide confirmación: "Después, solo un administrador puede quitarle ese rol." (C-12). Sumar `{Cliente}` o "Socio" no pide confirmación; "Empleado" abre C-11 para cargar el dato de referencia, opcional. | P-1, plan R-13 |
-| BR-F6 | "Quitar rol" aparece en un rol si el usuario puede retirarlo (`canRetire`) **y** el tercero tiene más de un rol visible. En el único rol visible no se ofrece; en su lugar, el texto "Para darlo de baja, archivalo." (P-F6). Quitar pide confirmación (C-12): "Conserva su historia: si se lo volvés a asignar, la recupera." | Historia 4.2, 4.3, P-8, P-F6 |
-| BR-F7 | "Archivar" y "Restaurar" (S-22) aparecen si el usuario puede retirar **todos** los roles visibles del tercero (`canArchiveOrRestore`). Si un rol visible lo impide (el Operador con un proveedor), en su lugar: "Solo un administrador puede archivar a un proveedor." (o "restaurar", si está archivado). Si lo impide un rol que el usuario no ve, la UI no lo sabe: el servidor responde `403` y el texto es neutro (§13.1, H-2). | Historia 5.5, P-1, P-7 |
+| BR-F6 | "Quitar rol" aparece en un rol si el usuario puede retirarlo (`canRetire`) **y** el tercero tiene más de un rol visible. En el único rol visible no se ofrece; en su lugar, una indicación que no promete más de lo que la UI sabe (`soleRoleHint`, §9.3; llega con "Archivar", en T-003-F501): si el usuario ve todos los roles (`canSee` de los cuatro: entonces no hay roles ocultos) y puede retirar ese rol, "Para darlo de baja, archivalo."; si no ve todos los roles y puede retirar el visible, "Para darlo de baja, archivalo; si no te deja, pedíselo a un administrador." (puede haber un rol oculto que el usuario no puede retirar); si no puede retirar el rol visible (el Operador con un proveedor), "Para darlo de baja, pedíselo a un administrador." (P-F6). Quitar pide confirmación (C-12): "Conserva su historia: si se lo volvés a asignar, la recupera." | Historia 4.2, 4.3, P-8, P-F6 |
+| BR-F7 | "Archivar" y "Restaurar" (S-22) aparecen si el usuario puede retirar **todos** los roles visibles del tercero (`canArchiveOrRestore`). Si un rol visible lo impide (el Operador con un proveedor), en su lugar: "Solo un administrador puede archivar a un proveedor." (o "restaurar", si está archivado). Si lo impide un rol que el usuario no ve, la UI no lo sabe de antemano: el servidor responde `403` y la ficha reemplaza el botón por el aviso "No podés archivar a esta persona o empresa. Para darlo de baja, pedíselo a un administrador." (o "restaurar … Pedíselo a un administrador."), que recibe el foco y queda mientras la ficha está abierta. El texto no menciona roles (§13.1, INV-F10, H-2). | Historia 5.5, P-1, P-7 |
 | BR-F8 | Archivar no pide confirmación (se restaura desde la misma ficha, como DD-F9 de 002). Después de archivar, la ficha sigue abierta con el aviso de archivado (C-13) y "Restaurar". | Historia 5.1, P-7 |
 | BR-F9 | El dato de referencia del empleado se muestra y se edita solo si llega en la respuesta (el servidor lo manda a quien puede dar de alta `employee`, el Administrador) y el usuario tiene `canManage('employee')`. Vacío: "Sin dato de referencia". | Historia 3.4, P-10 |
 | BR-F10 | Cada teléfono ofrece "Llamar" (`tel:`); "WhatsApp" (`https://wa.me/{whatsapp_number}`) solo si `whatsapp_number` no es `null`. Sin WhatsApp, el teléfono dice "WhatsApp no disponible para este número." y, a quien puede editar, "Para WhatsApp, escribilo con el código de área y sin el 15, por ejemplo 11 4567-8901." | Historia 2.5, 2.6, P-3, FR-007 |
@@ -275,7 +281,7 @@ Siguen vigentes los NFR-F01 a NFR-F13 de 001 y los NFR-F de 002 que aplican a to
 | NFR-F5 | Objetivos táctiles | ≥ 44×44 CSS px en todo control, incluidos "Llamar", "WhatsApp", "Ver más resultados", los filtros (la tarjeta `<label>` entera) y las acciones de cada fila de teléfono; objetivos vecinos de una fila de la agenda y de una fila de teléfono separados ≥ 8 px (P-F3 de 002) | E2E con aserción de tamaño (T-003-F602) |
 | NFR-F6 | Reflow y textos sin espacios | Sin scroll horizontal a 320 px. Nombres, emails, direcciones, notas, etiquetas y números largos sin espacios saltan de línea en cualquier punto (`overflow-wrap: anywhere`) en la fila de la agenda, el `<h1>` de la ficha, C-06, los diálogos y los toasts (§18 de 002) | E2E a 320 y 375 px con un tercero de nombre, email y notas de 120, 254 y 2.000 caracteres sin espacios (T-003-F602) |
 | NFR-F7 | Largos | Los máximos del cliente se cuentan en *code points* (`countCodePoints`) y coinciden con el contrato: nombre 120, documento 20 caracteres recibidos, email 254, dirección 300, notas 2.000, número 30, etiqueta 30, búsqueda 100 | Unitarios (T-003-F101, T-003-F201) |
-| NFR-F8 | Datos personales en el navegador | Ningún nombre, teléfono, email, documento ni término de búsqueda en la URL de la SPA (ADR-033), en `localStorage` ni en `sessionStorage` (NFR-F09 de 001), ni en `console` | Unitarios del hook de estado del historial (T-003-F102) + E2E que recorre la búsqueda, el alta y la ficha y comprueba `page.url()` después de cada paso (T-003-F601) |
+| NFR-F8 | Datos personales en el navegador | Ningún nombre, teléfono, email, documento ni término de búsqueda en la URL de la SPA (ADR-033), en `localStorage` ni en `sessionStorage` (NFR-F09 de 001), ni en la consola del navegador (`console.*` y errores no atrapados). Cubre el **cliente**; los registros del **despliegue** (URL y cuerpos de la API en el servidor, el proxy o el *tracing*) los cubren los requisitos D-1 y D-2 del plan (§12.3), que este NFR no reemplaza | Unitarios del hook de estado del historial (T-003-F102) + E2E que recorre la búsqueda, el alta y la ficha con valores canario ficticios y, después de cada paso, comprueba `page.url()`; captura además todos los mensajes de consola (`page.on('console')`, con el texto y los argumentos serializados) y los errores de página (`page.on('pageerror')`) desde el arranque, y falla si alguno contiene un canario (T-003-F601) |
 
 ---
 
@@ -320,9 +326,14 @@ sesión.
 
 - **Roles ocultos.** Para archivar, el servidor exige poder retirar **todos** los roles activos,
   incluidos los que el usuario no ve. Un Operador con un tercero que es cliente y empleado ve solo
-  "Cliente" y la UI le ofrece "Archivar"; el servidor responde `403`. El texto es neutro ("No tenés
-  permiso para archivar a esta persona o empresa…", §13.1) y no menciona roles. Es un caso raro y
-  aceptado (H-2).
+  "Cliente" y la UI le ofrece "Archivar"; el servidor responde `403`. La UI no puede distinguir ese
+  caso del de un tercero que es solo cliente, así que **ningún texto promete que archivar va a
+  funcionar** cuando el usuario no ve todos los roles: la indicación del único rol visible dice
+  "Para darlo de baja, archivalo; si no te deja, pedíselo a un administrador." (BR-F6). Si el
+  servidor responde `403`, el botón se reemplaza por el aviso "No podés archivar a esta persona o
+  empresa. Para darlo de baja, pedíselo a un administrador.", que recibe el foco y no menciona roles
+  (BR-F7, §13.1, INV-F10). Es un caso raro y aceptado (H-2). Para el Administrador, que ve todos los
+  roles, la indicación es exacta: "Para darlo de baja, archivalo."
 - **El último rol.** El `409 invalid_state` de quitar un rol cuenta también los roles ocultos. Con
   P-F6 la UI nunca ofrece quitar el único rol visible, así que el Operador no puede hacer desaparecer
   de su agenda a alguien que además es empleado (R-10 del plan), y la UI no necesita distinguir
@@ -385,12 +396,12 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | INV-F1 | **Ningún dato personal en la URL de la SPA** (ADR-033). El término de búsqueda vive en `location.state` (`useHistoryStateValue`), y el nombre o teléfono precargado de S-21 también. La URL de la SPA solo lleva ids (UUID), `role` e `include_archived`. Se rompe si alguien pasa `q` a `useSearchParams` o arma un `to` con un dato del formulario | `useHistoryStateValue.test.tsx` (T-003-F102); `PartiesPage.test.tsx` (la URL del router de memoria después de buscar, T-003-F202); E2E con `page.url()` (T-003-F601) |
 | INV-F2 | La tabla de permisos del cliente (`partyAbilities`) da el mismo resultado que §8.4 del plan para cada rol del tercero y cada rol de usuario; ninguna pantalla de 003 decide con `session.user.role` | `abilities.test.ts` (T-003-F101) + regla de revisión (ESLint `no-restricted-syntax` sobre `user.role` en `features/parties/`) |
 | INV-F3 | Ningún texto visible de 003 escribe "cliente(s)": lo arma con `useTerminology()` (INV-F1 de 002 sin cambios; la vigilancia de 002 ya recorre `features/parties/`) | `terminologyLiterals.test.ts` (002) |
-| INV-F4 | **Las escrituras de un tercero van de a una**: `PATCH`, `PUT` y `DELETE` de roles, archivar y restaurar comparten el `scope` `party:{id}` y la clave de mutación `['parties','write',id]`; cada respuesta se escribe en `['parties','detail',id]` dentro de la cola, cancelando antes las lecturas en vuelo de esa clave. Mientras `usePartyWritePending(id)` es verdadero, las demás acciones de escritura de S-22 quedan `aria-disabled` y "Guardar cambios" de S-23 queda deshabilitado (lección de `inItemQueue`, revisión 1 del PR #84 de 002) | `PartyPage.test.tsx` (dos acciones seguidas con respuestas en otro orden, T-003-F401 y T-003-F501) |
+| INV-F4 | **Las escrituras de un tercero van de a una**: `PATCH`, `PUT` y `DELETE` de roles, archivar y restaurar comparten el `scope` `party:{id}` y la clave de mutación `['parties','write',id]`; cada respuesta se escribe en `['parties','detail',id]` dentro de la cola, cancelando antes las lecturas en vuelo de esa clave. Mientras `usePartyWritePending(id)` es verdadero, las demás acciones de escritura de S-22 quedan `aria-disabled` y "Guardar cambios" de S-23 queda deshabilitado (lección de `inItemQueue`, revisión 1 del PR #84 de 002) | `api.test.tsx` (hooks reales con MSW): con la primera escritura retenida, la segunda no llega a la red; al liberar la primera, sale la segunda; la caché tiene la respuesta de cada una, en orden, y al final la de la segunda. `PartyPage.test.tsx`: mientras una escritura espera, las demás acciones están `aria-disabled` (T-003-F401 y T-003-F501) |
 | INV-F5 | Un `PATCH` de S-23 lleva solo las claves que cambiaron respecto de la **base del formulario** (el tercero con el que se inició o se reinició), nunca `null` en `name`, `kind` ni `phones`, y `phones` completo si cambió algo de la lista (números, etiquetas u orden). Si nada cambió, no sale ningún request. Una relectura posterior del tercero (refetch al enfocar) no cambia la base (INV-F9 y DD-F17 de 002) | `schemas.test.ts` (`partyChanges`, T-003-F201) + `PartyEditPage.test.tsx` (T-003-F204) |
 | INV-F6 | Un error del servidor en `phones.N.*` se muestra en la fila del formulario que produjo el elemento N del pedido, no en la fila N del formulario: las filas vacías se descartan antes de enviar y `toPartyCreate` y `partyChanges` devuelven el mapa `phoneRows` | `schemas.test.ts` (T-003-F201) + `PartyNewPage.test.tsx` (un `422` en `phones.1.number` con una fila vacía en medio, T-003-F203) |
 | INV-F7 | El aviso de duplicados nunca frena el alta ni la edición: "Guardar" no espera la consulta ni su error, y ninguna confirmación se interpone por haber coincidencias | `PossibleDuplicates.test.tsx` (guardar con la consulta retenida y con la consulta fallida, T-003-F301) |
 | INV-F8 | La agenda muestra a cada tercero una sola vez aunque una fila se repita entre páginas (plan DD-19: con altas concurrentes, una fila puede repetirse): las páginas se unen por `id` conservando la primera aparición | `PartiesPage.test.tsx` (T-003-F202) |
-| INV-F9 | El foco nunca queda en `<body>`: al quitar una fila de teléfono va al número de la fila que ocupa su lugar, o al de la anterior, o a "Agregar otro teléfono"; al usar un teléfono como principal, al número de esa fila en su lugar nuevo; al quitar un rol, a "Quitar rol" del rol siguiente, o del anterior, o a "Agregar rol"; tras archivar, a "Restaurar" de C-13; tras restaurar, a "Archivar"; tras "Ver más resultados", el foco queda en ese botón, o, si desaparece (no hay más), va al enlace de la primera fila nueva | Tests de cada pantalla (T-003-F201, F202, F401, F501) |
+| INV-F9 | El foco nunca queda en `<body>`: al quitar una fila de teléfono va al número de la fila que ocupa su lugar, o al de la anterior, o a "Agregar otro teléfono"; al usar un teléfono como principal, al número de esa fila en su lugar nuevo; al quitar un rol, a "Quitar rol" del rol siguiente, o del anterior, o a "Agregar rol"; tras archivar, a "Restaurar" de C-13; tras restaurar, a "Archivar"; tras "Ver más resultados", el foco queda en ese botón; si el botón desaparece (no hay más), va al enlace de la primera fila nueva, y si la página no agregó filas (llegó vacía, o solo con filas repetidas, INV-F8), al encabezado "Resultados" (`<h2 tabIndex={-1}>`, siempre presente con la lista) | Tests de cada pantalla (T-003-F201, F202, F401, F501) |
 | INV-F10 | Ningún texto revela roles ocultos: los de `403` y `404` en terceros son neutros (§13.1), el de `hidden_match_count` no dice qué rol ni quién (BR-F12), y la UI no tiene textos de "empleado" o "socio" fuera de lo que habilita `canSee` | `errorMessages.test.ts` (T-003-F101) + tests de pantalla con sesión de Operador |
 | INV-F11 | **Los resultados a la vista corresponden al término a la vista**: mientras se busca un término nuevo, la lista anterior se muestra marcada (`aria-busy`, "Buscando…"); si la lectura del término nuevo falla, la lista anterior no queda como si fuera el resultado: se reemplaza por el error con "Reintentar". Sale un pedido por término asentado (*debounce*); una respuesta vieja nunca pisa a una nueva (clave de query por término) | `PartiesPage.test.tsx` (T-003-F202) |
 | INV-F12 | Los enlaces externos se arman solo con datos validados: `https://wa.me/` + `whatsapp_number` (que cumple `^[0-9]{8,15}$`; si no, no hay enlace) y `tel:` + "+" opcional y los dígitos de `number`. Nunca con texto libre del usuario sin pasar por esas funciones | `phones.test.ts` (T-003-F101) |
@@ -416,6 +427,7 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | Nombre o teléfono precargado del alta | Estado de navegación | `location.state.prefill` (BR-F15, ADR-033) | Se pierde al abrir en otra pestaña (aceptado) |
 | Valores del formulario, errores, "Más datos" abierto | Client local | React Hook Form y `useState` | Valores iniciales copiados de la caché (permitido por INV-F01 de 001) |
 | Diálogo abierto (C-11, C-12) y su disparador | Client local | `useState` de `PartyPage` / `PartyNewPage` | El disparador sirve para devolver el foco |
+| ¿El servidor rechazó archivar o restaurar este tercero? | Client local | `useState` de `PartyPage` (`'archive' \| 'restore' \| null`) | Lo arma un `403` en `partyArchive` (BR-F7); reemplaza el botón por el aviso. Se pierde al salir de la ficha: la próxima vez se vuelve a ofrecer (la sesión se relee y los permisos pueden haber cambiado) |
 | Texto de las regiones vivas (resultados de la búsqueda, "Se agregaron 20…", duplicados encontrados) | Client local | `LiveRegion` de cada pantalla | INV-F19 de 001 |
 
 Sin store ni Context nuevo. Ningún dato de terceros se copia fuera de la caché (INV-F01 de 001).
@@ -599,8 +611,8 @@ de duplicados). El resto del mapa no cambia. Ningún código nuevo en `ErrorCode
 | `not_found` | `partyRole`, `partyArchive` | Ídem | Diálogo cerrado; `removeQueries(detail)`; S-22 pasa a "No encontrado" |
 | `forbidden` | `party` | Texto de 001 ("No tenés permiso para hacer esto." / "Si lo necesitás, pedíselo a un administrador.") | Manejador global (refresca la sesión); la pantalla queda montada y, si el permiso se perdió, sin la acción |
 | `forbidden` | `partyRole` | "No tenés permiso para cambiar ese rol." / "Si hace falta, pedíselo a un administrador." | Toast; la ficha se relee |
-| `forbidden` | `partyArchive` | "No tenés permiso para archivar a esta persona o empresa." (o "restaurar") / "Si hace falta, pedíselo a un administrador." | Toast; el foco sigue en el botón. Es el caso de roles ocultos (§9.3, H-2): el texto no los menciona (INV-F10) |
-| `invalid_state` | `partyRole` | "No se puede quitar el único rol." / "Para darlo de baja, archivalo." | Diálogo cerrado; toast; `invalidateQueries(detail)`. Con BR-F6 solo pasa con una ficha vieja |
+| `forbidden` | `partyArchive` | "No podés archivar a esta persona o empresa." / "Para darlo de baja, pedíselo a un administrador." (al restaurar: "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador.") | **Sin toast**: el botón se reemplaza por ese aviso (`FormAlert` `warning`, anunciado), que recibe el foco (`tabIndex={-1}`) y queda mientras la ficha está abierta (§11.1). El manejador global relee la sesión. Es el caso de roles ocultos (§9.3, H-2): el texto no los menciona (INV-F10) |
+| `invalid_state` | `partyRole` | "No se puede quitar el único rol." / "Para darlo de baja, archivalo." | Diálogo cerrado; toast; `invalidateQueries(detail)`. Con BR-F6 solo pasa con una ficha vieja. Sugerir archivar es correcto acá: el `409` dice que era el único rol activo, contando los ocultos, y quien quiso quitarlo puede retirarlo, así que también puede archivar |
 | `invalid_state` | otros | Sin cambios (textos de 001 y 002) | |
 | `validation_failed` | `party`, `partyRole` | "Revisá los datos marcados." | `applyServerFieldErrors` con el *scope* `party` o `referencePay` (§13.2) y el mapa `phoneRows` (INV-F6); campos desconocidos → error general "No pudimos guardar los datos." / "Recargá la página y probá de nuevo." |
 | `malformed_request` | todos | Texto de 001, con `requestId` | Bug del cliente (p. ej. `null` en `phones` o un `PATCH` vacío: INV-F5 lo evita) |
@@ -672,6 +684,7 @@ empresa con los nombres por defecto ("Cliente") y datos ficticios.
 │   [ ] Incluir archivados         │
 │ V (región viva: "20 resultados.  │
 │    Hay más.")                    │
+│ R Resultados                     │  ← <h2 tabIndex={-1}> (INV-F9)
 │ L ┌──────────────────────────────┐ │
 │   │ Juan Pérez                   │ │  ← el nombre es el enlace a la ficha
 │   │ Cliente · Proveedor          │ │
@@ -713,7 +726,14 @@ empresa con los nombres por defecto ("Cliente") y datos ficticios.
 - **M**: "Ver más resultados" solo con `has_more`. Mientras carga, "Cargando más…" y deshabilitado
   con `aria-disabled` (conserva el foco). Al terminar, V anuncia "Se agregaron {n} resultados." y el
   foco sigue en el botón; si ya no hay más, el botón desaparece y el foco va al enlace de la primera
-  fila nueva (INV-F9).
+  fila nueva (INV-F9). Si la página no agregó filas (con paginación por `offset`, otra persona pudo
+  archivar o quitar terceros antes de esa posición, y la página llega vacía; o llega solo con filas
+  repetidas, INV-F8): con `has_more` el foco sigue en el botón y V anuncia "No se agregaron
+  resultados nuevos."; sin `has_more`, el botón desaparece, el foco va a R y V anuncia "No hay más
+  resultados."
+- **R**: `<h2>` "Resultados" con `tabIndex={-1}`, presente siempre que hay lista. Es el destino
+  estable del foco cuando "Ver más" no deja nada a dónde ir (INV-F9). No está en los estados vacío,
+  sin resultados ni error, donde no hay botón "Ver más".
 - Al montar, S-20 precarga el chunk de S-21 (DD-F14).
 
 | Estado | Qué ve el usuario |
@@ -863,7 +883,8 @@ Con un empleado (Administrador), su fila de rol suma el dato de referencia:
 - **D**: `<dl>` solo con los campos cargados; documento con `formatTaxId` ("20-12345678-3" o
   "12.345.678"); notas con sus saltos de línea. Todo con `overflow-wrap: anywhere` (NFR-F6).
 - **R** (C-10, desde T-003-F401; en F2 la sección muestra los roles en texto, sin acciones): cada rol
-  visible con "Quitar" (BR-F6) y, si es el único, "Para darlo de baja, archivalo."; "Agregar rol"
+  visible con "Quitar" (BR-F6) y, si es el único, la indicación de BR-F6 (`soleRoleHint`, desde
+  T-003-F501); "Agregar rol"
   es un `DropdownMenu` con los roles de `addableRoles` (BR-F5; sin opciones, no aparece).
 - **X** (desde T-003-F501): "Archivar" o "Restaurar" en C-13 (BR-F7, BR-F8).
 - **Archivar**: `POST …/archive` → toast "Archivaste a «{nombre}». Aparece en la agenda con «Incluir
@@ -886,6 +907,7 @@ Con un empleado (Administrador), su fila de rol suma el dato de referencia:
 | Éxito archivado | C-13 arriba, con "Restaurar" si el usuario puede (BR-F7) |
 | Escritura en curso | El botón de la acción con su texto de progreso ("Archivando…", "Quitando…", "Agregando…"), `aria-disabled` y con el foco; las demás acciones de escritura `aria-disabled` |
 | Error de una acción | Toast con §13.1; el foco sigue en el botón de la acción |
+| Archivar o restaurar rechazado (`403`, rol oculto) | Sin "Archivar" (o sin "Restaurar"): en su lugar, el aviso de §13.1 con el foco. El resto de la ficha sigue igual |
 | Refetch | Los datos a la vista, sin indicador |
 | Sin teléfonos | Solo la sección Datos con el email (P-2) |
 
@@ -1213,6 +1235,7 @@ export interface PartyRoleListProps {
   labels: Record<PartyRole, string>;
   removable: readonly PartyRole[];             // removableRoles (BR-F6)
   addable: readonly PartyRole[];               // addableRoles (BR-F5)
+  soleRoleHint: SoleRoleHint | null;           // BR-F6: texto en el único rol visible; null antes de T-003-F501
   canEditReferencePay: boolean;                // canManage('employee') (BR-F9)
   pending: { action: 'add' | 'remove' | 'referencePay'; role: PartyRole } | null;
   blocked: boolean;                            // otra escritura del tercero pendiente (INV-F4): todo aria-disabled
@@ -1271,6 +1294,12 @@ export function canEditContact(a: PartyAbilities, roles: readonly PartyRole[]): 
 export function canArchiveOrRestore(a: PartyAbilities, roles: readonly PartyRole[]): boolean;
 export function removableRoles(a: PartyAbilities, roles: readonly PartyRole[]): PartyRole[];   // P-F6
 export function addableRoles(a: PartyAbilities, roles: readonly PartyRole[]): PartyRole[];
+/** true si el usuario ve los cuatro roles: entonces el tercero no tiene roles ocultos para él. */
+export function seesAllRoles(a: PartyAbilities): boolean;
+/** BR-F6. null si hay más de un rol visible. 'archive': ve todos los roles y puede retirar el visible.
+ *  'archiveOrAsk': puede retirar el visible pero no ve todos (puede haber un rol oculto). 'ask': no puede retirarlo. */
+export type SoleRoleHint = 'archive' | 'archiveOrAsk' | 'ask';
+export function soleRoleHint(a: PartyAbilities, roles: readonly PartyRole[]): SoleRoleHint | null;
 export function usePartyAbilities(): PartyAbilities;          // sobre useSession().data.permissions
 
 // features/parties/phones.ts — puro (plan DD-7 del lado del cliente: solo validación y enlaces)
@@ -1373,7 +1402,7 @@ Rigen §18 de 001 y de 002. Lo propio de 003:
 |---|---|---|
 | Búsqueda | `<form role="search">` con `<label>` visible; resultados anunciados por una `LiveRegion` montada vacía, solo cuando llega el resultado de un término o filtro nuevo ("{n} resultados. Hay más."), nunca por tecla; la lista con `aria-busy` mientras busca | 1.3.1, 4.1.3 |
 | Filtros | `RadioGroup` con `<legend>` "Mostrar"; la tarjeta `<label>` es el objetivo (≥ 44 px); la casilla "Incluir archivados" con su `<label>` | 1.3.1, 2.5.8 |
-| Paginación | "Ver más resultados" es un botón (no scroll infinito): el pie de la página y la barra inferior siguen alcanzables con teclado; mientras carga queda `aria-disabled` y conserva el foco; al terminar, el foco sigue ahí o va a la primera fila nueva (INV-F9) y se anuncia "Se agregaron {n} resultados." | 2.1.1, 2.4.3, 4.1.3 |
+| Paginación | "Ver más resultados" es un botón (no scroll infinito): el pie de la página y la barra inferior siguen alcanzables con teclado; mientras carga queda `aria-disabled` y conserva el foco; al terminar, el foco sigue ahí o va a la primera fila nueva y se anuncia "Se agregaron {n} resultados."; si la página no agregó filas y ya no hay más, el foco va al `<h2>` "Resultados" y se anuncia "No hay más resultados." (INV-F9) | 2.1.1, 2.4.3, 4.1.3 |
 | Acciones repetidas por fila | "Llamar" y "WhatsApp" con nombre accesible que contiene el visible y distingue la fila: "Llamar a Juan Pérez", "WhatsApp a Juan Pérez (se abre en otra pestaña)" | 2.4.4, 2.5.3 |
 | Enlaces externos | WhatsApp abre otra pestaña y lo dice en el nombre accesible; `tel:` abre el marcador del sistema | 3.2.5 (buena práctica) |
 | Insignias | Roles y "Archivado" en texto; nunca solo color | 1.4.1 |
@@ -1491,7 +1520,7 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | **DD-F13** | "Llamar" y "WhatsApp" del teléfono principal en cada fila de la agenda (P-F7) | En la obra, "buscar y llamar" es el uso más común (Historia 2, "a quién se llama"); ahorra entrar a la ficha | (a) Solo en la ficha (un toque y una carga más por llamada); (b) un menú `[⋮]` por fila (un toque más y un menú por fila) | Tres objetivos por fila (nombre, Llamar, WhatsApp) separados ≥ 8 px: filas más altas |
 | **DD-F14** | S-20 precarga el chunk de S-21 al montarse | NFR-F2 (b): el formulario abre sin esperar la red | (a) Precargar al tocar (el toque ya espera); (b) S-21 en el chunk de S-20 (agranda la agenda para quien solo busca) | Una descarga de ≤ 40 KB que puede no usarse |
 | **DD-F15** | Errores de campo con *scopes* `party` y `referencePay`, rutas con índice normalizadas para el texto, y el mapa `phoneRows` del pedido a la fila (INV-F6) | Las llamadas de 001 y 002 no cambian; el índice del servidor es el del arreglo enviado, que no coincide con las filas si se descartan vacías | (a) No descartar filas vacías (el servidor respondería `required` en una fila que el usuario dejó vacía a propósito); (b) un mapa de alias por formulario | Un valor más que viaja con cada pedido (`phoneRows`) |
-| **DD-F16** | El único rol visible no se puede quitar desde la UI; se sugiere archivar (P-F6) | Para el Administrador es exacto (ve todos los roles); para el Operador evita que un tercero que además es empleado desaparezca de su agenda (R-10 del plan) y que el resultado revele un rol oculto | (a) Ofrecerlo con una advertencia "Puede que dejes de verlo" (el resultado distingue `409` de `204` y revela que hay un rol oculto); (b) ofrecerlo sin advertencia | Un Operador no puede quitarle el rol de cliente a alguien que además es empleado: lo hace un Administrador |
+| **DD-F16** | El único rol visible no se puede quitar desde la UI; en su lugar, una indicación para darlo de baja que no promete que archivar funcione si puede haber un rol oculto (BR-F6, P-F6) | Para el Administrador es exacto (ve todos los roles); para el Operador evita que un tercero que además es empleado desaparezca de su agenda (R-10 del plan) y que el resultado revele un rol oculto | (a) Ofrecerlo con una advertencia "Puede que dejes de verlo" (el resultado distingue `409` de `204` y revela que hay un rol oculto); (b) ofrecerlo sin advertencia | Un Operador no puede quitarle el rol de cliente a alguien que además es empleado: lo hace un Administrador |
 | **DD-F17** | Sumar el rol de proveedor sin poder retirarlo pide confirmación (BR-F5) | Lo sugiere el plan (R-13): el Operador no puede deshacerlo | (a) Sin confirmación (un toque por error obliga a pedirle a un Administrador); (b) no ofrecerlo al Operador (P-1 lo permite) | Un toque más para el Operador en ese caso |
 | **DD-F18** | La ficha no se siembra con la fila de la agenda | `PartySummary` no tiene teléfonos completos, documento, dirección ni notas; mostrar media ficha y completarla después mueve el contenido (CLS) y la lección de DD-F17 de 002 desaconseja sembrar con listas que pueden estar viejas | (a) `placeholderData` con el nombre de la fila (el `<h1>` aparece antes, pero la ficha "salta" al completarse); (b) sembrar con la fila (datos incompletos como si fueran la ficha) | Un *skeleton* breve al entrar (< 50 ms en el servidor) |
 | **DD-F19** | Edición en una pantalla propia (S-23), no en la ficha | El formulario tiene hasta 13 campos; en el celular una página con su "atrás" y su aviso de salida es más clara que editar en línea; reutiliza C-15 | (a) Edición en línea por sección en la ficha (más estados por sección); (b) un diálogo (13 campos en un diálogo en el celular) | Un toque más para editar |
@@ -1511,6 +1540,7 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | S-F6 | lucide-react 1.57.0 tiene un ícono adecuado para la agenda (p. ej. `BookUser`) (**a validar** en T-003-F202) | Se usa otro del mismo set |
 | S-F7 | El índice de `phones.N.*` en los `422` es el del arreglo **enviado** (contrato: "índice del elemento, desde 0") | Lo confirma un test con MSW contra el ejemplo del contrato; si el backend usara otro criterio, H nuevo |
 | S-F8 | Los grupos de E2E del CI caben en el límite de registros por IP con un grupo nuevo de 2 registros y 4 pedidos de invitación (§F6 de `tasks.md`) | Se parte en dos grupos con un `restart` más |
+| S-F9 | **No verificado**: qué pasa con `location.state` al **duplicar** una pestaña y al restaurar la sesión del navegador. El estándar HTML no lo fija, y los navegadores pueden copiar o no el historial al duplicar. Sí se sabe que algunos guardan `history.state` en disco para restaurar la sesión (MDN, `History.pushState`). El diseño no depende de ninguno de los dos comportamientos: con o sin el término, la agenda funciona. Se comprueba en T-003-F603 en Chrome de Android y Safari de iOS (piso de NFR-F02 de 001), y se anota | Si al duplicar se copia el término, la pestaña nueva arranca con la búsqueda (sin efecto en la privacidad: no sale del navegador). Si no, arranca vacía (RF-10) |
 
 ---
 
@@ -1525,11 +1555,11 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | **P-F3** | ¿Cuándo se consulta y cómo se muestra el aviso de posibles duplicados? | **A**: 600 ms después del último cambio en teléfono, email o documento (solo con valores comparables) y al salir del campo; aviso arriba de "Guardar"; nunca frena. B: solo al salir del campo. C: solo al tocar "Guardar", con un diálogo "¿Guardar igual?" | **A** (avisa mientras se carga, como pide P-5, sin sumar pasos a SC-001) | DD-F9, BR-F11, INV-F7, §14.5 |
 | **P-F4** | ¿Cómo se ofrece retomar a un archivado que aparece como posible duplicado? | **A**: "Restaurar y abrir" en el aviso, con una confirmación que dice que se descarta lo cargado. B: solo "Ver ficha" (se restaura desde la ficha). C: nada especial (se ve "Archivado" y nada más) | **A** (es el motivo por el que el aviso incluye archivados, plan DD-3) | DD-F20, BR-F13, §15.4 |
 | **P-F5** | ¿Qué campos ve primero el alta rápida? | **A**: Nombre, Teléfono, Email y Roles (con el rol ya marcado) a la vista; el resto en "Más datos". B: todos a la vista. C: solo Nombre y Teléfono; el email en "Más datos" | **A** (cumple SC-001 y P-2 sin abrir nada) | DD-F10, §14.2 |
-| **P-F6** | ¿Se puede quitar el único rol **visible** de un tercero? | **A**: no; se sugiere archivar. B: sí, con la advertencia "Puede que dejes de verlo". C: sí, sin advertencia | **A** (exacto para el Administrador; evita que el Operador "pierda" a alguien que además es empleado y que el resultado revele un rol oculto) | DD-F16, BR-F6, §9.3 |
+| **P-F6** | ¿Se puede quitar el único rol **visible** de un tercero? | **A**: no; se indica cómo darlo de baja sin prometer que archivar funcione cuando puede haber un rol oculto ("…archivalo; si no te deja, pedíselo a un administrador.", BR-F6). B: sí, con la advertencia "Puede que dejes de verlo". C: sí, sin advertencia | **A** (exacto para el Administrador; evita que el Operador "pierda" a alguien que además es empleado y que el resultado revele un rol oculto) | DD-F16, BR-F6, §9.3 |
 | **P-F7** | ¿"Llamar" y "WhatsApp" en la fila de la agenda? | **A**: sí, del teléfono principal. B: solo en la ficha | **A** (buscar y llamar es el uso más común en la obra) | DD-F13, §14.1 |
 | **P-F8** | ¿Cómo se pagina la agenda? | **A**: botón "Ver más resultados" (de a 20). B: scroll infinito. C: páginas numeradas | **A** (accesible; el contrato no da total) | DD-F4, §14.1, §18 |
 | **P-F9** | ¿Cómo se mide SC-001 (menos de 30 segundos desde el celular)? | **A**: tres partes: estructura en E2E (2 toques, 2 campos, 1 `POST`), tiempo del sistema en un script (≤ 1 s cada tramo, p75, CPU 4x) y cinco altas cronometradas en un celular real, que hace el usuario con las pruebas manuales al final. B: solo lo automatizado. C: solo la prueba manual | **A** (lo automatizado vigila regresiones; la persona mide lo que pide la spec) | NFR-F2, T-003-F601, T-003-F603, T-003-F604 |
-| **P-F10** | ¿Dónde vive el término de búsqueda para que sobreviva a volver de una ficha? | **A**: en el estado del historial (`location.state`), fuera de la URL (ADR-033). B: en la URL (`/parties?q=…`), compartible, ampliando D-1 a las rutas de la SPA. C: solo en memoria (se pierde al volver) | **A** (sin datos personales en URLs que llegan al servidor, como DD-F9 de 001) | DD-F3, INV-F1, ADR-033 |
+| **P-F10** | ¿Dónde vive el término de búsqueda para que sobreviva a volver de una ficha? | **A**: en el estado del historial (`location.state`), fuera de la URL (ADR-033). B: en la URL (`/parties?q=…`), compartible, ampliando D-1 a las rutas de la SPA. C: solo en memoria (se pierde al volver) | **A** (sin datos personales en URLs que llegan al servidor, como DD-F9 de 001). **Para aprobarla, tené en cuenta**: el término no sale del navegador, pero tampoco desaparece del todo. `location.state` es estado de la entrada del historial, y algunos navegadores lo guardan en disco para restaurar la sesión (MDN, `History.pushState`), igual que el título de la ficha (el nombre del tercero, `document.title`). Es persistencia local en el dispositivo, no una filtración al servidor ni a un enlace. Qué pasa al duplicar una pestaña no está verificado (S-F9) | DD-F3, INV-F1, ADR-033 |
 
 ---
 
@@ -1538,7 +1568,7 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | ID | Hallazgo | Opción recomendada | Estado |
 |---|---|---|---|
 | **H-1** | `PartySummary` no tiene el documento: cuando la búsqueda encuentra por CUIT o DNI, la fila no muestra por qué coincidió. | **Sin cambio**: sumar `tax_id` a cada fila de la lista manda más datos personales en cada búsqueda para un caso poco frecuente; la ficha lo muestra | Observación, no bloquea |
-| **H-2** | La UI no puede saber si un tercero tiene roles ocultos que impiden archivarlo o restaurarlo: al Operador se le ofrece "Archivar" y el servidor responde `403` (§9.3). | **Sin cambio** (texto neutro en la UI). Alternativa, si molesta en la práctica: un booleano calculado por el servidor en `Party` (`can_archive`), que no dice qué rol lo impide | Observación, no bloquea |
+| **H-2** | La UI no puede saber si un tercero tiene roles ocultos que impiden archivarlo o restaurarlo: al Operador se le ofrece "Archivar" y el servidor responde `403` (§9.3). | **Sin cambio en el contrato**: la UI no promete que archivar funcione cuando el usuario no ve todos los roles (BR-F6) y maneja el `403` con un aviso neutro en lugar del botón (BR-F7). Alternativa, si molesta en la práctica: un booleano calculado por el servidor en `Party` (`can_archive`), que no dice qué rol lo impide | Observación, no bloquea |
 | **H-3** | `DELETE /parties/{id}/roles/{role}` responde `204`: la UI quita el rol de la ficha en la caché y relee en segundo plano (DD-F8). | Sin cambio (lo decidió el plan, DD-20) | Observación, no bloquea |
 
 No encontré endpoints, campos ni códigos faltantes para estas pantallas. La tabla "Coordinación con
@@ -1556,7 +1586,7 @@ todavía": lo corrige una edición de este diseño.
 | ID | Riesgo | Prob. | Impacto | Mitigación |
 |---|---|:---:|:---:|---|
 | RF-1 | La tabla de permisos del cliente diverge de la matriz (un permiso nuevo o un nivel que cambia): botones que fallan con `403` u opciones válidas ocultas | Media | Medio | INV-F2 con la tabla del plan; matriz §27 (cambiar la matriz obliga a cambiar `abilities.ts` en el mismo PR) |
-| RF-2 | El Operador ve "Archivar" en un tercero con un rol oculto y recibe `403` | Baja | Bajo | Texto neutro (§13.1); H-2 deja la salida documentada |
+| RF-2 | El Operador ve "Archivar" en un tercero con un rol oculto y recibe `403` | Baja | Bajo | La indicación ya le avisa que puede no funcionar (BR-F6); el `403` reemplaza el botón por un aviso neutro con el foco (BR-F7, §13.1); lo prueba T-003-F501 con un cliente con rol oculto. H-2 deja la salida documentada |
 | RF-3 | SC-001 no se cumple en un celular real (cambio de teclado, red lenta, toques de más) | Media | Medio | DD-F10, DD-F14, `type="tel"`, rol preelegido, Enter envía; NFR-F2 medido en tres partes (P-F9) |
 | RF-4 | El aviso de duplicados genera muchos pedidos o anuncios mientras se tipea | Baja | Bajo | Solo criterios comparables, 600 ms, clave normalizada; un anuncio por conjunto nuevo |
 | RF-5 | Dos personas editan los teléfonos del mismo tercero a la vez: gana el último y se pierde un número | Baja | Bajo | Aceptado por la spec (casos borde); el `PATCH` mínimo (INV-F5) evita pisar los campos que no se tocaron |
@@ -1564,7 +1594,7 @@ todavía": lo corrige una edición de este diseño.
 | RF-7 | Con muchas páginas cargadas, "Ver más" o un re-render se vuelven lentos (lección de NFR-F6 de 002) | Baja | Bajo | Páginas de 20; NFR-F4 mide 200 filas; salida `React.memo` (§21) |
 | RF-8 | Tests con temporizadores falsos y MSW que dejan pedidos retenidos y fallan en el CI (lección del PR #85 de 002) | Media | Bajo | `gate()` liberado en `finally`, ningún `delay('infinite')`; el *debounce* se prueba con temporizadores controlados y `user-event` configurado para avanzarlos |
 | RF-9 | Con la relectura de la agenda fallida al volver de una ficha, se ve la agenda de antes (un archivado listado, un nombre viejo) | Baja | Bajo | Nada se decide con la lista (§11.3); abrir la fila lee la ficha; relee al enfocar y al reconectar |
-| RF-10 | `location.state` se pierde en una pestaña duplicada o al abrir la agenda en otra pestaña: la búsqueda arranca vacía | Media | Bajo | Aceptado (ADR-033); el filtro de rol sí viaja en la URL |
+| RF-10 | La búsqueda arranca vacía al abrir la agenda desde un enlace o en otra pestaña (el estado del historial no viaja en los enlaces). Al duplicar una pestaña puede pasar lo mismo o no, según el navegador: no está verificado (S-F9) | Media | Bajo | Aceptado (ADR-033); el filtro de rol sí viaja en la URL; T-003-F603 anota el comportamiento real |
 | RF-11 | Los E2E de 003 superan el límite de 5 registros por IP en el CI | Media | Bajo | Grupo nuevo después de un `restart` (S-F8, T-003-F601/F602), con la cuenta en el comentario de `ci.yml` |
 | RF-12 | La regla de WhatsApp del servidor da un número que no tiene WhatsApp (fijo de 10 dígitos) | Media | Bajo | R-4 del plan: el enlace solo abre una conversación; el usuario ve el número |
 
@@ -1593,3 +1623,5 @@ La actualización va **en el mismo cambio** que el código.
 | 004 necesita elegir un cliente | Mover la query de la agenda, `PartyListItem` o `abilities.ts` a `api/`/`components/` (§10.1, §20) |
 | Un término de UI nuevo ("Agenda") | `docs/glosario.md` |
 | `ci.yml` (grupos de E2E) | El comentario con la cuenta de registros por IP + S-F8 |
+| Un `console.*` o un reporte de errores del cliente en `features/parties/` | Nunca con datos del tercero ni con el término (NFR-F8); la captura de consola con canarios de T-003-F601 lo vigila |
+| La indicación del único rol o el manejo del `403` al archivar (BR-F6, BR-F7) | `soleRoleHint` y su tabla (T-003-F101) + el escenario del cliente con rol oculto (T-003-F501) + §9.3 |

@@ -84,11 +84,21 @@ recargar y a compartir un enlace es ponerla en la URL (`/parties?q=perez`). Fuer
 
 - Ganás: ningún dato personal en URLs que salen del navegador; D-1 y D-2 siguen alcanzando; una regla
   y un hook para las búsquedas de las specs siguientes.
-- Aceptás: la búsqueda no se comparte por enlace; una pestaña duplicada o un enlace abierto en otra
-  pestaña arrancan sin el término (el filtro de rol sí viaja en la URL); el navegador puede guardar
-  `history.state` en disco para restaurar la sesión, como ya pasa con el token de 001. El título del
-  documento de la ficha sigue siendo el nombre del tercero (convención de 001: `document.title` =
-  `<h1>`): queda en el historial local del navegador, pero no viaja al servidor ni en los enlaces; si
-  se quisiera evitar también eso, sería otra decisión.
+- Aceptás: la búsqueda no se comparte por enlace, y un enlace abierto en otra pestaña arranca sin el
+  término (el filtro de rol sí viaja en la URL). Qué pasa al **duplicar** una pestaña depende del
+  navegador y no está verificado: se comprueba en las pruebas manuales de 003 (S-F9 de `ui.md`), y el
+  diseño funciona igual en los dos casos.
+- **Persistencia local (para aprobar sabiéndolo)**: el término no sale del navegador, pero
+  `history.state` no es memoria efímera. Algunos navegadores lo guardan en disco para restaurar la
+  sesión (MDN, `History.pushState`), como ya pasa con el token de los enlaces de 001. Lo mismo vale
+  para el título del documento de la ficha, que sigue siendo el nombre del tercero (convención de 001:
+  `document.title` = `<h1>`) y queda en el historial local. Es persistencia en el dispositivo, no una
+  filtración al servidor ni a un enlace; evitarla también sería otra decisión.
 - No cambia ADR-032: el término sigue viajando en la URL **de la API** con el requisito D-1; este ADR
   fija la URL **de la SPA**.
+
+## Fuentes
+
+- MDN, [`History: pushState()`](https://developer.mozilla.org/en-US/docs/Web/API/History/pushState):
+  el objeto de estado se asocia a la entrada del historial, y algunos navegadores lo serializan a
+  disco para restaurarlo después de reiniciar.
