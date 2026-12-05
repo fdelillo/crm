@@ -729,13 +729,13 @@ apariciones de los canarios en todos los componentes revisados).
 ## Frontend
 
 Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por invocación**, en modo
-completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) · ADR-033 (*Proposed*) · ADR-015 a ADR-023,
+completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) (Aprobado, 2026-12-05) · ADR-033 (*Accepted*, 2026-12-05) · ADR-015 a ADR-023,
 ADR-027 y ADR-030.
 
-### Estado (2026-12-04)
+### Estado (2026-12-05)
 
-**Borrador, pendiente de aprobación** junto con `ui.md`: P-F1 a P-F10 tienen su opción recomendada
-(`ui.md` §24) y ADR-033 queda *Proposed*. Ninguna fase empezada. Se empieza por **F1**, que se mergea
+**Aprobado (2026-12-05)** junto con `ui.md`: el usuario aprobó P-F1 a P-F10 con la opción A
+(`ui.md` §24) y ADR-033 pasó a *Accepted*. Ninguna fase empezada. Se empieza por **F1**, que se mergea
 después del checkpoint de la Fase 2 del backend (contrato de 001 v0.7.0 y cero `$ref` sin resolver en
 el de 003).
 
@@ -746,6 +746,18 @@ T-003-F401 y T-003-F501 prueban la cola por tercero en `api.test.tsx` (la segund
 hasta que responde la primera, y la caché tras cada respuesta); T-003-F202 y T-003-F602 prueban con
 teclado una página de "Ver más" sin filas nuevas; T-003-F601 captura la consola con valores canario;
 T-003-F603 anota qué pasa al duplicar una pestaña (S-F9).
+
+**Revisión 2 de Codex del PR #92 (2026-12-05)**, corregida antes de la aprobación: T-003-F501 suma
+el `403` al restaurar desde el aviso de duplicados (Operador con un archivado con rol oculto: sin
+toast, aviso neutro en lugar del botón con el foco y el formulario intacto) y la cola con
+`useRestoreParty` en `api.test.tsx`, con las mutaciones que quitan el `scope` de restaurar y de
+archivar.
+
+Registro de lo aprobado:
+
+| Fecha | Aprobado | Efecto en esta sección |
+|---|---|---|
+| 2026-12-05 | P-F1 a P-F10, todas A (`ui.md` §24); ADR-033 *Accepted* | Las fases F1 a F6 tal como están. P-F1: "Agenda" en T-003-F202 y el glosario aplicado (T-003-F605 solo lo revisa). P-F9: la medición de SC-001 en T-003-F601, T-003-F603 y T-003-F604. P-F10: `useHistoryStateValue` en T-003-F102 y S-F9 en T-003-F603 |
 
 ### Convenciones de esta sección
 
@@ -1157,7 +1169,8 @@ restaurado.
 **T-003-F501 [T] — Archivar y restaurar: ficha, agenda y aviso de duplicados** · Historia 5.1 a 5.3,
 5.5, 1.3; FR-006; P-7; BR-F7, BR-F8, BR-F13, BR-F15, BR-F21; INV-F4, INV-F9, INV-F10; DD-F12,
 DD-F20; P-F4; `ui.md` §14.1, §14.3, §14.5, §15.4
-- **Red** (`PartyArchive.test.tsx`, `PartiesPage.test.tsx`, `PossibleDuplicates.test.tsx`):
+- **Red** (`PartyArchive.test.tsx`, `PartiesPage.test.tsx`, `PossibleDuplicates.test.tsx` y, para la
+  cola, `api.test.tsx`):
 
   | Caso | Esperado |
   |---|---|
@@ -1173,15 +1186,23 @@ DD-F20; P-F4; `ui.md` §14.1, §14.3, §14.5, §15.4
   | `404` al archivar | estado "No encontrado" |
   | UI: "Archivar" con el `POST` retenido | "Archivando…" `aria-disabled` con el foco; "Agregar rol", "Editar" y "Quitar" `aria-disabled` hasta la respuesta (INV-F4) |
   | Cola (`api.test.tsx`): `useArchiveParty(id).mutate()` retenido y enseguida `useAssignPartyRole(id).mutate({ role: 'partner', body: {} })` | el `PUT` no llega a MSW mientras el `POST …/archive` está retenido; al liberarlo, sale el `PUT`; la caché tiene primero la respuesta del archivo (`archived: true`) y, después del `200` del `PUT`, esa respuesta (`archived: true` y con el socio) |
+  | Cola (`api.test.tsx`): sobre un tercero archivado, `useRestoreParty(id).mutate()` con el `POST …/restore` retenido (`gate()`, liberado en `finally`), y enseguida `useAssignPartyRole(id).mutate({ role: 'partner', body: {} })` | mientras el `POST …/restore` está retenido, el handler de MSW **no recibe** el `PUT`; al liberarlo, recién entonces llega el `PUT` |
+  | Caché después de cada respuesta, en orden (mismo test, con el `PUT` también retenido) | después del `200` de restaurar, y antes de liberar el `PUT`, `['parties','detail',id]` es la respuesta de restaurar (`archived: false`, sin el socio); después del `200` del `PUT`, la caché es exactamente esa respuesta (`archived: false` y con el socio). La respuesta de restaurar nunca pisa la del `PUT` |
+  | Mutaciones de la cola: quitar el `scope` de `useRestoreParty`; quitar el `scope` de `useArchiveParty` | cada una hace fallar su fila de la cola (el `PUT` llega mientras la escritura anterior está retenida); se ven fallar y se restauran |
   | Ficha archivada | "Editar" y las acciones de roles siguen (BR-F21) |
   | Agenda: "Incluir archivados" | casilla con su etiqueta; URL `?include_archived=1` (`replace`); `GET` con `include_archived=true`; las filas archivadas con "Archivado"; el término se conserva |
   | Sin resultados para "perez" sin archivados | "Buscar también en archivados" marca la casilla y repite la búsqueda |
   | Aviso de duplicados con un archivado que el usuario puede restaurar | "Restaurar y abrir" → C-12 "¿Restaurar a «J. Perez» y descartar lo que cargaste?"; confirmar → `POST …/restore`; `replace` a su ficha sin el aviso de salida; toast "Restauraste a «J. Perez». Revisá sus datos." |
   | Archivado con "Proveedor" en el aviso, como Operador | sin "Restaurar y abrir"; "Ver ficha" sí |
-  | "Restaurar y abrir" con `503` | toast; el formulario intacto; el foco en "Restaurar y abrir" |
+  | "Restaurar y abrir" con `503` | toast; el formulario intacto; el foco vuelve a "Restaurar y abrir", que sigue disponible |
+  | **Operador, archivado con rol oculto en el aviso de duplicados**: un alta con el teléfono de "Rosa Medina" archivada (el handler la devuelve solo como cliente, `archived: true`, y responde `403` a restaurarla, como el servidor) | la coincidencia muestra "Cliente", "Archivado", "Restaurar y abrir" y "Ver ficha" |
+  | La misma coincidencia: "Restaurar y abrir" → confirmar → `403` | C-12 se cierra; **ningún toast**; no hay navegación; en esa coincidencia, "Restaurar y abrir" se reemplaza por "No podés restaurar a esta persona o empresa. Pedíselo a un administrador.", con el foco; "Ver ficha" sigue; ningún texto menciona "empleado", "socio" ni "otro rol" (INV-F10); el formulario conserva el nombre, el teléfono, el email y lo cargado en "Más datos", y salir sigue pidiendo confirmación; la sesión se relee (manejador global) |
+  | Después del `403`, la consulta de duplicados se repite (cambia otro criterio) y vuelve a traer a "Rosa Medina" | sigue el aviso en lugar de "Restaurar y abrir" (§11.1); "Guardar" funciona |
+  | "Restaurar y abrir" con `404` | toast "No encontramos a esta persona o empresa."; la consulta de duplicados se repite; el foco va al `<h2>` "Posibles duplicados" o, si la sección desaparece, a "Guardar"; el formulario intacto |
 - **Green (implementación)**: `ArchivedPartyNotice`, `useArchiveParty` y `useRestoreParty` en la cola
   del tercero, la casilla "Incluir archivados" en `RoleFilter`, la acción del estado sin resultados y
-  `onRestore` en C-06.
+  `onRestore` en C-06, con el `403` recordado por coincidencia (`restoreDeniedIds`) mientras el
+  formulario está abierto.
 - **Refactor**: el texto de BR-F7 sale de una función pura sobre `abilities.ts`.
 
 **Checkpoint Fase F5**: `npm run check` en verde + prueba independiente.
@@ -1265,7 +1286,8 @@ NFR-F2 (c), S-F4, S-F5, `ui.md` §18; P-F9
   de producción sin una decisión.
 
 **T-003-F605 — Documentación viva** · `ui.md` §27, ADR-033
-- `docs/glosario.md` con "Agenda" y "Ficha" (si no se aplicaron con la aprobación); estado de la
+- `docs/glosario.md`: "Agenda" y "Ficha" ya están (aplicados con la aprobación del 2026-12-05);
+  revisar que sigan describiendo lo implementado; estado de la
   implementación en `ui.md` y en esta sección; `docs/diagramas/24-frontend.html` y
   `docs/diagramas/25-navegacion.html` con las pantallas de 003 y su `manifest.json`, según
   `docs/diagramas/README.md`; ADR-033 en el índice con su estado.

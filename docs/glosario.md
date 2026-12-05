@@ -17,6 +17,8 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Condiciones comerciales por defecto | `QuoteDefaults` | Texto libre y validez en días que se proponen al crear un presupuesto. |
 | Archivar | `Archive` | Dejar de ofrecer una categoría, un ítem de catálogo o un tercero sin borrarlo; se puede restaurar. |
 | Tercero | `Party` | Persona o empresa con la que se opera. Puede tener uno o más roles. |
+| Agenda | — (pantalla `/parties`) | Lista de los terceros de la empresa en la interfaz; se busca por nombre, teléfono, email o documento y se filtra por rol. |
+| Ficha | — (pantalla `/parties/{id}`) | Pantalla de un tercero con sus datos, teléfonos ("Llamar", "WhatsApp") y roles; desde 004 y 007 suma proyectos y saldos. |
 | Cliente | `Customer` (rol de `Party`) | Tercero al que se le hacen proyectos. |
 | Proveedor | `Supplier` (rol de `Party`) | Tercero al que se le compra. |
 | Empleado | `Employee` (rol de `Party`) | Tercero que trabaja para la empresa. |

@@ -2,8 +2,9 @@
 
 **Spec**: [`spec.md`](spec.md) (Aprobada 2026-12-04) · **Plan backend**: [`plan.md`](plan.md) (Aprobado
 2026-12-04) · **Fecha**: 2026-12-04 · **Autor**: `frontend-architect`
-**Estado**: **Borrador, pendiente de aprobación.** Las preguntas P-F1 a P-F10 (§24) tienen una opción
-recomendada; el cuerpo del documento ya está escrito con esas opciones. ADR-033 queda *Proposed*.
+**Estado**: **Aprobado (2026-12-05).** El usuario aprobó el diseño con la opción A de P-F1 a P-F10
+(registro en §24). ADR-033 pasó a *Accepted* el mismo día. H-1 a H-3 son observaciones sin cambio de
+contrato (§25).
 **Contrato consumido**: [`contracts/openapi.yaml`](contracts/openapi.yaml) **v0.1.0** (canónico de 003)
 y el de 001 en **v0.7.0** (`suppliers.manage_contact`; lo sube T-003-B205). Si este documento y los
 YAML difieren, mandan los YAML.
@@ -18,7 +19,7 @@ C-05, así que 003 empieza en **S-20** y **C-06**.
 |---|---|
 | `ui.md` (este) | Pantallas, rutas, permisos en la UI, modelo de estado, matriz de estados, errores, componentes, accesibilidad, `DD-F` |
 | [`tasks.md`](tasks.md) §Frontend | Plan TDD del frontend (`T-003-F…`) |
-| [`docs/adr/033`](../../docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md) | Datos personales fuera de la URL de la SPA: el término de búsqueda vive en el estado del historial (*Proposed*) |
+| [`docs/adr/033`](../../docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md) | Datos personales fuera de la URL de la SPA: el término de búsqueda vive en el estado del historial (*Accepted*, 2026-12-05) |
 | [`ui.md` de 001](../001-empresas-usuarios/ui.md) y [`ui.md` de 002](../002-configuracion/ui.md) | Base que este documento no repite: sesión, guards, cliente HTTP, mapa de errores, tokens, terminología, lista no confirmada, foco |
 
 Las alternativas de cada decisión están en la columna "Descartado" de §22.
@@ -27,13 +28,14 @@ Las alternativas de cada decisión están en la columna "Descartado" de §22.
 
 | Fecha | Qué se aprobó |
 |---|---|
-| — | Pendiente |
+| 2026-12-05 | El diseño completo, con P-F1 a P-F10 en la opción A (§24): "Agenda" en la barra entre Inicio y Ajustes (P-F1); teléfonos en texto libre con `type="tel"` (P-F2); aviso de duplicados a los 600 ms o al salir del campo, sin frenar (P-F3); "Restaurar y abrir" desde el aviso (P-F4); alta con Nombre, Teléfono, Email y Roles a la vista (P-F5); el único rol visible no se quita (P-F6); "Llamar" y "WhatsApp" en la fila (P-F7); "Ver más resultados" (P-F8); SC-001 medido en tres partes (P-F9); el término de búsqueda en el estado del historial, aprobado sabiendo que algunos navegadores lo guardan en disco (P-F10). ADR-033 pasa a *Accepted*; el glosario suma "Agenda" y "Ficha" |
 
 **Cambios antes de la aprobación**:
 
 | Fecha | Origen | Cambio |
 |---|---|---|
 | 2026-12-04 | Revisión 1 de Codex del PR #92 (el usuario aprobó corregir los cuatro hallazgos) | (1) **Rol oculto y archivar**: la indicación del único rol visible ya no promete que archivar va a funcionar cuando puede haber un rol oculto (`soleRoleHint`, BR-F6), y un `403` al archivar o restaurar reemplaza el botón por un aviso con el foco (BR-F7, §9.3, §13.1). (2) **Cola por tercero**: el test verifica que la segunda escritura no sale hasta que responde la primera, y por separado la caché después de cada respuesta (INV-F4). (3) **"Ver más" sin filas nuevas**: el foco va al encabezado "Resultados" (INV-F9, §14.1). (4) **Consola**: el E2E captura la consola con valores canario (NFR-F8). Además: S-F9 (pestaña duplicada y persistencia de `history.state`, sin dar nada por hecho), RF-10 y P-F10 con la nota de privacidad |
+| 2026-12-05 | Revisión 2 de Codex del PR #92 (el usuario aprobó corregir los dos hallazgos) | (1) **`403` al restaurar desde C-06**: §13.1 distingue la ficha del aviso de duplicados, con la misma forma en las dos superficies (aviso neutro en lugar del botón, con el foco, sin toast) y el formulario intacto en C-06 (BR-F13, §11.1, §14.5, §15.4, C-06). (2) **Cola con `useRestoreParty`**: el test de la cola cubre también restaurar, con su mutación (INV-F4) |
 
 ---
 
@@ -253,7 +255,7 @@ Sin cambios en los guards de 001. La barra de navegación muestra "Agenda" con
 | BR-F10 | Cada teléfono ofrece "Llamar" (`tel:`); "WhatsApp" (`https://wa.me/{whatsapp_number}`) solo si `whatsapp_number` no es `null`. Sin WhatsApp, el teléfono dice "WhatsApp no disponible para este número." y, a quien puede editar, "Para WhatsApp, escribilo con el código de área y sin el 15, por ejemplo 11 4567-8901." | Historia 2.5, 2.6, P-3, FR-007 |
 | BR-F11 | El aviso de posibles duplicados (C-06) consulta el servidor 600 ms después del último cambio en un teléfono, el email o el documento, y enseguida al salir de ese campo, **solo** con criterios comparables: un teléfono con caracteres admitidos y de 6 a 15 números, un email con forma válida, un documento de 7, 8 u 11 números. Al editar (S-23), solo con los criterios que cambiaron respecto de los guardados, y excluyendo al tercero (`exclude_party_id`). Nunca frena "Guardar" ni pide confirmación (P-F3). | Historia 1.3, P-5, P-F3 |
 | BR-F12 | Coincidencias que el usuario no ve (`hidden_match_count` > 0): "Además, hay {n} coincidencia(s) con alguien que no ves en tu agenda. Si creés que es la misma persona o empresa, consultá con un administrador." Sin nombres ni roles. | P-5 |
-| BR-F13 | Una coincidencia archivada se marca "Archivado" y, si el usuario puede restaurarla (BR-F7 sobre sus roles visibles), ofrece "Restaurar y abrir": confirma que se descarta lo cargado (C-12), restaura y abre su ficha con `replace` (P-F4). Toda coincidencia ofrece "Ver ficha". | Historia 1.3, 5, P-F4 |
+| BR-F13 | Una coincidencia archivada se marca "Archivado" y, si el usuario puede restaurarla (BR-F7 sobre sus roles visibles), ofrece "Restaurar y abrir": confirma que se descarta lo cargado (C-12), restaura y abre su ficha con `replace` (P-F4). Si el servidor rechaza la restauración con `403` (un rol que el usuario no ve), el formulario no se toca y "Restaurar y abrir" de esa coincidencia se reemplaza por un aviso neutro con el foco (§13.1). Toda coincidencia ofrece "Ver ficha". | Historia 1.3, 5, P-F4 |
 | BR-F14 | La búsqueda pide al servidor 300 ms después de la última tecla, con el término sin espacios en los extremos; vacía equivale a sin búsqueda. La ayuda del campo dice: "Para buscar por teléfono o documento, escribí al menos 3 números." | Historia 1.2, P-6, ADR-032 |
 | BR-F15 | Sin resultados para un término: "No encontramos «{término}»." con dos salidas: "Buscar también en archivados" (si no estaba marcado) y "Cargar a «{término}»" (lleva el término a S-21 como nombre, o como teléfono si tiene solo números y separadores, por `location.state`). | Historia 1.2, SC-001, ADR-033 |
 | BR-F16 | Todo botón de envío queda deshabilitado con texto de progreso mientras la operación está en curso. Las escrituras de un mismo tercero van de a una (INV-F4): mientras una está pendiente, las otras acciones de la ficha quedan `aria-disabled` con su aspecto de deshabilitadas, y el botón de la acción en curso conserva el foco (DD-F17 de 002). | BR-F12 de 002 |
@@ -396,12 +398,12 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | INV-F1 | **Ningún dato personal en la URL de la SPA** (ADR-033). El término de búsqueda vive en `location.state` (`useHistoryStateValue`), y el nombre o teléfono precargado de S-21 también. La URL de la SPA solo lleva ids (UUID), `role` e `include_archived`. Se rompe si alguien pasa `q` a `useSearchParams` o arma un `to` con un dato del formulario | `useHistoryStateValue.test.tsx` (T-003-F102); `PartiesPage.test.tsx` (la URL del router de memoria después de buscar, T-003-F202); E2E con `page.url()` (T-003-F601) |
 | INV-F2 | La tabla de permisos del cliente (`partyAbilities`) da el mismo resultado que §8.4 del plan para cada rol del tercero y cada rol de usuario; ninguna pantalla de 003 decide con `session.user.role` | `abilities.test.ts` (T-003-F101) + regla de revisión (ESLint `no-restricted-syntax` sobre `user.role` en `features/parties/`) |
 | INV-F3 | Ningún texto visible de 003 escribe "cliente(s)": lo arma con `useTerminology()` (INV-F1 de 002 sin cambios; la vigilancia de 002 ya recorre `features/parties/`) | `terminologyLiterals.test.ts` (002) |
-| INV-F4 | **Las escrituras de un tercero van de a una**: `PATCH`, `PUT` y `DELETE` de roles, archivar y restaurar comparten el `scope` `party:{id}` y la clave de mutación `['parties','write',id]`; cada respuesta se escribe en `['parties','detail',id]` dentro de la cola, cancelando antes las lecturas en vuelo de esa clave. Mientras `usePartyWritePending(id)` es verdadero, las demás acciones de escritura de S-22 quedan `aria-disabled` y "Guardar cambios" de S-23 queda deshabilitado (lección de `inItemQueue`, revisión 1 del PR #84 de 002) | `api.test.tsx` (hooks reales con MSW): con la primera escritura retenida, la segunda no llega a la red; al liberar la primera, sale la segunda; la caché tiene la respuesta de cada una, en orden, y al final la de la segunda. `PartyPage.test.tsx`: mientras una escritura espera, las demás acciones están `aria-disabled` (T-003-F401 y T-003-F501) |
+| INV-F4 | **Las escrituras de un tercero van de a una**: `PATCH`, `PUT` y `DELETE` de roles, archivar y restaurar comparten el `scope` `party:{id}` y la clave de mutación `['parties','write',id]`; cada respuesta se escribe en `['parties','detail',id]` dentro de la cola, cancelando antes las lecturas en vuelo de esa clave. Mientras `usePartyWritePending(id)` es verdadero, las demás acciones de escritura de S-22 quedan `aria-disabled` y "Guardar cambios" de S-23 queda deshabilitado (lección de `inItemQueue`, revisión 1 del PR #84 de 002) | `api.test.tsx` (hooks reales con MSW): con la primera escritura retenida, la segunda no llega a la red; al liberar la primera, sale la segunda; la caché tiene la respuesta de cada una, en orden, y al final la de la segunda. `PartyPage.test.tsx`: mientras una escritura espera, las demás acciones están `aria-disabled` (T-003-F401 y T-003-F501). El test de la cola cubre las cinco escrituras de la ficha: quitar un rol, archivar y restaurar, cada una retenida y seguida de otra escritura del mismo tercero, y el `PATCH` de S-23 (T-003-F204); una mutación que quita el `scope` de cualquiera de ellas hace fallar su fila |
 | INV-F5 | Un `PATCH` de S-23 lleva solo las claves que cambiaron respecto de la **base del formulario** (el tercero con el que se inició o se reinició), nunca `null` en `name`, `kind` ni `phones`, y `phones` completo si cambió algo de la lista (números, etiquetas u orden). Si nada cambió, no sale ningún request. Una relectura posterior del tercero (refetch al enfocar) no cambia la base (INV-F9 y DD-F17 de 002) | `schemas.test.ts` (`partyChanges`, T-003-F201) + `PartyEditPage.test.tsx` (T-003-F204) |
 | INV-F6 | Un error del servidor en `phones.N.*` se muestra en la fila del formulario que produjo el elemento N del pedido, no en la fila N del formulario: las filas vacías se descartan antes de enviar y `toPartyCreate` y `partyChanges` devuelven el mapa `phoneRows` | `schemas.test.ts` (T-003-F201) + `PartyNewPage.test.tsx` (un `422` en `phones.1.number` con una fila vacía en medio, T-003-F203) |
 | INV-F7 | El aviso de duplicados nunca frena el alta ni la edición: "Guardar" no espera la consulta ni su error, y ninguna confirmación se interpone por haber coincidencias | `PossibleDuplicates.test.tsx` (guardar con la consulta retenida y con la consulta fallida, T-003-F301) |
 | INV-F8 | La agenda muestra a cada tercero una sola vez aunque una fila se repita entre páginas (plan DD-19: con altas concurrentes, una fila puede repetirse): las páginas se unen por `id` conservando la primera aparición | `PartiesPage.test.tsx` (T-003-F202) |
-| INV-F9 | El foco nunca queda en `<body>`: al quitar una fila de teléfono va al número de la fila que ocupa su lugar, o al de la anterior, o a "Agregar otro teléfono"; al usar un teléfono como principal, al número de esa fila en su lugar nuevo; al quitar un rol, a "Quitar rol" del rol siguiente, o del anterior, o a "Agregar rol"; tras archivar, a "Restaurar" de C-13; tras restaurar, a "Archivar"; tras "Ver más resultados", el foco queda en ese botón; si el botón desaparece (no hay más), va al enlace de la primera fila nueva, y si la página no agregó filas (llegó vacía, o solo con filas repetidas, INV-F8), al encabezado "Resultados" (`<h2 tabIndex={-1}>`, siempre presente con la lista) | Tests de cada pantalla (T-003-F201, F202, F401, F501) |
+| INV-F9 | El foco nunca queda en `<body>`: al quitar una fila de teléfono va al número de la fila que ocupa su lugar, o al de la anterior, o a "Agregar otro teléfono"; al usar un teléfono como principal, al número de esa fila en su lugar nuevo; al quitar un rol, a "Quitar rol" del rol siguiente, o del anterior, o a "Agregar rol"; tras archivar, a "Restaurar" de C-13; tras restaurar, a "Archivar"; tras un `403` en "Restaurar y abrir" de C-06, al aviso que reemplaza el botón en esa coincidencia; tras "Ver más resultados", el foco queda en ese botón; si el botón desaparece (no hay más), va al enlace de la primera fila nueva, y si la página no agregó filas (llegó vacía, o solo con filas repetidas, INV-F8), al encabezado "Resultados" (`<h2 tabIndex={-1}>`, siempre presente con la lista) | Tests de cada pantalla (T-003-F201, F202, F401, F501) |
 | INV-F10 | Ningún texto revela roles ocultos: los de `403` y `404` en terceros son neutros (§13.1), el de `hidden_match_count` no dice qué rol ni quién (BR-F12), y la UI no tiene textos de "empleado" o "socio" fuera de lo que habilita `canSee` | `errorMessages.test.ts` (T-003-F101) + tests de pantalla con sesión de Operador |
 | INV-F11 | **Los resultados a la vista corresponden al término a la vista**: mientras se busca un término nuevo, la lista anterior se muestra marcada (`aria-busy`, "Buscando…"); si la lectura del término nuevo falla, la lista anterior no queda como si fuera el resultado: se reemplaza por el error con "Reintentar". Sale un pedido por término asentado (*debounce*); una respuesta vieja nunca pisa a una nueva (clave de query por término) | `PartiesPage.test.tsx` (T-003-F202) |
 | INV-F12 | Los enlaces externos se arman solo con datos validados: `https://wa.me/` + `whatsapp_number` (que cumple `^[0-9]{8,15}$`; si no, no hay enlace) y `tel:` + "+" opcional y los dígitos de `number`. Nunca con texto libre del usuario sin pasar por esas funciones | `phones.test.ts` (T-003-F101) |
@@ -428,6 +430,7 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | Valores del formulario, errores, "Más datos" abierto | Client local | React Hook Form y `useState` | Valores iniciales copiados de la caché (permitido por INV-F01 de 001) |
 | Diálogo abierto (C-11, C-12) y su disparador | Client local | `useState` de `PartyPage` / `PartyNewPage` | El disparador sirve para devolver el foco |
 | ¿El servidor rechazó archivar o restaurar este tercero? | Client local | `useState` de `PartyPage` (`'archive' \| 'restore' \| null`) | Lo arma un `403` en `partyArchive` (BR-F7); reemplaza el botón por el aviso. Se pierde al salir de la ficha: la próxima vez se vuelve a ofrecer (la sesión se relee y los permisos pueden haber cambiado) |
+| Coincidencias de C-06 cuya restauración rechazó el servidor | Client local | `useState` de `PartyNewPage` / `PartyEditPage` (conjunto de ids) | Lo arma un `403` en "Restaurar y abrir" (BR-F13); en esa coincidencia, el botón se reemplaza por el aviso, también si la consulta de duplicados se repite y la vuelve a traer. Se pierde al salir del formulario |
 | Texto de las regiones vivas (resultados de la búsqueda, "Se agregaron 20…", duplicados encontrados) | Client local | `LiveRegion` de cada pantalla | INV-F19 de 001 |
 
 Sin store ni Context nuevo. Ningún dato de terceros se copia fuera de la caché (INV-F01 de 001).
@@ -611,7 +614,8 @@ de duplicados). El resto del mapa no cambia. Ningún código nuevo en `ErrorCode
 | `not_found` | `partyRole`, `partyArchive` | Ídem | Diálogo cerrado; `removeQueries(detail)`; S-22 pasa a "No encontrado" |
 | `forbidden` | `party` | Texto de 001 ("No tenés permiso para hacer esto." / "Si lo necesitás, pedíselo a un administrador.") | Manejador global (refresca la sesión); la pantalla queda montada y, si el permiso se perdió, sin la acción |
 | `forbidden` | `partyRole` | "No tenés permiso para cambiar ese rol." / "Si hace falta, pedíselo a un administrador." | Toast; la ficha se relee |
-| `forbidden` | `partyArchive` | "No podés archivar a esta persona o empresa." / "Para darlo de baja, pedíselo a un administrador." (al restaurar: "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador.") | **Sin toast**: el botón se reemplaza por ese aviso (`FormAlert` `warning`, anunciado), que recibe el foco (`tabIndex={-1}`) y queda mientras la ficha está abierta (§11.1). El manejador global relee la sesión. Es el caso de roles ocultos (§9.3, H-2): el texto no los menciona (INV-F10) |
+| `forbidden` | `partyArchive`, en la **ficha** (S-22: "Archivar" o "Restaurar") | "No podés archivar a esta persona o empresa." / "Para darlo de baja, pedíselo a un administrador." (al restaurar: "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador.") | **Sin toast**: el botón se reemplaza por ese aviso (`FormAlert` `warning`, anunciado), que recibe el foco (`tabIndex={-1}`) y queda mientras la ficha está abierta (§11.1). El manejador global relee la sesión. Es el caso de roles ocultos (§9.3, H-2): el texto no los menciona (INV-F10) |
+| `forbidden` | `partyArchive`, en el **aviso de duplicados** (C-06: "Restaurar y abrir", en S-21 o S-23) | "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador." | La misma forma que en la ficha, en la coincidencia: C-12 se cierra; **sin toast**; "Restaurar y abrir" de esa coincidencia se reemplaza por el aviso (`FormAlert` `warning`, anunciado), que recibe el foco; "Ver ficha" sigue. **El formulario queda intacto** (valores, errores, "Más datos" y el aviso de salida). El rechazo se recuerda mientras el formulario está abierto (§11.1). No hay navegación. El manejador global relee la sesión. No menciona roles (INV-F10). Por qué la misma forma: en las dos superficies desaparece el botón que tenía el foco y la acción no va a funcionar en esta visita; un toast se pierde y dejaría el botón para repetir el mismo `403` |
 | `invalid_state` | `partyRole` | "No se puede quitar el único rol." / "Para darlo de baja, archivalo." | Diálogo cerrado; toast; `invalidateQueries(detail)`. Con BR-F6 solo pasa con una ficha vieja. Sugerir archivar es correcto acá: el `409` dice que era el único rol activo, contando los ocultos, y quien quiso quitarlo puede retirarlo, así que también puede archivar |
 | `invalid_state` | otros | Sin cambios (textos de 001 y 002) | |
 | `validation_failed` | `party`, `partyRole` | "Revisá los datos marcados." | `applyServerFieldErrors` con el *scope* `party` o `referencePay` (§13.2) y el mapa `phoneRows` (INV-F6); campos desconocidos → error general "No pudimos guardar los datos." / "Recargá la página y probá de nuevo." |
@@ -982,6 +986,7 @@ stateDiagram-v2
 | Consultando con coincidencias a la vista | Las coincidencias anteriores, `aria-busy` |
 | Con coincidencias | La sección del wireframe; la región viva de la pantalla anuncia una vez por conjunto nuevo: "Encontramos {n} posibles duplicados antes del botón Guardar." (o "…una coincidencia con alguien que no ves…") |
 | Error | Una línea "No pudimos comprobar si ya está en la agenda." + "Reintentar" (botón chico, ≥ 44 px); no bloquea |
+| Restauración rechazada (`403`) en una coincidencia | En esa coincidencia, el aviso "No podés restaurar a esta persona o empresa. Pedíselo a un administrador." en lugar de "Restaurar y abrir", con el foco; "Ver ficha" sigue; el formulario intacto (§13.1) |
 
 - Cada coincidencia: nombre, roles visibles, qué coincidió (`matched_on` → "Mismo teléfono", "Mismo
   email", "Mismo documento", unidos con "y"), el teléfono principal o el email para reconocerla, la
@@ -989,7 +994,13 @@ stateDiagram-v2
 - "Ver ficha": enlace a `/parties/{id}`; si hay cambios sin guardar, pide confirmación (BR-F17).
 - "Restaurar y abrir" (F5, BR-F13): C-12 "¿Restaurar a «{nombre}» y descartar lo que cargaste?" con
   "Restaurar y abrir" / "Cancelar". Éxito: `replace` a su ficha, toast "Restauraste a «{nombre}».
-  Revisá sus datos." Error: toast con §13.1 (`partyArchive`) y el formulario sigue intacto.
+  Revisá sus datos." Errores (en todos, el formulario queda intacto y no hay navegación):
+  - `403`: el aviso neutro en lugar del botón, con el foco, sin toast (§13.1, fila de C-06).
+  - Red, `503` o `500`: toast con el texto de §13.1; el foco vuelve a "Restaurar y abrir"
+    (`returnFocusRef` de C-12), que sigue disponible.
+  - `404` (la coincidencia ya no existe o dejó de ser visible): toast "No encontramos a esta persona o
+    empresa."; la consulta de duplicados se repite; el foco va al `<h2>` "Posibles duplicados"
+    (`tabIndex={-1}`) o, si la sección desaparece, a "Guardar".
 - Hasta 10 coincidencias (las manda el servidor ordenadas). La sección no es una región viva: lo
   anuncia la `LiveRegion` de la pantalla con un resumen (§18).
 
@@ -1125,10 +1136,14 @@ sequenceDiagram
         F->>U: replace a /parties/{id} sin el aviso de salida, toast "Restauraste a «J. Perez»"
     else 403
         API-->>Q: forbidden (rol oculto)
-        F->>U: toast neutro, el formulario sigue intacto
+        F->>U: sin toast, aviso neutro en lugar de "Restaurar y abrir" con el foco, formulario intacto
     else red o 5xx
         API-->>Q: error
-        F->>U: toast con Reintentar implícito (el botón sigue), formulario intacto
+        F->>U: toast, foco de vuelta en "Restaurar y abrir", formulario intacto
+    else 404
+        API-->>Q: not_found
+        Q->>Q: remove duplicates (la consulta se repite)
+        F->>U: toast, foco al encabezado del aviso o a Guardar, formulario intacto
     end
 ```
 
@@ -1220,6 +1235,9 @@ export interface PossibleDuplicatesNoticeProps {
   canRestore: (match: PossibleDuplicate) => boolean;          // archived && canArchiveOrRestore(roles) (BR-F13)
   onRestore?: (match: PossibleDuplicate, trigger: HTMLButtonElement) => void;   // sin él, no se ofrece (antes de F5)
   restorePendingId: string | null;                            // "Restaurando…" y aria-disabled en esa coincidencia
+  restoreDeniedIds: ReadonlySet<string>;                      // 403 recordado (§11.1): aviso en lugar de "Restaurar y abrir"
+  deniedNoticeRef: (partyId: string) => React.Ref<HTMLDivElement>;   // foco al aviso tras el 403 (INV-F9)
+  headingRef: React.Ref<HTMLHeadingElement>;                  // <h2 tabIndex={-1}> "Posibles duplicados": foco tras un 404
 }
 
 // C-08 features/parties/components/PhoneActions.tsx — "Llamar" siempre, "WhatsApp" con whatsapp_number (BR-F10)
@@ -1546,20 +1564,21 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 
 ## 24. Decisiones del usuario (`P-F`)
 
-**Pendientes de aprobación.** El cuerpo del documento está escrito con la opción recomendada.
+**Aprobadas por el usuario el 2026-12-05**, todas con la opción A (la recomendada). Ya están
+incorporadas al cuerpo del documento.
 
-| ID | Pregunta | Opciones | Recomendada | Dónde se aplica |
+| ID | Pregunta | Decisión aprobada | Descartado | Dónde se aplica |
 |---|---|---|---|---|
-| **P-F1** | ¿Cómo se llama y dónde vive la lista de terceros en la navegación? | **A**: "Agenda", tercer ítem entre "Inicio" y "Ajustes" (barra inferior y lateral). B: "Terceros", mismo lugar. C: "Contactos", mismo lugar. D: `{Clientes}` (con la terminología), mismo lugar | **A** (la palabra que usan la spec y los ADR; "Terceros" es jerga contable; `{Clientes}` miente sobre el contenido) | DD-F1, §3, §4, §6, edición del glosario |
-| **P-F2** | ¿Cómo se escriben los teléfonos en el formulario? | **A**: texto libre con `type="tel"` y una ayuda fija ("con código de área y sin el 15"). B: texto libre + aviso en vivo de si va a tener WhatsApp (la UI replica la regla DD-7 con un test atado al backend). C: máscara o campos separados (país, área, número) | **A** (simple; la regla de WhatsApp queda en un solo lugar; la ficha lo muestra) | DD-F11, BR-F10, §14.2 |
-| **P-F3** | ¿Cuándo se consulta y cómo se muestra el aviso de posibles duplicados? | **A**: 600 ms después del último cambio en teléfono, email o documento (solo con valores comparables) y al salir del campo; aviso arriba de "Guardar"; nunca frena. B: solo al salir del campo. C: solo al tocar "Guardar", con un diálogo "¿Guardar igual?" | **A** (avisa mientras se carga, como pide P-5, sin sumar pasos a SC-001) | DD-F9, BR-F11, INV-F7, §14.5 |
-| **P-F4** | ¿Cómo se ofrece retomar a un archivado que aparece como posible duplicado? | **A**: "Restaurar y abrir" en el aviso, con una confirmación que dice que se descarta lo cargado. B: solo "Ver ficha" (se restaura desde la ficha). C: nada especial (se ve "Archivado" y nada más) | **A** (es el motivo por el que el aviso incluye archivados, plan DD-3) | DD-F20, BR-F13, §15.4 |
-| **P-F5** | ¿Qué campos ve primero el alta rápida? | **A**: Nombre, Teléfono, Email y Roles (con el rol ya marcado) a la vista; el resto en "Más datos". B: todos a la vista. C: solo Nombre y Teléfono; el email en "Más datos" | **A** (cumple SC-001 y P-2 sin abrir nada) | DD-F10, §14.2 |
-| **P-F6** | ¿Se puede quitar el único rol **visible** de un tercero? | **A**: no; se indica cómo darlo de baja sin prometer que archivar funcione cuando puede haber un rol oculto ("…archivalo; si no te deja, pedíselo a un administrador.", BR-F6). B: sí, con la advertencia "Puede que dejes de verlo". C: sí, sin advertencia | **A** (exacto para el Administrador; evita que el Operador "pierda" a alguien que además es empleado y que el resultado revele un rol oculto) | DD-F16, BR-F6, §9.3 |
-| **P-F7** | ¿"Llamar" y "WhatsApp" en la fila de la agenda? | **A**: sí, del teléfono principal. B: solo en la ficha | **A** (buscar y llamar es el uso más común en la obra) | DD-F13, §14.1 |
-| **P-F8** | ¿Cómo se pagina la agenda? | **A**: botón "Ver más resultados" (de a 20). B: scroll infinito. C: páginas numeradas | **A** (accesible; el contrato no da total) | DD-F4, §14.1, §18 |
-| **P-F9** | ¿Cómo se mide SC-001 (menos de 30 segundos desde el celular)? | **A**: tres partes: estructura en E2E (2 toques, 2 campos, 1 `POST`), tiempo del sistema en un script (≤ 1 s cada tramo, p75, CPU 4x) y cinco altas cronometradas en un celular real, que hace el usuario con las pruebas manuales al final. B: solo lo automatizado. C: solo la prueba manual | **A** (lo automatizado vigila regresiones; la persona mide lo que pide la spec) | NFR-F2, T-003-F601, T-003-F603, T-003-F604 |
-| **P-F10** | ¿Dónde vive el término de búsqueda para que sobreviva a volver de una ficha? | **A**: en el estado del historial (`location.state`), fuera de la URL (ADR-033). B: en la URL (`/parties?q=…`), compartible, ampliando D-1 a las rutas de la SPA. C: solo en memoria (se pierde al volver) | **A** (sin datos personales en URLs que llegan al servidor, como DD-F9 de 001). **Para aprobarla, tené en cuenta**: el término no sale del navegador, pero tampoco desaparece del todo. `location.state` es estado de la entrada del historial, y algunos navegadores lo guardan en disco para restaurar la sesión (MDN, `History.pushState`), igual que el título de la ficha (el nombre del tercero, `document.title`). Es persistencia local en el dispositivo, no una filtración al servidor ni a un enlace. Qué pasa al duplicar una pestaña no está verificado (S-F9) | DD-F3, INV-F1, ADR-033 |
+| **P-F1** | ¿Cómo se llama y dónde vive la lista de terceros en la navegación? | **A**: "Agenda", tercer ítem entre "Inicio" y "Ajustes" (barra inferior y lateral). Es la palabra que usan la spec y los ADR | B: "Terceros" (jerga contable); C: "Contactos" (choca con "datos de contacto"); D: `{Clientes}` con la terminología (la lista también tiene proveedores, empleados y socios) | DD-F1, §3, §4, §6, glosario |
+| **P-F2** | ¿Cómo se escriben los teléfonos en el formulario? | **A**: texto libre con `type="tel"` y una ayuda fija ("con código de área y sin el 15"); la regla de WhatsApp queda solo en el servidor | B: texto libre con aviso en vivo de WhatsApp (copia de la regla DD-7 en el cliente); C: máscara o campos separados (país, área, número) | DD-F11, BR-F10, §14.2 |
+| **P-F3** | ¿Cuándo se consulta y cómo se muestra el aviso de posibles duplicados? | **A**: 600 ms después del último cambio en teléfono, email o documento (solo con valores comparables) y al salir del campo; aviso arriba de "Guardar"; nunca frena | B: solo al salir del campo (en el celular llega tarde); C: solo al tocar "Guardar", con "¿Guardar igual?" (un paso más contra SC-001) | DD-F9, BR-F11, INV-F7, §14.5 |
+| **P-F4** | ¿Cómo se ofrece retomar a un archivado que aparece como posible duplicado? | **A**: "Restaurar y abrir" en el aviso, con una confirmación que dice que se descarta lo cargado; un `403` deja el formulario intacto y un aviso neutro en lugar del botón | B: solo "Ver ficha" (se restaura desde la ficha); C: nada especial | DD-F20, BR-F13, §13.1, §14.5, §15.4 |
+| **P-F5** | ¿Qué campos ve primero el alta rápida? | **A**: Nombre, Teléfono, Email y Roles (con el rol ya marcado) a la vista; el resto en "Más datos" | B: todos a la vista; C: solo Nombre y Teléfono, el email en "Más datos" | DD-F10, §14.2 |
+| **P-F6** | ¿Se puede quitar el único rol **visible** de un tercero? | **A**: no; se indica cómo darlo de baja sin prometer que archivar funcione cuando puede haber un rol oculto (`soleRoleHint`) | B: sí, con la advertencia "Puede que dejes de verlo" (el resultado revela un rol oculto); C: sí, sin advertencia | DD-F16, BR-F6, §9.3 |
+| **P-F7** | ¿"Llamar" y "WhatsApp" en la fila de la agenda? | **A**: sí, del teléfono principal | B: solo en la ficha | DD-F13, §14.1 |
+| **P-F8** | ¿Cómo se pagina la agenda? | **A**: botón "Ver más resultados", de a 20 | B: scroll infinito (pie y barra inalcanzables con teclado); C: páginas numeradas (el contrato no da total) | DD-F4, §14.1, §18 |
+| **P-F9** | ¿Cómo se mide SC-001 (menos de 30 segundos desde el celular)? | **A**: en tres partes: estructura en E2E (2 toques, 2 campos, 1 `POST`), tiempo del sistema en un script (≤ 1 s cada tramo, p75, CPU 4x) y cinco altas cronometradas en un celular real, que hace el usuario con las pruebas manuales al final | B: solo lo automatizado; C: solo la prueba manual | NFR-F2, T-003-F601, T-003-F603, T-003-F604 |
+| **P-F10** | ¿Dónde vive el término de búsqueda para que sobreviva a volver de una ficha? | **A**: en el estado del historial (`location.state`), fuera de la URL de la SPA (ADR-033). **Aprobada sabiendo que** el término no sale del navegador pero puede persistir en el dispositivo: algunos navegadores guardan `history.state` en disco para restaurar la sesión (MDN, `History.pushState`), igual que el título de la ficha (el nombre del tercero). Qué pasa al duplicar una pestaña no está verificado (S-F9) | B: en la URL (`/parties?q=…`), ampliando D-1 a todas las rutas de la SPA; C: solo en memoria (se pierde al volver de la ficha) | DD-F3, INV-F1, ADR-033 |
 
 ---
 

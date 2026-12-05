@@ -1,6 +1,6 @@
 # ADR-033: Datos personales fuera de la URL de la SPA (el término de búsqueda vive en el estado del historial)
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con `ui.md` de 003, 2026-12-05)
 **Fecha**: 2026-12-04
 **Origen**: spec 003, búsqueda incremental de la agenda (`specs/003-terceros/ui.md` §6.1, §11, DD-F3,
 INV-F1, P-F10); rige para toda pantalla con sesión de las specs 004 a 010 que busque o pase datos
@@ -88,7 +88,7 @@ recargar y a compartir un enlace es ponerla en la URL (`/parties?q=perez`). Fuer
   término (el filtro de rol sí viaja en la URL). Qué pasa al **duplicar** una pestaña depende del
   navegador y no está verificado: se comprueba en las pruebas manuales de 003 (S-F9 de `ui.md`), y el
   diseño funciona igual en los dos casos.
-- **Persistencia local (para aprobar sabiéndolo)**: el término no sale del navegador, pero
+- **Persistencia local (el usuario lo aprobó sabiéndolo, 2026-12-05)**: el término no sale del navegador, pero
   `history.state` no es memoria efímera. Algunos navegadores lo guardan en disco para restaurar la
   sesión (MDN, `History.pushState`), como ya pasa con el token de los enlaces de 001. Lo mismo vale
   para el título del documento de la ficha, que sigue siendo el nombre del tercero (convención de 001:

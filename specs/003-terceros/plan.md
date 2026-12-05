@@ -26,7 +26,7 @@ Artefactos de esta spec:
 | [`data-model.md`](data-model.md) | Tablas, DDL conceptual, índices de búsqueda y duplicados, RLS, privilegios, ER, auditoría, datos personales |
 | [`contracts/openapi.yaml`](contracts/openapi.yaml) | Contrato HTTP **canónico** de 003 (OpenAPI 3.1, `$ref` a los componentes compartidos de 001) |
 | [`tasks.md`](tasks.md) | Plan TDD: sección Backend (este arquitecto) y lugar de la sección Frontend (`frontend-architect`) |
-| [`ui.md`](ui.md) | Diseño del frontend (`frontend-architect`; borrador pendiente de aprobación), con [ADR-033](../../docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md) (*Proposed*) |
+| [`ui.md`](ui.md) | Diseño del frontend (`frontend-architect`; aprobado el 2026-12-05), con [ADR-033](../../docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md) (*Accepted*) |
 | [`docs/adr/031`](../../docs/adr/031-terceros-roles-como-filas-sin-borrado-fisico.md) | Agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes (*Accepted*) |
 | [`docs/adr/032`](../../docs/adr/032-busqueda-incremental-normalizada.md) | Búsqueda incremental: normalización en Go, columna de búsqueda por campo, contenido acotado por empresa, requisitos de despliegue para URL y cuerpos (*Accepted*) |
 
