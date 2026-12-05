@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 001 Empresas, usuarios y roles
-  version: 0.6.0
+  version: 0.7.0
   summary: Registro de empresas, autenticación, sesiones, invitaciones, usuarios y datos de la empresa.
   description: |
     Contrato **canónico** de la spec 001 (`specs/001-empresas-usuarios/spec.md`).
@@ -39,6 +39,7 @@ info:
       `Permission` son la fuente para las specs siguientes, que los referencian con `$ref` (DD-17).
 
     Historial:
+    - 0.7.0: Proveedores: el Operador puede dar de alta y editar datos de contacto, sin quitar el rol ni archivar (suppliers.manage_contact; spec 003, P-1).
     - 0.2.0: respuestas P-2 a P-5 (`email_already_registered`, `suggested_action`, reactivación
       confirmada, reset para invitados, duración de sesión).
     - 0.3.0: hallazgos del frontend (plan §18): caché del logo (`v`, `If-None-Match`, `ETag`,
@@ -1262,6 +1263,7 @@ components:
         - balances.view: ver saldo de un cliente o proyecto
         - project_costs.view: ver costos y margen de un proyecto
         - suppliers.view_contact: proveedores, datos de contacto
+        - suppliers.manage_contact: proveedores, alta y edición de datos de contacto (sin quitar el rol ni archivar)
         - party_finances.manage: proveedores (cuenta corriente), empleados y socios
         - money_accounts.manage: cuentas de dinero (saldos y movimientos)
         - financial_operations.manage: compras, pagos, cargos, aportes, retiros, gastos
@@ -1278,6 +1280,7 @@ components:
         - balances.view
         - project_costs.view
         - suppliers.view_contact
+        - suppliers.manage_contact
         - party_finances.manage
         - money_accounts.manage
         - financial_operations.manage

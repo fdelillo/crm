@@ -23,10 +23,15 @@ var operationsOf002 = []string{
 	"restoreCatalogItem", "getLabels", "replaceLabels", "getQuoteDefaults", "replaceQuoteDefaults",
 }
 
+var operationsOf003 = []string{
+	"listParties", "createParty", "getParty", "updateParty", "findPossibleDuplicates",
+	"assignPartyRole", "removePartyRole", "archiveParty", "restoreParty",
+}
+
 // T-002-B203 (DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
-	if len(Documents) != 2 {
-		t.Fatalf("Documents=%v, want the contracts of 001 and 002", Documents)
+	if len(Documents) != 3 {
+		t.Fatalf("Documents=%v, want the contracts of 001, 002 and 003", Documents)
 	}
 	v, err := Load()
 	if err != nil {
@@ -40,6 +45,72 @@ func TestLoadReadsEveryDocument(t *testing.T) {
 		if !seen[doc] {
 			t.Errorf("no operation comes from %s; documents seen: %v", doc, seen)
 		}
+	}
+}
+
+// T-003-B201 (003/DD-13): the third contract joins the validator and all of its references resolve.
+func TestThirdContractDeclaresItsOperations(t *testing.T) {
+	var got []string
+	for _, op := range Default(t).Operations() {
+		if op.Document == Documents[2] {
+			got = append(got, op.ID)
+		}
+	}
+	slices.Sort(got)
+	want := slices.Clone(operationsOf003)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("003 operations differ\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// T-003-B201 (003/DD-13): every reference in the third contract resolves across all documents.
+func TestEveryReferenceOfTheThirdContractResolves(t *testing.T) {
+	v := Default(t)
+	var own []Reference
+	for _, ref := range v.References() {
+		if ref.Document == Documents[2] {
+			own = append(own, ref)
+		}
+	}
+	if len(own) == 0 {
+		t.Fatal("no references listed for the 003 contract")
+	}
+	if unresolved := v.UnresolvedReferences(); len(unresolved) != 0 {
+		t.Errorf("unresolved references: %+v", unresolved)
+	}
+}
+
+// T-003-B201 (003/DD-13): shared Money, Phone and ErrorCode schemas apply through 003 references.
+func TestExternalReferencesApplyToThirdContractResponses(t *testing.T) {
+	v := Default(t)
+	getParty := httptest.NewRequest(http.MethodGet, "https://crm.example/api/v1/parties/6f1c2f2e-0c1e-4c58-9a3a-2f6a7a1f9b11", nil)
+	party := func(amount, whatsapp string) string {
+		return `{"id":"6f1c2f2e-0c1e-4c58-9a3a-2f6a7a1f9b11","name":"Ana","kind":"person","tax_id":null,"phones":[{"number":"11 4567-8901","label":null,"whatsapp_number":` + whatsapp + `}],"email":null,"address":null,"notes":null,"roles":[{"role":"employee","reference_pay":{"amount":` + amount + `,"period":"day"}}],"archived":false,"created_at":"2026-10-23T12:00:00Z","updated_at":"2026-10-23T12:00:00Z"}`
+	}
+	if err := v.CheckResponse(getParty, response(200, "application/json", party(`{"amount_cents":1,"currency":"ARS"}`, `"5491145678901"`))); err != nil {
+		t.Fatalf("valid Money and WhatsApp number: %v", err)
+	}
+	if err := v.CheckResponse(getParty, response(200, "application/json", party(`{"amount_cents":1,"currency":"ARS"}`, `null`))); err != nil {
+		t.Fatalf("null WhatsApp number: %v", err)
+	}
+	for name, body := range map[string]string{
+		"fractional money":   party(`{"amount_cents":1.5,"currency":"ARS"}`, `null`),
+		"non-digit WhatsApp": party(`{"amount_cents":1,"currency":"ARS"}`, `"+5491145678901"`),
+		"short WhatsApp":     party(`{"amount_cents":1,"currency":"ARS"}`, `"1234567"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := v.CheckResponse(getParty, response(200, "application/json", body)); err == nil {
+				t.Fatal("invalid response accepted")
+			}
+		})
+	}
+	removeRole := httptest.NewRequest(http.MethodDelete, "https://crm.example/api/v1/parties/6f1c2f2e-0c1e-4c58-9a3a-2f6a7a1f9b11/roles/customer", nil)
+	if err := v.CheckResponse(removeRole, response(409, "application/problem+json", problem(409, "invalid_state"))); err != nil {
+		t.Fatalf("valid last-role response: %v", err)
+	}
+	if err := v.CheckResponse(removeRole, response(409, "application/problem+json", problem(409, "foo"))); err == nil {
+		t.Fatal("unknown ErrorCode accepted through the 003 LastRole response")
 	}
 }
 
@@ -115,6 +186,7 @@ func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 		got = append(got, op.ID)
 	}
 	want := append(slices.Clone(operationsOf001), operationsOf002...)
+	want = append(want, operationsOf003...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

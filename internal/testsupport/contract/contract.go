@@ -57,6 +57,7 @@ func Load() (*Validator, error) {
 var Documents = []string{
 	"specs/001-empresas-usuarios/contracts/openapi.yaml",
 	"specs/002-configuracion/contracts/openapi.yaml",
+	"specs/003-terceros/contracts/openapi.yaml",
 }
 
 // Reference is one $ref found in a contract and whether it resolved to a node.

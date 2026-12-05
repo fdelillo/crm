@@ -29,6 +29,7 @@ const (
 	BalancesView              Permission = "balances.view"
 	ProjectCostsView          Permission = "project_costs.view"
 	SuppliersViewContact      Permission = "suppliers.view_contact"
+	SuppliersManageContact    Permission = "suppliers.manage_contact"
 	PartyFinancesManage       Permission = "party_finances.manage"
 	MoneyAccountsManage       Permission = "money_accounts.manage"
 	FinancialOperationsManage Permission = "financial_operations.manage"
@@ -45,12 +46,12 @@ var ErrForbidden = errors.New("authz: forbidden")
 
 var allPermissions = []Permission{
 	CustomersManage, ProjectsManage, QuotesManage, CustomerReceiptsCreate, BalancesView,
-	ProjectCostsView, SuppliersViewContact, PartyFinancesManage, MoneyAccountsManage,
+	ProjectCostsView, SuppliersViewContact, SuppliersManageContact, PartyFinancesManage, MoneyAccountsManage,
 	FinancialOperationsManage, ChecksManage, BankStatementsImport, ReportsView,
 	SettingsManage, MovementsVoid,
 }
 var operatorPermissions = []Permission{
-	CustomersManage, ProjectsManage, QuotesManage, CustomerReceiptsCreate, BalancesView, SuppliersViewContact,
+	CustomersManage, ProjectsManage, QuotesManage, CustomerReceiptsCreate, BalancesView, SuppliersViewContact, SuppliersManageContact,
 }
 
 // Can reports whether role has permission, per the static matrix of Permissions (ADR-013).

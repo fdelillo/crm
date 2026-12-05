@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestSignupAndMeHTTP(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	if result.User.Email != email || result.User.Role != "admin" || result.User.EmailVerified || len(result.Permissions) != 15 {
+	if result.User.Email != email || result.User.Role != "admin" || result.User.EmailVerified || len(result.Permissions) != 16 || !slices.Contains(result.Permissions, "suppliers.manage_contact") {
 		t.Fatalf("signup response = %+v", result)
 	}
 	me, err := server.Client.Get(server.URL + "/api/v1/me")
@@ -187,7 +188,7 @@ func TestSignupAndMeHTTP(t *testing.T) {
 	if err := json.NewDecoder(me.Body).Decode(&meBody); err != nil {
 		t.Fatal(err)
 	}
-	if meBody.User.Email != email || meBody.User.Role != "admin" || len(meBody.Permissions) != 15 {
+	if meBody.User.Email != email || meBody.User.Role != "admin" || len(meBody.Permissions) != 16 || !slices.Contains(meBody.Permissions, "suppliers.manage_contact") {
 		t.Fatalf("me response = %+v", meBody)
 	}
 	runner := db.NewTxRunner(pgtest.AppPool(t))
@@ -214,7 +215,7 @@ func TestSignupAndMeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = me.Body.Close()
-	if me.StatusCode != 200 || operator.User.Role != "operator" || !operator.User.EmailVerified || len(operator.Permissions) != 6 {
+	if me.StatusCode != 200 || operator.User.Role != "operator" || !operator.User.EmailVerified || len(operator.Permissions) != 7 || !slices.Contains(operator.Permissions, "suppliers.manage_contact") {
 		t.Fatalf("operator me status=%d body=%+v", me.StatusCode, operator)
 	}
 	withoutCookie := &http.Client{Transport: server.Client.Transport}

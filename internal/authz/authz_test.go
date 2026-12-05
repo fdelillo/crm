@@ -23,6 +23,7 @@ var expected = []struct {
 	{Permission("balances.view"), true},
 	{Permission("project_costs.view"), false},
 	{Permission("suppliers.view_contact"), true},
+	{Permission("suppliers.manage_contact"), true},
 	{Permission("party_finances.manage"), false},
 	{Permission("money_accounts.manage"), false},
 	{Permission("financial_operations.manage"), false},
