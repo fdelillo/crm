@@ -66,6 +66,7 @@ Reglas:
 | [030](030-terminologia-configurable-en-la-interfaz.md) | Terminología configurable en la interfaz: nombres personalizados con género, hook `useTerminology` y espera de la lectura al arrancar | Accepted (aprobado por el usuario con `ui.md` de 002, 2026-10-26) | 002 (frontend) |
 | [031](031-terceros-roles-como-filas-sin-borrado-fisico.md) | Terceros: agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes | Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04) | 003 |
 | [032](032-busqueda-incremental-normalizada.md) | Búsqueda incremental por texto: normalización en Go, columna de búsqueda y búsqueda por contenido acotada por empresa | Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04) | 003 |
+| [033](033-datos-personales-fuera-de-la-url-de-la-spa.md) | Datos personales fuera de la URL de la SPA: el término de búsqueda vive en el estado del historial | Accepted (aprobado por el usuario con `ui.md` de 003, 2026-12-05) | 003 (frontend) |
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -129,3 +130,10 @@ La spec 003 (P-1, variante del usuario, 2026-12-04) suma a la matriz de permisos
 Operador), con su fila en FR-007 de 001 y el contrato de 001 v0.7.0. Es una aplicación del mecanismo
 de ADR-013, que no cambia; la lista de 15 permisos de su "Decisión" es la de 001 y no se edita (ADR
 aceptado). La matriz vigente es la de `internal/authz` y el enum `Permission` del contrato de 001.
+
+ADR-033 (2026-12-04; `Accepted` el 2026-12-05, aprobado por el usuario junto con `ui.md` de 003) fija que ningún dato personal va en la URL
+de la SPA: el término de búsqueda vive en el estado del historial (`location.state`) y los datos que
+una pantalla le pasa a otra van por el estado de la navegación; en la URL quedan los ids y los
+filtros que no son datos personales. Generaliza DD-F2 y DD-F9 de 001 para las búsquedas de 003 a 010.
+No cambia ADR-032, que fija la URL de la API (el término de `GET /api/v1/parties`, con el requisito
+de despliegue D-1).
