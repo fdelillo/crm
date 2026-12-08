@@ -3,15 +3,28 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { ConfirmDialog } from './ConfirmDialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu'
 
-function Harness() {
+function RowMenuHarness() {
   const [open, setOpen] = useState(false)
-  const menuOpener = useRef<HTMLButtonElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <button ref={menuOpener} onClick={() => setOpen(true)}>
-        Acciones
-      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger ref={menuButton}>
+          Acciones de la fila
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => setOpen(true)}>
+            Quitar rol
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -20,29 +33,44 @@ function Harness() {
         confirmLabel="Confirmar"
         pendingLabel="Confirmando…"
         pending={false}
-        returnFocusRef={menuOpener}
+        returnFocusRef={menuButton}
         onConfirm={() => setOpen(false)}
       />
     </>
   )
 }
 
+async function openFromMenu() {
+  render(<RowMenuHarness />)
+  const user = userEvent.setup()
+  const menuButton = screen.getByRole('button', { name: 'Acciones de la fila' })
+  menuButton.focus()
+  await user.keyboard('{Enter}')
+  await user.keyboard('{Enter}')
+  await screen.findByRole('alertdialog')
+  return { user, menuButton }
+}
+
 describe('ConfirmDialog', () => {
-  // T-003-F102 (003/ui.md §16.1): menu-opened confirmations return focus to their opener.
-  it('returns focus to the supplied opener reference after cancel', async () => {
-    render(<Harness />)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Acciones' }))
-    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
-    expect(screen.getByRole('button', { name: 'Acciones' })).toHaveFocus()
+  // T-003-F102 (003/ui.md §16.1): return focus after keyboard activation of Cancelar.
+  it('returns focus to the row menu trigger after keyboard cancellation', async () => {
+    const { user, menuButton } = await openFromMenu()
+    await screen.findByRole('button', { name: 'Cancelar' })
+    await user.keyboard('{Enter}')
+    expect(menuButton).toHaveFocus()
   })
 
-  it('returns focus to the supplied opener reference after Escape', async () => {
-    render(<Harness />)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Acciones' }))
-    await screen.findByRole('alertdialog')
+  // T-003-F102 (003/ui.md §16.1): return focus to the row menu trigger after Escape.
+  it('returns focus to the row menu trigger after Escape', async () => {
+    const { user, menuButton } = await openFromMenu()
     await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: 'Acciones' })).toHaveFocus()
+    expect(menuButton).toHaveFocus()
+  })
+
+  // T-003-F102 (003/ui.md §16.1): return focus to the row menu trigger after pointer dismissal.
+  it('returns focus to the row menu trigger after pointer cancellation', async () => {
+    const { user, menuButton } = await openFromMenu()
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(menuButton).toHaveFocus()
   })
 })

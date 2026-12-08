@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 // T-003-F102: expose the latest value only after it has stayed unchanged for ms.
+// Values compare by reference; memoize objects before passing them. Calling flush() in the same
+// event handler that changes value settles the value from that render; the new value settles after ms.
 export function useDebouncedValue<T>(
   value: T,
   ms: number,

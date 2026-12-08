@@ -4,12 +4,16 @@ import userEvent from '@testing-library/user-event'
 import {
   MemoryRouter,
   BrowserRouter,
+  createMemoryRouter,
+  Outlet,
+  RouterProvider,
+  ScrollRestoration,
   Route,
   Routes,
   useLocation,
   useNavigate,
 } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useHistoryStateValue } from './useHistoryStateValue'
 
 let agendaMountCount = 0
@@ -42,18 +46,32 @@ function OtherPage() {
   return <button onClick={() => navigate(-1)}>Volver atrás</button>
 }
 
+function Layout() {
+  return (
+    <>
+      <Outlet />
+      <ScrollRestoration />
+    </>
+  )
+}
+
 function renderRouter(
   initialEntries: Parameters<typeof MemoryRouter>[0]['initialEntries'],
 ) {
-  return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <Routes>
-        <Route path="/before" element={<OtherPage />} />
-        <Route path="/parties" element={<Agenda />} />
-        <Route path="/parties/x" element={<OtherPage />} />
-      </Routes>
-    </MemoryRouter>,
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Layout />,
+        children: [
+          { path: '/before', element: <OtherPage /> },
+          { path: '/parties', element: <Agenda /> },
+          { path: '/parties/x', element: <OtherPage /> },
+        ],
+      },
+    ],
+    { initialEntries },
   )
+  return render(<RouterProvider router={router} />)
 }
 
 describe('useHistoryStateValue', () => {
@@ -73,6 +91,7 @@ describe('useHistoryStateValue', () => {
     const user = userEvent.setup()
 
     expect(screen.getByLabelText('search value')).toHaveTextContent('')
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockClear()
     await user.click(screen.getByRole('button', { name: 'Escribir per' }))
 
     expect(screen.getByLabelText('location state')).toHaveTextContent(
@@ -82,8 +101,10 @@ describe('useHistoryStateValue', () => {
       '/parties?role=supplier',
     )
     expect(screen.getByLabelText('mount count')).toHaveTextContent('1')
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
+  // T-003-F102 (003/ADR-033, S-F2): back restores the search without putting it in the URL.
   it('restores the value after navigating to a detail and back', async () => {
     renderRouter([{ pathname: '/parties', search: '?role=supplier' }])
     const user = userEvent.setup()
@@ -94,6 +115,7 @@ describe('useHistoryStateValue', () => {
     expect(screen.getByLabelText('search value')).toHaveTextContent('per')
   })
 
+  // T-003-F102 (003/ADR-033, INV-F1): replacing the entry keeps repeated input out of browser history.
   it('replaces the current entry so repeated writes do not grow the history', async () => {
     renderRouter([
       '/before',
@@ -109,6 +131,7 @@ describe('useHistoryStateValue', () => {
     ).toBeInTheDocument()
   })
 
+  // T-003-F102 (003/ADR-033, S-F2): browser history state survives a reload with the URL unchanged.
   it('restores the settled value from browser history state after the router remounts', async () => {
     window.history.replaceState(null, '', '/parties?role=supplier')
     const firstRender = render(

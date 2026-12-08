@@ -6,6 +6,7 @@ describe('useDebouncedValue', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
+  // T-003-F102 (003/ui.md §16.4, NFR-F8): debounce emits the latest value after 300 ms of quiet.
   it('settles only the latest value after the full quiet period', () => {
     const { result, rerender } = renderHook(
       ({ value }) => useDebouncedValue(value, 300),
@@ -24,6 +25,7 @@ describe('useDebouncedValue', () => {
     expect(result.current.value).toBe('last')
   })
 
+  // T-003-F102 (003/ui.md §16.4): NFR-F8, an explicit flush settles the current render immediately.
   it('flushes the pending value immediately', () => {
     const { result, rerender } = renderHook(
       ({ value }) => useDebouncedValue(value, 300),
@@ -31,6 +33,8 @@ describe('useDebouncedValue', () => {
     )
     rerender({ value: 'last' })
     act(() => result.current.flush())
+    expect(result.current.value).toBe('last')
+    act(() => vi.advanceTimersByTime(300))
     expect(result.current.value).toBe('last')
   })
 })
