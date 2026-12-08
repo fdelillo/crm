@@ -124,7 +124,8 @@ func TestSignupRejectsNULAsValidationError(t *testing.T) {
 	}
 }
 
-// T-003-B204 (003/DD-5, 003/DD-13): signup and GET /me include the supplier contact permission.
+// T-B305, T-B309, T-003-B204 (003/DD-5, 003/DD-13): signup creates the company and session, GET /me
+// returns the user and company views, and both include suppliers.manage_contact.
 func TestSignupAndMeHTTP(t *testing.T) {
 	server := newAuthServer(t)
 	email := "ana-" + uuid.NewString() + "@example.com"

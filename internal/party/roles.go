@@ -34,14 +34,16 @@ type RoleBalances interface {
 	NonZeroBalances(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role Role) ([]Balance, error)
 }
 
-// NoLedgers is the 003 implementation, before spec 007 provides account balances.
+// NoLedgers is the 003 implementation, before spec 007 provides account balances; internal/app
+// replaces it with 007's implementation.
 type NoLedgers struct{}
 
 func (NoLedgers) NonZeroBalances(context.Context, db.Tx, uuid.UUID, uuid.UUID, Role) ([]Balance, error) {
 	return nil, nil
 }
 
-// RoleHasBalanceError means a role has non-zero balances and cannot be removed (409 in 007).
+// RoleHasBalanceError means a role has non-zero balances and cannot be removed; nothing is written.
+// It maps to 409 in 007; in 003 it is unreachable with NoLedgers and http.go does not map it yet.
 type RoleHasBalanceError struct {
 	// Role identifies the role that cannot be removed.
 	Role Role

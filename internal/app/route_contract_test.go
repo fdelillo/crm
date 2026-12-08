@@ -58,7 +58,9 @@ func TestSecondContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): every 003 operation is pending, and every pending ID belongs to 003.
+// T-003-B201 (003/DD-13): every pending ID is a 003 operation and no other contract's operation is
+// pending. Each phase shrinks the list; contractRouteProblems catches a 003 operation that is neither
+// routed nor pending.
 func TestThirdContractOperationsArePending(t *testing.T) {
 	declared := map[string]bool{}
 	for _, op := range contract.Default(t).Operations() {
@@ -66,11 +68,6 @@ func TestThirdContractOperationsArePending(t *testing.T) {
 			declared[op.ID] = true
 		} else if pendingOperations[op.ID] {
 			t.Errorf("non-003 operation %q is pending", op.ID)
-		}
-	}
-	for id := range declared {
-		if !pendingOperations[id] {
-			t.Errorf("003 operation %q is not pending", id)
 		}
 	}
 	for id := range pendingOperations {
