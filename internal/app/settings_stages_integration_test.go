@@ -40,7 +40,7 @@ func newStagesAPIWithLogger(t *testing.T, logger *slog.Logger) *stagesAPI {
 	if logger == nil {
 		logger = f.Logger
 	}
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Clock, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, nil, f.Clock, logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))
 	return &stagesAPI{t: t, f: f, h: root}

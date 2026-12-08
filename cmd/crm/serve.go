@@ -12,6 +12,7 @@ import (
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/identity/emails"
+	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/config"
@@ -84,9 +85,10 @@ func runServe(ctx context.Context, args []string, e env) error {
 		return err
 	}
 	configuration := settings.NewService(runner, recorder, c, logger)
+	parties := party.NewService(runner, recorder, party.NoLedgers{}, c, logger)
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger)...)
 
-	api := app.BuildAPIRouter(users, companies, configuration, c, logger)
+	api := app.BuildAPIRouter(users, companies, configuration, parties, c, logger)
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

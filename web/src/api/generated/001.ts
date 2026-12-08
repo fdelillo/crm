@@ -617,6 +617,7 @@ export interface components {
          *     - balances.view: ver saldo de un cliente o proyecto
          *     - project_costs.view: ver costos y margen de un proyecto
          *     - suppliers.view_contact: proveedores, datos de contacto
+         *     - suppliers.manage_contact: proveedores, alta y edición de datos de contacto (sin quitar el rol ni archivar)
          *     - party_finances.manage: proveedores (cuenta corriente), empleados y socios
          *     - money_accounts.manage: cuentas de dinero (saldos y movimientos)
          *     - financial_operations.manage: compras, pagos, cargos, aportes, retiros, gastos
@@ -627,7 +628,7 @@ export interface components {
          *     - movements.void: anular movimientos
          * @enum {string}
          */
-        Permission: "customers.manage" | "projects.manage" | "quotes.manage" | "customer_receipts.create" | "balances.view" | "project_costs.view" | "suppliers.view_contact" | "party_finances.manage" | "money_accounts.manage" | "financial_operations.manage" | "checks.manage" | "bank_statements.import" | "reports.view" | "settings.manage" | "movements.void";
+        Permission: "customers.manage" | "projects.manage" | "quotes.manage" | "customer_receipts.create" | "balances.view" | "project_costs.view" | "suppliers.view_contact" | "suppliers.manage_contact" | "party_finances.manage" | "money_accounts.manage" | "financial_operations.manage" | "checks.manage" | "bank_statements.import" | "reports.view" | "settings.manage" | "movements.void";
         /**
          * Format: email
          * @description Se normaliza a minúsculas y sin espacios en los extremos.

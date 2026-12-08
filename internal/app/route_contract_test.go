@@ -8,6 +8,13 @@ import (
 	"github.com/fdelillo/crm/internal/testsupport/contract"
 )
 
+// pendingOperations lists operationIds declared in 003 until their route phase implements them (003/DD-13).
+var pendingOperations = map[string]bool{
+	"listParties": true, "createParty": true, "getParty": true, "updateParty": true,
+	"findPossibleDuplicates": true, "assignPartyRole": true, "removePartyRole": true,
+	"archiveParty": true, "restoreParty": true,
+}
+
 // contractRouteProblems compares the declared operations with the routes the router implements.
 // implemented holds "METHOD /api/v1/path" keys.
 func contractRouteProblems(ops []contract.Operation, implemented map[string]bool) []string {
@@ -19,6 +26,12 @@ func contractRouteProblems(ops []contract.Operation, implemented map[string]bool
 		}
 		key := op.Method + " /api/v1" + op.Path
 		declared[key] = true
+		if pendingOperations[op.ID] {
+			if implemented[key] {
+				problems = append(problems, "remove it from pendingOperations: "+op.ID)
+			}
+			continue
+		}
 		if !implemented[key] {
 			problems = append(problems, "contract route not implemented: "+key)
 		}
@@ -42,6 +55,61 @@ func TestSecondContractDeclaresItsOperations(t *testing.T) {
 	}
 	if declared != 20 {
 		t.Errorf("the 002 contract declares %d operations, want 20", declared)
+	}
+}
+
+// T-003-B201 (003/DD-13): every pending ID is a 003 operation and no other contract's operation is
+// pending. Each phase shrinks the list; contractRouteProblems catches a 003 operation that is neither
+// routed nor pending.
+func TestThirdContractOperationsArePending(t *testing.T) {
+	declared := map[string]bool{}
+	for _, op := range contract.Default(t).Operations() {
+		if op.Document == contract.Documents[2] {
+			declared[op.ID] = true
+		} else if pendingOperations[op.ID] {
+			t.Errorf("non-003 operation %q is pending", op.ID)
+		}
+	}
+	for id := range pendingOperations {
+		if !declared[id] {
+			t.Errorf("pending operation %q is not declared by 003", id)
+		}
+	}
+}
+
+// T-003-B201 (003/DD-13): actual contract operations detect routes added too early and missing routes outside pending.
+func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
+	all := contract.Default(t).Operations()
+	var selected []contract.Operation
+	var listParties, getParty, getMe contract.Operation
+	for _, op := range all {
+		switch op.ID {
+		case "listParties":
+			listParties = op
+		case "getParty":
+			getParty = op
+		case "getMe":
+			getMe = op
+		}
+	}
+	selected = append(selected, listParties, getParty, getMe)
+	wasPending := pendingOperations[getParty.ID]
+	delete(pendingOperations, getParty.ID)
+	defer func() {
+		if wasPending {
+			pendingOperations[getParty.ID] = true
+		}
+	}()
+	implemented := map[string]bool{"GET /api/v1" + listParties.Path: true}
+	want := []string{
+		"contract route not implemented: GET /api/v1" + getParty.Path,
+		"contract route not implemented: GET /api/v1" + getMe.Path,
+		"remove it from pendingOperations: listParties",
+	}
+	slices.Sort(want)
+	got := contractRouteProblems(selected, implemented)
+	if !slices.Equal(got, want) {
+		t.Fatalf("problems=%q, want %q", got, want)
 	}
 }
 

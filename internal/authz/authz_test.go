@@ -23,6 +23,7 @@ var expected = []struct {
 	{Permission("balances.view"), true},
 	{Permission("project_costs.view"), false},
 	{Permission("suppliers.view_contact"), true},
+	{Permission("suppliers.manage_contact"), true},
 	{Permission("party_finances.manage"), false},
 	{Permission("money_accounts.manage"), false},
 	{Permission("financial_operations.manage"), false},
@@ -33,6 +34,7 @@ var expected = []struct {
 	{Permission("movements.void"), false},
 }
 
+// T-003-B204 (003/DD-5, 003/DD-13): the supplier contact permission is in the matrix and 001 contract.
 func TestPermissionMatrixAndContract(t *testing.T) {
 	var admin, operator []Permission
 	for _, row := range expected {

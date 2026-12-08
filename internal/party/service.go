@@ -1,0 +1,47 @@
+package party
+
+import (
+	"errors"
+	"log/slog"
+	"net/netip"
+
+	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
+	"github.com/fdelillo/crm/internal/platform/db"
+)
+
+var (
+	// ErrNotFound maps to 404 when the party does not exist, belongs to another tenant, or is not visible.
+	ErrNotFound = errors.New("party: not found")
+	// ErrLastRole maps to 409 invalid_state when removing the only active role.
+	ErrLastRole = errors.New("party: last active role")
+	// ErrMalformedChanges maps to 400 malformed_request when a patch has an invalid structure.
+	ErrMalformedChanges = errors.New("party: malformed changes")
+)
+
+// FieldErrors maps field paths to contract error codes without retaining submitted values.
+type FieldErrors map[string]string
+
+func (FieldErrors) Error() string { return "party: invalid fields" }
+
+// RequestMeta contains request attributes used for audit records.
+type RequestMeta struct {
+	IP        netip.Addr
+	UserAgent string
+}
+
+type Service struct {
+	runner   db.TxRunner
+	audit    audit.Recorder
+	balances RoleBalances
+	clock    clock.Clock
+	logger   *slog.Logger
+}
+
+// NewService wires third-party operations; every dependency is required even while routes are staged.
+func NewService(runner db.TxRunner, recorder audit.Recorder, balances RoleBalances, c clock.Clock, logger *slog.Logger) *Service {
+	if runner == nil || recorder == nil || balances == nil || c == nil || logger == nil {
+		panic("party: invalid service dependencies")
+	}
+	return &Service{runner: runner, audit: recorder, balances: balances, clock: c, logger: logger}
+}
