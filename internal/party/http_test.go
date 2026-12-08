@@ -264,3 +264,115 @@ func sameProbe(a, b DuplicateProbe) bool {
 	same := (a.Exclude == nil) == (b.Exclude == nil) && (a.Exclude == nil || *a.Exclude == *b.Exclude)
 	return same && text(a.Email) == text(b.Email) && text(a.TaxID) == text(b.TaxID) && strings.Join(a.Phones, "|") == strings.Join(b.Phones, "|")
 }
+
+// T-003-B603 (003/DD-5, DD-10, DD-20, INV-11): the permission of a role route comes from the role in the route and is decided
+// before the id is read, the body is decoded or anything is looked up: an operator gets 403 for employee and partner on PUT and
+// for supplier, employee and partner on DELETE, whatever the id and the body. No service here: reaching it would panic.
+// Mutation: deciding it by the roles in the body, or after decoding, fails a case here.
+func TestRoleRoutesDecideThePermissionFromTheRouteBeforeAnythingElse(t *testing.T) {
+	id := uuid.NewString()
+	for _, tc := range []struct{ method, role string }{
+		{"PUT", "employee"}, {"PUT", "partner"}, {"DELETE", "supplier"}, {"DELETE", "employee"}, {"DELETE", "partner"},
+	} {
+		for _, target := range []string{id, "no-uuid"} {
+			for _, body := range []string{``, `{"broken":`, `{}`, `{"reference_pay":null}`, `{"unknown":1}`} {
+				if tc.method == "DELETE" && body != `` {
+					continue
+				}
+				rec := serve(partyRouter(authz.RoleOperator), tc.method, "/api/v1/parties/"+target+"/roles/"+tc.role, body)
+				if code, _ := problemFields(t, rec); rec.Code != 403 || code != "forbidden" {
+					t.Fatalf("%s %s %s body %q: status=%d code=%s, want 403 forbidden", tc.method, target, tc.role, body, rec.Code, code)
+				}
+			}
+		}
+	}
+}
+
+// T-003-B603 (plan 8.1, 9.1): a role of the route that is not one is 404, for both methods and for both users; an id that is
+// not a UUID is the same 404.
+func TestRoleRoutesAnswerNotFoundForAnUnknownRoleOrID(t *testing.T) {
+	id := uuid.NewString()
+	for _, who := range []authz.Role{authz.RoleAdmin, authz.RoleOperator} {
+		for _, tc := range []struct{ method, path, body string }{
+			{"PUT", "/api/v1/parties/" + id + "/roles/owner", `{}`},
+			{"DELETE", "/api/v1/parties/" + id + "/roles/owner", ""},
+			{"PUT", "/api/v1/parties/" + id + "/roles/Customer", `{}`},
+			{"PUT", "/api/v1/parties/no-uuid/roles/customer", `{}`},
+			{"DELETE", "/api/v1/parties/no-uuid/roles/customer", ""},
+		} {
+			rec := serve(partyRouter(who), tc.method, tc.path, tc.body)
+			if code, _ := problemFields(t, rec); rec.Code != 404 || code != "not_found" {
+				t.Fatalf("%s %s %s: status=%d code=%s, want 404 not_found", who, tc.method, tc.path, rec.Code, code)
+			}
+		}
+	}
+}
+
+// T-003-B603 (plan 9.1, 003/DD-10): a body the contract does not admit is 400 before the service: no unknown field, no null
+// where the contract has none, no amount read as a float, no repeated member, no root that is not an object.
+func TestAssignRoleRejectsMalformedBodies(t *testing.T) {
+	path := "/api/v1/parties/" + uuid.NewString() + "/roles/employee"
+	for name, body := range map[string]string{
+		"unknown field":          `{"role":"employee"}`,
+		"repeated member":        `{"reference_pay":null,"reference_pay":null}`,
+		"pay as a string":        `{"reference_pay":"1000"}`,
+		"pay as an array":        `{"reference_pay":[]}`,
+		"null amount":            `{"reference_pay":{"amount":null,"period":"day"}}`,
+		"null period":            `{"reference_pay":{"amount":{"amount_cents":1,"currency":"ARS"},"period":null}}`,
+		"amount with decimals":   `{"reference_pay":{"amount":{"amount_cents":1.5,"currency":"ARS"},"period":"day"}}`,
+		"amount as exponent":     `{"reference_pay":{"amount":{"amount_cents":1e3,"currency":"ARS"},"period":"day"}}`,
+		"amount as a string":     `{"reference_pay":{"amount":{"amount_cents":"1","currency":"ARS"},"period":"day"}}`,
+		"pay with unknown field": `{"reference_pay":{"amount":{"amount_cents":1,"currency":"ARS"},"period":"day","extra":1}}`,
+		"null body":              `null`,
+		"array body":             `[]`,
+		"broken json":            `{"reference_pay":`,
+	} {
+		rec := serve(partyRouter(authz.RoleAdmin), "PUT", path, body)
+		if code, _ := problemFields(t, rec); rec.Code != 400 || code != "malformed_request" {
+			t.Fatalf("%s: status=%d code=%s body=%s, want 400 malformed_request", name, rec.Code, code, rec.Body.String())
+		}
+	}
+	// Content-Type json with an empty body is a 400; no Content-Type at all is a 415.
+	req := httptest.NewRequest("PUT", path, strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	httpx.RequestID(partyRouter(authz.RoleAdmin)).ServeHTTP(rec, req)
+	if rec.Code != 400 {
+		t.Fatalf("empty body: status=%d", rec.Code)
+	}
+	rec = serve(partyRouter(authz.RoleAdmin), "PUT", path, "")
+	if code, _ := problemFields(t, rec); rec.Code != 415 || code != "unsupported_media_type" {
+		t.Fatalf("no content type: status=%d code=%s", rec.Code, code)
+	}
+}
+
+// T-003-B603 (003/DD-10, DD-11, ADR-029): what the service cannot see in an amount is reported by the handler with the contract
+// paths; on a role that is not employee, a pay is reported as reference_pay without the paths of its parts.
+func TestAssignRoleReportsAMissingAmountAndItsParts(t *testing.T) {
+	path := "/api/v1/parties/" + uuid.NewString() + "/roles/"
+	for _, tc := range []struct {
+		name, role, body string
+		want             map[string]string
+	}{
+		{"pay without amount", "employee", `{"reference_pay":{"period":"day"}}`, map[string]string{"reference_pay.amount": "required"}},
+		{"amount without cents", "employee", `{"reference_pay":{"amount":{"currency":"ARS"},"period":"day"}}`,
+			map[string]string{"reference_pay.amount.amount_cents": "required"}},
+		{"empty pay", "employee", `{"reference_pay":{}}`, map[string]string{"reference_pay.amount": "required", "reference_pay.period": "required"}},
+		{"everything wrong", "employee", `{"reference_pay":{"amount":{"currency":"EUR"},"period":"year"}}`,
+			map[string]string{"reference_pay.amount.amount_cents": "required", "reference_pay.amount.currency": "invalid_value", "reference_pay.period": "invalid_value"}},
+		{"empty pay on a customer", "customer", `{"reference_pay":{}}`, map[string]string{"reference_pay": "invalid_value"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serve(partyRouter(authz.RoleAdmin), "PUT", path+tc.role, tc.body)
+			code, fields := problemFields(t, rec)
+			if rec.Code != 422 || code != "validation_failed" || len(fields) != len(tc.want) {
+				t.Fatalf("status=%d code=%s fields=%v, want 422 %v", rec.Code, code, fields, tc.want)
+			}
+			for k, v := range tc.want {
+				if fields[k] != v {
+					t.Fatalf("fields = %v, want %v", fields, tc.want)
+				}
+			}
+		})
+	}
+}

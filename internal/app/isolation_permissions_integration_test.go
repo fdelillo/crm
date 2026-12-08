@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
@@ -66,6 +67,8 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/parties/possible-duplicates":           {401, 200, 200},
 	"GET /api/v1/parties/{partyId}":                      {401, 200, 200},
 	"PATCH /api/v1/parties/{partyId}":                    {401, 200, 200},
+	"PUT /api/v1/parties/{partyId}/roles/{role}":         {401, 200, 200},
+	"DELETE /api/v1/parties/{partyId}/roles/{role}":      {401, 204, 204},
 }
 
 func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct string, body []byte) {
@@ -144,10 +147,16 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		body = []byte(`{"phones":["11 4567-8901"]}`)
 	case "foreign_party_id":
 		// A party of the company, so the administrator and the operator get a 200 from the read and from the edit.
-		own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
+		// T-003-B603: for the role routes it is a customer and supplier, so the customer role is there to be assigned again
+		// (a 200 with nothing to change) or removed (a 204) by the operator and by the administrator alike.
+		own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901", party.RoleCustomer, party.RoleSupplier)
 		path = strings.ReplaceAll(path, "{partyId}", own.ID.String())
-		if strings.HasPrefix(key, "PATCH ") {
+		path = strings.ReplaceAll(path, "{role}", "customer")
+		switch {
+		case strings.HasPrefix(key, "PATCH "):
 			body = []byte(`{"name":"Renombrado"}`)
+		case strings.HasPrefix(key, "PUT "):
+			body = []byte(`{}`)
 		}
 	case "foreign_id":
 		target := f.A.Users["operator"].ID

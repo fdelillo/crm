@@ -20,6 +20,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/httpx"
@@ -114,6 +115,8 @@ var isolationCases = map[string]string{
 	"POST /api/v1/parties/possible-duplicates":           "party_duplicates",
 	"GET /api/v1/parties/{partyId}":                      "foreign_party_id",
 	"PATCH /api/v1/parties/{partyId}":                    "foreign_party_id",
+	"PUT /api/v1/parties/{partyId}/roles/{role}":         "foreign_party_id",
+	"DELETE /api/v1/parties/{partyId}/roles/{role}":      "foreign_party_id",
 }
 
 func isolationRoot(t *testing.T, f *e2e.Scenario, api chi.Router) *apitest.Server {
@@ -669,12 +672,18 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				if !strings.Contains(path, "{partyId}") {
 					t.Fatalf("%s: party-id isolation case requires {partyId}", key)
 				}
-				foreign := createPartyAs(t, f, f.B, "Perez ajeno", "11 4567-8901")
+				// T-003-B603: the role routes name a role as well; customer is one every party of B has, so the 404 is only
+				// about the id.
+				path = strings.ReplaceAll(path, "{role}", "customer")
+				foreign := createPartyAs(t, f, f.B, "Perez ajeno", "11 4567-8901", party.RoleCustomer, party.RoleSupplier)
 				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 				var payload []byte
 				ct := ""
-				if method == "PATCH" {
+				switch method {
+				case "PATCH":
 					payload, ct = []byte(`{"name":"Otra"}`), "application/json"
+				case "PUT":
+					payload, ct = []byte(`{}`), "application/json"
 				}
 				// Same request context for every call: the 404 of another company's party must match, byte for byte, the
 				// one of an id that does not exist, and a malformed id is the same 404.
