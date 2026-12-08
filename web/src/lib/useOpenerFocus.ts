@@ -1,17 +1,12 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-} from 'react'
+import { useCallback, useContext, useLayoutEffect, useRef } from 'react'
 import {
   UNSAFE_DataRouterContext,
   useInRouterContext,
   useLocation,
 } from 'react-router'
 
-// T-002-F103 (002/§16.1, INV-F10 de 001): the dialogs of this app are controlled from outside, with
+// T-002-F103 (002/§16.1, INV-F10 de 001), T-003-F102 (003/ui.md §16.1): the dialogs of this app are
+// controlled from outside, with
 // no Radix trigger, so Radix has nothing to give the focus back to. This remembers the element that
 // had the focus when the dialog opened and returns it when the dialog closes. If that element is
 // gone by then (a menu item, a row that was removed), it does nothing: whoever removed it decides
@@ -22,40 +17,37 @@ export function useOpenerFocus(
   returnFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
   const inRouter = useInRouterContext()
-  // The router context is stable for this hook's lifetime; outside a router, no location key exists.
+  // The router context is stable for this hook's lifetime; outside a router, no pathname exists.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const locationKey = inRouter ? useLocation().key : null
+  const pathname = inRouter ? useLocation().pathname : null
+  // React Router 8.5.3 has no public hook for the current router.state. Its UNSAFE context exposes
+  // that state synchronously, so close checks the pending destination before the committed
+  // pathname while a lazy route loads.
   const dataRouter = useContext(UNSAFE_DataRouterContext)
-  const currentLocationKey = useRef(locationKey)
+  const renderedPathname = useRef(pathname)
   const opener = useRef<HTMLElement | null>(null)
-  const openerLocationKey = useRef<string | null>(null)
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    if (!dataRouter) return
-    return dataRouter.router.subscribe((state) => {
-      currentLocationKey.current = state.location.key
-    })
-  }, [dataRouter])
+  const openerPathname = useRef<string | null>(null)
   useLayoutEffect(() => {
-    currentLocationKey.current = locationKey
-    if (open && !wasOpen.current) {
+    renderedPathname.current = pathname
+    if (open && opener.current === null) {
       if (document.activeElement instanceof HTMLElement) {
         opener.current = document.activeElement
       }
-      openerLocationKey.current = locationKey
+      openerPathname.current = pathname
     }
-    wasOpen.current = open
-  }, [open, locationKey])
+  }, [open, pathname])
   return useCallback(
     (event: Event) => {
       const remembered = opener.current
-      const locationWhenOpened = openerLocationKey.current
+      const pathnameWhenOpened = openerPathname.current
       opener.current = null
-      openerLocationKey.current = null
+      openerPathname.current = null
       event.preventDefault()
       if (
-        locationWhenOpened !== null &&
-        currentLocationKey.current !== locationWhenOpened
+        pathnameWhenOpened !== null &&
+        (dataRouter?.router.state.navigation.location?.pathname ??
+          dataRouter?.router.state.location.pathname ??
+          renderedPathname.current) !== pathnameWhenOpened
       ) {
         return
       }
@@ -63,6 +55,6 @@ export function useOpenerFocus(
       const element = preferred?.isConnected ? preferred : remembered
       if (element?.isConnected) element.focus()
     },
-    [returnFocusRef],
+    [dataRouter, returnFocusRef],
   )
 }

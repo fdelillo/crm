@@ -1161,7 +1161,7 @@ calcula el contenedor.
 // src/components/ConfirmDialog.tsx — suma returnFocusRef (como FormDialog en T-002-F103). Abierto desde un ítem de
 // DropdownMenu o desde un botón que desaparece, el foco va a returnFocusRef al cerrar; si no está, al elemento que
 // tenía el foco al abrir, si sigue conectado (lib/useOpenerFocus.ts). Si la confirmación cambió de pantalla (la
-// ubicación del router no es la del momento de abrir, p. ej. "Salir" sin guardar), no devuelve el foco: lo decide la
+// ruta (pathname) no es la del momento de abrir, p. ej. "Salir" sin guardar), no devuelve el foco: lo decide la
 // pantalla nueva (el <h1>, §13 de 001). Ajuste de la revisión 2 del PR #96.
 export interface ConfirmDialogProps { /* los de 001 */ returnFocusRef?: React.RefObject<HTMLElement | null> }
 

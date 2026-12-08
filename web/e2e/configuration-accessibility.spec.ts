@@ -487,7 +487,7 @@ test.describe('keyboard', () => {
       await expect(page).toHaveURL(/\/$/)
       const heading = page.getByRole('heading', { level: 1 })
       await expect(heading).toBeFocused()
-      // The dialog gives the focus back after its exit animation (200 ms): it must not take it then.
+      // The dialog may finish its exit animation after the lazy destination loads; it must not take focus then.
       await page.waitForTimeout(600)
       await expect(heading).toBeFocused()
     } finally {
