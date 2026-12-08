@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Party } from '@/api/types'
+import { amountFormatMessage } from '@/lib/amountFormatMessage'
 
 import type { PartyFormValues } from './schemas'
 import {
@@ -191,6 +192,10 @@ describe('partyFormSchema', () => {
     expect(
       issue(baseValues({ email: `${'a'.repeat(241)}@example.test` })),
     ).toBeNull()
+    // T-003-F201 (003/NFR-F7): email length counts the received value after trimSpace.
+    expect(
+      issue(baseValues({ email: ` ${'a'.repeat(241)}@example.test` })),
+    ).toBeNull()
     expect(issue(baseValues({ tax_id: '123456789' }))).toEqual({
       path: 'tax_id',
       message: 'Escribí 7 u 8 números (DNI) u 11 (CUIT o CUIL).',
@@ -266,6 +271,23 @@ describe('partyFormSchema', () => {
     ).toMatchObject({
       path: 'employee_reference_pay.amount.amount_cents',
       message: 'El importe es demasiado grande.',
+    })
+    // T-003-F201 (003/BR-F3, S-21): malformed reference money uses the shared format message.
+    expect(
+      issue(
+        baseValues({
+          roles: ['employee'],
+          employee_reference_pay: {
+            amount: { amount_cents: '4,5,0', currency: 'ARS' },
+            period: 'day',
+          },
+        }),
+        'create',
+        ['customer', 'supplier', 'employee', 'partner'],
+      ),
+    ).toEqual({
+      path: 'employee_reference_pay.amount.amount_cents',
+      message: amountFormatMessage,
     })
   })
 })
@@ -409,6 +431,19 @@ describe('partyChanges', () => {
 })
 
 describe('duplicateProbe', () => {
+  // T-003-F201 (003/FR-005, P-5): only valid, untrimmed tax ID input is probed.
+  it('does not probe a tax ID that the form schema rejects for trailing NBSP', () => {
+    expect(
+      duplicateProbe(
+        baseValues({
+          phones: [{ number: '', label: '' }],
+          tax_id: '20123456784\u00a0',
+        }),
+        null,
+      ),
+    ).toBeNull()
+  })
+
   it('normalizes comparable create fields and omits short or malformed values', () => {
     expect(
       duplicateProbe(

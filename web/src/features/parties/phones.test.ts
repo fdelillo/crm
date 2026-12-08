@@ -50,10 +50,13 @@ describe('phoneExactForm', () => {
 })
 
 describe('phoneNumberProblem', () => {
+  // T-003-F201 (003/DD-7): server-compatible trimming distinguishes whitespace from BOM.
   // T-003-F101 (003/NFR-F7): phone length is counted in Unicode code points.
   // T-003-F101 (003/DD-7): a slash must be reported as an invalid format.
   it.each([
     ['', 'required'],
+    ['\u0085', 'required'],
+    ['\uFEFF', 'invalid_format'],
     ['1234567890123456789012345678901', 'too_long'],
     ['  123456789012345678901234567  ', 'too_long'],
     ['12345', 'invalid_format'],

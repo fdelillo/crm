@@ -179,18 +179,14 @@ export function partyFormSchema(ctx: {
       const name = trimSpace(values.name)
       if (!name) add(['name'], requiredMessage('name'))
       else if (
-        countCodePoints(trimSpace(values.name)) >
-        (fieldMaximum('party', 'name') ?? Infinity)
+        countCodePoints(name) > (fieldMaximum('party', 'name') ?? Infinity)
       )
         add(['name'], tooLongMessage('name'))
       else if (values.name.includes('\0'))
         add(['name'], fieldErrorMessage('name', 'invalid_value', 'party'))
 
       const email = trimSpace(values.email)
-      if (
-        countCodePoints(trimSpace(values.email)) >
-        (fieldMaximum('party', 'email') ?? Infinity)
-      )
+      if (countCodePoints(email) > (fieldMaximum('party', 'email') ?? Infinity))
         add(['email'], tooLongMessage('email'))
       else if (
         values.email.includes('\0') ||
@@ -357,8 +353,7 @@ function comparableEmail(raw: string): string | null {
 }
 
 function comparableTaxId(raw: string): string | null {
-  const value = trimSpace(raw)
-  return value && taxIdProblem(value) === null ? taxIdDigits(value) : null
+  return raw && taxIdProblem(raw) === null ? taxIdDigits(raw) : null
 }
 
 export function duplicateProbe(
