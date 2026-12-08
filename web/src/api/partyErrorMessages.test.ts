@@ -23,13 +23,10 @@ const error = (code: string, status = 400) =>
 // T-003-F101 (003/INV-F10, ui.md §13): party errors stay neutral about hidden roles.
 describe('party error messages', () => {
   it.each([
-    ['name', 120, 121],
-    ['tax_id', 20, 21],
-  ] as const)('uses the contract maximum for %s', (field, maximum, tooLong) => {
+    ['name', 120],
+    ['tax_id', 20],
+  ] as const)('uses the contract maximum for %s', (field, maximum) => {
     expect(fieldMaximum('party', field)).toBe(maximum)
-    expect('x'.repeat(tooLong).length).toBeGreaterThan(
-      fieldMaximum('party', field) ?? Infinity,
-    )
   })
 
   it('uses neutral not-found and forbidden text for party contexts', () => {

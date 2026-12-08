@@ -3,9 +3,8 @@ import { renderHook } from '@testing-library/react'
 import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { queryKeys } from '@/api/queryKeys'
-import type { SessionInfo } from '@/api/types'
+import type { Permission, SessionInfo } from '@/api/types'
 import { createTestQueryClient } from '@/test/queryClient'
-import type { Permission } from '@/api/types'
 import {
   PARTY_ROLES,
   addableRoles,

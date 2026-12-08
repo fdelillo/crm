@@ -36,6 +36,7 @@ describe('phoneExactForm', () => {
 })
 
 describe('phoneNumberProblem', () => {
+  // T-003-F101 (003/NFR-F7): phone length is counted in Unicode code points.
   it.each([
     ['', 'required'],
     ['1234567890123456789012345678901', 'too_long'],
@@ -43,6 +44,7 @@ describe('phoneNumberProblem', () => {
     ['12345', 'invalid_format'],
     ['11 4567-8901', null],
     ['11\t4567-8901', 'invalid_format'],
+    ['1'.repeat(29) + '😀', 'invalid_format'],
   ] as const)('validates %j as %s', (raw, problem) => {
     expect(phoneNumberProblem(raw)).toBe(problem)
   })

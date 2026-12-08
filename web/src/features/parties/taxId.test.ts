@@ -14,6 +14,7 @@ describe('taxIdDigits', () => {
 })
 
 describe('taxIdProblem', () => {
+  // T-003-F101 (003/NFR-F7): document length is counted in Unicode code points.
   it.each([
     ['20-12345678-3', null],
     ['12.345.678', null],
@@ -24,6 +25,7 @@ describe('taxIdProblem', () => {
     ['20\t12345678\t3', 'invalid_format'],
     ['20\u00a012345678\u00a03', 'invalid_format'],
     ['123456789012345678901', 'too_long'],
+    ['1'.repeat(19) + '😀', 'invalid_format'],
   ] as const)('validates %j as %s', (raw, problem) => {
     expect(taxIdProblem(raw)).toBe(problem)
   })
