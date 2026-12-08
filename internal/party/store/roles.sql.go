@@ -13,6 +13,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activatePartyRole = `-- name: ActivatePartyRole :exec
+INSERT INTO app.party_roles (tenant_id, party_id, role, reference_pay_cents, reference_pay_currency, reference_pay_period, created_at, updated_at)
+VALUES ($1, $2, $3,
+        CASE WHEN $4::boolean THEN $5::bigint END,
+        CASE WHEN $4::boolean THEN $6::text END,
+        CASE WHEN $4::boolean THEN $7::text END,
+        $8::timestamptz, $8::timestamptz)
+ON CONFLICT (tenant_id, party_id, role) DO UPDATE SET
+    removed_at             = NULL,
+    reference_pay_cents    = CASE WHEN $4::boolean THEN EXCLUDED.reference_pay_cents ELSE app.party_roles.reference_pay_cents END,
+    reference_pay_currency = CASE WHEN $4::boolean THEN EXCLUDED.reference_pay_currency ELSE app.party_roles.reference_pay_currency END,
+    reference_pay_period   = CASE WHEN $4::boolean THEN EXCLUDED.reference_pay_period ELSE app.party_roles.reference_pay_period END,
+    updated_at             = EXCLUDED.updated_at
+`
+
+type ActivatePartyRoleParams struct {
+	TenantID             uuid.UUID
+	PartyID              uuid.UUID
+	Role                 string
+	SetReferencePay      bool
+	ReferencePayCents    pgtype.Int8
+	ReferencePayCurrency pgtype.Text
+	ReferencePayPeriod   pgtype.Text
+	Now                  time.Time
+}
+
+// Gives the party the role: a new row, or the same row of a removed role with its history (003/DD-4). The reference pay
+// is written only when set_reference_pay is true (null clears it); otherwise a reactivated role keeps what it had.
+func (q *Queries) ActivatePartyRole(ctx context.Context, arg ActivatePartyRoleParams) error {
+	_, err := q.db.Exec(ctx, activatePartyRole,
+		arg.TenantID,
+		arg.PartyID,
+		arg.Role,
+		arg.SetReferencePay,
+		arg.ReferencePayCents,
+		arg.ReferencePayCurrency,
+		arg.ReferencePayPeriod,
+		arg.Now,
+	)
+	return err
+}
+
 const insertPartyRoles = `-- name: InsertPartyRoles :exec
 
 INSERT INTO app.party_roles (tenant_id, party_id, role, reference_pay_cents, reference_pay_currency, reference_pay_period, created_at, updated_at)
@@ -91,4 +133,93 @@ func (q *Queries) ListPartyRoles(ctx context.Context, arg ListPartyRolesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPartyRole = `-- name: LockPartyRole :one
+SELECT id, tenant_id, party_id, role, removed_at, reference_pay_cents, reference_pay_currency, reference_pay_period, created_at, updated_at FROM app.party_roles
+WHERE tenant_id = $1 AND party_id = $2 AND role = $3
+FOR NO KEY UPDATE
+`
+
+type LockPartyRoleParams struct {
+	TenantID uuid.UUID
+	PartyID  uuid.UUID
+	Role     string
+}
+
+// Second lock of a role write, after LockParty (003/INV-7): FOR NO KEY UPDATE on the role row, active or removed. It is
+// the lock the account ledger of spec 007 takes before it moves a balance, so a removal that asks for the balances
+// sees a state that holds until the commit (003/INV-14, ADR-031 §4).
+func (q *Queries) LockPartyRole(ctx context.Context, arg LockPartyRoleParams) (AppPartyRole, error) {
+	row := q.db.QueryRow(ctx, lockPartyRole, arg.TenantID, arg.PartyID, arg.Role)
+	var i AppPartyRole
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PartyID,
+		&i.Role,
+		&i.RemovedAt,
+		&i.ReferencePayCents,
+		&i.ReferencePayCurrency,
+		&i.ReferencePayPeriod,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const removePartyRole = `-- name: RemovePartyRole :exec
+UPDATE app.party_roles SET removed_at = $1::timestamptz, updated_at = $1::timestamptz
+WHERE tenant_id = $2 AND party_id = $3 AND role = $4 AND removed_at IS NULL
+`
+
+type RemovePartyRoleParams struct {
+	Now      time.Time
+	TenantID uuid.UUID
+	PartyID  uuid.UUID
+	Role     string
+}
+
+// Logical removal: the row, its reference pay and its history stay (003/DD-4, ADR-031).
+func (q *Queries) RemovePartyRole(ctx context.Context, arg RemovePartyRoleParams) error {
+	_, err := q.db.Exec(ctx, removePartyRole,
+		arg.Now,
+		arg.TenantID,
+		arg.PartyID,
+		arg.Role,
+	)
+	return err
+}
+
+const setPartyRoleReferencePay = `-- name: SetPartyRoleReferencePay :exec
+UPDATE app.party_roles SET
+    reference_pay_cents    = $1::bigint,
+    reference_pay_currency = $2::text,
+    reference_pay_period   = $3::text,
+    updated_at             = $4::timestamptz
+WHERE tenant_id = $5 AND party_id = $6 AND role = $7 AND removed_at IS NULL
+`
+
+type SetPartyRoleReferencePayParams struct {
+	ReferencePayCents    pgtype.Int8
+	ReferencePayCurrency pgtype.Text
+	ReferencePayPeriod   pgtype.Text
+	Now                  time.Time
+	TenantID             uuid.UUID
+	PartyID              uuid.UUID
+	Role                 string
+}
+
+// Replaces the reference pay of an active role; null in the three values clears it (003/INV-8).
+func (q *Queries) SetPartyRoleReferencePay(ctx context.Context, arg SetPartyRoleReferencePayParams) error {
+	_, err := q.db.Exec(ctx, setPartyRoleReferencePay,
+		arg.ReferencePayCents,
+		arg.ReferencePayCurrency,
+		arg.ReferencePayPeriod,
+		arg.Now,
+		arg.TenantID,
+		arg.PartyID,
+		arg.Role,
+	)
+	return err
 }

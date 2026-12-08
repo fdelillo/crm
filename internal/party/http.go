@@ -33,6 +33,8 @@ const (
 // answers 403 for a role the caller cannot give before it validates a field (003/DD-10).
 // T-003-B404 (003/DD-5, DD-10, DD-12, DD-18, INV-11, INV-13): list, create, read and edit.
 // T-003-B504 (003/DD-9, DD-21, S-6, INV-13): possible duplicates, a query that travels in a POST body and is never logged.
+// T-003-B604 (003/DD-5, DD-20, INV-11): the roles of a party. The permission comes from the role in the route (give it in PUT,
+// retire it in DELETE) and is decided before the id is read, the body decoded or the party looked up.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(postOnlyPossibleDuplicates)
@@ -128,7 +130,68 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			}
 			writePartyJSON(w, http.StatusOK, partyResponseOf(updated))
 		})
+		r.Put(partyRolePath, func(w http.ResponseWriter, req *http.Request) {
+			p, _ := authz.PrincipalFrom(req.Context())
+			role, ok := roleParam(w, req, p.Role, canManage)
+			if !ok {
+				return
+			}
+			id, ok := partyIDParam(w, req)
+			if !ok {
+				return
+			}
+			var input roleAssignRequest
+			if err := httpx.DecodeJSON(w, req, &input); err != nil {
+				return
+			}
+			data, missing := input.toRoleData()
+			if missing != nil && role == RoleEmployee {
+				// As in the creation: the parts of an amount that are absent are reported with the other field errors.
+				all := FieldErrors{}
+				all.merge(validateRoleData(role, data))
+				all.merge(missing)
+				httpx.ValidationError(w, req, all)
+				return
+			}
+			assigned, err := service.AssignRole(req.Context(), p, id, role, data, partyRequestMeta(req))
+			if writePartyError(w, req, err, logger) {
+				return
+			}
+			writePartyJSON(w, http.StatusOK, partyResponseOf(assigned))
+		})
+		r.Delete(partyRolePath, func(w http.ResponseWriter, req *http.Request) {
+			p, _ := authz.PrincipalFrom(req.Context())
+			role, ok := roleParam(w, req, p.Role, canRetire)
+			if !ok {
+				return
+			}
+			id, ok := partyIDParam(w, req)
+			if !ok {
+				return
+			}
+			if writePartyError(w, req, service.RemoveRole(req.Context(), p, id, role, partyRequestMeta(req)), logger) {
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 	})
+}
+
+const partyRolePath = "/api/v1/parties/{partyId}/roles/{role}"
+
+// roleParam reads {role} and decides the permission on it: a role that is not one is a 404 and one the user cannot give (PUT)
+// or retire (DELETE) is a 403, both before the party is looked up (003/DD-5, DD-10).
+func roleParam(w http.ResponseWriter, req *http.Request, user authz.Role, allowed func(authz.Role, Role) bool) (Role, bool) {
+	role := Role(chi.URLParam(req, "role"))
+	if !validRole(role) {
+		httpx.WriteProblem(w, req, httpx.CodeNotFound)
+		return "", false
+	}
+	if !allowed(user, role) {
+		httpx.WriteProblem(w, req, httpx.CodeForbidden)
+		return "", false
+	}
+	return role, true
 }
 
 const possibleDuplicatesPath = "/api/v1/parties/possible-duplicates"
@@ -410,6 +473,22 @@ func (r partyUpdateRequest) toChanges() Changes {
 		ch.Phones = Patch[[]PhoneInput]{Set: true, Value: phoneInputsOf(r.Phones.value)}
 	}
 	return ch
+}
+
+// roleAssignRequest is RoleAssign: only employee has data, reference_pay, which null clears and absent leaves.
+type roleAssignRequest struct {
+	ReferencePay nullable[referencePayRequest] `json:"reference_pay"`
+}
+
+type plainRoleAssignRequest roleAssignRequest
+
+func (r *roleAssignRequest) UnmarshalJSON(data []byte) error {
+	return decodeBody(data, (*plainRoleAssignRequest)(r))
+}
+
+func (r roleAssignRequest) toRoleData() (RoleData, FieldErrors) {
+	pay, missing := referencePayFrom(r.ReferencePay, "reference_pay")
+	return RoleData{ReferencePay: Patch[*ReferencePay]{Set: r.ReferencePay.present, Value: pay}}, missing
 }
 
 type phoneResponse struct {
