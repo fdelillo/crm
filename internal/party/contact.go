@@ -10,12 +10,12 @@ import (
 )
 
 func normalizePhone(raw string) (number, normalized, fieldCode string) {
-	if utf8.RuneCountInString(raw) > 30 {
-		return "", "", "too_long"
-	}
 	number = strings.TrimSpace(raw)
 	if number == "" {
 		return "", "", "required"
+	}
+	if utf8.RuneCountInString(raw) > 30 {
+		return "", "", "too_long"
 	}
 	plus := strings.HasPrefix(number, "+")
 	var b strings.Builder
@@ -156,6 +156,10 @@ func normalizePhones(inputs []PhoneInput) ([]Phone, FieldErrors) {
 	seen := map[string]bool{}
 	errs := FieldErrors{}
 	for i, in := range inputs {
+		label, labelCode := normalizeOptionalText(deref(in.Label), 30)
+		if labelCode != "" {
+			errs[fmtField("phones", i, "label")] = labelCode
+		}
 		_, normalized, code := normalizePhone(in.Number)
 		if code != "" {
 			errs[fmtField("phones", i, "number")] = code
@@ -165,10 +169,6 @@ func normalizePhones(inputs []PhoneInput) ([]Phone, FieldErrors) {
 			errs[fmtField("phones", i, "number")] = "invalid_value"
 		}
 		seen[normalized] = true
-		label, code := normalizeOptionalText(deref(in.Label), 30)
-		if code != "" {
-			errs[fmtField("phones", i, "label")] = code
-		}
 		phones = append(phones, Phone{Number: strings.TrimSpace(in.Number), NormalizedNumber: normalized, Label: label})
 	}
 	if len(errs) > 0 {

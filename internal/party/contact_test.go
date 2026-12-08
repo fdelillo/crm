@@ -2,15 +2,16 @@ package party
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-// T-003-B301 (P-3, DD-7, INV-12): exact phone forms and duplicate warning keys are distinct rules.
+// T-003-B301 (003/INV-12, 003/DD-7): exact phone forms and duplicate warning keys are distinct rules.
 func TestPhoneNormalization(t *testing.T) {
 	for _, tt := range []struct{ raw, number, exact, code string }{
 		{" 011 15 4567-8901 ", "011 15 4567-8901", "0111545678901", ""}, {"+54 9 11 4567-8901", "+54 9 11 4567-8901", "+5491145678901", ""}, {"(11) 4567.8901", "(11) 4567.8901", "1145678901", ""}, {"11/4567-8901", "11/4567-8901", "1145678901", ""},
-		{"123456", "123456", "123456", ""}, {"+123 456", "+123 456", "+123456", ""}, {"45-67890", "45-67890", "4567890", ""}, {"", "", "", "required"}, {"   ", "", "", "required"}, {"12345", "", "", "invalid_format"}, {"1234567890123456", "", "", "invalid_format"}, {"11-4567-89O1", "", "", "invalid_format"}, {"11 4567 8901 int 5", "", "", "invalid_format"}, {"++54 11 4567", "", "", "invalid_format"}, {"54+11 4567", "", "", "invalid_format"}, {strings.Repeat("1", 31), "", "", "too_long"},
+		{"123456", "123456", "123456", ""}, {"+123 456", "+123 456", "+123456", ""}, {"45-67890", "45-67890", "4567890", ""}, {"", "", "", "required"}, {"   ", "", "", "required"}, {strings.Repeat(" ", 31), "", "", "required"}, {"12345", "", "", "invalid_format"}, {"1234567890123456", "", "", "invalid_format"}, {"11-4567-89O1", "", "", "invalid_format"}, {"11 4567 8901 int 5", "", "", "invalid_format"}, {"++54 11 4567", "", "", "invalid_format"}, {"54+11 4567", "", "", "invalid_format"}, {strings.Repeat("1", 31), "", "", "too_long"},
 	} {
 		n, exact, code := normalizePhone(tt.raw)
 		if n != tt.number || exact != tt.exact || code != tt.code {
@@ -24,8 +25,9 @@ func TestPhoneNormalization(t *testing.T) {
 	}
 }
 
-// T-003-B301 (DD-7): WhatsApp conversion follows the explicit country-code rules and rejects ambiguity.
+// T-003-B301 (003/DD-7): WhatsApp conversion follows the explicit country-code rules and rejects ambiguity.
 func TestWhatsAppNumber(t *testing.T) {
+	whatsAppPattern := regexp.MustCompile(`^[0-9]{8,15}$`)
 	for _, tt := range []struct {
 		in, want string
 		ok       bool
@@ -41,17 +43,22 @@ func TestWhatsAppNumber(t *testing.T) {
 		if ok && (len(got) < 8 || len(got) > 15) {
 			t.Errorf("invalid wa.me length %q", got)
 		}
+		if ok && !whatsAppPattern.MatchString(got) {
+			t.Errorf("WhatsAppNumber(%q)=%q does not match contract pattern", tt.in, got)
+		}
 	}
 }
 
-// T-003-B301 (P-2, P-3, P-4, P-10): all pure field rules use stable field paths and codes.
+// T-003-B301 (003/INV-2, 003/INV-8, 003/INV-12, 003/DD-7, 003/DD-10, 003/DD-11): field rules return stable paths and codes.
 func TestPartyFieldRules(t *testing.T) {
 	if got, code := normalizeTaxID("20-12345678-6"); got != "20123456786" || code != "" {
 		t.Errorf("tax id=(%q,%q)", got, code)
 	}
-	for _, in := range []string{"20.123.456.786", " 12.345.678 ", "1234567", "20-12345678-0"} {
-		if _, code := normalizeTaxID(in); code != "" {
-			t.Errorf("normalizeTaxID(%q) code %s", in, code)
+	for _, tc := range []struct{ in, want string }{
+		{"20.123.456.786", "20123456786"}, {" 12.345.678 ", "12345678"}, {"1234567", "1234567"}, {"20-12345678-0", "20123456780"}, {"", ""},
+	} {
+		if got, code := normalizeTaxID(tc.in); got != tc.want || code != "" {
+			t.Errorf("normalizeTaxID(%q)=(%q,%s), want (%q,)", tc.in, got, code, tc.want)
 		}
 	}
 	for _, in := range []string{"123456", "123456789", "1234567890", "20-1234X678-6"} {
@@ -96,6 +103,33 @@ func TestPartyFieldRules(t *testing.T) {
 	if got, code := normalizeRequiredText(strings.Repeat("ñ", 121), 120); got != "" || code != "too_long" {
 		t.Errorf("long text=(%q,%q)", got, code)
 	}
+	for _, tc := range []struct {
+		name string
+		max  int
+		set  func(*NewParty, string)
+	}{
+		{"name", 120, func(in *NewParty, value string) { in.Name = value }},
+		{"address", 300, func(in *NewParty, value string) { in.Address = ptr(value) }},
+		{"notes", 2000, func(in *NewParty, value string) { in.Notes = ptr(value) }},
+	} {
+		atLimit := NewParty{Name: "Valid", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}
+		tc.set(&atLimit, strings.Repeat("x", tc.max))
+		if _, errs := normalizeNewParty(atLimit); len(errs) != 0 {
+			t.Errorf("normalizeNewParty at %s limit errors=%v", tc.name, errs)
+		}
+		overLimit := NewParty{Name: "Valid", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}
+		tc.set(&overLimit, strings.Repeat("x", tc.max+1))
+		_, errs := normalizeNewParty(overLimit)
+		if errs[tc.name] != "too_long" {
+			t.Errorf("normalizeNewParty overlong %s errors=%v", tc.name, errs)
+		}
+	}
+	if _, errs := normalizeNewParty(NewParty{Name: "A", Kind: KindCompany, Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}); len(errs) != 0 {
+		t.Errorf("company kind rejected: %v", errs)
+	}
+	if _, errs := normalizeNewParty(NewParty{Name: "A", Kind: Kind("Person"), Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}); !reflect.DeepEqual(errs, FieldErrors{"kind": "invalid_value"}) {
+		t.Errorf("capitalized kind errors=%v", errs)
+	}
 	if got, code := normalizeOptionalText("  ", 300); got != nil || code != "" {
 		t.Errorf("optional whitespace=(%v,%q)", got, code)
 	}
@@ -121,6 +155,9 @@ func TestPartyFieldRules(t *testing.T) {
 	if _, errs := normalizePhones([]PhoneInput{{Number: validPhone, Label: ptr("x\x00")}}); !reflect.DeepEqual(errs, FieldErrors{"phones.0.label": "invalid_value"}) {
 		t.Errorf("NUL label errors=%v", errs)
 	}
+	if _, errs := normalizePhones([]PhoneInput{{Number: "bad", Label: ptr(strings.Repeat("x", 31))}}); !reflect.DeepEqual(errs, FieldErrors{"phones.0.number": "invalid_format", "phones.0.label": "too_long"}) {
+		t.Errorf("simultaneous invalid phone and label errors=%v", errs)
+	}
 	for _, tc := range []struct {
 		input NewParty
 		want  FieldErrors
@@ -138,6 +175,36 @@ func TestPartyFieldRules(t *testing.T) {
 	}
 	if _, errs := normalizeNewParty(NewParty{Name: "A", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}, EmployeeReferencePay: &ReferencePay{Amount: Money{-1, "ars"}, Period: "year"}}); !reflect.DeepEqual(errs, FieldErrors{"employee_reference_pay": "invalid_value", "employee_reference_pay.amount.amount_cents": "invalid_value", "employee_reference_pay.amount.currency": "invalid_value", "employee_reference_pay.period": "invalid_value"}) {
 		t.Errorf("reference pay validation errors=%v", errs)
+	}
+	for _, cents := range []int64{-1, 9007199254740992} {
+		input := NewParty{Name: "A", Email: ptr("x@y.test"), Roles: []Role{RoleEmployee}, EmployeeReferencePay: &ReferencePay{Amount: Money{cents, "ARS"}, Period: PeriodDay}}
+		_, errs := normalizeNewParty(input)
+		if errs["employee_reference_pay.amount.amount_cents"] != "invalid_value" {
+			t.Errorf("amount_cents=%d errors=%v", cents, errs)
+		}
+	}
+	for _, cents := range []int64{0, 9007199254740991} {
+		input := NewParty{Name: "A", Email: ptr("x@y.test"), Roles: []Role{RoleEmployee}, EmployeeReferencePay: &ReferencePay{Amount: Money{cents, "ARS"}, Period: PeriodDay}}
+		if _, errs := normalizeNewParty(input); len(errs) != 0 {
+			t.Errorf("valid amount_cents=%d errors=%v", cents, errs)
+		}
+	}
+	complete := NewParty{Name: "  Completo  ", Email: ptr(" USER@Example.TEST "), TaxID: ptr("20-12345678-6"), Phones: []PhoneInput{{Number: " 011 15 4567-8901 ", Label: ptr(" ")}}, Roles: []Role{RoleCustomer}}
+	got, errs := normalizeNewParty(complete)
+	if len(errs) != 0 || got.Name != "Completo" || deref(got.Email) != "user@example.test" || got.TaxID == nil || *got.TaxID != "20123456786" || len(got.Phones) != 1 || got.Phones[0].Number != "011 15 4567-8901" || got.Phones[0].NormalizedNumber != "0111545678901" || got.Phones[0].Label != nil {
+		t.Errorf("normalizeNewParty full output=(%+v,%v)", got, errs)
+	}
+	_, exact, code := normalizePhone(got.Phones[0].Number)
+	if code != "" || exact != "0111545678901" {
+		t.Errorf("normalized phone form=(%q,%q)", exact, code)
+	}
+	for _, tc := range []NewParty{
+		{Name: "Email only", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}},
+		{Name: "Phone only", Phones: []PhoneInput{{Number: validPhone}}, Roles: []Role{RoleCustomer}},
+	} {
+		if _, errs := normalizeNewParty(tc); len(errs) != 0 {
+			t.Errorf("single contact should be valid (%+v): %v", tc, errs)
+		}
 	}
 	if got, code := normalizeEmail(strings.Repeat("a", 255)); got != "" || code != "too_long" {
 		t.Errorf("long email=(%q,%q)", got, code)

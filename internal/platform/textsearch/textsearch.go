@@ -8,7 +8,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Fold lowercases text, folds common Latin diacritics, and collapses whitespace.
+// Fold lowercases text, removes every decomposed diacritic attached to an ASCII a-z base, and
+// collapses whitespace. NFD makes a switch over precomposed accented letters unreachable; changing
+// this rule requires recalculating the stored search columns.
 func Fold(s string) string {
 	s = norm.NFD.String(strings.ToLower(s))
 	var b strings.Builder
@@ -21,24 +23,6 @@ func Fold(s string) string {
 			}
 		} else {
 			latinBase = r >= 'a' && r <= 'z'
-		}
-		switch r {
-		case 'à', 'á', 'â', 'ã', 'ä', 'å':
-			r = 'a'
-		case 'ç':
-			r = 'c'
-		case 'è', 'é', 'ê', 'ë':
-			r = 'e'
-		case 'ì', 'í', 'î', 'ï':
-			r = 'i'
-		case 'ñ':
-			r = 'n'
-		case 'ò', 'ó', 'ô', 'õ', 'ö':
-			r = 'o'
-		case 'ù', 'ú', 'û', 'ü':
-			r = 'u'
-		case 'ý', 'ÿ':
-			r = 'y'
 		}
 		b.WriteRune(r)
 	}
