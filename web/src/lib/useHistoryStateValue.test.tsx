@@ -3,13 +3,11 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   MemoryRouter,
-  BrowserRouter,
+  createBrowserRouter,
   createMemoryRouter,
   Outlet,
   RouterProvider,
   ScrollRestoration,
-  Route,
-  Routes,
   useLocation,
   useNavigate,
 } from 'react-router'
@@ -134,25 +132,17 @@ describe('useHistoryStateValue', () => {
   // T-003-F102 (003/ADR-033, S-F2): browser history state survives a reload with the URL unchanged.
   it('restores the settled value from browser history state after the router remounts', async () => {
     window.history.replaceState(null, '', '/parties?role=supplier')
-    const firstRender = render(
-      <BrowserRouter>
-        <Routes>
-          <Route path="/parties" element={<Agenda />} />
-        </Routes>
-      </BrowserRouter>,
-    )
+    const routes = [{ path: '/parties', element: <Agenda /> }]
+    const firstRouter = createBrowserRouter(routes)
+    const firstRender = render(<RouterProvider router={firstRouter} />)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Escribir per' }))
     expect(window.history.state.usr).toEqual({ partySearch: 'per' })
 
     firstRender.unmount()
-    render(
-      <BrowserRouter>
-        <Routes>
-          <Route path="/parties" element={<Agenda />} />
-        </Routes>
-      </BrowserRouter>,
-    )
+    firstRouter.dispose()
+    const reloadedRouter = createBrowserRouter(routes)
+    render(<RouterProvider router={reloadedRouter} />)
     expect(screen.getByLabelText('search value')).toHaveTextContent('per')
     expect(window.location.pathname + window.location.search).toBe(
       '/parties?role=supplier',
