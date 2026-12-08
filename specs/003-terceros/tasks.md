@@ -282,11 +282,11 @@ ADR-032, P-1 a P-6, P-10
   | Rol de usuario desconocido (`authz.Role("x")`) | cualquier rol | `false` en las tres |
   | Mutación: `retirePermission(supplier)` = `suppliers.manage_contact` | la fila de `canRetire(operator, supplier)` falla |
   | `normalizePhone` (P-3, DD-7) | `" 011 15 4567-8901 "` | número `"011 15 4567-8901"`, forma exacta `"0111545678901"` |
-  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"`, `"11/4567-8901"` | forma exacta `"+5491145678901"`, `"1145678901"`, `"1145678901"` |
+  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"` | forma exacta `"+5491145678901"`, `"1145678901"` |
   | | `"123456"`, `"+123 456"`, `"45-67890"` (6 y 7 dígitos) | `"123456"`, `"+123456"`, `"4567890"` |
   | | `""`, `"   "` | `required` |
   | | `"12345"` (5 dígitos), `"1234567890123456"` (16) | `invalid_format` |
-  | | `"11-4567-89O1"` (letra O), `"11 4567 8901 int 5"`, `"++54 11 4567"`, `"54+11 4567"` | `invalid_format` |
+  | | `"11-4567-89O1"` (letra O), `"11 4567 8901 int 5"`, `"++54 11 4567"`, `"54+11 4567"`, `"11/4567-8901"` (barra, decisión 2026-12-08, contrato v0.1.2) | `invalid_format` |
   | | 31 caracteres | `too_long` |
   | `phoneMatchKey` (clave de aviso) | `"0111545678901"`, `"+5491145678901"`, `"1145678901"` | `"45678901"` en los tres (P-5) |
   | | `"123456"`, `"+1234567"`, `"12345678"` | `"123456"`, `"1234567"`, `"12345678"` (con 6 o 7 dígitos, el número completo) |

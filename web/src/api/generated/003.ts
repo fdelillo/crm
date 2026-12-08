@@ -294,7 +294,7 @@ export interface components {
             whatsapp_number: string | null;
         };
         PhoneInput: {
-            /** @description Dígitos, espacios (solo el carácter espacio; un tabulador u otro blanco es `invalid_format`), guiones, puntos, paréntesis, barras y un `+` inicial; de 6 a 15 dígitos. */
+            /** @description Dígitos, espacios (solo el carácter espacio; un tabulador u otro blanco es `invalid_format`), guiones, puntos, paréntesis y un `+` inicial (una barra es `invalid_format`); de 6 a 15 dígitos. */
             number: string;
             /** @description Vacío o solo espacios equivale a `null`. */
             label?: string | null;

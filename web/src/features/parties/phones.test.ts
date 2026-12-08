@@ -19,12 +19,18 @@ describe('phoneExactForm', () => {
     expect(phoneExactForm(raw)).toBe(normalized)
   })
 
-  it.each(['12345', '1234567890123456', '11-4567-89x1', '1 2+3456', '+', ''])(
-    'rejects %s',
-    (raw) => {
-      expect(phoneExactForm(raw)).toBeNull()
-    },
-  )
+  // T-003-F101 (003/DD-7): a slash is outside the accepted phone syntax.
+  it.each([
+    '12345',
+    '1234567890123456',
+    '11-4567-89x1',
+    '1 2+3456',
+    '+',
+    '',
+    '11/4567-8901',
+  ])('rejects %s', (raw) => {
+    expect(phoneExactForm(raw)).toBeNull()
+  })
 
   it('trims a tab at the ends before normalizing', () => {
     expect(phoneExactForm('\t11 4567-8901\t')).toBe('1145678901')
@@ -37,6 +43,7 @@ describe('phoneExactForm', () => {
 
 describe('phoneNumberProblem', () => {
   // T-003-F101 (003/NFR-F7): phone length is counted in Unicode code points.
+  // T-003-F101 (003/DD-7): a slash must be reported as an invalid format.
   it.each([
     ['', 'required'],
     ['1234567890123456789012345678901', 'too_long'],
@@ -44,6 +51,7 @@ describe('phoneNumberProblem', () => {
     ['12345', 'invalid_format'],
     ['11 4567-8901', null],
     ['11\t4567-8901', 'invalid_format'],
+    ['11/4567-8901', 'invalid_format'],
     ['1'.repeat(29) + '😀', 'invalid_format'],
   ] as const)('validates %j as %s', (raw, problem) => {
     expect(phoneNumberProblem(raw)).toBe(problem)
