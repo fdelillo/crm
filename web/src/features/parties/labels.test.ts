@@ -69,7 +69,7 @@ describe('party labels', () => {
     })
   })
 
-  it('describes the matched fields in the contract order', () => {
+  it('describes the matched fields in the supplied order', () => {
     expect(describeMatch(['phone'])).toBe('Mismo teléfono')
     expect(describeMatch(['phone', 'email'])).toBe(
       'Mismo teléfono y mismo email',

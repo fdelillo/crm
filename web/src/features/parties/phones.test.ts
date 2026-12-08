@@ -39,6 +39,7 @@ describe('phoneNumberProblem', () => {
   it.each([
     ['', 'required'],
     ['1234567890123456789012345678901', 'too_long'],
+    ['  123456789012345678901234567  ', 'too_long'],
     ['12345', 'invalid_format'],
     ['11 4567-8901', null],
     ['11\t4567-8901', 'invalid_format'],
@@ -51,6 +52,7 @@ describe('phone links', () => {
   it('builds telephone links from normalized numbers', () => {
     expect(telHref('011 15 4567-8901')).toBe('tel:0111545678901')
     expect(telHref('+54 9 11 4567-8901')).toBe('tel:+5491145678901')
+    expect(telHref('11/4567-8901')).toBe('tel:1145678901')
   })
 
   it('requires a valid international WhatsApp number', () => {

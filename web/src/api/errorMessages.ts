@@ -66,9 +66,14 @@ const malformed: ErrorMessageResolver = (error, context) => ({
   retryable: false,
   ...(error?.requestId ? { requestId: error.requestId } : {}),
 })
+// T-003-F101 (003/§13.1): the same neutral not-found message applies in every party context.
+function isPartyContext(context: ErrorContext) {
+  return ['party', 'partyRole', 'partyArchive', 'partyRestore'].includes(
+    context,
+  )
+}
 function notFoundTitle(context: ErrorContext) {
-  if (['party', 'partyRole', 'partyArchive', 'partyRestore'].includes(context))
-    return 'No encontramos a esta persona o empresa.'
+  if (isPartyContext(context)) return 'No encontramos a esta persona o empresa.'
   if (['users', 'userAction', 'invite'].includes(context))
     return 'Ese usuario ya no está en tu empresa. Actualizamos la lista.'
   if (context === 'stage')
@@ -141,9 +146,15 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
       retryable: false,
     }
   },
-  // T-002-F101 (002/§13.1): one text per configuration context; 001 contexts unchanged.
+  // T-002-F101 (002/§13.1): one text per configured context; 001 contexts unchanged.
   not_found: (_error, context) => ({
     title: notFoundTitle(context),
+    ...(isPartyContext(context)
+      ? {
+          description:
+            'Puede que ya no esté en tu agenda o que el enlace esté mal.',
+        }
+      : {}),
     retryable: false,
   }),
   email_already_registered: () => ({
@@ -349,7 +360,7 @@ function isFieldErrorCode(value: string): value is FieldErrorCode {
   return Object.hasOwn(knownFieldErrorCodes, value)
 }
 
-// T-002-F101 (002/§13.3, INV-F10): every maximum of the configuration forms, in one table.
+// T-003-F101 (003/§13.2): party and reference-pay field maximums share the message table.
 export type FieldScope =
   | 'stage'
   | 'category'
@@ -375,7 +386,7 @@ const scopeMaximums: Record<FieldScope, Record<string, number>> = {
   },
   referencePay: {},
 }
-/** The maximum length of a field of a configuration form, from the same table as its message. */
+/** The maximum length of a scoped field, from the same table as its message. */
 export const fieldMaximum = (scope: FieldScope, field: string) =>
   scopeMaximums[scope][field]
 const thousands = (value: number) =>
@@ -432,7 +443,10 @@ const scopeVariants: Record<
     },
     address: { invalid_value: reviewThis },
     notes: { invalid_value: reviewThis },
-    phones: { required: 'Cargá al menos un teléfono o un email.' },
+    phones: {
+      required: 'Cargá al menos un teléfono o un email.',
+      too_long: 'Podés cargar hasta 5 teléfonos.',
+    },
     'phones.number': {
       required: 'Escribí el número o quitá esta fila.',
       invalid_format:
@@ -443,7 +457,11 @@ const scopeVariants: Record<
     roles: { required: 'Elegí al menos un rol.' },
   },
   referencePay: {
-    'amount.amount_cents': { invalid_value: 'El importe es demasiado grande.' },
+    amount: { required: 'Escribí el importe.' },
+    'amount.amount_cents': {
+      required: 'Escribí el importe.',
+      invalid_value: 'El importe es demasiado grande.',
+    },
     'amount.currency': {
       required: 'Elegí la moneda.',
       invalid_value: 'Elegí la moneda.',

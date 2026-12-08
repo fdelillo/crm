@@ -1,5 +1,5 @@
-import type { Permission } from '@/api/types'
-import type { PartyRole } from '@/api/types'
+import type { Permission, PartyRole } from '@/api/types'
+import { useSession } from '@/features/auth/session'
 
 // T-003-F101 (003/INV-F2, DD-F6): mirrors plan §8.4 over /me permissions.
 export const PARTY_ROLES: readonly PartyRole[] = [
@@ -58,6 +58,11 @@ export function partyAbilities(
     visibleRoleFilters,
     manageableRoles,
   }
+}
+
+export function usePartyAbilities(): PartyAbilities {
+  const { data } = useSession()
+  return partyAbilities(data?.permissions ?? [])
 }
 
 export const canEditContact = (

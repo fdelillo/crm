@@ -21,6 +21,8 @@ describe('taxIdProblem', () => {
     ['20 12345678 3', null],
     ['123456789', 'invalid_format'],
     ['20/12345678/3', 'invalid_format'],
+    ['20\t12345678\t3', 'invalid_format'],
+    ['20\u00a012345678\u00a03', 'invalid_format'],
     ['123456789012345678901', 'too_long'],
   ] as const)('validates %j as %s', (raw, problem) => {
     expect(taxIdProblem(raw)).toBe(problem)
