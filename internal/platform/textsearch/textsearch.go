@@ -9,8 +9,7 @@ import (
 )
 
 // Fold lowercases text, removes every decomposed diacritic attached to an ASCII a-z base, and
-// collapses whitespace. NFD makes a switch over precomposed accented letters unreachable; changing
-// this rule requires recalculating the stored search columns.
+// collapses whitespace. Changing this rule requires recalculating the stored search columns.
 func Fold(s string) string {
 	s = norm.NFD.String(strings.ToLower(s))
 	var b strings.Builder

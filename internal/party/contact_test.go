@@ -11,7 +11,7 @@ import (
 func TestPhoneNormalization(t *testing.T) {
 	for _, tt := range []struct{ raw, number, exact, code string }{
 		{" 011 15 4567-8901 ", "011 15 4567-8901", "0111545678901", ""}, {"+54 9 11 4567-8901", "+54 9 11 4567-8901", "+5491145678901", ""}, {"(11) 4567.8901", "(11) 4567.8901", "1145678901", ""}, {"11/4567-8901", "11/4567-8901", "1145678901", ""},
-		{"123456", "123456", "123456", ""}, {"+123 456", "+123 456", "+123456", ""}, {"45-67890", "45-67890", "4567890", ""}, {"", "", "", "required"}, {"   ", "", "", "required"}, {strings.Repeat(" ", 31), "", "", "required"}, {"12345", "", "", "invalid_format"}, {"1234567890123456", "", "", "invalid_format"}, {"11-4567-89O1", "", "", "invalid_format"}, {"11 4567 8901 int 5", "", "", "invalid_format"}, {"++54 11 4567", "", "", "invalid_format"}, {"54+11 4567", "", "", "invalid_format"}, {strings.Repeat("1", 31), "", "", "too_long"},
+		{"123456", "123456", "123456", ""}, {"+123 456", "+123 456", "+123456", ""}, {"45-67890", "45-67890", "4567890", ""}, {"", "", "", "required"}, {"   ", "", "", "required"}, {strings.Repeat(" ", 31), "", "", "required"}, {"12345", "", "", "invalid_format"}, {"1234567890123456", "", "", "invalid_format"}, {"11-4567-89O1", "", "", "invalid_format"}, {"11 4567 8901 int 5", "", "", "invalid_format"}, {"++54 11 4567", "", "", "invalid_format"}, {"54+11 4567", "", "", "invalid_format"}, {strings.Repeat("1", 31), "", "", "too_long"}, {" " + strings.Repeat("1", 15) + strings.Repeat("-", 15), "", "", "too_long"},
 	} {
 		n, exact, code := normalizePhone(tt.raw)
 		if n != tt.number || exact != tt.exact || code != tt.code {
@@ -123,6 +123,18 @@ func TestPartyFieldRules(t *testing.T) {
 		if errs[tc.name] != "too_long" {
 			t.Errorf("normalizeNewParty overlong %s errors=%v", tc.name, errs)
 		}
+		// The length is measured on what was received, before trimming (as T-002-B301, DD-43 (2) of 001).
+		padded := NewParty{Name: "Valid", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}
+		tc.set(&padded, "Obra"+strings.Repeat(" ", tc.max))
+		if _, errs := normalizeNewParty(padded); errs[tc.name] != "too_long" {
+			t.Errorf("normalizeNewParty %s with trailing spaces errors=%v", tc.name, errs)
+		}
+		// The limit counts characters, not bytes.
+		multibyte := NewParty{Name: "Valid", Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}
+		tc.set(&multibyte, strings.Repeat("ñ", tc.max))
+		if _, errs := normalizeNewParty(multibyte); len(errs) != 0 {
+			t.Errorf("normalizeNewParty %s of %d ñ errors=%v", tc.name, tc.max, errs)
+		}
 	}
 	if _, errs := normalizeNewParty(NewParty{Name: "A", Kind: KindCompany, Email: ptr("x@y.test"), Roles: []Role{RoleCustomer}}); len(errs) != 0 {
 		t.Errorf("company kind rejected: %v", errs)
@@ -189,9 +201,9 @@ func TestPartyFieldRules(t *testing.T) {
 			t.Errorf("valid amount_cents=%d errors=%v", cents, errs)
 		}
 	}
-	complete := NewParty{Name: "  Completo  ", Email: ptr(" USER@Example.TEST "), TaxID: ptr("20-12345678-6"), Phones: []PhoneInput{{Number: " 011 15 4567-8901 ", Label: ptr(" ")}}, Roles: []Role{RoleCustomer}}
+	complete := NewParty{Name: "  Completo  ", Email: ptr(" USER@Example.TEST "), TaxID: ptr("20-12345678-6"), Phones: []PhoneInput{{Number: " 011 15 4567-8901 ", Label: ptr(" Celular ")}}, Roles: []Role{RoleCustomer}}
 	got, errs := normalizeNewParty(complete)
-	if len(errs) != 0 || got.Name != "Completo" || deref(got.Email) != "user@example.test" || got.TaxID == nil || *got.TaxID != "20123456786" || len(got.Phones) != 1 || got.Phones[0].Number != "011 15 4567-8901" || got.Phones[0].NormalizedNumber != "0111545678901" || got.Phones[0].Label != nil {
+	if len(errs) != 0 || got.Name != "Completo" || deref(got.Email) != "user@example.test" || got.TaxID == nil || *got.TaxID != "20123456786" || len(got.Phones) != 1 || got.Phones[0].Number != "011 15 4567-8901" || got.Phones[0].Label == nil || *got.Phones[0].Label != "Celular" {
 		t.Errorf("normalizeNewParty full output=(%+v,%v)", got, errs)
 	}
 	_, exact, code := normalizePhone(got.Phones[0].Number)

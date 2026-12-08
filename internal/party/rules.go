@@ -42,9 +42,8 @@ type Phone struct {
 	Label            *string
 }
 type PhoneInput struct {
-	Number           string
-	NormalizedNumber string // Exact persisted form, populated by normalizeNewParty.
-	Label            *string
+	Number string
+	Label  *string
 }
 type Party struct {
 	Name    string
@@ -167,7 +166,7 @@ func normalizeNewParty(in NewParty) (NewParty, FieldErrors) {
 	if phoneErrs == nil {
 		in.Phones = make([]PhoneInput, len(phones))
 		for i, p := range phones {
-			in.Phones[i] = PhoneInput(p)
+			in.Phones[i] = PhoneInput{Number: p.Number, Label: p.Label}
 		}
 	}
 	if in.Email != nil {
