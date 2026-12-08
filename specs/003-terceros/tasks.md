@@ -349,6 +349,11 @@ un teléfono es `invalid_format`; antes `normalizePhone` lo aceptaba y lo guarda
 (hallazgo de la revisión del PR #95). Contrato de 003 v0.1.1. Filas nuevas en T-003-B401, T-003-B403
 y T-003-F101; el cambio de código es en `normalizePhone` (`internal/party/contact.go`).
 
+**Decisión del usuario (2026-12-08, segunda)**: un teléfono no admite barras (`/`); una barra dentro
+del número es `invalid_format`, aunque eso signifique otra versión del contrato y tocar código ya
+mergeado. Contrato de 003 v0.1.2. La regla del término de búsqueda `q` no cambia (tolera barras).
+Mismas filas en T-003-B401, T-003-B403 y T-003-F101; el cambio de código es el mismo `normalizePhone`.
+
 **T-003-B401 [T] — Servicio: crear, leer, editar y buscar** · Historia 1 (1, 2, 4, 5), Historia 2.1,
 Historia 3.2, FR-001, FR-004, FR-009, DD-5, DD-6, DD-7, DD-10, DD-15, DD-18, DD-19, INV-2, INV-5,
 INV-6, INV-9, INV-10, INV-12, INV-15
@@ -365,6 +370,8 @@ INV-6, INV-9, INV-10, INV-12, INV-15
   | `Create` con `"+1 212 555 0199"` y `"+44 20 2555 0199"` | ok; dos teléfonos (INV-12: la clave de aviso no impide) |
   | `Create` con `"11 4567-8901"` y `"11-4567-8901"` | `FieldErrors{phones.1.number: invalid_value}` |
   | `Create` con `"11\t4567-8901"` (tabulador) | `FieldErrors{phones.0.number: invalid_format}`; nada se escribe (decisión 2026-12-08) |
+  | `Create` con `"11/4567-8901"` (barra) | `FieldErrors{phones.0.number: invalid_format}`; nada se escribe (decisión 2026-12-08, contrato v0.1.2) |
+  | `Update` con `Phones` = `"11/4567-8901"` (barra) | `FieldErrors{phones.0.number: invalid_format}`; no se persiste ningún cambio (decisión 2026-12-08, contrato v0.1.2) |
   | `Create` con un documento con dígito verificador incorrecto | ok, guardado con sus dígitos (P-4) |
   | `Get` de un tercero propio / de otra empresa / inexistente | ok / `ErrNotFound` / `ErrNotFound` |
   | `Get` como operador de un tercero solo `employee` / solo `partner` | `ErrNotFound` (INV-6) |
@@ -420,6 +427,8 @@ INV-11, INV-13
   | `POST /parties` con `phones: [{number: "+1 212 555 0199"}, {number: "+44 20 2555 0199"}]` | `201` con los dos teléfonos |
   | `POST /parties` con 6 teléfonos | `422` con `phones`/`too_long` |
   | `POST /parties` con `phones: [{number: "11\t4567-8901"}]` | `422` con `phones.0.number`/`invalid_format` (contrato v0.1.1) |
+  | `POST /parties` con `phones: [{number: "11/4567-8901"}]` | `422` con `phones.0.number`/`invalid_format` (contrato v0.1.2) |
+  | `PATCH /parties/{id}` con `phones: [{number: "11/4567-8901"}]` | `422` con `phones.0.number`/`invalid_format`; el estado no cambia (contrato v0.1.2) |
   | `POST /parties` con un campo desconocido / `name: null` / `roles: "customer"` | `400 malformed_request` |
   | `POST /parties` con `employee_reference_pay.amount.amount_cents: 1.5` / `1e3` | `400` (token no entero, decisión de 002) |
   | `GET /parties/{id}` propio / otra empresa / `no-uuid` | `200` / `404` / `404` |
@@ -865,7 +874,7 @@ Etapas, con el foco de vuelta en su disparador).
   | `soleRoleHint` | Administrador con `['customer']`; Operador con `['customer']`; Operador con `['supplier']`; cualquiera con dos roles | `'archive'` / `'archiveOrAsk'` / `'ask'` / `null` (BR-F6) |
   | `canEditContact` | Operador con `['supplier']` | `true` |
   | `phoneExactForm` | `"11 4567-8901"`, `"+54 9 11 4567-8901"`, `" +1 (212) 555-0199 "`, `"011 15 4567-8901"`, `"123456"`, `"+123456789012345"` | `"1145678901"`, `"+5491145678901"`, `"+12125550199"`, `"0111545678901"`, `"123456"`, `"+123456789012345"` |
-  | | `"12345"`, `"1234567890123456"`, `"11-4567-89x1"`, `"1 2+3456"`, `"+"`, `""`, `"11\t4567-8901"` (tabulador, decisión 2026-12-08) | `null` en todos |
+  | | `"12345"`, `"1234567890123456"`, `"11-4567-89x1"`, `"1 2+3456"`, `"+"`, `""`, `"11\t4567-8901"` (tabulador, decisión 2026-12-08), `"11/4567-8901"` (barra, decisión 2026-12-08) | `null` en todos |
   | `phoneNumberProblem` | `""`, 31 caracteres válidos, `"12345"`, `"11 4567-8901"` | `'required'`, `'too_long'`, `'invalid_format'`, `null` |
   | `telHref` | `"011 15 4567-8901"`, `"+54 9 11 4567-8901"` | `"tel:0111545678901"`, `"tel:+5491145678901"` |
   | `whatsAppHref` | `"5491145678901"` / `"1234567"` / `"549abc1234"` | `"https://wa.me/5491145678901"` / lanza / lanza (INV-F12) |

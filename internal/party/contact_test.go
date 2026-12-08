@@ -10,9 +10,10 @@ import (
 // T-003-B301 (003/INV-12, 003/DD-7): exact phone forms and duplicate warning keys are distinct rules.
 // T-003-B401 (003/DD-7, user decision 2026-12-08): inside a number only the space character separates; a tab or
 // another blank is invalid_format, while blanks at the ends are trimmed like any text.
+// T-003-B401 (003/DD-7, user decision 2026-12-08, contract 0.1.2): a slash is not accepted inside a number either.
 func TestPhoneNormalization(t *testing.T) {
 	for _, tt := range []struct{ raw, number, exact, code string }{
-		{" 011 15 4567-8901 ", "011 15 4567-8901", "0111545678901", ""}, {"+54 9 11 4567-8901", "+54 9 11 4567-8901", "+5491145678901", ""}, {"(11) 4567.8901", "(11) 4567.8901", "1145678901", ""}, {"11/4567-8901", "11/4567-8901", "1145678901", ""},
+		{" 011 15 4567-8901 ", "011 15 4567-8901", "0111545678901", ""}, {"+54 9 11 4567-8901", "+54 9 11 4567-8901", "+5491145678901", ""}, {"(11) 4567.8901", "(11) 4567.8901", "1145678901", ""}, {"11/4567-8901", "", "", "invalid_format"}, {"/1145678901", "", "", "invalid_format"}, {"+54 11/4567-8901", "", "", "invalid_format"},
 		{"123456", "123456", "123456", ""}, {"+123 456", "+123 456", "+123456", ""}, {"45-67890", "45-67890", "4567890", ""}, {"", "", "", "required"}, {"   ", "", "", "required"}, {strings.Repeat(" ", 31), "", "", "required"}, {"12345", "", "", "invalid_format"}, {"1234567890123456", "", "", "invalid_format"}, {"11-4567-89O1", "", "", "invalid_format"}, {"11 4567 8901 int 5", "", "", "invalid_format"}, {"++54 11 4567", "", "", "invalid_format"}, {"11\t4567-8901", "", "", "invalid_format"}, {"11 4567-8901\n", "11 4567-8901", "1145678901", ""}, {"11\n4567-8901", "", "", "invalid_format"}, {"11\u00a04567-8901", "", "", "invalid_format"}, {"+54\t9 11 4567-8901", "", "", "invalid_format"}, {"54+11 4567", "", "", "invalid_format"}, {strings.Repeat("1", 31), "", "", "too_long"}, {" " + strings.Repeat("1", 15) + strings.Repeat("-", 15), "", "", "too_long"},
 	} {
 		n, exact, code := normalizePhone(tt.raw)

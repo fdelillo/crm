@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 003 Terceros
-  version: 0.1.1
+  version: 0.1.2
   summary: Agenda de terceros (clientes, proveedores, empleados y socios), roles, búsqueda incremental, posibles duplicados y archivo.
   description: |
     Contrato **canónico** de la spec 003 (`specs/003-terceros/spec.md`). Aprobado junto con la spec y
@@ -108,6 +108,10 @@ info:
     - 0.1.1: el separador "espacio" de un teléfono es solo el carácter espacio; un tabulador u otro
       blanco dentro del número es `invalid_format` (decisión del usuario, 2026-12-08). Es *patch*:
       aclara una descripción sin cambiar esquemas.
+    - 0.1.2: un teléfono no admite barras (`/`); una barra dentro del número es `invalid_format`
+      (decisión del usuario, 2026-12-08). La regla del término de búsqueda `q` no cambia: sigue
+      tolerando barras, porque describe la búsqueda y no el formato guardado. Es *patch*: aclara una
+      descripción sin cambiar esquemas.
 servers:
   - url: /api/v1
 tags:
@@ -645,7 +649,7 @@ components:
           type: string
           minLength: 1
           maxLength: 30
-          description: Dígitos, espacios (solo el carácter espacio; un tabulador u otro blanco es `invalid_format`), guiones, puntos, paréntesis, barras y un `+` inicial; de 6 a 15 dígitos.
+          description: Dígitos, espacios (solo el carácter espacio; un tabulador u otro blanco es `invalid_format`), guiones, puntos, paréntesis y un `+` inicial (una barra es `invalid_format`); de 6 a 15 dígitos.
         label:
           type: [string, 'null']
           maxLength: 30

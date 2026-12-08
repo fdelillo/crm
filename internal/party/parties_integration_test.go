@@ -170,6 +170,15 @@ func TestCreateRejectsATabInsideAPhone(t *testing.T) {
 	})
 }
 
+// T-003-B401 (003/DD-7, decision 2026-12-08, contract 0.1.2): a slash inside a phone is phones.0.number: invalid_format and nothing is written.
+func TestCreateRejectsASlashInsideAPhone(t *testing.T) {
+	e := newEnv(t)
+	e.assertNothingChanged(func() {
+		_, err := e.createAs(e.co.Admin, party.NewParty{Name: "Con barra", Phones: phoneInputs("11/4567-8901"), Roles: []party.Role{party.RoleCustomer}})
+		wantFieldErrors(t, err, party.FieldErrors{"phones.0.number": "invalid_format"})
+	})
+}
+
 // T-003-B401 (P-4, 003/DD-8): the check digit of a document is not verified; it is stored with its digits only.
 func TestCreateKeepsADocumentWithABadCheckDigit(t *testing.T) {
 	e := newEnv(t)
@@ -397,6 +406,16 @@ func TestUpdateValidatesFields(t *testing.T) {
 		// Invalid fields win over a party that does not exist: nothing about the row is needed to reject them.
 		_, err = e.update(e.co.Admin, uuid.New(), party.Changes{Name: party.Patch[string]{Set: true, Value: ""}})
 		wantFieldErrors(t, err, party.FieldErrors{"name": "required"})
+	})
+}
+
+// T-003-B401 (003/DD-7, decision 2026-12-08, contract 0.1.2): a slash inside a phone on update is phones.0.number: invalid_format and nothing changes.
+func TestUpdateRejectsASlashInsideAPhone(t *testing.T) {
+	e := newEnv(t)
+	p := e.create("Con barra", []string{"11 4567-8901"}, "", party.RoleCustomer)
+	e.assertNothingChanged(func() {
+		_, err := e.update(e.co.Admin, p.ID, party.Changes{Phones: party.Patch[[]party.PhoneInput]{Set: true, Value: phoneInputs("11/4567-8901")}})
+		wantFieldErrors(t, err, party.FieldErrors{"phones.0.number": "invalid_format"})
 	})
 }
 
