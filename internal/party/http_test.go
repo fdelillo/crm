@@ -202,7 +202,7 @@ func TestCreateReportsAMissingAmountAndItsParts(t *testing.T) {
 	}
 }
 
-// T-003-B403 (plan 9.1): a repeated member is detected by the key it decodes to, and a string that only looks like a
+// T-003-B403 (003/plan 9.1): a repeated member is detected by the key it decodes to, and a string that only looks like a
 // repeated key is not one. Reaching the service would panic here, so the valid cases only prove they got past the decoder.
 func TestPartyBodiesRepeatedMemberLookalikes(t *testing.T) {
 	// "name" written two ways is still a repeated member.
