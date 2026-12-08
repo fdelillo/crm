@@ -104,3 +104,14 @@ sql:
         out: internal/settings/store
         sql_package: pgx/v5
         overrides: *overrides
+
+  - name: party
+    engine: postgresql
+    schema: db/migrations
+    queries: internal/party/store
+    gen:
+      go:
+        package: store
+        out: internal/party/store
+        sql_package: pgx/v5
+        overrides: *overrides
