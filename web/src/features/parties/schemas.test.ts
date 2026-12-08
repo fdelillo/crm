@@ -73,12 +73,24 @@ describe('partyFormSchema', () => {
     },
   )
 
-  it('counts name length in code points after trimSpace', () => {
-    expect(issue(baseValues({ name: 'ñ'.repeat(120) }))).toBeNull()
+  it('accepts 120 ñ after removing a leading space', () => {
+    expect(issue(baseValues({ name: ` ${'ñ'.repeat(120)}` }))).toBeNull()
     expect(issue(baseValues({ name: 'ñ'.repeat(121) }))).toMatchObject({
       path: 'name',
       message: 'Es demasiado largo (máximo 120 caracteres).',
     })
+  })
+
+  it('counts trimmed notes and phone labels in code points', () => {
+    expect(issue(baseValues({ notes: `${'n'.repeat(2000)}\n` }))).toBeNull()
+    expect(issue(baseValues({ address: `${'c'.repeat(300)}\n` }))).toBeNull()
+    expect(
+      issue(
+        baseValues({
+          phones: [{ number: '11 4567-8901', label: `${'x'.repeat(30)} ` }],
+        }),
+      ),
+    ).toBeNull()
   })
 
   it('requires at least one phone or email and accepts email alone', () => {
@@ -166,17 +178,42 @@ describe('partyFormSchema', () => {
       path: 'phones.0.label',
       message: 'Es demasiado largo (máximo 30 caracteres).',
     })
-    expect(issue(baseValues({ email: 'ana@' }))).toMatchObject({
+    expect(issue(baseValues({ email: 'ana@' }))).toEqual({
       path: 'email',
+      message: 'Ingresá un email válido, por ejemplo nombre@empresa.com',
     })
     expect(
-      issue(baseValues({ email: 'a'.repeat(255) + '@example.test' })),
-    ).toMatchObject({ path: 'email' })
-    expect(issue(baseValues({ tax_id: '123456789' }))).toMatchObject({
+      issue(baseValues({ email: `${'a'.repeat(242)}@example.test` })),
+    ).toEqual({
+      path: 'email',
+      message: 'Es demasiado largo (máximo 254 caracteres).',
+    })
+    expect(
+      issue(baseValues({ email: `${'a'.repeat(241)}@example.test` })),
+    ).toBeNull()
+    expect(issue(baseValues({ tax_id: '123456789' }))).toEqual({
       path: 'tax_id',
+      message: 'Escribí 7 u 8 números (DNI) u 11 (CUIT o CUIL).',
     })
     expect(issue(baseValues({ tax_id: '20-12345678-4' }))).toBeNull()
   })
+
+  it.each(['   ', ' \u0085 '])(
+    'accepts blank tax ID %j and serializes it as null on create and edit',
+    (taxId) => {
+      const values = baseValues({ tax_id: taxId })
+      expect(issue(values, 'create')).toBeNull()
+      expect(toPartyCreate(values).body.tax_id).toBeNull()
+      const base = party({ tax_id: '20123456784' })
+      const editValues = partyFormValues(base, {
+        role: null,
+        baseCurrency: 'ARS',
+      })
+      editValues.tax_id = values.tax_id
+      expect(issue(editValues, 'edit')).toBeNull()
+      expect(partyChanges(base, editValues).body).toEqual({ tax_id: null })
+    },
+  )
 
   it('requires at least one manageable role on create, without requiring roles on edit', () => {
     expect(issue(baseValues({ roles: [] }))).toEqual({
@@ -329,6 +366,27 @@ describe('partyChanges', () => {
     })
   })
 
+  it('sends the complete phone list when only the second label changes', () => {
+    const base = party({
+      phones: [
+        { number: '11 4567-8901', label: 'Celular', whatsapp_number: null },
+        { number: '4321-5678', label: 'Casa', whatsapp_number: null },
+      ],
+    })
+    const values = partyFormValues(base, { role: null, baseCurrency: 'ARS' })
+    values.phones[1]!.label = 'Taller'
+
+    expect(partyChanges(base, values)).toEqual({
+      body: {
+        phones: [
+          { number: '11 4567-8901', label: 'Celular' },
+          { number: '4321-5678', label: 'Taller' },
+        ],
+      },
+      phoneRows: [0, 1],
+    })
+  })
+
   it('sends the full phone list when its order changes', () => {
     const base = party({
       phones: [
@@ -336,23 +394,16 @@ describe('partyChanges', () => {
         { number: '4321-5678', label: null, whatsapp_number: null },
       ],
     })
-    expect(
-      partyChanges(
-        base,
-        baseValues({
-          phones: [
-            { number: '4321-5678', label: '' },
-            { number: '11 4567-8901', label: '' },
-          ],
-        }),
-      ),
-    ).toMatchObject({
+    const values = partyFormValues(base, { role: null, baseCurrency: 'ARS' })
+    values.phones = [values.phones[1]!, values.phones[0]!]
+    expect(partyChanges(base, values)).toEqual({
       body: {
         phones: [
           { number: '4321-5678', label: null },
           { number: '11 4567-8901', label: null },
         ],
       },
+      phoneRows: [0, 1],
     })
   })
 })

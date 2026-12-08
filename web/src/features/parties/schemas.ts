@@ -13,6 +13,7 @@ import type {
   ReferencePay,
 } from '@/api/types'
 import { formatMoneyInput, parseMoneyInput } from '@/lib/money'
+import { amountFormatMessage } from '@/lib/amountFormatMessage'
 import { countCodePoints } from '@/lib/textLength'
 import { trimSpace } from '@/lib/trimSpace'
 
@@ -71,17 +72,17 @@ type PhoneRows = {
 
 // The schema, payload builders and duplicate check share this row preparation so filtering a
 // blank row never loses the request-to-form index mapping (003/INV-F6, DD-F15).
-function phoneRows(values: PartyFormValues['phones']): PhoneRows {
+function preparePhoneRows(values: PartyFormValues['phones']): PhoneRows {
   const phones: PhoneRows['phones'] = []
-  const phoneRows: number[] = []
+  const formRowIndexes: number[] = []
   values.forEach((row, index) => {
     const number = trimSpace(row.number)
     const label = trimSpace(row.label)
     if (!number && !label) return
     phones.push({ number, label: label || null })
-    phoneRows.push(index)
+    formRowIndexes.push(index)
   })
-  return { phones, phoneRows }
+  return { phones, phoneRows: formRowIndexes }
 }
 
 function optionalText(value: string): string | null {
@@ -126,7 +127,7 @@ export function referencePaySchema(): z.ZodType<
                   'invalid_value',
                   'referencePay',
                 )
-              : 'Escribí el importe con coma para los centavos, por ejemplo 4.500,50.',
+              : amountFormatMessage,
         })
       }
       if (amount.ok && values.period === '') {
@@ -140,7 +141,7 @@ export function referencePaySchema(): z.ZodType<
           ),
         })
       }
-    }) as unknown as z.ZodType<ReferencePayFormValues, ReferencePayFormValues>
+    }) satisfies z.ZodType<ReferencePayFormValues, ReferencePayFormValues>
 }
 
 export function toReferencePay(
@@ -178,7 +179,7 @@ export function partyFormSchema(ctx: {
       const name = trimSpace(values.name)
       if (!name) add(['name'], requiredMessage('name'))
       else if (
-        countCodePoints(values.name) >
+        countCodePoints(trimSpace(values.name)) >
         (fieldMaximum('party', 'name') ?? Infinity)
       )
         add(['name'], tooLongMessage('name'))
@@ -187,7 +188,7 @@ export function partyFormSchema(ctx: {
 
       const email = trimSpace(values.email)
       if (
-        countCodePoints(values.email) >
+        countCodePoints(trimSpace(values.email)) >
         (fieldMaximum('party', 'email') ?? Infinity)
       )
         add(['email'], tooLongMessage('email'))
@@ -197,7 +198,9 @@ export function partyFormSchema(ctx: {
       )
         add(['email'], fieldErrorMessage('email', 'invalid_format', 'party'))
 
-      const taxError = values.tax_id ? taxIdProblem(values.tax_id) : null
+      const taxError = trimSpace(values.tax_id)
+        ? taxIdProblem(values.tax_id)
+        : null
       if (taxError)
         add(['tax_id'], fieldErrorMessage('tax_id', taxError, 'party'))
 
@@ -206,21 +209,20 @@ export function partyFormSchema(ctx: {
         ['notes', values.notes],
       ] as const) {
         const max = fieldMaximum('party', field) ?? Infinity
-        if (countCodePoints(value) > max) add([field], tooLongMessage(field))
+        if (countCodePoints(trimSpace(value)) > max)
+          add([field], tooLongMessage(field))
         else if (value.includes('\0'))
           add([field], fieldErrorMessage(field, 'invalid_value', 'party'))
       }
 
-      const preparedPhones = phoneRows(values.phones)
+      const preparedPhones = preparePhoneRows(values.phones)
       if (values.phones.length > MAX_PHONES)
         add(['phones'], fieldErrorMessage('phones', 'too_long', 'party'))
       const seen = new Set<string>()
-      preparedPhones.phoneRows.forEach((rowIndex) => {
-        const row = values.phones[rowIndex]
-        if (!row) return
-        const { number, label } = row
-        const cleanNumber = trimSpace(number)
-        if (!cleanNumber) {
+      preparedPhones.phones.forEach(({ number, label }, phoneIndex) => {
+        const rowIndex = preparedPhones.phoneRows[phoneIndex]
+        if (rowIndex === undefined) return
+        if (!number) {
           add(
             ['phones', rowIndex, 'number'],
             fieldErrorMessage('phones.0.number', 'required', 'party'),
@@ -243,14 +245,14 @@ export function partyFormSchema(ctx: {
           }
         }
         if (
-          countCodePoints(label) >
+          countCodePoints(label ?? '') >
           (fieldMaximum('party', 'phones.label') ?? Infinity)
         )
           add(
             ['phones', rowIndex, 'label'],
             fieldErrorMessage('phones.0.label', 'too_long', 'party'),
           )
-        else if (label.includes('\0'))
+        else if ((label ?? '').includes('\0'))
           add(
             ['phones', rowIndex, 'label'],
             fieldErrorMessage('phones.0.label', 'invalid_value', 'party'),
@@ -289,13 +291,13 @@ export function partyFormSchema(ctx: {
             )
         }
       }
-    }) as unknown as z.ZodType<PartyFormValues, PartyFormValues>
+    }) satisfies z.ZodType<PartyFormValues, PartyFormValues>
 }
 
 export function toPartyCreate(
   values: PartyFormValues,
 ): PartyPayload<PartyCreate> {
-  const prepared = phoneRows(values.phones)
+  const prepared = preparePhoneRows(values.phones)
   const roles = partyRoles.filter((role) => values.roles.includes(role))
   const employeeReferencePay = roles.includes('employee')
     ? referencePayOf(values.employee_reference_pay)
@@ -331,7 +333,7 @@ export function partyChanges(
   base: Party,
   values: PartyFormValues,
 ): PartyPayload<PartyUpdate | Record<string, never>> {
-  const prepared = phoneRows(values.phones)
+  const prepared = preparePhoneRows(values.phones)
   const body: PartyUpdate = {}
   const name = trimSpace(values.name)
   if (name !== base.name) body.name = name
@@ -363,7 +365,7 @@ export function duplicateProbe(
   values: PartyFormValues,
   base: Party | null,
 ): PossibleDuplicatesQuery | null {
-  const prepared = phoneRows(values.phones)
+  const prepared = preparePhoneRows(values.phones)
   const basePhones = new Set(
     base?.phones.map((phone) => phoneExactForm(phone.number)) ?? [],
   )

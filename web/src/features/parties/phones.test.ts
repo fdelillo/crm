@@ -36,6 +36,14 @@ describe('phoneExactForm', () => {
     expect(phoneExactForm('\t11 4567-8901\t')).toBe('1145678901')
   })
 
+  it('rejects a BOM prefix that trimSpace preserves', () => {
+    expect(phoneExactForm('\uFEFF11 4567-8901')).toBeNull()
+  })
+
+  it('trims a final U+0085 like the server before normalizing', () => {
+    expect(phoneExactForm('11 4567-8901\u0085')).toBe('1145678901')
+  })
+
   it('rejects a tab between phone digits', () => {
     expect(phoneExactForm('11\t4567-8901')).toBeNull()
   })
