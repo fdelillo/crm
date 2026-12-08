@@ -546,7 +546,7 @@ func TestRemoveRoleWithBalancesIsRejected(t *testing.T) {
 // from another connection the row refuses a NOWAIT lock (55P03).
 // Mutation: calling it before LockPartyRole finds the row free and fails this test.
 func TestRemoveRoleAsksForBalancesUnderTheRoleLock(t *testing.T) {
-	var probeErr error
+	var probeErr, sameTxErr error
 	var sawTx atomic.Bool
 	var tenantID, partyID uuid.UUID
 	balances := &scriptedBalances{}
@@ -554,6 +554,9 @@ func TestRemoveRoleAsksForBalancesUnderTheRoleLock(t *testing.T) {
 		if bound, ok := tx.TenantID(); ok && bound == tenantID {
 			sawTx.Store(true)
 		}
+		// The transaction RoleBalances receives must be the one that holds the lock: only it can lock the row again without
+		// waiting. Any other transaction of the same company gets 55P03 here.
+		_, sameTxErr = tx.Exec(ctx, `SELECT 1 FROM app.party_roles WHERE tenant_id = $1 AND party_id = $2 AND role = 'supplier' FOR NO KEY UPDATE NOWAIT`, tenantID, partyID)
 		probeErr = testRunner(t).InTenantTx(ctx, tenantID, func(ctx context.Context, other db.Tx) error {
 			_, err := other.Exec(ctx, `SELECT 1 FROM app.party_roles WHERE tenant_id = $1 AND party_id = $2 AND role = 'supplier' FOR NO KEY UPDATE NOWAIT`, tenantID, partyID)
 			return err
@@ -574,6 +577,9 @@ func TestRemoveRoleAsksForBalancesUnderTheRoleLock(t *testing.T) {
 	var pgErr *pgconn.PgError
 	if !errors.As(probeErr, &pgErr) || pgErr.Code != "55P03" {
 		t.Fatalf("the probe from another connection got %v, want 55P03: the role row was not locked when RoleBalances ran", probeErr)
+	}
+	if sameTxErr != nil {
+		t.Fatalf("RoleBalances received a transaction that is not the one holding the role lock: %v", sameTxErr)
 	}
 	if !sawTx.Load() {
 		t.Fatal("RoleBalances did not receive the transaction of the operation")
