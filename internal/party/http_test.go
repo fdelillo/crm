@@ -216,3 +216,51 @@ func TestPartyBodiesRepeatedMemberLookalikes(t *testing.T) {
 		t.Fatalf("looks like a repeated key: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// T-003-B503 (003/DD-9, DD-21, plan 9.1): the probe of the possible duplicates keeps what the contract admits and refuses the
+// rest, without a database: the limits are exactly 5 phones of 30, an email of 254, a document of 20, and a UUID to exclude.
+func TestDuplicatesRequestToProbe(t *testing.T) {
+	id := uuid.New()
+	for _, tc := range []struct {
+		name string
+		body string
+		want DuplicateProbe
+		ok   bool
+	}{
+		{"empty", `{}`, DuplicateProbe{}, true},
+		{"all of them", `{"phones":["11 4567-8901"],"email":"a@example.test","tax_id":"12345678","exclude_party_id":"` + id.String() + `"}`,
+			DuplicateProbe{Phones: []string{"11 4567-8901"}, Email: ptrTo("a@example.test"), TaxID: ptrTo("12345678"), Exclude: &id}, true},
+		{"nulls are no criteria", `{"email":null,"tax_id":null,"exclude_party_id":null}`, DuplicateProbe{}, true},
+		{"five phones", `{"phones":["1","2","3","4","5"]}`, DuplicateProbe{Phones: []string{"1", "2", "3", "4", "5"}}, true},
+		{"six phones", `{"phones":["1","2","3","4","5","6"]}`, DuplicateProbe{}, false},
+		{"phone of 31", `{"phones":["` + strings.Repeat("1", 31) + `"]}`, DuplicateProbe{}, false},
+		{"accented characters count as one", `{"email":"` + strings.Repeat("á", 254) + `"}`, DuplicateProbe{Email: ptrTo(strings.Repeat("á", 254))}, true},
+		{"email of 255", `{"email":"` + strings.Repeat("a", 255) + `"}`, DuplicateProbe{}, false},
+		{"tax id of 21", `{"tax_id":"` + strings.Repeat("1", 21) + `"}`, DuplicateProbe{}, false},
+		{"exclude that is not a uuid", `{"exclude_party_id":"no-uuid"}`, DuplicateProbe{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var req duplicatesRequest
+			if err := decodeBody([]byte(tc.body), &req); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			got, ok := req.toProbe()
+			if ok != tc.ok || (ok && !sameProbe(got, tc.want)) {
+				t.Fatalf("toProbe = %+v, %v; want %+v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+func sameProbe(a, b DuplicateProbe) bool {
+	text := func(p *string) string {
+		if p == nil {
+			return "<nil>"
+		}
+		return *p
+	}
+	same := (a.Exclude == nil) == (b.Exclude == nil) && (a.Exclude == nil || *a.Exclude == *b.Exclude)
+	return same && text(a.Email) == text(b.Email) && text(a.TaxID) == text(b.TaxID) && strings.Join(a.Phones, "|") == strings.Join(b.Phones, "|")
+}

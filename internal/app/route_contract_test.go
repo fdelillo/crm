@@ -10,7 +10,7 @@ import (
 
 // pendingOperations lists operationIds declared in 003 until their route phase implements them (003/DD-13).
 var pendingOperations = map[string]bool{
-	"findPossibleDuplicates": true, "assignPartyRole": true, "removePartyRole": true,
+	"assignPartyRole": true, "removePartyRole": true,
 	"archiveParty": true, "restoreParty": true,
 }
 
@@ -77,22 +77,22 @@ func TestThirdContractOperationsArePending(t *testing.T) {
 }
 
 // T-003-B201 (003/DD-13): actual contract operations detect routes added too early and missing routes outside pending.
-// T-003-B403: the operations of the third-party phase 4 left pendingOperations, so the example uses two that are still in it.
+// T-003-B403, T-003-B503: the list, create, read, update and possible-duplicates operations left pendingOperations, so the example uses two that are still in it.
 func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
 	all := contract.Default(t).Operations()
 	var selected []contract.Operation
-	var findPossibleDuplicates, archiveParty, getMe contract.Operation
+	var assignPartyRole, archiveParty, getMe contract.Operation
 	for _, op := range all {
 		switch op.ID {
-		case "findPossibleDuplicates":
-			findPossibleDuplicates = op
+		case "assignPartyRole":
+			assignPartyRole = op
 		case "archiveParty":
 			archiveParty = op
 		case "getMe":
 			getMe = op
 		}
 	}
-	selected = append(selected, findPossibleDuplicates, archiveParty, getMe)
+	selected = append(selected, assignPartyRole, archiveParty, getMe)
 	wasPending := pendingOperations[archiveParty.ID]
 	delete(pendingOperations, archiveParty.ID)
 	defer func() {
@@ -100,11 +100,11 @@ func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
 			pendingOperations[archiveParty.ID] = true
 		}
 	}()
-	implemented := map[string]bool{"POST /api/v1" + findPossibleDuplicates.Path: true}
+	implemented := map[string]bool{assignPartyRole.Method + " /api/v1" + assignPartyRole.Path: true}
 	want := []string{
 		"contract route not implemented: POST /api/v1" + archiveParty.Path,
 		"contract route not implemented: GET /api/v1" + getMe.Path,
-		"remove it from pendingOperations: findPossibleDuplicates",
+		"remove it from pendingOperations: assignPartyRole",
 	}
 	slices.Sort(want)
 	got := contractRouteProblems(selected, implemented)

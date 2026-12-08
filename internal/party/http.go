@@ -32,8 +32,10 @@ const (
 // up (001/INV-12); the rules by role of the party are decided by the service, and by the handler of the creation, which
 // answers 403 for a role the caller cannot give before it validates a field (003/DD-10).
 // T-003-B404 (003/DD-5, DD-10, DD-12, DD-18, INV-11, INV-13): list, create, read and edit.
+// T-003-B504 (003/DD-9, DD-21, S-6, INV-13): possible duplicates, a query that travels in a POST body and is never logged.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
+		r.Use(postOnlyPossibleDuplicates)
 		r.Use(authz.RequirePermission(authz.CustomersManage))
 		r.Get("/api/v1/parties", func(w http.ResponseWriter, req *http.Request) {
 			filter, ok := listFilterFrom(w, req)
@@ -76,6 +78,23 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			}
 			writePartyJSON(w, http.StatusCreated, partyResponseOf(created))
 		})
+		r.Post(possibleDuplicatesPath, func(w http.ResponseWriter, req *http.Request) {
+			var input duplicatesRequest
+			if err := httpx.DecodeJSON(w, req, &input); err != nil {
+				return
+			}
+			probe, ok := input.toProbe()
+			if !ok {
+				httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			found, err := service.FindPossibleDuplicates(req.Context(), p, probe)
+			if writePartyError(w, req, err, logger) {
+				return
+			}
+			writePartyJSON(w, http.StatusOK, duplicatesResponseOf(found))
+		})
 		r.Get("/api/v1/parties/{partyId}", func(w http.ResponseWriter, req *http.Request) {
 			id, ok := partyIDParam(w, req)
 			if !ok {
@@ -109,6 +128,22 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			}
 			writePartyJSON(w, http.StatusOK, partyResponseOf(updated))
 		})
+	})
+}
+
+const possibleDuplicatesPath = "/api/v1/parties/possible-duplicates"
+
+// postOnlyPossibleDuplicates answers 405 with Allow: POST to any other method on the possible-duplicates path (003/S-6).
+// chi does not stop at the static segment when the method does not match: a GET would fall to /parties/{partyId} and
+// answer 404, so the path is guarded here, in the group that owns both routes.
+func postOnlyPossibleDuplicates(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == possibleDuplicatesPath && req.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			httpx.MethodNotAllowed(w, req)
+			return
+		}
+		next.ServeHTTP(w, req)
 	})
 }
 
@@ -471,18 +506,88 @@ type partyListResponse struct {
 	HasMore bool              `json:"has_more"`
 }
 
+func summaryResponseOf(s Summary) summaryResponse {
+	item := summaryResponse{ID: s.ID, Name: s.Name, Kind: s.Kind, Roles: s.Roles, Email: s.Email, Archived: s.Archived}
+	if item.Roles == nil {
+		item.Roles = []Role{}
+	}
+	if s.PrimaryPhone != nil {
+		ph := phoneResponseOf(*s.PrimaryPhone)
+		item.PrimaryPhone = &ph
+	}
+	return item
+}
+
 func partyListResponseOf(page Page) partyListResponse {
 	out := partyListResponse{Items: make([]summaryResponse, len(page.Items)), HasMore: page.HasMore}
 	for i, s := range page.Items {
-		item := summaryResponse{ID: s.ID, Name: s.Name, Kind: s.Kind, Roles: s.Roles, Email: s.Email, Archived: s.Archived}
-		if item.Roles == nil {
-			item.Roles = []Role{}
+		out.Items[i] = summaryResponseOf(s)
+	}
+	return out
+}
+
+// duplicatesRequest is PossibleDuplicatesQuery. The lists and texts have the maxima of the contract, which toProbe checks.
+type duplicatesRequest struct {
+	Phones         optional[[]optional[string]] `json:"phones"`
+	Email          nullable[string]             `json:"email"`
+	TaxID          nullable[string]             `json:"tax_id"`
+	ExcludePartyID nullable[string]             `json:"exclude_party_id"`
+}
+
+type plainDuplicatesRequest duplicatesRequest
+
+func (r *duplicatesRequest) UnmarshalJSON(data []byte) error {
+	return decodeBody(data, (*plainDuplicatesRequest)(r))
+}
+
+// toProbe applies the limits of the contract (at most 5 phones of 30 characters, an email of 254, a document of 20, an
+// exclude_party_id that is a UUID): anything above them is malformed_request, not a field error (plan 9.1). The values
+// are not interpreted here: the service normalizes them and a value it cannot normalize matches nothing.
+func (r duplicatesRequest) toProbe() (DuplicateProbe, bool) {
+	var probe DuplicateProbe
+	if len(r.Phones.value) > 5 {
+		return DuplicateProbe{}, false
+	}
+	for _, ph := range r.Phones.value {
+		if utf8.RuneCountInString(ph.value) > 30 {
+			return DuplicateProbe{}, false
 		}
-		if s.PrimaryPhone != nil {
-			ph := phoneResponseOf(*s.PrimaryPhone)
-			item.PrimaryPhone = &ph
+		probe.Phones = append(probe.Phones, ph.value)
+	}
+	for _, f := range []struct {
+		field *string
+		max   int
+		dst   **string
+	}{{r.Email.value, 254, &probe.Email}, {r.TaxID.value, 20, &probe.TaxID}} {
+		if f.field != nil && utf8.RuneCountInString(*f.field) > f.max {
+			return DuplicateProbe{}, false
 		}
-		out.Items[i] = item
+		*f.dst = f.field
+	}
+	if r.ExcludePartyID.value != nil {
+		id, err := uuid.Parse(*r.ExcludePartyID.value)
+		if err != nil {
+			return DuplicateProbe{}, false
+		}
+		probe.Exclude = &id
+	}
+	return probe, true
+}
+
+type duplicateMatchResponse struct {
+	Party     summaryResponse `json:"party"`
+	MatchedOn []MatchField    `json:"matched_on"`
+}
+
+type duplicatesResponse struct {
+	Matches          []duplicateMatchResponse `json:"matches"`
+	HiddenMatchCount int                      `json:"hidden_match_count"`
+}
+
+func duplicatesResponseOf(d Duplicates) duplicatesResponse {
+	out := duplicatesResponse{Matches: make([]duplicateMatchResponse, len(d.Matches)), HiddenMatchCount: d.HiddenMatchCount}
+	for i, m := range d.Matches {
+		out.Matches[i] = duplicateMatchResponse{Party: summaryResponseOf(m.Party), MatchedOn: m.MatchedOn}
 	}
 	return out
 }

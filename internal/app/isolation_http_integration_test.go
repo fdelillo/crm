@@ -111,6 +111,7 @@ var isolationCases = map[string]string{
 	"PUT /api/v1/settings/quote-defaults":                "quote_defaults_replace",
 	"GET /api/v1/parties":                                "party_list",
 	"POST /api/v1/parties":                               "party_create",
+	"POST /api/v1/parties/possible-duplicates":           "party_duplicates",
 	"GET /api/v1/parties/{partyId}":                      "foreign_party_id",
 	"PATCH /api/v1/parties/{partyId}":                    "foreign_party_id",
 }
@@ -638,6 +639,18 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(foreign.ID.String())) && !bytes.Contains(rec.Body.Bytes(), []byte("ajeno")),
 						"party of B listed for %q: %s", query, rec.Body.String())
 				}
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "party_duplicates":
+				// T-003-B503 (003/DD-9, INV-12 de 001): B has a party with the same phone, email and document; A asks about them
+				// and finds only its own, and a query leaves both companies as they were.
+				own := createPartyAs(t, f, f.A, "Perez propio", "11 4567-8901")
+				foreign := createPartyAs(t, f, f.B, "Perez ajeno", "11 4567-8901")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				rec := call(path, "application/json", []byte(`{"phones":["011 15 4567-8901"],"email":"perez@example.test","tax_id":"12345678","exclude_party_id":"`+uuid.NewString()+`"}`), "", 200)
+				counts.verifySentinel(t, bytes.Contains(rec.Body.Bytes(), []byte(own.ID.String())), "own party missing from the duplicates: %s", rec.Body.String())
+				counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(foreign.ID.String())) && !bytes.Contains(rec.Body.Bytes(), []byte("ajeno")) &&
+					bytes.Contains(rec.Body.Bytes(), []byte(`"hidden_match_count":0`)), "party of B in the duplicates: %s", rec.Body.String())
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
 				assertUnchanged(t, f, f.B.ID, bBefore, counts)
 			case "party_create":
