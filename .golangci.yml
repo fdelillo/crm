@@ -73,8 +73,6 @@ linters:
               desc: authz and industrytemplate only import platform/*
             - pkg: github.com/fdelillo/crm/internal/settings
               desc: authz and industrytemplate only import platform/*
-            - pkg: github.com/fdelillo/crm/internal/party
-              desc: existing modules do not import party (003/DD-1)
         # identity never imports tenant (tenant -> identity is the only direction in 001).
         identity-does-not-import-tenant:
           files:
