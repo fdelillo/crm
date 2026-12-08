@@ -90,6 +90,14 @@ func (w *sweepWorld) call(what, method, path, body string, want int) *httptest.R
 	return rec
 }
 
+// archiveAsAdmin archives a party of the world through the service, whoever the user of the world is.
+func (w *sweepWorld) archiveAsAdmin(p party.Party) {
+	w.t.Helper()
+	if _, err := w.a.f.Parties.Archive(context.Background(), w.a.f.A.Users["admin"].Principal, p.ID, party.RequestMeta{}); err != nil {
+		w.t.Fatalf("archive %s: %v", p.ID, err)
+	}
+}
+
 func rolesOf(p partyBody) []string {
 	out := make([]string, len(p.Roles))
 	for i, r := range p.Roles {
@@ -107,6 +115,8 @@ var (
 	operatorForbid = []int{403, 403, 403, 403, 403, 403}
 	operatorRemove = []int{404, 404, 204, 204, 204, 409} // customer: the supplier-only party has no customer role to remove
 	adminOK        = []int{200, 200, 200, 200, 200, 200}
+	// Archive and restore need to retire every active role (403 if some role is not retirable, hidden ones included).
+	operatorArchive = []int{404, 404, 403, 403, 403, 200}
 	// Administrator removing each role: 409 when that role is the only one the kind has, 204 otherwise (also when it has not got it).
 	adminRemove = map[party.Role][]int{
 		party.RoleCustomer: {204, 204, 204, 204, 204, 409},
@@ -122,19 +132,21 @@ func (w *sweepWorld) paths(p party.Party) (self string, role func(party.Role) st
 }
 
 // T-003-B603 (003/INV-6, DD-5, DD-10, plan 8.4): sweep of visibility and permissions. For each of the six kinds of party and each
-// existing operation that reads or writes a party, the status the plan gives for an operator and for an administrator; an operator
+// existing operation that reads or writes a party (archive and restore included), the status the plan gives for an operator and for an administrator; an operator
 // never receives employee or partner in roles nor a reference pay in any JSON.
-// Mutations: canSee true for employee; canRetire(operator, supplier) true; the permission of PUT decided by the body.
+// T-003-B703: archiveParty and restoreParty join the sweep.
+// Mutations: canSee true for employee; canRetire(operator, supplier) true; archive deciding only on the visible roles; the permission of PUT decided by the body.
 func TestPartyVisibilityAndPermissionSweepOperations(t *testing.T) {
 	for _, who := range []string{"operator", "admin"} {
 		t.Run(who, func(t *testing.T) {
 			w := newSweepWorld(t, who)
 			read, give, patch := operatorRead, operatorGive, operatorRead
+			archive := operatorArchive
 			forbid := operatorForbid
 			remove := map[party.Role][]int{party.RoleCustomer: operatorRemove, party.RoleSupplier: forbid, party.RoleEmployee: forbid, party.RolePartner: forbid}
 			assignWant := map[party.Role][]int{party.RoleCustomer: give, party.RoleSupplier: give, party.RoleEmployee: forbid, party.RolePartner: forbid}
 			if who == "admin" {
-				read, patch, remove = adminOK, adminOK, adminRemove
+				read, patch, remove, archive = adminOK, adminOK, adminRemove, adminOK
 				assignWant = map[party.Role][]int{party.RoleCustomer: adminOK, party.RoleSupplier: adminOK, party.RoleEmployee: adminOK, party.RolePartner: adminOK}
 			}
 			for i, k := range sweepKinds {
@@ -148,6 +160,22 @@ func TestPartyVisibilityAndPermissionSweepOperations(t *testing.T) {
 						p := w.newParty(k)
 						self, _ := w.paths(p)
 						w.call("updateParty", "PATCH", self, `{"notes":"nota del barrido"}`, patch[i])
+					})
+					t.Run("archiveParty", func(t *testing.T) {
+						p := w.newParty(k)
+						self, _ := w.paths(p)
+						w.call("archiveParty", "POST", self+"/archive", "", archive[i])
+					})
+					t.Run("restoreParty of an active party", func(t *testing.T) {
+						p := w.newParty(k)
+						self, _ := w.paths(p)
+						w.call("restoreParty", "POST", self+"/restore", "", archive[i])
+					})
+					t.Run("restoreParty of an archived party", func(t *testing.T) {
+						p := w.newParty(k)
+						w.archiveAsAdmin(p)
+						self, _ := w.paths(p)
+						w.call("restoreParty", "POST", self+"/restore", "", archive[i])
 					})
 					for _, role := range []party.Role{party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner} {
 						t.Run("assignPartyRole "+string(role), func(t *testing.T) {

@@ -173,7 +173,8 @@ func names(p party.Page) []string {
 	return out
 }
 
-// archiveBySQL archives a party directly: the operation itself is not part of this feature yet.
+// archiveBySQL archives a party directly with the instant the test chooses, for the tests of search and listing that
+// do not go through Archive.
 func archiveBySQL(t *testing.T, tenantID, id uuid.UUID, at time.Time) {
 	t.Helper()
 	err := testRunner(t).InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {

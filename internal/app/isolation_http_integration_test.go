@@ -115,6 +115,8 @@ var isolationCases = map[string]string{
 	"POST /api/v1/parties/possible-duplicates":           "party_duplicates",
 	"GET /api/v1/parties/{partyId}":                      "foreign_party_id",
 	"PATCH /api/v1/parties/{partyId}":                    "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/archive":             "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/restore":             "foreign_party_id",
 	"PUT /api/v1/parties/{partyId}/roles/{role}":         "foreign_party_id",
 	"DELETE /api/v1/parties/{partyId}/roles/{role}":      "foreign_party_id",
 }

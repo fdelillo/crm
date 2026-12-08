@@ -2,6 +2,7 @@ package party
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -33,6 +34,7 @@ const (
 // answers 403 for a role the caller cannot give before it validates a field (003/DD-10).
 // T-003-B404 (003/DD-5, DD-10, DD-12, DD-18, INV-11, INV-13): list, create, read and edit.
 // T-003-B504 (003/DD-9, DD-21, S-6, INV-13): possible duplicates, a query that travels in a POST body and is never logged.
+// T-003-B704 (003/DD-5, INV-11): archive and restore a party.
 // T-003-B604 (003/DD-5, DD-20, INV-11): the roles of a party. The permission comes from the role in the route (give it in PUT,
 // retire it in DELETE) and is decided before the id is read, the body decoded or the party looked up.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
@@ -130,6 +132,8 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			}
 			writePartyJSON(w, http.StatusOK, partyResponseOf(updated))
 		})
+		r.Post("/api/v1/parties/{partyId}/archive", archiveHandler(logger, service.Archive))
+		r.Post("/api/v1/parties/{partyId}/restore", archiveHandler(logger, service.Restore))
 		r.Put(partyRolePath, func(w http.ResponseWriter, req *http.Request) {
 			p, _ := authz.PrincipalFrom(req.Context())
 			role, ok := roleParam(w, req, p.Role, canManage)
@@ -175,6 +179,24 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			w.WriteHeader(http.StatusNoContent)
 		})
 	})
+}
+
+// archiveHandler serves archive and restore: no body, the same answer (the party as the caller may see it) and the same
+// permission rule, decided by the service once it has read the roles of the party.
+func archiveHandler(logger *slog.Logger,
+	op func(context.Context, authz.Principal, uuid.UUID, RequestMeta) (Party, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		id, ok := partyIDParam(w, req)
+		if !ok {
+			return
+		}
+		p, _ := authz.PrincipalFrom(req.Context())
+		got, err := op(req.Context(), p, id, partyRequestMeta(req))
+		if writePartyError(w, req, err, logger) {
+			return
+		}
+		writePartyJSON(w, http.StatusOK, partyResponseOf(got))
+	}
 }
 
 const partyRolePath = "/api/v1/parties/{partyId}/roles/{role}"

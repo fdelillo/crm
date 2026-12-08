@@ -199,6 +199,30 @@ func (q *Queries) LockParty(ctx context.Context, arg LockPartyParams) (AppParty,
 	return i, err
 }
 
+const setPartyArchived = `-- name: SetPartyArchived :exec
+UPDATE app.parties SET archived_at = $1::timestamptz, updated_at = $2::timestamptz
+WHERE tenant_id = $3 AND id = $4
+`
+
+type SetPartyArchivedParams struct {
+	ArchivedAt *time.Time
+	Now        time.Time
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+}
+
+// Archives (archived_at = the instant) or restores (null) the party and moves updated_at: a call to this query means the
+// state changed, the service skips it for an archive of an archived party or a restore of an active one (003/INV-10).
+func (q *Queries) SetPartyArchived(ctx context.Context, arg SetPartyArchivedParams) error {
+	_, err := q.db.Exec(ctx, setPartyArchived,
+		arg.ArchivedAt,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	return err
+}
+
 const updatePartyFields = `-- name: UpdatePartyFields :exec
 UPDATE app.parties SET
     name         = CASE WHEN $1::boolean THEN $2::text ELSE name END,
