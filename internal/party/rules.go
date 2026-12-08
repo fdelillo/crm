@@ -3,9 +3,11 @@ package party
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/textsearch"
+	"github.com/google/uuid"
 )
 
 type Kind string
@@ -46,16 +48,21 @@ type PhoneInput struct {
 	Label  *string
 }
 type Party struct {
-	Name    string
-	Kind    Kind
-	TaxID   *string
-	Phones  []Phone
-	Email   *string
-	Address *string
-	Notes   *string
-	Roles   []RoleAssignment
+	ID        uuid.UUID
+	Name      string
+	Kind      Kind
+	TaxID     *string
+	Phones    []Phone
+	Email     *string
+	Address   *string
+	Notes     *string
+	Roles     []RoleAssignment // only the roles the caller can see
+	Archived  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 type Summary struct {
+	ID           uuid.UUID
 	Name         string
 	Kind         Kind
 	Roles        []Role
