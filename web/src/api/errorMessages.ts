@@ -32,6 +32,11 @@ export type ErrorContext =
   | 'categoryRestore'
   | 'catalogItem'
   | 'configuration'
+  | 'party'
+  | 'partyRole'
+  | 'partyArchive'
+  | 'partyRestore'
+  | 'partyDuplicates'
   | 'generic'
 export type LogoRejectReason =
   | 'svg'
@@ -61,7 +66,14 @@ const malformed: ErrorMessageResolver = (error, context) => ({
   retryable: false,
   ...(error?.requestId ? { requestId: error.requestId } : {}),
 })
+// T-003-F101 (003/§13.1): the same neutral not-found message applies in every party context.
+function isPartyContext(context: ErrorContext) {
+  return ['party', 'partyRole', 'partyArchive', 'partyRestore'].includes(
+    context,
+  )
+}
 function notFoundTitle(context: ErrorContext) {
+  if (isPartyContext(context)) return 'No encontramos a esta persona o empresa.'
   if (['users', 'userAction', 'invite'].includes(context))
     return 'Ese usuario ya no está en tu empresa. Actualizamos la lista.'
   if (context === 'stage')
@@ -109,14 +121,40 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     description: 'Pedile a un administrador de tu empresa que lo reactive.',
     retryable: false,
   }),
-  forbidden: () => ({
-    title: 'No tenés permiso para hacer esto.',
-    description: 'Si lo necesitás, pedíselo a un administrador.',
-    retryable: false,
-  }),
-  // T-002-F101 (002/§13.1): one text per configuration context; 001 contexts unchanged.
+  forbidden: (_error, context) => {
+    if (context === 'partyRole')
+      return {
+        title: 'No tenés permiso para cambiar ese rol.',
+        description: 'Si hace falta, pedíselo a un administrador.',
+        retryable: false,
+      }
+    if (context === 'partyArchive')
+      return {
+        title: 'No podés archivar a esta persona o empresa.',
+        description: 'Para darlo de baja, pedíselo a un administrador.',
+        retryable: false,
+      }
+    if (context === 'partyRestore')
+      return {
+        title: 'No podés restaurar a esta persona o empresa.',
+        description: 'Pedíselo a un administrador.',
+        retryable: false,
+      }
+    return {
+      title: 'No tenés permiso para hacer esto.',
+      description: 'Si lo necesitás, pedíselo a un administrador.',
+      retryable: false,
+    }
+  },
+  // T-002-F101 (002/§13.1): one text per configured context; 001 contexts unchanged.
   not_found: (_error, context) => ({
     title: notFoundTitle(context),
+    ...(isPartyContext(context)
+      ? {
+          description:
+            'Puede que ya no esté en tu agenda o que el enlace esté mal.',
+        }
+      : {}),
     retryable: false,
   }),
   email_already_registered: () => ({
@@ -142,6 +180,12 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     retryable: false,
   }),
   invalid_state: (_error, context) => {
+    if (context === 'partyRole')
+      return {
+        title: 'No se puede quitar el único rol.',
+        description: 'Para darlo de baja, archivalo.',
+        retryable: false,
+      }
     if (context === 'stage')
       return {
         title: 'No pudimos hacer ese cambio en las etapas.',
@@ -316,17 +360,33 @@ function isFieldErrorCode(value: string): value is FieldErrorCode {
   return Object.hasOwn(knownFieldErrorCodes, value)
 }
 
-// T-002-F101 (002/§13.3, INV-F10): every maximum of the configuration forms, in one table.
+// T-003-F101 (003/§13.2): party and reference-pay field maximums share the message table.
 export type FieldScope =
-  'stage' | 'category' | 'catalogItem' | 'labels' | 'quoteDefaults'
+  | 'stage'
+  | 'category'
+  | 'catalogItem'
+  | 'labels'
+  | 'quoteDefaults'
+  | 'party'
+  | 'referencePay'
 const scopeMaximums: Record<FieldScope, Record<string, number>> = {
   stage: { name: 60 },
   category: { name: 60 },
   catalogItem: { name: 120, description: 1000, unit_label: 20 },
   labels: { singular: 40, plural: 40 },
   quoteDefaults: { terms: 2000 },
+  party: {
+    name: 120,
+    tax_id: 20,
+    email: 254,
+    address: 300,
+    notes: 2000,
+    'phones.number': 30,
+    'phones.label': 30,
+  },
+  referencePay: {},
 }
-/** The maximum length of a field of a configuration form, from the same table as its message. */
+/** The maximum length of a scoped field, from the same table as its message. */
 export const fieldMaximum = (scope: FieldScope, field: string) =>
   scopeMaximums[scope][field]
 const thousands = (value: number) =>
@@ -372,10 +432,55 @@ const scopeVariants: Record<
     },
     terms: { invalid_value: reviewThis },
   },
+  party: {
+    name: { required: 'Escribí el nombre.', invalid_value: reviewThis },
+    kind: { invalid_value: 'Elegí persona o empresa.' },
+    tax_id: {
+      invalid_format: 'Escribí 7 u 8 números (DNI) u 11 (CUIT o CUIL).',
+    },
+    email: {
+      invalid_format: 'Ingresá un email válido, por ejemplo nombre@empresa.com',
+    },
+    address: { invalid_value: reviewThis },
+    notes: { invalid_value: reviewThis },
+    phones: {
+      required: 'Cargá al menos un teléfono o un email.',
+      too_long: 'Podés cargar hasta 5 teléfonos.',
+    },
+    'phones.number': {
+      required: 'Escribí el número o quitá esta fila.',
+      invalid_format:
+        'Escribí entre 6 y 15 números. Podés usar espacios, guiones, puntos, paréntesis y un + al principio.',
+      invalid_value: 'Ese número ya está en la lista.',
+    },
+    'phones.label': { invalid_value: reviewThis },
+    roles: { required: 'Elegí al menos un rol.' },
+  },
+  referencePay: {
+    amount: { required: 'Escribí el importe.' },
+    'amount.amount_cents': {
+      required: 'Escribí el importe.',
+      invalid_value: 'El importe es demasiado grande.',
+    },
+    'amount.currency': {
+      required: 'Elegí la moneda.',
+      invalid_value: 'Elegí la moneda.',
+    },
+    period: {
+      required: 'Elegí el período.',
+      invalid_value: 'Elegí el período.',
+    },
+  },
 }
 // "project.singular" → "singular": the entity prefix does not change the text.
 const scopedField = (scope: FieldScope, field: string) =>
-  scope === 'labels' ? field.replace(/^(project|customer|quote)\./, '') : field
+  scope === 'labels'
+    ? field.replace(/^(project|customer|quote)\./, '')
+    : scope === 'party'
+      ? field.replace(/^phones\.\d+\./, 'phones.')
+      : scope === 'referencePay'
+        ? field.replace(/^(employee_reference_pay|reference_pay)\./, '')
+        : field
 function scopedMessage(
   scope: FieldScope,
   field: string,

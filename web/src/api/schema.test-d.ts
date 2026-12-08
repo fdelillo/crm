@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from 'vitest'
 import type { paths as Paths001 } from './generated/001'
 import type { paths as Paths002 } from './generated/002'
+import type { paths as Paths003 } from './generated/003'
 import type { paths as ExternalPaths } from '../../test-fixtures/openapi/generated'
 import type { AssertDisjoint, paths as Paths } from './schema'
 import type {
@@ -66,4 +67,18 @@ test('keeps the 001 and 002 routes disjoint and combined', () => {
   expectTypeOf(disjoint).toEqualTypeOf<true>()
   expectTypeOf<'/stages' | '/me'>().toExtend<keyof Paths>()
   expectTypeOf<keyof Paths002>().toExtend<keyof Paths>()
+})
+
+// T-003-F101 (003/§12.3): all spec contracts combine without overlapping paths.
+test('keeps the 001, 002 and 003 routes disjoint and combined', () => {
+  const paths001And002: AssertDisjoint<keyof Paths001, keyof Paths002> = true
+  const paths001And003: AssertDisjoint<keyof Paths001, keyof Paths003> = true
+  const paths002And003: AssertDisjoint<keyof Paths002, keyof Paths003> = true
+  expectTypeOf(paths001And002).toEqualTypeOf<true>()
+  expectTypeOf(paths001And003).toEqualTypeOf<true>()
+  expectTypeOf(paths002And003).toEqualTypeOf<true>()
+  expectTypeOf<
+    '/parties' | '/parties/possible-duplicates' | '/stages' | '/me'
+  >().toExtend<keyof Paths>()
+  expectTypeOf<keyof Paths003>().toExtend<keyof Paths>()
 })

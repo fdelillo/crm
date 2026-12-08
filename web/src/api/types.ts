@@ -1,8 +1,10 @@
 import type { components } from './generated/001'
 import type { components as C002 } from './generated/002'
+import type { components as C003 } from './generated/003'
 
 type Schemas = components['schemas']
 type S2 = C002['schemas']
+type S3 = C003['schemas']
 
 export type SessionInfo = Schemas['SessionInfo']
 export type CurrentUser = Schemas['CurrentUser']
@@ -49,3 +51,27 @@ export type GrammaticalGender = S2['GrammaticalGender']
 export type EntityLabel = S2['EntityLabel']
 export type Labels = S2['Labels']
 export type QuoteDefaults = S2['QuoteDefaults']
+
+// T-003-F101 (003/ui.md §12.2): party contracts extend shared 001 money and permissions.
+export type Party = S3['Party']
+export type PartySummary = S3['PartySummary']
+export type PartyList = S3['PartyList']
+export type PartyRole = S3['PartyRole']
+export type PartyKind = S3['PartyKind']
+export type Phone = S3['Phone']
+export type PhoneInput = S3['PhoneInput']
+export type RoleAssignment = S3['RoleAssignment']
+export type PartyCreate = S3['PartyCreate']
+export type PartyUpdate = S3['PartyUpdate']
+export type ReferencePay = S3['ReferencePay']
+export type RoleAssign = S3['RoleAssign']
+export type PayPeriod = S3['PayPeriod']
+export type PossibleDuplicatesQuery = S3['PossibleDuplicatesQuery']
+export type PossibleDuplicates = S3['PossibleDuplicates']
+export type PossibleDuplicate = S3['PossibleDuplicate']
+export type MatchField = S3['MatchField']
+export interface PartyListFilters {
+  q: string
+  role: PartyRole | null
+  includeArchived: boolean
+}

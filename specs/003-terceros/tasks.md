@@ -282,11 +282,11 @@ ADR-032, P-1 a P-6, P-10
   | Rol de usuario desconocido (`authz.Role("x")`) | cualquier rol | `false` en las tres |
   | Mutación: `retirePermission(supplier)` = `suppliers.manage_contact` | la fila de `canRetire(operator, supplier)` falla |
   | `normalizePhone` (P-3, DD-7) | `" 011 15 4567-8901 "` | número `"011 15 4567-8901"`, forma exacta `"0111545678901"` |
-  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"`, `"11/4567-8901"` | forma exacta `"+5491145678901"`, `"1145678901"`, `"1145678901"` |
+  | | `"+54 9 11 4567-8901"`, `"(11) 4567.8901"` | forma exacta `"+5491145678901"`, `"1145678901"` |
   | | `"123456"`, `"+123 456"`, `"45-67890"` (6 y 7 dígitos) | `"123456"`, `"+123456"`, `"4567890"` |
   | | `""`, `"   "` | `required` |
   | | `"12345"` (5 dígitos), `"1234567890123456"` (16) | `invalid_format` |
-  | | `"11-4567-89O1"` (letra O), `"11 4567 8901 int 5"`, `"++54 11 4567"`, `"54+11 4567"` | `invalid_format` |
+  | | `"11-4567-89O1"` (letra O), `"11 4567 8901 int 5"`, `"++54 11 4567"`, `"54+11 4567"`, `"11/4567-8901"` (barra, decisión 2026-12-08, contrato v0.1.2) | `invalid_format` |
   | | 31 caracteres | `too_long` |
   | `phoneMatchKey` (clave de aviso) | `"0111545678901"`, `"+5491145678901"`, `"1145678901"` | `"45678901"` en los tres (P-5) |
   | | `"123456"`, `"+1234567"`, `"12345678"` | `"123456"`, `"1234567"`, `"12345678"` (con 6 o 7 dígitos, el número completo) |
@@ -882,8 +882,8 @@ Etapas, con el foco de vuelta en su disparador).
   | | `"123456789"`, `"20/12345678/3"`, 21 caracteres | `'invalid_format'`, `'invalid_format'`, `'too_long'` |
   | `cuitCheckDigitWarning` | un CUIT de prueba válido con guiones / el mismo con el último dígito cambiado / un DNI de 8 | `false` / `true` / `false` |
   | `formatTaxId` | `"20123456783"` / `"12345678"` / `"1234567"` | `{ 'CUIT o CUIL', '20-12345678-3' }` / `{ 'DNI', '12.345.678' }` / `{ 'DNI', '1.234.567' }` |
-  | `messageForError` | `not_found` con `'party'`, `'partyRole'`, `'partyArchive'` | "No encontramos a esta persona o empresa." con la descripción de `ui.md` §13.1 |
-  | | `forbidden` con `'partyRole'` / `'partyArchive'` / `'party'` | los textos de §13.1; ninguno contiene "empleado", "socio" ni "otro rol" (INV-F10) |
+  | `messageForError` | `not_found` con `'party'`, `'partyRole'`, `'partyArchive'`, `'partyRestore'` | "No encontramos a esta persona o empresa." con la descripción de `ui.md` §13.1 |
+  | | `forbidden` con `'partyRole'` / `'partyArchive'` / `'partyRestore'` / `'party'` | los textos de §13.1 (`'partyArchive'` dice "archivar" y `'partyRestore'` dice "restaurar", sin "Para darlo de baja"); ninguno contiene "empleado", "socio" ni "otro rol" (INV-F10) |
   | | `invalid_state` con `'partyRole'` / con `'stage'` y `'users'` | "No se puede quitar el único rol." / sin cambios |
   | `fieldErrorMessage` | `('phones.3.number','invalid_value','party')`, `('phones.0.number','invalid_format','party')`, `('tax_id','invalid_format','party')`, `('notes','too_long','party')`, `('employee_reference_pay.amount.amount_cents','invalid_value','referencePay')`, `('reference_pay.period','required','referencePay')` | los textos de §13.2 |
   | | `('tax_id','invalid_format')` sin *scope* | el texto de 001, sin cambios |
@@ -895,7 +895,7 @@ Etapas, con el foco de vuelta en su disparador).
 - **Green (implementación)**: entrada `'003'` en `web/redocly.yaml` y `generated/003.ts`; `schema.ts`
   con `Paths001 & Paths002 & Paths003`; alias de `types.ts` (`ui.md` §12.2); `queryKeys.parties`;
   `features/parties/abilities.ts`, `phones.ts`, `taxId.ts`, `labels.ts`; contextos `'party'`,
-  `'partyRole'`, `'partyArchive'` y `'partyDuplicates'` y *scopes* `'party'` y `'referencePay'` en
+  `'partyRole'`, `'partyArchive'`, `'partyRestore'` y `'partyDuplicates'` y *scopes* `'party'` y `'referencePay'` en
   `api/errorMessages.ts`.
 - **Refactor**: que los máximos por *scope* salgan de la misma tabla que los mensajes; un solo patrón
   de caracteres admitidos para teléfono (lo usan `phoneExactForm` y `phoneNumberProblem`).
