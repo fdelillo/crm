@@ -39,7 +39,6 @@ info:
       `Permission` son la fuente para las specs siguientes, que los referencian con `$ref` (DD-17).
 
     Historial:
-    - 0.7.0: Proveedores: el Operador puede dar de alta y editar datos de contacto, sin quitar el rol ni archivar (suppliers.manage_contact; spec 003, P-1).
     - 0.2.0: respuestas P-2 a P-5 (`email_already_registered`, `suggested_action`, reactivación
       confirmada, reset para invitados, duración de sesión).
     - 0.3.0: hallazgos del frontend (plan §18): caché del logo (`v`, `If-None-Match`, `ETag`,
@@ -77,6 +76,9 @@ info:
     - 0.6.0: spec 002. `name_taken` agregado a `ErrorCode` (409: ya existe una etapa activa, o una
       categoría activa del mismo tipo, con ese nombre). Componente compartido `Money` (ADR-029).
       Es *minor* porque agrega un valor a un enum.
+    - 0.7.0: Proveedores: el Operador puede dar de alta y editar datos de contacto, sin quitar el rol
+      ni archivar (`suppliers.manage_contact`; spec 003, P-1). Es *minor* porque agrega un valor a
+      un enum.
 servers:
   - url: /api/v1
 tags:

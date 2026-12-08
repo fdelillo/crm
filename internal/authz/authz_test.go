@@ -34,6 +34,7 @@ var expected = []struct {
 	{Permission("movements.void"), false},
 }
 
+// T-003-B204 (003/DD-5, 003/DD-13): the supplier contact permission is in the matrix and 001 contract.
 func TestPermissionMatrixAndContract(t *testing.T) {
 	var admin, operator []Permission
 	for _, row := range expected {

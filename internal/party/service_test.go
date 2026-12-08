@@ -21,20 +21,29 @@ func (serviceTestRunner) InSystemTx(context.Context, db.SystemRole, func(context
 	return nil
 }
 
-// T-003-B203 (003/DD-16): wiring rejects every missing dependency.
-func TestNewServiceRequiresDependencies(t *testing.T) {
+// T-003-B203 (003/DD-16): a missing dependency fails at construction, not on the first request.
+func TestNewServicePanicsOnNilDependency(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	valid := []any{db.TxRunner(serviceTestRunner{}), audit.NewRecorder(), RoleBalances(NoLedgers{}), clock.Real{}, logger}
-	for missing := range valid {
-		t.Run(string(rune('a'+missing)), func(t *testing.T) {
-			args := append([]any(nil), valid...)
-			args[missing] = nil
+	if NewService(serviceTestRunner{}, audit.NewRecorder(), NoLedgers{}, clock.Real{}, logger) == nil {
+		t.Fatal("NewService returned nil with valid dependencies")
+	}
+	for _, tc := range []struct {
+		name  string
+		build func()
+	}{
+		{"runner", func() { NewService(nil, audit.NewRecorder(), NoLedgers{}, clock.Real{}, logger) }},
+		{"recorder", func() { NewService(serviceTestRunner{}, nil, NoLedgers{}, clock.Real{}, logger) }},
+		{"balances", func() { NewService(serviceTestRunner{}, audit.NewRecorder(), nil, clock.Real{}, logger) }},
+		{"clock", func() { NewService(serviceTestRunner{}, audit.NewRecorder(), NoLedgers{}, nil, logger) }},
+		{"logger", func() { NewService(serviceTestRunner{}, audit.NewRecorder(), NoLedgers{}, clock.Real{}, nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
-					t.Fatal("expected panic for nil dependency")
+					t.Fatal("NewService did not panic")
 				}
 			}()
-			NewService(args[0].(db.TxRunner), args[1].(audit.Recorder), args[2].(RoleBalances), args[3].(clock.Clock), args[4].(*slog.Logger))
+			tc.build()
 		})
 	}
 }

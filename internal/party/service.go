@@ -11,15 +11,20 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("party: not found")
-	ErrLastRole         = errors.New("party: cannot remove last role")
+	// ErrNotFound maps to 404 when the party does not exist, belongs to another tenant, or is not visible.
+	ErrNotFound = errors.New("party: not found")
+	// ErrLastRole maps to 409 invalid_state when removing the only active role.
+	ErrLastRole = errors.New("party: last active role")
+	// ErrMalformedChanges maps to 400 malformed_request when a patch has an invalid structure.
 	ErrMalformedChanges = errors.New("party: malformed changes")
 )
 
+// FieldErrors maps field paths to contract error codes without retaining submitted values.
 type FieldErrors map[string]string
 
 func (FieldErrors) Error() string { return "party: invalid fields" }
 
+// RequestMeta contains request attributes used for audit records.
 type RequestMeta struct {
 	IP        netip.Addr
 	UserAgent string

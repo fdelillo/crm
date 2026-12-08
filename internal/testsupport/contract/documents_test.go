@@ -28,7 +28,7 @@ var operationsOf003 = []string{
 	"assignPartyRole", "removePartyRole", "archiveParty", "restoreParty",
 }
 
-// T-002-B203 (DD-13): Load reads every document of Documents; each one passes ValidateDocument.
+// T-003-B201 (003/DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
 	if len(Documents) != 3 {
 		t.Fatalf("Documents=%v, want the contracts of 001, 002 and 003", Documents)
@@ -48,10 +48,11 @@ func TestLoadReadsEveryDocument(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): the third contract joins the validator and all of its references resolve.
+// T-003-B201 (003/DD-13): the 003 contract exposes its declared operations to the validator.
 func TestThirdContractDeclaresItsOperations(t *testing.T) {
 	var got []string
-	for _, op := range Default(t).Operations() {
+	ops := Default(t).Operations()
+	for _, op := range ops {
 		if op.Document == Documents[2] {
 			got = append(got, op.ID)
 		}
@@ -62,6 +63,15 @@ func TestThirdContractDeclaresItsOperations(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("003 operations differ\n got: %v\nwant: %v", got, want)
 	}
+	for _, op := range ops {
+		if op.ID == "findPossibleDuplicates" && op.Document == Documents[2] {
+			if op.Method != http.MethodPost || op.Path != "/parties/possible-duplicates" {
+				t.Fatalf("findPossibleDuplicates=%s %s, want POST /parties/possible-duplicates", op.Method, op.Path)
+			}
+			return
+		}
+	}
+	t.Fatal("findPossibleDuplicates operation not found in 003")
 }
 
 // T-003-B201 (003/DD-13): every reference in the third contract resolves across all documents.
@@ -75,6 +85,22 @@ func TestEveryReferenceOfTheThirdContractResolves(t *testing.T) {
 	}
 	if len(own) == 0 {
 		t.Fatal("no references listed for the 003 contract")
+	}
+	for _, suffix := range []string{
+		"#/components/responses/Forbidden",
+		"#/components/responses/ValidationFailed",
+		"#/components/schemas/Problem",
+		"#/components/schemas/Money",
+		"#/components/securitySchemes/sessionCookie",
+	} {
+		if !slices.ContainsFunc(own, func(ref Reference) bool { return strings.HasSuffix(ref.Ref, suffix) }) {
+			t.Errorf("reference %s not walked from the 003 contract", suffix)
+		}
+	}
+	if !slices.ContainsFunc(own, func(ref Reference) bool {
+		return strings.Contains(ref.Ref, "001-empresas-usuarios/contracts/openapi.yaml#")
+	}) {
+		t.Error("no reference into the 001 contract was walked from 003")
 	}
 	if unresolved := v.UnresolvedReferences(); len(unresolved) != 0 {
 		t.Errorf("unresolved references: %+v", unresolved)
@@ -179,7 +205,7 @@ func TestLoadFailsOnDuplicateRoute(t *testing.T) {
 	}
 }
 
-// T-002-B203 (DD-13): the union of operations is 001's plus the 20 of 002, by operationId.
+// T-003-B201 (003/DD-13): Operations is the union of operationIds from contracts 001, 002 and 003.
 func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	var got []string
 	for _, op := range Default(t).Operations() {

@@ -8,14 +8,15 @@ import (
 	"github.com/fdelillo/crm/internal/testsupport/contract"
 )
 
-// contractRouteProblems compares the declared operations with the routes the router implements.
-// implemented holds "METHOD /api/v1/path" keys.
+// pendingOperations lists operationIds declared in 003 until their route phase implements them (003/DD-13).
 var pendingOperations = map[string]bool{
 	"listParties": true, "createParty": true, "getParty": true, "updateParty": true,
 	"findPossibleDuplicates": true, "assignPartyRole": true, "removePartyRole": true,
 	"archiveParty": true, "restoreParty": true,
 }
 
+// contractRouteProblems compares the declared operations with the routes the router implements.
+// implemented holds "METHOD /api/v1/path" keys.
 func contractRouteProblems(ops []contract.Operation, implemented map[string]bool) []string {
 	var problems []string
 	declared := map[string]bool{}
@@ -57,24 +58,7 @@ func TestSecondContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): 003 operations remain pending until their phase implements routes.
-func TestThirdContractDeclaresItsOperations(t *testing.T) {
-	want := map[string]bool{"listParties": true, "createParty": true, "getParty": true, "updateParty": true,
-		"findPossibleDuplicates": true, "assignPartyRole": true, "removePartyRole": true, "archiveParty": true, "restoreParty": true}
-	for _, op := range contract.Default(t).Operations() {
-		if op.Document == contract.Documents[2] {
-			if !want[op.ID] {
-				t.Errorf("unexpected 003 operation %q", op.ID)
-			}
-			delete(want, op.ID)
-		}
-	}
-	if len(want) != 0 {
-		t.Errorf("missing 003 operations: %v", want)
-	}
-}
-
-// T-003-B201 (003/DD-13): all nine new contract operations are pending and no prior operation is.
+// T-003-B201 (003/DD-13): every 003 operation is pending, and every pending ID belongs to 003.
 func TestThirdContractOperationsArePending(t *testing.T) {
 	declared := map[string]bool{}
 	for _, op := range contract.Default(t).Operations() {
@@ -84,12 +68,14 @@ func TestThirdContractOperationsArePending(t *testing.T) {
 			t.Errorf("non-003 operation %q is pending", op.ID)
 		}
 	}
-	if len(pendingOperations) != 9 {
-		t.Fatalf("pending operations=%v, want exactly 9", pendingOperations)
-	}
 	for id := range declared {
 		if !pendingOperations[id] {
 			t.Errorf("003 operation %q is not pending", id)
+		}
+	}
+	for id := range pendingOperations {
+		if !declared[id] {
+			t.Errorf("pending operation %q is not declared by 003", id)
 		}
 	}
 }
