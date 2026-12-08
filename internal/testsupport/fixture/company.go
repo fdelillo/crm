@@ -84,6 +84,34 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, 'Fixture item', 'unit') RETURNING id`, tenantID).Scan(&id)
 		return id, err
 	},
+	"parties": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
+			VALUES ($1, 'Fixture party', 'fixture party', 'person') RETURNING id`, tenantID).Scan(&id)
+		return id, err
+	},
+	"party_roles": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var partyID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
+			VALUES ($1, 'Fixture role party', 'fixture role party', 'person') RETURNING id`, tenantID).Scan(&partyID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.party_roles (tenant_id, party_id, role)
+			VALUES ($1, $2, 'customer') RETURNING id`, tenantID, partyID).Scan(&id)
+		return id, err
+	},
+	"party_phones": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var partyID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
+			VALUES ($1, 'Fixture phone party', 'fixture phone party', 'person') RETURNING id`, tenantID).Scan(&partyID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.party_phones (tenant_id, party_id, position, number, normalized_number)
+			VALUES ($1, $2, 1, '011 4567-8901', '01145678901') RETURNING id`, tenantID, partyID).Scan(&id)
+		return id, err
+	},
 }
 
 func randomHash() []byte {
