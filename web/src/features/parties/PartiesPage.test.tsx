@@ -1,0 +1,786 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { useNavigate, type RouteObject } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Party } from '@/api/types'
+import { Button } from '@/components/ui/button'
+import { appRoutes } from '@/app/router'
+import { buildRenamedLabels } from '@/test/fixtures'
+import { base } from '@/test/company'
+import { gate } from '@/test/gate'
+import { server } from '@/test/msw/server'
+import { renderApp } from '@/test/renderApp'
+import {
+  adminPartySession,
+  carlos,
+  generatedParties,
+  juan,
+  laura,
+  operatorPartySession,
+  serveParties,
+  vidrieria,
+} from '@/test/parties'
+
+const heading = () => screen.findByRole('heading', { level: 1, name: 'Agenda' })
+const list = () => screen.getByRole('list', { name: 'Resultados' })
+const rows = () => within(list()).getAllByRole('listitem')
+const summaryFor = (party: Party) => ({
+  id: party.id,
+  name: party.name,
+  kind: party.kind,
+  roles: party.roles.map(({ role }) => role),
+  primary_phone: party.phones[0] ?? null,
+  email: party.email,
+  archived: party.archived,
+})
+
+function PartyDetailStub() {
+  const navigate = useNavigate()
+  return (
+    <main>
+      <h1>Ficha stub</h1>
+      <Button onClick={() => navigate(-1)}>Volver atrás</Button>
+    </main>
+  )
+}
+
+function routesWithPartyDetailStub(routes: RouteObject[]): RouteObject[] {
+  return routes.flatMap((route) => {
+    const cloned = route.children
+      ? { ...route, children: routesWithPartyDetailStub(route.children) }
+      : route
+    if (route.path === 'parties') {
+      return [
+        cloned,
+        { path: 'parties/:partyId', element: <PartyDetailStub /> },
+      ]
+    }
+    return [cloned]
+  })
+}
+
+// T-003-F202 (003/INV-F1, INV-F3, INV-F8, INV-F9, INV-F11): agenda behavior visible through routes and HTTP.
+describe('agenda', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows the Agenda link in the shell for both roles and marks it active', async () => {
+    for (const session of [adminPartySession(), operatorPartySession()]) {
+      serveParties({ session, parties: [juan()] })
+      renderApp(['/parties'])
+      const h1 = await heading()
+      expect(h1).toHaveAttribute('tabindex', '-1')
+      const nav = screen.getByRole('navigation', {
+        name: 'Navegación principal',
+      })
+      expect(
+        within(nav)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['Inicio', 'Agenda', 'Ajustes'])
+      expect(within(nav).getByRole('link', { name: 'Agenda' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      expect(within(nav).getByRole('link', { name: 'Agenda' })).toHaveAttribute(
+        'href',
+        '/parties',
+      )
+      await waitFor(() =>
+        expect(document.title).toBe('Agenda · Empresa de prueba'),
+      )
+      expect(h1).toHaveFocus()
+    }
+  })
+
+  it('renders accessible contact actions and role labels in the server order', async () => {
+    serveParties({ parties: [juan(), vidrieria(), laura()] })
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === '3 resultados.'),
+    ).toBe(true)
+    const links = within(list()).getAllByRole('link')
+    expect(
+      links
+        .filter((link) =>
+          ['Juan Pérez', 'Vidriería Norte'].includes(link.textContent ?? ''),
+        )
+        .map((link) => link.textContent),
+    ).toEqual(['Juan Pérez', 'Vidriería Norte'])
+    expect(screen.getByText('Cliente')).toBeVisible()
+    expect(screen.getByText('Proveedor')).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Llamar a Juan Pérez' }),
+    ).toHaveAttribute('href', 'tel:1145678901')
+    expect(
+      screen.getByRole('link', {
+        name: 'WhatsApp a Juan Pérez (se abre en otra pestaña)',
+      }),
+    ).toHaveAttribute('href', 'https://wa.me/5491145678901')
+    expect(
+      screen.getByRole('link', {
+        name: 'WhatsApp a Juan Pérez (se abre en otra pestaña)',
+      }),
+    ).toHaveAttribute('target', '_blank')
+    expect(
+      screen.getByRole('link', {
+        name: 'WhatsApp a Juan Pérez (se abre en otra pestaña)',
+      }),
+    ).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(
+      screen.getByRole('link', { name: 'Llamar a Vidriería Norte' }),
+    ).toHaveAttribute('href', 'tel:0111543210000')
+    expect(
+      screen.queryByRole('link', { name: /WhatsApp a Vidriería Norte/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows email instead of phone actions when a party has no phone', async () => {
+    serveParties({ parties: [laura()] })
+    renderApp(['/parties'])
+    await heading()
+    expect(await screen.findByText('laura@example.test')).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: /Llamar a Laura Díaz/ }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /WhatsApp a Laura Díaz/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('uses company terminology in filters, badges and the new-party action', async () => {
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    expect(screen.getByRole('radio', { name: 'Comitentes' })).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: '+ Nuevo comitente' }),
+    ).toBeVisible()
+    expect(screen.getByText('Comitente')).toBeVisible()
+  })
+
+  it('debounces typing, keeps personal text out of the SPA URL, and stores it in history state', async () => {
+    const observed: string[] = []
+    serveParties({
+      parties: [juan()],
+      onList: (url) => observed.push(url.searchParams.get('q') ?? ''),
+    })
+    const { router } = renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    fireEvent.change(search, { target: { value: 'p' } })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    fireEvent.change(search, { target: { value: 'pe' } })
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    fireEvent.change(search, { target: { value: 'per' } })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(observed.filter(Boolean)).toEqual([])
+    await waitFor(() => expect(observed).toEqual(['', 'per']))
+    expect(router.state.location.pathname).toBe('/parties')
+    expect(router.state.location.search).toBe('')
+    expect(router.state.location.state).toMatchObject({ partySearch: 'per' })
+    expect(
+      router.state.location.pathname + router.state.location.search,
+    ).not.toContain('per')
+    expect(await screen.findByText('No encontramos «per».')).toBeVisible()
+  })
+
+  it('keeps prior rows busy during a search and never lets an older response replace the current term', async () => {
+    const old = gate()
+    let heldTerm = ''
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const url = new URL(request.url)
+        const q = url.searchParams.get('q') ?? ''
+        if (q === 'per' && !heldTerm) {
+          heldTerm = q
+          await old.opened
+        }
+        return HttpResponse.json({
+          items:
+            q === 'pere'
+              ? [
+                  {
+                    id: '0199bada-0000-7000-8000-000000000001',
+                    name: 'Pedro Perez',
+                    kind: 'person',
+                    roles: ['customer'],
+                    primary_phone: null,
+                    email: null,
+                    archived: false,
+                  },
+                ]
+              : q
+                ? []
+                : [
+                    {
+                      id: juan().id,
+                      name: 'Juan Pérez',
+                      kind: 'person',
+                      roles: ['customer'],
+                      primary_phone: juan().phones[0]!,
+                      email: 'juan@example.test',
+                      archived: false,
+                    },
+                  ],
+          has_more: false,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    expect(
+      await screen.findByRole('link', { name: 'Juan Pérez' }),
+    ).toBeVisible()
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    try {
+      await user.type(search, 'per')
+      await waitFor(() =>
+        expect(
+          screen.getByRole('list', { name: 'Resultados' }),
+        ).toHaveAttribute('aria-busy', 'true'),
+      )
+      expect(screen.getAllByText('Buscando…')[0]).toBeVisible()
+      await user.type(search, 'e')
+      await waitFor(() =>
+        expect(screen.getByRole('link', { name: 'Pedro Perez' })).toBeVisible(),
+      )
+      old.open()
+      expect(
+        await screen.findByRole('link', { name: 'Pedro Perez' }),
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('link', { name: 'Juan Pérez' }),
+      ).not.toBeInTheDocument()
+    } finally {
+      old.open()
+    }
+  })
+
+  it('replaces stale rows with a retryable error when a new search fails', async () => {
+    let failed = false
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const url = new URL(request.url)
+        if (failed && url.searchParams.has('q'))
+          return HttpResponse.json(
+            {
+              type: '/problems/internal',
+              title: 'Error',
+              status: 503,
+              code: 'internal',
+            },
+            { status: 503 },
+          )
+        return HttpResponse.json({
+          items: [
+            {
+              id: '0199bada-0000-7000-8000-000000000001',
+              name: 'Juan Pérez',
+              kind: 'person',
+              roles: ['customer'],
+              primary_phone: null,
+              email: null,
+              archived: false,
+            },
+          ],
+          has_more: false,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    failed = true
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'per')
+    expect(await screen.findByText('No pudimos buscar «per».')).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Juan Pérez' }),
+    ).not.toBeInTheDocument()
+    failed = false
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+    expect(
+      await screen.findByRole('link', { name: 'Juan Pérez' }),
+    ).toBeVisible()
+  })
+
+  it('shows empty, filtered, and no-results states with their next actions', async () => {
+    serveParties({ parties: [] })
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties'])
+    await heading()
+    expect(await screen.findByText('Tu agenda está vacía.')).toBeVisible()
+    expect(
+      screen.getAllByRole('link', { name: '+ Nuevo cliente' })[0],
+    ).toHaveAttribute('href', '/parties/new?role=customer')
+    serveParties({ parties: [] })
+    await user.click(screen.getByRole('radio', { name: 'Proveedores' }))
+    expect(router.state.location.search).toBe('?role=supplier')
+    expect(
+      await screen.findByText('No hay proveedores en tu agenda.'),
+    ).toBeVisible()
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'zzz')
+    expect(await screen.findByText('No encontramos «zzz».')).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Cargar a «zzz»' }),
+    ).toHaveAttribute('href', '/parties/new?role=supplier')
+    await user.click(screen.getByRole('link', { name: 'Cargar a «zzz»' }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/parties/new'),
+    )
+    expect(router.state.location.pathname).toBe('/parties/new')
+    expect(router.state.location.search).toBe('?role=supplier')
+    expect(router.state.location.state).toMatchObject({
+      prefill: { name: 'zzz' },
+    })
+    expect(router.state.location.search).not.toContain('zzz')
+  })
+
+  it('passes a numeric phone search to the add link as navigation state', async () => {
+    serveParties({ parties: [] })
+    const { router } = renderApp(['/parties'])
+    await heading()
+    await screen.findByText('Tu agenda está vacía.')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar' }), {
+      target: { value: '8901 2345' },
+    })
+    const add = await screen.findByRole('link', {
+      name: 'Cargar a «8901 2345»',
+    })
+    await userEvent.setup().click(add)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/parties/new'),
+    )
+    expect(router.state.location.pathname).toBe('/parties/new')
+    expect(router.state.location.search).toBe('?role=customer')
+    expect(router.state.location.state).toMatchObject({
+      prefill: { phone: '8901 2345' },
+    })
+    expect(
+      router.state.location.pathname + router.state.location.search,
+    ).not.toContain('8901')
+  })
+
+  it('filters visible roles for operators and ignores a role they cannot see', async () => {
+    serveParties({
+      session: operatorPartySession(),
+      parties: [juan(), vidrieria(), carlos()],
+    })
+    const { router } = renderApp(['/parties?role=employee'])
+    await heading()
+    expect(screen.getByRole('radio', { name: 'Todos' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(
+      await screen.findByRole('link', { name: 'Juan Pérez' }),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Vidriería Norte' })).toBeVisible()
+    expect(screen.queryByText('Empleado')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('loads more pages, deduplicates repeated rows, and hands focus off when no new row arrives', async () => {
+    const first = [juan(), vidrieria()]
+    let call = 0
+    serveParties({ parties: first })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        call += 1
+        if (offset === 0)
+          return HttpResponse.json({
+            items: first.map((p) => ({
+              id: p.id,
+              name: p.name,
+              kind: p.kind,
+              roles: p.roles.map((r) => r.role),
+              primary_phone: p.phones[0] ?? null,
+              email: p.email,
+              archived: false,
+            })),
+            has_more: true,
+          })
+        return HttpResponse.json({
+          items: [
+            {
+              id: first[1]!.id,
+              name: first[1]!.name,
+              kind: 'company',
+              roles: ['supplier'],
+              primary_phone: first[1]!.phones[0],
+              email: null,
+              archived: false,
+            },
+          ],
+          has_more: false,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    const more = await screen.findByRole('button', {
+      name: 'Ver más resultados',
+    })
+    await user.click(more)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Ver más resultados' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(rows()).toHaveLength(2)
+    expect(
+      await screen.findByRole('link', { name: 'Vidriería Norte' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+    ).toHaveFocus()
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === 'No hay más resultados.'),
+    ).toBe(true)
+    expect(call).toBeGreaterThanOrEqual(2)
+  })
+
+  it('keeps loaded rows and focuses retry after the next page fails', async () => {
+    let fail = true
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        if (offset === 0) {
+          return HttpResponse.json({
+            items: [
+              {
+                id: juan().id,
+                name: 'Juan Pérez',
+                kind: 'person',
+                roles: ['customer'],
+                primary_phone: juan().phones[0],
+                email: juan().email,
+                archived: false,
+              },
+            ],
+            has_more: true,
+          })
+        }
+        return fail
+          ? HttpResponse.json(
+              {
+                type: '/problems/internal',
+                title: 'Error',
+                status: 503,
+                code: 'internal',
+              },
+              { status: 503 },
+            )
+          : HttpResponse.json({ items: [], has_more: false })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('button', { name: 'Ver más resultados' }))
+    const retry = await screen.findByRole('button', { name: 'Reintentar' })
+    await waitFor(() => expect(retry).toHaveFocus())
+    expect(screen.getByRole('link', { name: 'Juan Pérez' })).toBeVisible()
+    fail = false
+    await user.click(retry)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('requests offset 20, appends twenty rows, and keeps focus on the next-page button', async () => {
+    const parties = generatedParties(40)
+    const offsets: number[] = []
+    serveParties({ parties })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        offsets.push(offset)
+        return HttpResponse.json({
+          items: parties.slice(offset, offset + 20).map(summaryFor),
+          has_more: true,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    const more = await screen.findByRole('button', {
+      name: 'Ver más resultados',
+    })
+    await user.click(more)
+    await waitFor(() => expect(rows()).toHaveLength(40))
+    expect(offsets).toEqual([0, 20])
+    expect(
+      screen.getByRole('button', { name: 'Ver más resultados' }),
+    ).toHaveFocus()
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === 'Se agregaron 20 resultados.'),
+    ).toBe(true)
+  })
+
+  it('focuses the first newly loaded row when the last page has new rows', async () => {
+    const parties = generatedParties(3)
+    serveParties({ parties })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        return HttpResponse.json({
+          items: (offset === 0 ? parties.slice(0, 1) : parties.slice(1, 2)).map(
+            summaryFor,
+          ),
+          has_more: offset === 0,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await user.click(
+      await screen.findByRole('button', { name: 'Ver más resultados' }),
+    )
+    const firstNew = await screen.findByRole('link', {
+      name: parties[1]!.name,
+    })
+    await waitFor(() => expect(firstNew).toHaveFocus())
+    expect(
+      screen.queryByRole('button', { name: 'Ver más resultados' }),
+    ).not.toBeInTheDocument()
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('uses Enter to load an empty last page, retaining rows and focusing Results', async () => {
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        return offset === 0
+          ? HttpResponse.json({
+              items: [summaryFor(juan())],
+              has_more: true,
+            })
+          : HttpResponse.json({ items: [], has_more: false })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    const more = await screen.findByRole('button', {
+      name: 'Ver más resultados',
+    })
+    more.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Ver más resultados' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+    ).toHaveFocus()
+    expect(rows()).toHaveLength(1)
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === 'No hay más resultados.'),
+    ).toBe(true)
+  })
+
+  it('keeps focus on Ver más and announces duplicate-only pages while more remain', async () => {
+    const party = juan()
+    serveParties({ parties: [party] })
+    server.use(
+      http.get(`${base}/parties`, ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        return HttpResponse.json({
+          items: [summaryFor(party)],
+          has_more: offset === 0 || offset === 20,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await user.click(
+      await screen.findByRole('button', { name: 'Ver más resultados' }),
+    )
+    const more = screen.getByRole('button', { name: 'Ver más resultados' })
+    await waitFor(() => expect(more).toHaveFocus())
+    expect(rows()).toHaveLength(1)
+    expect(
+      screen
+        .getAllByRole('status')
+        .some(
+          (region) =>
+            region.textContent === 'No se agregaron resultados nuevos.',
+        ),
+    ).toBe(true)
+  })
+
+  it('shows the initial loading and an error with retry', async () => {
+    const held = gate()
+    let fail = true
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, async () => {
+        await held.opened
+        return fail
+          ? HttpResponse.json(
+              {
+                type: '/problems/internal',
+                title: 'Error',
+                status: 503,
+                code: 'internal',
+              },
+              { status: 503 },
+            )
+          : HttpResponse.json({
+              items: [
+                {
+                  id: juan().id,
+                  name: 'Juan Pérez',
+                  kind: 'person',
+                  roles: ['customer'],
+                  primary_phone: juan().phones[0]!,
+                  email: 'juan@example.test',
+                  archived: false,
+                },
+              ],
+              has_more: false,
+            })
+      }),
+    )
+    renderApp(['/parties'])
+    const loading = await screen.findByRole('region', {
+      name: 'Cargando la agenda',
+    })
+    expect(loading).toHaveAttribute('aria-busy', 'true')
+    held.open()
+    expect(
+      await screen.findByText('No pudimos cargar la agenda.'),
+    ).toBeVisible()
+    const user = userEvent.setup()
+    fail = false
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+    expect(
+      await screen.findByRole('link', { name: 'Juan Pérez' }),
+    ).toBeVisible()
+  })
+
+  it('offers the customer and supplier filter names and hides employee/partner filters from operators', async () => {
+    serveParties({ session: operatorPartySession(), parties: [juan()] })
+    renderApp(['/parties'])
+    await heading()
+    const filters = screen.getByRole('group', { name: 'Mostrar' })
+    expect(
+      within(filters)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('aria-label') ?? radio.textContent),
+    ).toHaveLength(3)
+    expect(
+      screen.queryByRole('radio', { name: 'Empleados' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('radio', { name: 'Socios' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows all administrator filters and sends the term with the selected role', async () => {
+    const requests: URL[] = []
+    serveParties({
+      parties: [juan(), vidrieria()],
+      onList: (url) => requests.push(url),
+    })
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties'])
+    await heading()
+    const filters = screen.getByRole('group', { name: 'Mostrar' })
+    expect(within(filters).getAllByRole('radio')).toHaveLength(5)
+    expect(screen.getByRole('radio', { name: 'Empleados' })).toBeVisible()
+    expect(screen.getByRole('radio', { name: 'Socios' })).toBeVisible()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'Juan')
+    await waitFor(() =>
+      expect(requests.some((url) => url.searchParams.get('q') === 'Juan')).toBe(
+        true,
+      ),
+    )
+    await user.click(screen.getByRole('radio', { name: 'Proveedores' }))
+    expect(router.state.location.search).toBe('?role=supplier')
+    expect(
+      screen.getByRole('link', { name: '+ Nuevo proveedor' }),
+    ).toHaveAttribute('href', '/parties/new?role=supplier')
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (url) =>
+            url.searchParams.get('q') === 'Juan' &&
+            url.searchParams.get('role') === 'supplier',
+        ),
+      ).toBe(true),
+    )
+  })
+
+  it('restores the search and cached rows after returning from a detail route', async () => {
+    serveParties({ parties: [juan()] })
+    const user = userEvent.setup()
+    const routes = routesWithPartyDetailStub(appRoutes)
+    renderApp(['/parties'], { routes })
+    await heading()
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    await user.type(search, 'Juan')
+    await screen.findByRole('link', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('link', { name: 'Juan Pérez' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Ficha stub' }),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Volver atrás' }))
+    await heading()
+    expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue(
+      'Juan',
+    )
+    expect(screen.getByRole('link', { name: 'Juan Pérez' })).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'Cargando la agenda' }),
+    ).not.toBeInTheDocument()
+  })
+})

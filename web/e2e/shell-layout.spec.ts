@@ -45,6 +45,10 @@ test('reserves the full company name above desktop navigation', async ({
       await expect(
         navigation.getByRole('link', { name: 'Inicio', exact: true }),
       ).toBeVisible()
+      // T-003-F202 (003/DD-F1): "Agenda" sits between "Inicio" and "Ajustes" at every width.
+      await expect(
+        navigation.getByRole('link', { name: 'Agenda', exact: true }),
+      ).toBeVisible()
       await expect(
         navigation.getByRole('link', { name: 'Ajustes', exact: true }),
       ).toBeVisible()

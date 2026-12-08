@@ -2,7 +2,13 @@ import type { SessionInfo } from '@/api/types'
 import { useEffect, useRef, useState } from 'react'
 import { useLabels } from '@/api/labels'
 import { useTenant, logoUrl } from '@/api/tenant'
-import { Home, Settings, ChevronDown, LoaderCircle } from 'lucide-react'
+import {
+  Home,
+  Settings,
+  ChevronDown,
+  LoaderCircle,
+  BookUser,
+} from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { useResendEmailVerification, useSession } from '@/features/auth/session'
 import { AppBrand } from '@/components/AppBrand'
@@ -68,6 +74,7 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
         >
           {[
             { to: '/', label: 'Inicio', Icon: Home },
+            { to: '/parties', label: 'Agenda', Icon: BookUser },
             { to: '/settings', label: 'Ajustes', Icon: Settings },
           ].map(({ to, label, Icon }) => (
             <NavLink

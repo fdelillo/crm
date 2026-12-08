@@ -1003,7 +1003,6 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10;
   | La segunda página repite un id de la primera | una sola fila (INV-F8) |
   | `503` en "Ver más" | las filas siguen; `FormAlert` "No pudimos cargar más resultados." + "Reintentar", con el foco |
   | Ir a una ficha y volver con atrás | el campo dice "per" y la lista sale de la caché, sin *skeleton* |
-  | Montar S-20 | se pide el chunk de S-21 (espía sobre la función `lazy` de la ruta) (DD-F14) |
 - **Green (implementación)**: `PartiesPage`, `PartySearchBar`, `RoleFilter` (sin la casilla de
   archivados, que llega en F5), `PartyListItem`, `RoleBadges`, `PhoneActions`; `useParties` y
   `flattenParties`; la ruta `parties` en `router.tsx`; "Agenda" en `AppShell` con
@@ -1038,8 +1037,10 @@ INV-F6, INV-F9; DD-F10, DD-F11, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, 
   | Roles en la ficha (antes de F4) | los roles visibles en texto, sin "Quitar" ni "Agregar rol" |
   | `404` / error de carga | `<h1>` "No encontramos a esta persona o empresa" + "Volver a la agenda" / `ErrorState` "No pudimos cargar los datos." + "Reintentar" |
   | El Operador abre un proveedor | sus datos, sin `reference_pay` ni roles ocultos (el handler los omite como el servidor) |
+  | Montar S-20 | se pide el chunk de S-21 (espía sobre la función `lazy` de la ruta) (DD-F14). Fila movida desde T-003-F202 (2026-12-08): la ruta `parties/new` y `PartyNewPage` nacen en esta tarea |
 - **Green (implementación)**: `PartyNewPage`, `PartyForm`, `PhoneFieldList`, `PartyPage` (Teléfonos,
   Datos y Roles en texto), `useCreateParty`, `useParty`, rutas `parties/new` y `parties/:partyId`.
+  S-20 suma la precarga del chunk de S-21 al montarse (DD-F14; movida desde F202 el 2026-12-08).
 - **Refactor**: `PartyForm` sin red ni rutas (todo por props); la ficha no conoce el formulario.
 
 **T-003-F204 [T] — S-23 Editar datos** · Historia 1.4; BR-F4, BR-F17, BR-F20; INV-F4 (el `PATCH` en
