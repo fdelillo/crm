@@ -61,6 +61,10 @@ var isolationPermissions = map[string][3]int{
 	"PUT /api/v1/settings/labels":                        {401, 403, 200},
 	"GET /api/v1/settings/quote-defaults":                {401, 200, 200},
 	"PUT /api/v1/settings/quote-defaults":                {401, 403, 200},
+	"GET /api/v1/parties":                                {401, 200, 200},
+	"POST /api/v1/parties":                               {401, 201, 201},
+	"GET /api/v1/parties/{partyId}":                      {401, 200, 200},
+	"PATCH /api/v1/parties/{partyId}":                    {401, 200, 200},
 }
 
 func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct string, body []byte) {
@@ -132,6 +136,16 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		if strings.HasPrefix(key, "PATCH ") {
 			body = []byte(`{"name":"Renombrado"}`)
 		}
+	case "party_list":
+	case "party_create":
+		body = []byte(`{"name":"Juan Pérez","phones":[{"number":"11 4567-8901"}],"roles":["customer"]}`)
+	case "foreign_party_id":
+		// A party of the company, so the administrator and the operator get a 200 from the read and from the edit.
+		own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
+		path = strings.ReplaceAll(path, "{partyId}", own.ID.String())
+		if strings.HasPrefix(key, "PATCH ") {
+			body = []byte(`{"name":"Renombrado"}`)
+		}
 	case "foreign_id":
 		target := f.A.Users["operator"].ID
 		if strings.HasSuffix(path, "/reactivate") {
@@ -175,7 +189,7 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 		for i, actor := range []string{"anonymous", "operator", "admin"} {
 			t.Run(key+"/"+actor, func(t *testing.T) {
 				f := e2e.New(t, pgtest.AppPool(t))
-				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, nil, f.Clock, f.Logger)
+				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, f.Logger)
 				h := isolationRoot(t, f, api)
 				if key == "POST /api/v1/users/invitations" {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites

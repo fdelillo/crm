@@ -21,6 +21,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
@@ -58,6 +59,7 @@ type Scenario struct {
 	Users     *identity.Service
 	Companies *tenant.Service
 	Settings  *settings.Service
+	Parties   *party.Service
 	Runner    db.TxRunner
 	Clock     clock.Clock
 	Logger    *slog.Logger
@@ -78,7 +80,8 @@ func New(t testing.TB, pool *pgxpool.Pool) *Scenario {
 	users := identity.NewService(runner, outbox.NewEnqueuer(c), c, 24*time.Hour, 7*24*time.Hour,
 		identity.WithAuthentication(h, recorder, []byte("0123456789abcdef0123456789abcdef"), logger))
 	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), h, recorder, logger, tenant.WithObjectStorage(storage))
-	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
+	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, c, logger),
+		Parties: party.NewService(runner, recorder, party.NoLedgers{}, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")
 	f.B = f.company(t, "B", color.NRGBA{B: 239, A: 255}, "20123456786", "America/Montevideo")
 	return f
@@ -252,7 +255,7 @@ func (f *Scenario) Snapshot(t testing.TB, id uuid.UUID) map[string]string {
 	t.Helper()
 	result := map[string]string{}
 	require(t, f.Runner.InTenantTx(context.Background(), id, func(ctx context.Context, tx db.Tx) error {
-		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items"} {
+		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones"} {
 			col := "tenant_id"
 			if table == "tenants" {
 				col = "id"

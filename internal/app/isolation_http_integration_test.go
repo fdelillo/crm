@@ -109,6 +109,10 @@ var isolationCases = map[string]string{
 	"PUT /api/v1/settings/labels":                        "labels_replace",
 	"GET /api/v1/settings/quote-defaults":                "quote_defaults_read",
 	"PUT /api/v1/settings/quote-defaults":                "quote_defaults_replace",
+	"GET /api/v1/parties":                                "party_list",
+	"POST /api/v1/parties":                               "party_create",
+	"GET /api/v1/parties/{partyId}":                      "foreign_party_id",
+	"PATCH /api/v1/parties/{partyId}":                    "foreign_party_id",
 }
 
 func isolationRoot(t *testing.T, f *e2e.Scenario, api chi.Router) *apitest.Server {
@@ -446,7 +450,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
 			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, nil, f.Clock, f.Logger)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, f.Logger)
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
 			method, path := parts[0], parts[1]
@@ -619,6 +623,55 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{catalogItemId}", item.ID.String()), ct, payload, "", 404, checkResponse)
 						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign catalog item 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
 						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign catalog item 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
+						assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					}
+				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+			case "party_list":
+				// B has a party that matches every term A searches for; A needs one of its own to be told apart from it.
+				own := createPartyAs(t, f, f.A, "Perez propio", "11 4567-8901")
+				foreign := createPartyAs(t, f, f.B, "Perez ajeno", "11 4567-8901")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				for _, query := range []string{"", "?q=perez", "?q=8901", "?include_archived=true"} {
+					rec := call(path+query, "", nil, "", 200)
+					counts.verifySentinel(t, bytes.Contains(rec.Body.Bytes(), []byte(own.ID.String())), "own party missing from %q", query)
+					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(foreign.ID.String())) && !bytes.Contains(rec.Body.Bytes(), []byte("ajeno")),
+						"party of B listed for %q: %s", query, rec.Body.String())
+				}
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "party_create":
+				rec := call(path, "application/json", []byte(`{"name":"Juan Pérez","phones":[{"number":"11 4567-8901"}],"roles":["customer"]}`), "", 201)
+				var created struct{ ID uuid.UUID }
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+					t.Fatal(err)
+				}
+				own, err := f.Parties.Get(context.Background(), f.A.Users["admin"].Principal, created.ID)
+				if err != nil || own.Name != "Juan Pérez" {
+					t.Fatalf("party not created in company A: %v %v", own, err)
+				}
+				assertChanged(t, f, f.A.ID, aBefore, "parties", "party_roles", "party_phones", "audit_log")
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "foreign_party_id":
+				if !strings.Contains(path, "{partyId}") {
+					t.Fatalf("%s: party-id isolation case requires {partyId}", key)
+				}
+				foreign := createPartyAs(t, f, f.B, "Perez ajeno", "11 4567-8901")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				var payload []byte
+				ct := ""
+				if method == "PATCH" {
+					payload, ct = []byte(`{"name":"Otra"}`), "application/json"
+				}
+				// Same request context for every call: the 404 of another company's party must match, byte for byte, the
+				// one of an id that does not exist, and a malformed id is the same 404.
+				withIP := httpx.ClientIP(nil, f.Logger)(api)
+				httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					missing := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{partyId}", uuid.NewString()), ct, payload, "", 404, checkResponse)
+					for _, id := range []string{foreign.ID.String(), "no-uuid"} {
+						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{partyId}", id), ct, payload, "", 404, checkResponse)
+						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign party 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
+						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign party 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
 						assertUnchanged(t, f, f.B.ID, bBefore, counts)
 					}
 				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
@@ -823,7 +876,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range operatorReads {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, nil, f.Clock, f.Logger)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, f.Logger)
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]
 			if strings.Contains(path, "{catalogItemId}") {
@@ -832,6 +885,10 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				path = strings.ReplaceAll(path, "{catalogItemId}", own.ID.String())
+			}
+			if strings.Contains(path, "{partyId}") {
+				own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
+				path = strings.ReplaceAll(path, "{partyId}", own.ID.String())
 			}
 			beforeA, beforeB := f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 			etag := ""
