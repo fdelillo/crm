@@ -1,3 +1,4 @@
+import { useOpenerFocus } from '@/lib/useOpenerFocus'
 import { Button } from './ui/button'
 import {
   AlertDialog,
@@ -19,6 +20,7 @@ export interface ConfirmDialogProps {
   cancelLabel?: string
   destructive?: boolean
   pending: boolean
+  returnFocusRef?: React.RefObject<HTMLElement | null>
   onConfirm: () => void
 }
 
@@ -32,11 +34,13 @@ export function ConfirmDialog({
   cancelLabel = 'Cancelar',
   destructive = false,
   pending,
+  returnFocusRef,
   onConfirm,
 }: ConfirmDialogProps) {
+  const returnFocus = useOpenerFocus(open, returnFocusRef)
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
