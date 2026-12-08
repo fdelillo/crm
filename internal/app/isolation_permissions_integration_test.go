@@ -67,6 +67,8 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/parties/possible-duplicates":           {401, 200, 200},
 	"GET /api/v1/parties/{partyId}":                      {401, 200, 200},
 	"PATCH /api/v1/parties/{partyId}":                    {401, 200, 200},
+	"POST /api/v1/parties/{partyId}/archive":             {401, 403, 200},
+	"POST /api/v1/parties/{partyId}/restore":             {401, 403, 200},
 	"PUT /api/v1/parties/{partyId}/roles/{role}":         {401, 200, 200},
 	"DELETE /api/v1/parties/{partyId}/roles/{role}":      {401, 204, 204},
 }
@@ -148,7 +150,8 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 	case "foreign_party_id":
 		// A party of the company, so the administrator and the operator get a 200 from the read and from the edit.
 		// T-003-B603: for the role routes it is a customer and supplier, so the customer role is there to be assigned again
-		// (a 200 with nothing to change) or removed (a 204) by the operator and by the administrator alike.
+		// (a 200 with nothing to change) or removed (a 204) by the operator and by the administrator alike. Having the supplier
+		// role, the operator gets a 403 from archive and restore (T-003-B703).
 		own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901", party.RoleCustomer, party.RoleSupplier)
 		path = strings.ReplaceAll(path, "{partyId}", own.ID.String())
 		path = strings.ReplaceAll(path, "{role}", "customer")

@@ -41,3 +41,9 @@ DELETE FROM app.party_phones WHERE tenant_id = @tenant_id AND party_id = @party_
 INSERT INTO app.party_phones (tenant_id, party_id, position, number, label, normalized_number, created_at)
 SELECT @tenant_id, @party_id, p.position::integer, p.number, NULLIF(p.label, ''), p.normalized_number, @now::timestamptz
 FROM ROWS FROM (unnest(@numbers::text[]), unnest(@labels::text[]), unnest(@normalized_numbers::text[])) WITH ORDINALITY AS p (number, label, normalized_number, position);
+
+-- name: SetPartyArchived :exec
+-- Archives (archived_at = the instant) or restores (null) the party and moves updated_at: a call to this query means the
+-- state changed, the service skips it for an archive of an archived party or a restore of an active one (003/INV-10).
+UPDATE app.parties SET archived_at = sqlc.narg(archived_at)::timestamptz, updated_at = @now::timestamptz
+WHERE tenant_id = @tenant_id AND id = @id;

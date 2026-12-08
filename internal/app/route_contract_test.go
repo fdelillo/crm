@@ -9,9 +9,7 @@ import (
 )
 
 // pendingOperations lists operationIds declared in 003 until their route phase implements them (003/DD-13).
-var pendingOperations = map[string]bool{
-	"archiveParty": true, "restoreParty": true,
-}
+var pendingOperations = map[string]bool{}
 
 // contractRouteProblems compares the declared operations with the routes the router implements.
 // implemented holds "METHOD /api/v1/path" keys.
@@ -76,8 +74,8 @@ func TestThirdContractOperationsArePending(t *testing.T) {
 }
 
 // T-003-B201 (003/DD-13): actual contract operations detect routes added too early and missing routes outside pending.
-// T-003-B403, T-003-B503, T-003-B603: the list, create, read, update, possible-duplicates and role operations left pendingOperations,
-// so the example uses the two that are still in it.
+// T-003-B703: with the archive operations routed, pendingOperations is empty, so the example puts restoreParty in it for the
+// duration of the test.
 func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
 	all := contract.Default(t).Operations()
 	var selected []contract.Operation
@@ -93,13 +91,8 @@ func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
 		}
 	}
 	selected = append(selected, restoreParty, archiveParty, getMe)
-	wasPending := pendingOperations[archiveParty.ID]
-	delete(pendingOperations, archiveParty.ID)
-	defer func() {
-		if wasPending {
-			pendingOperations[archiveParty.ID] = true
-		}
-	}()
+	pendingOperations[restoreParty.ID] = true
+	defer delete(pendingOperations, restoreParty.ID)
 	implemented := map[string]bool{restoreParty.Method + " /api/v1" + restoreParty.Path: true}
 	want := []string{
 		"contract route not implemented: POST /api/v1" + archiveParty.Path,
