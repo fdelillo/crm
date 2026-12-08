@@ -63,6 +63,7 @@ var isolationPermissions = map[string][3]int{
 	"PUT /api/v1/settings/quote-defaults":                {401, 403, 200},
 	"GET /api/v1/parties":                                {401, 200, 200},
 	"POST /api/v1/parties":                               {401, 201, 201},
+	"POST /api/v1/parties/possible-duplicates":           {401, 200, 200},
 	"GET /api/v1/parties/{partyId}":                      {401, 200, 200},
 	"PATCH /api/v1/parties/{partyId}":                    {401, 200, 200},
 }
@@ -139,6 +140,8 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 	case "party_list":
 	case "party_create":
 		body = []byte(`{"name":"Juan Pérez","phones":[{"number":"11 4567-8901"}],"roles":["customer"]}`)
+	case "party_duplicates":
+		body = []byte(`{"phones":["11 4567-8901"]}`)
 	case "foreign_party_id":
 		// A party of the company, so the administrator and the operator get a 200 from the read and from the edit.
 		own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
