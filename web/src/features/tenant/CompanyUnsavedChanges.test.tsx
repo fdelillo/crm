@@ -60,6 +60,7 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
   beforeEach(useNodeMultipart)
   afterEach(() => vi.unstubAllGlobals())
 
+  // This verifies two blocked navigations and focus restoration across a Radix dialog.
   it('asks before leaving with changes: "Quedarme" stays, "Salir" goes', async () => {
     serveCompany()
     const { router } = await renderCompany()
@@ -89,7 +90,7 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
       await screen.findByRole('heading', { name: 'Ajustes' }),
     ).toBeVisible()
     expect(router.state.location.pathname).toBe('/settings')
-  })
+  }, 15_000)
 
   it('does not ask when nothing changed', async () => {
     serveCompany()
@@ -111,8 +112,9 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
     expect(
       await screen.findByRole('heading', { name: 'Ajustes' }),
     ).toBeVisible()
-  })
+  }, 15_000)
 
+  // This exercises a failed real mutation, session invalidation and route replacement together.
   it('goes to the login without the prompt when saving gets a 401 and says the changes were lost', async () => {
     serveCompany()
     server.use(
@@ -128,7 +130,7 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
     expect(screen.getByText(lostLine)).toBeVisible()
     expect(where(router)).toBe(expiredPath)
     expect(screen.queryByText(promptTitle)).toBeNull()
-  })
+  }, 15_000)
 
   it('goes to the login the same way when the session turns null on refocus', async () => {
     serveCompany()
@@ -204,6 +206,7 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
     expect(where(router)).toBe(expiredPath)
   })
 
+  // This test exercises session expiry and login through the real router before reloading tenant data.
   it('comes back to the saved data after logging in again, with nothing to save', async () => {
     serveCompany(companyTenant({ phone: '11 5555-0000' }))
     const { router, queryClient } = await renderCompany()
@@ -237,7 +240,7 @@ describe('CompanyPage unsaved changes and expired sessions', () => {
       screen.getByRole('button', { name: 'Guardar cambios' }),
     ).toBeDisabled()
     expect(queryClient.getQueryData(queryKeys.session)).toBeTruthy()
-  })
+  }, 15_000)
 
   it('shows only the first line when there was nothing unsaved', async () => {
     serveCompany()

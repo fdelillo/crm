@@ -1016,6 +1016,7 @@ describe('Unconfirmed stage list', () => {
       expect(row('Finalizado')).toHaveTextContent('Abierta')
     })
 
+    // This case sequences two mutations, a failed list reload and another confirmed read.
     it('shows the server 409 invalid_state in the dialog, keeps the choice and reads the list', async () => {
       const { user, stages } = await renderGeneric()
       await addEntregadaWithFailedReload(user, stages)
@@ -1033,7 +1034,7 @@ describe('Unconfirmed stage list', () => {
         within(dialog).getByRole('radio', { name: 'Abierta' }),
       ).toBeChecked()
       await waitFor(() => expect(stages.reads).toBeGreaterThan(readsBefore))
-    })
+    }, 15_000)
 
     it('still blocks a type change that breaks the pipeline when the list is confirmed', async () => {
       const { user, stages } = await renderGeneric()

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { toast } from 'sonner'
 import { beforeAll, afterEach, afterAll, vi } from 'vitest'
 import { resetErrorScreenExit } from '@/app/errorScreenExit'
@@ -13,6 +13,9 @@ import {
 // T-002-F604: the script tests (scripts/**/*.test.mjs) run in Node, without a DOM or a network
 // mock; everything below is for the jsdom tests.
 if (typeof window !== 'undefined') {
+  // Under 16 Vitest workers, default 1s findBy queries expired while pages were still rendering.
+  // Missing UI now costs up to 5s before a query fails.
+  configure({ asyncUtilTimeout: 5_000 })
   // MSW 3 renames the unhandled-request policy to onUnhandledFrame (ADR-022: 'error').
   // The event records the request so afterEach can fail the test.
   beforeAll(() => {
