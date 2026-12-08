@@ -10,6 +10,7 @@ import type {
   Money,
 } from '@/api/types'
 import { formatMoneyInput, parseMoneyInput } from '@/lib/money'
+import { amountFormatMessage } from '@/lib/amountFormatMessage'
 import { countCodePoints } from '@/lib/textLength'
 import { trimSpace } from '@/lib/trimSpace'
 
@@ -42,9 +43,6 @@ export const catalogItemFields = [
 ] as const satisfies ReadonlyArray<Path<CatalogItemFormValues>>
 
 const currencies: readonly Currency[] = ['ARS', 'USD']
-
-const amountFormatMessage =
-  'Escribí el importe con coma para los centavos, por ejemplo 4.500,50.'
 
 // The text of the amount as a price: null = no price (empty text, BR-F9). An invalid text gives
 // null too; the schema is what blocks it before anything is sent.

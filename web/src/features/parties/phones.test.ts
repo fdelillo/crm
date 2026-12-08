@@ -36,16 +36,27 @@ describe('phoneExactForm', () => {
     expect(phoneExactForm('\t11 4567-8901\t')).toBe('1145678901')
   })
 
+  it('rejects a BOM prefix that trimSpace preserves', () => {
+    expect(phoneExactForm('\uFEFF11 4567-8901')).toBeNull()
+  })
+
+  it('trims a final U+0085 like the server before normalizing', () => {
+    expect(phoneExactForm('11 4567-8901\u0085')).toBe('1145678901')
+  })
+
   it('rejects a tab between phone digits', () => {
     expect(phoneExactForm('11\t4567-8901')).toBeNull()
   })
 })
 
 describe('phoneNumberProblem', () => {
+  // T-003-F201 (003/DD-7): server-compatible trimming distinguishes whitespace from BOM.
   // T-003-F101 (003/NFR-F7): phone length is counted in Unicode code points.
   // T-003-F101 (003/DD-7): a slash must be reported as an invalid format.
   it.each([
     ['', 'required'],
+    ['\u0085', 'required'],
+    ['\uFEFF', 'invalid_format'],
     ['1234567890123456789012345678901', 'too_long'],
     ['  123456789012345678901234567  ', 'too_long'],
     ['12345', 'invalid_format'],
