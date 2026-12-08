@@ -108,7 +108,7 @@ Relaciones **previstas** de las specs siguientes (no se crean en 003; ADR-031 §
 | `notes` | `text` | sí | `char_length BETWEEN 1 AND 2000` | 🔒 posible (texto libre del usuario) |
 | `archived_at` | `timestamptz` | sí | | Archivado: fuera de listas y selectores por defecto (P-7) |
 | `created_at` | `timestamptz` | no | default `now()` | |
-| `updated_at` | `timestamptz` | no | default `now()` | Lo escribe la query con el reloj inyectable. Asignar o quitar un rol **no lo mueve** (decisión del usuario, 2026-12-08): ese cambio queda en `party_roles.updated_at` |
+| `updated_at` | `timestamptz` | no | default `now()` | Lo escribe la query con el reloj inyectable. Asignar o quitar un rol **no lo mueve** (decisión del usuario, 2026-12-08): ese cambio queda en `party_roles.updated_at`. Archivar o restaurar, con un cambio real, **sí** lo mueve (decisión del usuario, 2026-12-08); un no-op no (INV-10) |
 
 Constraints e índices:
 
