@@ -371,6 +371,7 @@ INV-6, INV-9, INV-10, INV-12, INV-15
   | `Create` con `"11 4567-8901"` y `"11-4567-8901"` | `FieldErrors{phones.1.number: invalid_value}` |
   | `Create` con `"11\t4567-8901"` (tabulador) | `FieldErrors{phones.0.number: invalid_format}`; nada se escribe (decisión 2026-12-08) |
   | `Create` con `"11/4567-8901"` (barra) | `FieldErrors{phones.0.number: invalid_format}`; nada se escribe (decisión 2026-12-08, contrato v0.1.2) |
+  | `Update` con `Phones` = `"11/4567-8901"` (barra) | `FieldErrors{phones.0.number: invalid_format}`; no se persiste ningún cambio (decisión 2026-12-08, contrato v0.1.2) |
   | `Create` con un documento con dígito verificador incorrecto | ok, guardado con sus dígitos (P-4) |
   | `Get` de un tercero propio / de otra empresa / inexistente | ok / `ErrNotFound` / `ErrNotFound` |
   | `Get` como operador de un tercero solo `employee` / solo `partner` | `ErrNotFound` (INV-6) |
@@ -427,6 +428,7 @@ INV-11, INV-13
   | `POST /parties` con 6 teléfonos | `422` con `phones`/`too_long` |
   | `POST /parties` con `phones: [{number: "11\t4567-8901"}]` | `422` con `phones.0.number`/`invalid_format` (contrato v0.1.1) |
   | `POST /parties` con `phones: [{number: "11/4567-8901"}]` | `422` con `phones.0.number`/`invalid_format` (contrato v0.1.2) |
+  | `PATCH /parties/{id}` con `phones: [{number: "11/4567-8901"}]` | `422` con `phones.0.number`/`invalid_format`; el estado no cambia (contrato v0.1.2) |
   | `POST /parties` con un campo desconocido / `name: null` / `roles: "customer"` | `400 malformed_request` |
   | `POST /parties` con `employee_reference_pay.amount.amount_cents: 1.5` / `1e3` | `400` (token no entero, decisión de 002) |
   | `GET /parties/{id}` propio / otra empresa / `no-uuid` | `200` / `404` / `404` |

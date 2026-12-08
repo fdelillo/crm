@@ -409,6 +409,16 @@ func TestUpdateValidatesFields(t *testing.T) {
 	})
 }
 
+// T-003-B401 (003/DD-7, decision 2026-12-08, contract 0.1.2): a slash inside a phone on update is phones.0.number: invalid_format and nothing changes.
+func TestUpdateRejectsASlashInsideAPhone(t *testing.T) {
+	e := newEnv(t)
+	p := e.create("Con barra", []string{"11 4567-8901"}, "", party.RoleCustomer)
+	e.assertNothingChanged(func() {
+		_, err := e.update(e.co.Admin, p.ID, party.Changes{Phones: party.Patch[[]party.PhoneInput]{Set: true, Value: phoneInputs("11/4567-8901")}})
+		wantFieldErrors(t, err, party.FieldErrors{"phones.0.number": "invalid_format"})
+	})
+}
+
 // T-003-B401 (003/DD-3, INV-12 of 001): an archived party can be edited and stays archived; another company's party is ErrNotFound.
 func TestUpdateArchivedAndForeignParties(t *testing.T) {
 	e := newEnv(t)

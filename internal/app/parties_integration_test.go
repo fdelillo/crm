@@ -361,6 +361,18 @@ func TestPartiesHTTPListQueryValidation(t *testing.T) {
 	}
 }
 
+// T-003-B403 (003/DD-7, decision 2026-12-08, contract 0.1.2): PATCH with a slash inside a phone is 422 phones.0.number/invalid_format and nothing changes.
+func TestPartiesHTTPUpdateRejectsASlashInsideAPhone(t *testing.T) {
+	a := newPartiesAPI(t)
+	p := createPartyAs(t, a.f, a.f.A, "Editable con barra", "11 4567-8901")
+	before := a.f.Snapshot(t, a.f.A.ID)
+	body := `{"phones":[{"number":"11/4567-8901"}]}`
+	if got := problemCode(t, a.json("admin", "PATCH", "/api/v1/parties/"+p.ID.String(), body, 422)); got != "validation_failed:phones.0.number/invalid_format" {
+		t.Fatalf("code=%s", got)
+	}
+	assertUnchanged(t, a.f, a.f.A.ID, before)
+}
+
 // T-003-B403 (003/DD-18, plan 9.1): PATCH with nothing to change, or with a null where the contract has none, is a 400.
 func TestPartiesHTTPUpdateMalformed(t *testing.T) {
 	a := newPartiesAPI(t)
