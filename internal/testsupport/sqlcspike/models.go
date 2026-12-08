@@ -100,7 +100,7 @@ type AppPartyPhone struct {
 	Number           string
 	Label            pgtype.Text
 	NormalizedNumber string
-	MatchKey         pgtype.Text
+	MatchKey         string
 	CreatedAt        time.Time
 }
 

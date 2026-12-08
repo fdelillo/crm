@@ -90,7 +90,7 @@ func TestRowLockRuleScopes(t *testing.T) {
 	}
 }
 
-// T-003-B103, ADR-031: party rows are FK targets and only use the lock mode that permits FK KEY SHARE.
+// T-003-B103 (003/INV-7, 003/DD-1): party rows are FK targets and only use the lock mode that permits FK KEY SHARE.
 func TestPartyRowLocks(t *testing.T) {
 	for _, table := range []string{"parties", "party_roles"} {
 		for _, mode := range []string{"UPDATE", "SHARE", "KEY SHARE", "NO KEY UPDATE"} {
@@ -103,6 +103,11 @@ func TestPartyRowLocks(t *testing.T) {
 				t.Errorf("%s FOR %s: %v, want party lock violation", table, mode, got)
 			}
 		}
+	}
+	upsert := `INSERT INTO app.party_roles (tenant_id, party_id, role) VALUES (@tenant_id, @party_id, 'customer')
+		ON CONFLICT (tenant_id, party_id, role) DO UPDATE SET removed_at = NULL`
+	if got := rowLockErrors("internal/party/store/queries.sql", "AssignPartyRole", upsert); len(got) != 0 {
+		t.Errorf("role reactivation upsert: %v, want no lock violation", got)
 	}
 }
 

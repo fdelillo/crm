@@ -72,7 +72,7 @@ CREATE TABLE app.party_phones (
     number            text        NOT NULL,
     label             text,
     normalized_number text        NOT NULL,
-    match_key         text GENERATED ALWAYS AS (right(replace(normalized_number, '+', ''), 8)) STORED,
+    match_key         text        NOT NULL GENERATED ALWAYS AS (right(replace(normalized_number, '+', ''), 8)) STORED,
     created_at        timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT party_phones_pkey PRIMARY KEY (id),
     CONSTRAINT party_phones_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
@@ -86,7 +86,7 @@ CREATE TABLE app.party_phones (
 );
 CREATE INDEX party_phones_match_key_idx ON app.party_phones (tenant_id, match_key);
 
--- RLS is forced: the company role sees only its rows even when it owns no table privileges beyond grants.
+-- FORCE also subjects the table owner to RLS, so maintenance queries must set the tenant context explicitly.
 ALTER TABLE app.parties ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.parties FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON app.parties FOR ALL TO PUBLIC
