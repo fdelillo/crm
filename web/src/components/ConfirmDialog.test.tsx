@@ -1,0 +1,167 @@
+import { useRef, useState } from 'react'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { createMemoryRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
+import { ConfirmDialog } from './ConfirmDialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu'
+
+function RowMenuHarness() {
+  const [open, setOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger ref={menuButton}>
+          Acciones de la fila
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => setOpen(true)}>
+            Quitar rol
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Quitar rol"
+        description="Se quitará el rol."
+        confirmLabel="Confirmar"
+        pendingLabel="Confirmando…"
+        pending={false}
+        returnFocusRef={menuButton}
+        onConfirm={() => setOpen(false)}
+      />
+    </>
+  )
+}
+
+function RoutedConfirmDialogHarness() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Abrir confirmación</button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Confirmar acción"
+        description="Se realizará una acción."
+        confirmLabel="Confirmar"
+        pendingLabel="Confirmando…"
+        pending={false}
+        onConfirm={() => setOpen(false)}
+      />
+    </>
+  )
+}
+
+function DestinationPage() {
+  return <h1>Destino</h1>
+}
+
+async function openFromMenu() {
+  render(<RowMenuHarness />)
+  const user = userEvent.setup()
+  const menuButton = screen.getByRole('button', { name: 'Acciones de la fila' })
+  menuButton.focus()
+  await user.keyboard('{Enter}')
+  await user.keyboard('{Enter}')
+  await screen.findByRole('alertdialog')
+  return { user, menuButton }
+}
+
+describe('ConfirmDialog', () => {
+  // T-003-F102 (003/ui.md §16.1): a same-path history-state replacement preserves the opener.
+  it('returns focus to the opener after replacing the current location state', async () => {
+    const router = createMemoryRouter(
+      [{ path: '/parties', element: <RoutedConfirmDialogHarness /> }],
+      { initialEntries: ['/parties?role=supplier'] },
+    )
+    render(<RouterProvider router={router} />)
+    const user = userEvent.setup()
+    const opener = screen.getByRole('button', { name: 'Abrir confirmación' })
+
+    await user.click(opener)
+    await screen.findByRole('alertdialog')
+    const location = router.state.location
+    await act(async () => {
+      await router.navigate(location, {
+        replace: true,
+        state: { partySearch: 'per' },
+      })
+    })
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
+
+    expect(opener).toHaveFocus()
+  })
+
+  // T-003-F102 (003/ui.md §16.1): a pending lazy destination owns focus after navigation starts.
+  it('does not return focus to the opener while a lazy destination is still loading', async () => {
+    let resolveLazy!: (routeModule: {
+      Component: typeof DestinationPage
+    }) => void
+    const lazyRoute = new Promise<{ Component: typeof DestinationPage }>(
+      (resolve) => {
+        resolveLazy = resolve
+      },
+    )
+    const router = createMemoryRouter(
+      [
+        { path: '/parties', element: <RoutedConfirmDialogHarness /> },
+        { path: '/destination', lazy: () => lazyRoute },
+      ],
+      { initialEntries: ['/parties'] },
+    )
+    render(<RouterProvider router={router} />)
+    const user = userEvent.setup()
+    const opener = screen.getByRole('button', { name: 'Abrir confirmación' })
+
+    await user.click(opener)
+    await screen.findByRole('alertdialog')
+    let pendingNavigation: Promise<void> | undefined
+    act(() => {
+      pendingNavigation = router.navigate('/destination')
+    })
+    expect(router.state.location.pathname).toBe('/parties')
+    expect(router.state.navigation.location?.pathname).toBe('/destination')
+
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(opener).not.toHaveFocus()
+
+    await act(async () => {
+      resolveLazy({ Component: DestinationPage })
+      await pendingNavigation
+    })
+    expect(
+      await screen.findByRole('heading', { name: 'Destino' }),
+    ).toBeInTheDocument()
+  })
+
+  // T-003-F102 (003/ui.md §16.1): return focus after keyboard activation of Cancelar.
+  it('returns focus to the row menu trigger after keyboard cancellation', async () => {
+    const { user, menuButton } = await openFromMenu()
+    await screen.findByRole('button', { name: 'Cancelar' })
+    await user.keyboard('{Enter}')
+    expect(menuButton).toHaveFocus()
+  })
+
+  // T-003-F102 (003/ui.md §16.1): return focus to the row menu trigger after Escape.
+  it('returns focus to the row menu trigger after Escape', async () => {
+    const { user, menuButton } = await openFromMenu()
+    await user.keyboard('{Escape}')
+    expect(menuButton).toHaveFocus()
+  })
+
+  // T-003-F102 (003/ui.md §16.1): return focus to the row menu trigger after pointer dismissal.
+  it('returns focus to the row menu trigger after pointer cancellation', async () => {
+    const { user, menuButton } = await openFromMenu()
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(menuButton).toHaveFocus()
+  })
+})

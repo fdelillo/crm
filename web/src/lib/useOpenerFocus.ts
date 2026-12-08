@@ -1,6 +1,12 @@
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import {
+  UNSAFE_DataRouterContext,
+  useInRouterContext,
+  useLocation,
+} from 'react-router'
 
-// T-002-F103 (002/§16.1, INV-F10 de 001): the dialogs of this app are controlled from outside, with
+// T-002-F103 (002/§16.1, INV-F10 de 001), T-003-F102 (003/ui.md §16.1): the dialogs of this app are
+// controlled from outside, with
 // no Radix trigger, so Radix has nothing to give the focus back to. This remembers the element that
 // had the focus when the dialog opened and returns it when the dialog closes. If that element is
 // gone by then (a menu item, a row that was removed), it does nothing: whoever removed it decides
@@ -10,21 +16,45 @@ export function useOpenerFocus(
   open: boolean,
   returnFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
+  const inRouter = useInRouterContext()
+  // The router context is stable for this hook's lifetime; outside a router, no pathname exists.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const pathname = inRouter ? useLocation().pathname : null
+  // React Router 8.5.3 has no public hook for the current router.state. Its UNSAFE context exposes
+  // that state synchronously, so close checks the pending destination before the committed
+  // pathname while a lazy route loads.
+  const dataRouter = useContext(UNSAFE_DataRouterContext)
+  const renderedPathname = useRef(pathname)
   const opener = useRef<HTMLElement | null>(null)
+  const openerPathname = useRef<string | null>(null)
   useLayoutEffect(() => {
-    if (open && document.activeElement instanceof HTMLElement) {
-      opener.current = document.activeElement
+    renderedPathname.current = pathname
+    if (open && opener.current === null) {
+      if (document.activeElement instanceof HTMLElement) {
+        opener.current = document.activeElement
+      }
+      openerPathname.current = pathname
     }
-  }, [open])
+  }, [open, pathname])
   return useCallback(
     (event: Event) => {
       const remembered = opener.current
+      const pathnameWhenOpened = openerPathname.current
       opener.current = null
+      openerPathname.current = null
       event.preventDefault()
+      if (
+        pathnameWhenOpened !== null &&
+        (dataRouter?.router.state.navigation.location?.pathname ??
+          dataRouter?.router.state.location.pathname ??
+          renderedPathname.current) !== pathnameWhenOpened
+      ) {
+        return
+      }
       const preferred = returnFocusRef?.current
       const element = preferred?.isConnected ? preferred : remembered
       if (element?.isConnected) element.focus()
     },
-    [returnFocusRef],
+    [dataRouter, returnFocusRef],
   )
 }

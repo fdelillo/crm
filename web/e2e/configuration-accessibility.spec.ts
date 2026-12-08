@@ -456,6 +456,45 @@ test.describe('layout and sizes', () => {
 })
 
 test.describe('keyboard', () => {
+  // T-003-F102 (003/ui.md §16.1, §13 of 001): a confirmation that navigates leaves the focus to the
+  // new screen; one that stays gives it back to what opened it.
+  test('leaving with changes from the menu: "Quedarme" focuses the link and "Salir" the new heading', async ({
+    browser,
+  }) => {
+    const { context, page } = await as(browser, 'Administrador', 1280)
+    try {
+      await open(page, '/settings/labels')
+      await page
+        .getByRole('group', { name: 'Proyecto' })
+        .getByRole('textbox', { name: 'Singular' })
+        .fill('Trabajo')
+      const home = page.getByRole('link', { name: 'Inicio' })
+      const prompt = page.getByRole('alertdialog', {
+        name: 'Tenés cambios sin guardar. ¿Salir igual?',
+      })
+
+      await home.focus()
+      await page.keyboard.press('Enter')
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('button', { name: 'Quedarme' }).press('Enter')
+      await expect(prompt).toBeHidden()
+      await expect(home).toBeFocused()
+      await expect(page).toHaveURL(/\/settings\/labels$/)
+
+      await page.keyboard.press('Enter')
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('button', { name: 'Salir' }).press('Enter')
+      await expect(page).toHaveURL(/\/$/)
+      const heading = page.getByRole('heading', { level: 1 })
+      await expect(heading).toBeFocused()
+      // The dialog may finish its exit animation after the lazy destination loads; it must not take focus then.
+      await page.waitForTimeout(600)
+      await expect(heading).toBeFocused()
+    } finally {
+      await context.close()
+    }
+  })
+
   test('moving a stage with the menu leaves the focus on its own "Acciones para"', async ({
     browser,
   }) => {
