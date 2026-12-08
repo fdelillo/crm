@@ -882,8 +882,8 @@ Etapas, con el foco de vuelta en su disparador).
   | | `"123456789"`, `"20/12345678/3"`, 21 caracteres | `'invalid_format'`, `'invalid_format'`, `'too_long'` |
   | `cuitCheckDigitWarning` | un CUIT de prueba válido con guiones / el mismo con el último dígito cambiado / un DNI de 8 | `false` / `true` / `false` |
   | `formatTaxId` | `"20123456783"` / `"12345678"` / `"1234567"` | `{ 'CUIT o CUIL', '20-12345678-3' }` / `{ 'DNI', '12.345.678' }` / `{ 'DNI', '1.234.567' }` |
-  | `messageForError` | `not_found` con `'party'`, `'partyRole'`, `'partyArchive'` | "No encontramos a esta persona o empresa." con la descripción de `ui.md` §13.1 |
-  | | `forbidden` con `'partyRole'` / `'partyArchive'` / `'party'` | los textos de §13.1; ninguno contiene "empleado", "socio" ni "otro rol" (INV-F10) |
+  | `messageForError` | `not_found` con `'party'`, `'partyRole'`, `'partyArchive'`, `'partyRestore'` | "No encontramos a esta persona o empresa." con la descripción de `ui.md` §13.1 |
+  | | `forbidden` con `'partyRole'` / `'partyArchive'` / `'partyRestore'` / `'party'` | los textos de §13.1 (`'partyArchive'` dice "archivar" y `'partyRestore'` dice "restaurar", sin "Para darlo de baja"); ninguno contiene "empleado", "socio" ni "otro rol" (INV-F10) |
   | | `invalid_state` con `'partyRole'` / con `'stage'` y `'users'` | "No se puede quitar el único rol." / sin cambios |
   | `fieldErrorMessage` | `('phones.3.number','invalid_value','party')`, `('phones.0.number','invalid_format','party')`, `('tax_id','invalid_format','party')`, `('notes','too_long','party')`, `('employee_reference_pay.amount.amount_cents','invalid_value','referencePay')`, `('reference_pay.period','required','referencePay')` | los textos de §13.2 |
   | | `('tax_id','invalid_format')` sin *scope* | el texto de 001, sin cambios |
@@ -895,7 +895,7 @@ Etapas, con el foco de vuelta en su disparador).
 - **Green (implementación)**: entrada `'003'` en `web/redocly.yaml` y `generated/003.ts`; `schema.ts`
   con `Paths001 & Paths002 & Paths003`; alias de `types.ts` (`ui.md` §12.2); `queryKeys.parties`;
   `features/parties/abilities.ts`, `phones.ts`, `taxId.ts`, `labels.ts`; contextos `'party'`,
-  `'partyRole'`, `'partyArchive'` y `'partyDuplicates'` y *scopes* `'party'` y `'referencePay'` en
+  `'partyRole'`, `'partyArchive'`, `'partyRestore'` y `'partyDuplicates'` y *scopes* `'party'` y `'referencePay'` en
   `api/errorMessages.ts`.
 - **Refactor**: que los máximos por *scope* salgan de la misma tabla que los mensajes; un solo patrón
   de caracteres admitidos para teléfono (lo usan `phoneExactForm` y `phoneNumberProblem`).

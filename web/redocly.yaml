@@ -7,3 +7,7 @@ apis:
     root: ../specs/002-configuracion/contracts/openapi.yaml
     x-openapi-ts:
       output: ./src/api/generated/002.ts
+  '003':
+    root: ../specs/003-terceros/contracts/openapi.yaml
+    x-openapi-ts:
+      output: ./src/api/generated/003.ts

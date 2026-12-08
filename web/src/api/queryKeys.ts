@@ -13,4 +13,14 @@ export const queryKeys = {
     quoteDefaults: ['settings', 'quote-defaults'] as const,
   },
   invitationPreview: (token: string) => ['invitation-preview', token] as const,
+  // T-003-F101 (003/ui.md §11.3): independent list, detail and serialized writes.
+  parties: {
+    list: (filters: {
+      q: string
+      role: string | null
+      includeArchived: boolean
+    }) => ['parties', 'list', filters] as const,
+    detail: (id: string) => ['parties', 'detail', id] as const,
+    write: (id: string) => ['parties', 'write', id] as const,
+  },
 }
