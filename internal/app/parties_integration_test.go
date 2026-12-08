@@ -258,6 +258,7 @@ func TestPartiesHTTPCreateForbiddenRoleIsDecidedFirst(t *testing.T) {
 }
 
 // T-003-B403 (003/DD-10, DD-12, plan 9.1): the exact field and code of each invalid creation.
+// T-003-B403 (003/DD-7, decision 2026-12-08, contract 0.1.2): a slash inside a phone is phones.0.number/invalid_format.
 func TestPartiesHTTPCreateValidation(t *testing.T) {
 	a := newPartiesAPI(t)
 	phone := `"phones":[{"number":"11 4567-8901"}]`
@@ -269,6 +270,7 @@ func TestPartiesHTTPCreateValidation(t *testing.T) {
 		{"repeated role", `{"name":"A",` + phone + `,"roles":["customer","customer"]}`, "validation_failed:roles.1/invalid_value"},
 		{"same exact phone twice", `{"name":"A","phones":[{"number":"11 4567-8901"},{"number":"(11) 4567 8901"}],"roles":["customer"]}`, "validation_failed:phones.1.number/invalid_value"},
 		{"six phones", `{"name":"A","phones":[{"number":"11 4567-0001"},{"number":"11 4567-0002"},{"number":"11 4567-0003"},{"number":"11 4567-0004"},{"number":"11 4567-0005"},{"number":"11 4567-0006"}],"roles":["customer"]}`, "validation_failed:phones/too_long"},
+		{"slash inside a phone", `{"name":"A","phones":[{"number":"11/4567-8901"}],"roles":["customer"]}`, "validation_failed:phones.0.number/invalid_format"},
 		{"tab inside a phone", `{"name":"A","phones":[{"number":"11\t4567-8901"}],"roles":["customer"]}`, "validation_failed:phones.0.number/invalid_format"},
 		{"no contact", `{"name":"A","roles":["customer"]}`, "validation_failed:phones/required"},
 		{"short phone", `{"name":"A","phones":[{"number":"12345"}],"roles":["customer"]}`, "validation_failed:phones.0.number/invalid_format"},

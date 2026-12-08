@@ -28,7 +28,7 @@ func normalizePhone(raw string) (number, normalized, fieldCode string) {
 			continue
 		}
 		switch r {
-		case ' ', '-', '.', '(', ')', '/': // only the space character separates (user decision 2026-12-08)
+		case ' ', '-', '.', '(', ')': // only the space character separates; no slash (user decisions 2026-12-08)
 		default:
 			return "", "", "invalid_format"
 		}
