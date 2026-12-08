@@ -125,7 +125,6 @@ describe('company logo', () => {
   beforeEach(useNodeMultipart)
   afterEach(() => vi.unstubAllGlobals())
 
-  // This first screen load also starts the authenticated app shell; allow its local load budget under worker contention.
   it('shows initials and the empty note when there is no logo', async () => {
     serveCompany(companyTenant())
     await renderCompany()
@@ -135,7 +134,7 @@ describe('company logo', () => {
     expect(
       within(section()).getByRole('button', { name: 'Quitar' }),
     ).toBeDisabled()
-  }, 15_000)
+  })
 
   it('shows the versioned logo URL on the screen and in the header (INV-F14)', async () => {
     const state = serveCompany(withLogo())

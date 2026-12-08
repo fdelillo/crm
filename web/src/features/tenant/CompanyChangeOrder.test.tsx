@@ -116,7 +116,6 @@ describe('company changes are ordered', () => {
   beforeAll(preloadCompanyModules)
   beforeEach(useNodeMultipart)
 
-  // This group crosses held MSW requests, file uploads and React refreshes; give those races a local 15s budget.
   it('holds the PATCH until the PUT answered, and ends with the newest response', async () => {
     const backend = serveTenant(withLogo())
     backend.holds.put = gate()
@@ -140,7 +139,7 @@ describe('company changes are ordered', () => {
     expect(backend.events).toEqual(['PUT recibido', 'PATCH recibido'])
     expect(backend.state.patches).toEqual([{ phone: '11 5555-00001' }])
     await expectLogoSources(backend.state.tenant, '2026-10-16T10:00:02Z')
-  }, 15_000)
+  })
 
   it('still sends the PATCH when the PUT answers 413, each change with its own result', async () => {
     const backend = serveTenant(withLogo())
@@ -160,7 +159,7 @@ describe('company changes are ordered', () => {
       'La imagen sigue pesando más de lo permitido.',
     )
     expect(backend.events).toEqual(['PUT recibido', 'PATCH recibido'])
-  }, 15_000)
+  })
 
   it('sends no PATCH when the PUT answers 401: the queue is emptied with the cache (S-F15)', async () => {
     const backend = serveTenant(withLogo())
@@ -189,7 +188,7 @@ describe('company changes are ordered', () => {
     ).toBeVisible()
     await settle()
     expect(backend.events).toEqual(['PUT recibido'])
-  }, 15_000)
+  })
 
   it('holds the PUT until the PATCH answered, and ends with the newest response', async () => {
     const backend = serveTenant(withLogo())
@@ -208,7 +207,7 @@ describe('company changes are ordered', () => {
     expect(backend.events).toEqual(['PATCH recibido', 'PUT recibido'])
     await expectLogoSources(backend.state.tenant, '2026-10-16T10:00:02Z')
     expect(backend.state.tenant.phone).toBe('11 5555-00001')
-  }, 15_000)
+  })
 
   it('holds the DELETE until the PATCH answered, then shows the initials', async () => {
     const backend = serveTenant(withLogo())
@@ -230,7 +229,7 @@ describe('company changes are ordered', () => {
       expect(screen.queryAllByRole('img', { name: /Logo de/ })).toHaveLength(0),
     )
     expect(screen.getByText('Todavía no subiste un logo')).toBeVisible()
-  }, 15_000)
+  })
 
   // A read that left before the commit and answers after the response must not bring the row back.
   it('does not let a read in flight overwrite the PATCH response', async () => {
@@ -252,7 +251,7 @@ describe('company changes are ordered', () => {
     expect(screen.getByRole('textbox', { name: 'Teléfono' })).toHaveValue(
       '11 5555-00001',
     )
-  }, 15_000)
+  })
 
   it('does not let a read in flight overwrite the PUT response', async () => {
     const backend = serveTenant(withLogo())

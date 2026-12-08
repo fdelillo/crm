@@ -14,7 +14,8 @@ import {
 // mock; everything below is for the jsdom tests.
 if (typeof window !== 'undefined') {
   // Under 16 Vitest workers, default 1s findBy queries expired while pages were still rendering.
-  // Missing UI now costs up to 5s before a query fails.
+  // Missing UI now costs up to 5s before a query fails. Keep it below testTimeout
+  // (vitest.config.ts): otherwise a failed query ends as "Test timed out" without the DOM dump.
   configure({ asyncUtilTimeout: 5_000 })
   // MSW 3 renames the unhandled-request policy to onUnhandledFrame (ADR-022: 'error').
   // The event records the request so afterEach can fail the test.

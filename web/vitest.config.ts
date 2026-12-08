@@ -9,8 +9,10 @@ export default defineConfig({
     environment: 'jsdom',
     environmentOptions: { jsdom: { url: 'https://localhost:5173/' } },
     setupFiles: ['./src/test/setup.ts'],
-    // The 16-worker full-suite run starved normal router/MSW interactions past 5s.
-    // This gives tests room under load; genuinely hung tests now take up to 15s to fail.
+    // Measured with 16 workers on a loaded machine: screen tests with the real router and MSW took
+    // 4-8s, and the tests that start ESLint cold (sessionLifecycleBoundary, colorTokens) passed 5s.
+    // Cost: a genuinely hung test takes up to 15s to fail. A test that needs more sets its own,
+    // larger budget (importBoundaries.test.ts).
     testTimeout: 15_000,
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     typecheck: {

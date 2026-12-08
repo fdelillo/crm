@@ -28,7 +28,6 @@ const field = (name: string) => screen.findByRole('textbox', { name })
 describe('CompanyPage data form', () => {
   beforeAll(preloadCompanyModules)
 
-  // The held MSW read exercises the app shell's loading boundary under worker contention.
   it('shows a skeleton while loading', async () => {
     serveCompany()
     // Held, then released (also when an assertion fails): aborting a mocked response still in flight
@@ -55,7 +54,7 @@ describe('CompanyPage data form', () => {
     await waitFor(() =>
       expect(screen.queryByRole('region', skeleton)).not.toBeInTheDocument(),
     )
-  }, 15_000)
+  })
 
   // T-002-F501 (002/ADR-030, ui.md §9.4): the description names the quotes of the company.
   it.each(['loaded', 'loading'])(
@@ -155,7 +154,6 @@ describe('CompanyPage data form', () => {
     expect(save()).toBeDisabled()
   })
 
-  // Timeout under load: allow the router, tenant reads and PATCH assertions to finish with 16 workers.
   it('sends only the phone when only the phone changed', async () => {
     const server_ = serveCompany()
     await renderCompany()
@@ -166,9 +164,8 @@ describe('CompanyPage data form', () => {
     await waitFor(() => expect(server_.patches).toHaveLength(1))
     expect(server_.patches[0]).toEqual({ phone: '11 6666-1111' })
     expectSafePatch(server_.patches[0]!)
-  }, 15_000)
+  })
 
-  // Timeout under load: allow both controlled-field edits and the PATCH response to finish with 16 workers.
   it('sends null for a cleared optional field and the CUIT as written', async () => {
     const state = serveCompany()
     await renderCompany()
@@ -183,7 +180,7 @@ describe('CompanyPage data form', () => {
       tax_id: '30-12345678-1',
     })
     expectSafePatch(state.patches[0]!)
-  }, 15_000)
+  })
 
   it('blocks a CUIT with a wrong check digit without sending anything', async () => {
     const state = serveCompany()
@@ -216,7 +213,6 @@ describe('CompanyPage data form', () => {
     expect(state.patches).toHaveLength(0)
   })
 
-  // Timeout under load: keep the complete 422 round trip and focus checks with 16 workers.
   it('shows the server field errors for the CUIT and the time zone', async () => {
     serveCompany()
     server.use(
@@ -241,9 +237,8 @@ describe('CompanyPage data form', () => {
     ).toBeVisible()
     expect(await field('CUIT')).toBeInvalid()
     expect(await field('CUIT')).toHaveFocus()
-  }, 15_000)
+  })
 
-  // Timeout under load: allow the 422 mapping and accessible focus checks to finish with 16 workers.
   it('maps invalid_value of long optional fields and of the name per field', async () => {
     serveCompany()
     server.use(
@@ -271,7 +266,7 @@ describe('CompanyPage data form', () => {
     expect(await field('Nombre de la empresa')).toHaveAccessibleDescription(
       'Tiene que tener entre 1 y 120 caracteres.',
     )
-  }, 15_000)
+  })
 
   it('refuses an empty name before any request', async () => {
     const state = serveCompany()
@@ -284,7 +279,6 @@ describe('CompanyPage data form', () => {
     expect(await field('Nombre de la empresa')).toHaveFocus()
   })
 
-  // Timeout under load: allow the successful mutation to refresh the form and authenticated header.
   it('toasts, resets the form and updates the header name on success', async () => {
     const state = serveCompany()
     await renderCompany()
@@ -303,9 +297,8 @@ describe('CompanyPage data form', () => {
       ),
     ).toBeVisible()
     await waitFor(() => expect(save()).toBeDisabled())
-  }, 15_000)
+  })
 
-  // This intentionally holds an MSW request until after the pending UI has been observed.
   it('disables the button and says "Guardando…" while saving', async () => {
     serveCompany()
     // Held, then released (see 'shows a skeleton while loading'); the served PATCH answers.
@@ -330,9 +323,8 @@ describe('CompanyPage data form', () => {
         screen.queryByRole('button', { name: 'Guardando…' }),
       ).not.toBeInTheDocument(),
     )
-  }, 15_000)
+  })
 
-  // Timeout under load: allow both mutation attempts and the refreshed logo checks to finish with 16 workers.
   it('keeps the values and offers "Reintentar" after a 503, and a retry is safe', async () => {
     const state = serveCompany(companyTenant({ has_logo: true }))
     let attempts = 0
@@ -370,7 +362,7 @@ describe('CompanyPage data form', () => {
         .getAllByRole('img', { name: /Logo de/ })
         .map((image) => image.getAttribute('src')),
     ).toEqual(before)
-  }, 15_000)
+  })
 
   it('shows a general error with the code for a 400 malformed_request', async () => {
     serveCompany()
