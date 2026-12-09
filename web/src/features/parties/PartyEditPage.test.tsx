@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RouteObject } from 'react-router'
 import { appRoutes } from '@/app/router'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import { adminPartySession, buildParty } from '@/test/parties'
 import { useUpdateParty } from './api'
+import { PartyEditPage } from './PartyEditPage'
 
 const partyId = '0199bada-0000-7000-8000-000000000001'
 const detailUrl = `${base}/parties/${partyId}`
@@ -29,6 +31,28 @@ function PartyWriteProbe() {
 const routesWithWriteProbe: RouteObject[] = [
   { path: '/party-write-probe', element: <PartyWriteProbe /> },
 ]
+
+function DelayedPartyEdit() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), 1)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return ready ? <PartyEditPage /> : <p role="status">Cargando el editor</p>
+}
+
+function routesWithDelayedPartyEdit(): RouteObject[] {
+  const delayEdit = (routes: RouteObject[]): RouteObject[] =>
+    routes.map((route) => {
+      if (route.path === 'parties/:partyId/edit') {
+        return { ...route, lazy: undefined, element: <DelayedPartyEdit /> }
+      }
+      return route.children
+        ? { ...route, children: delayEdit(route.children) }
+        : route
+    })
+  return delayEdit(appRoutes)
+}
 
 function serveEdit(party = buildParty()) {
   const updates: PartyUpdate[] = []
@@ -53,8 +77,34 @@ function serveEdit(party = buildParty()) {
 describe('edición de datos del tercero', () => {
   it('opens from the detail action with cached data, an accessible form name, and no role controls', async () => {
     const party = buildParty()
-    serveEdit(party)
+    let detailReads = 0
+    const responseGate = gate()
+    let finishDetailRequest!: () => void
+    const detailRequestEnded = new Promise<void>((resolve) => {
+      finishDetailRequest = resolve
+    })
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(detailUrl, async ({ request }) => {
+        detailReads += 1
+        if (detailReads === 1) return HttpResponse.json(party)
+        const requestAborted = request.signal.aborted
+          ? Promise.resolve()
+          : new Promise<void>((resolve) =>
+              request.signal.addEventListener('abort', () => resolve(), {
+                once: true,
+              }),
+            )
+        await Promise.race([responseGate.opened, requestAborted])
+        finishDetailRequest()
+        return HttpResponse.json(party)
+      }),
+    )
     const { queryClient, router } = renderApp([`/parties/${partyId}`], {
+      routes: routesWithDelayedPartyEdit(),
       configureQueryClient: (client) => {
         const defaults = client.getDefaultOptions()
         client.setDefaultOptions({
@@ -63,37 +113,47 @@ describe('edición de datos del tercero', () => {
         })
       },
     })
-    queryClient.setQueryData(queryKeys.parties.detail(partyId), party)
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryData(queryKeys.parties.detail(partyId)),
-      ).toEqual(party),
-    )
     await screen.findByRole('heading', { name: party.name })
-    await userEvent
-      .setup()
-      .click(await screen.findByRole('link', { name: 'Editar' }))
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/parties/${partyId}/edit`),
-    )
-    const heading = await screen.findByRole('heading', { name: 'Editar datos' })
-    expect(heading).toBeVisible()
-    await waitFor(() => expect(heading).toHaveFocus())
-    expect(screen.getByText(party.name)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Más datos' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(
-      screen.getByRole('form', { name: 'Editar datos' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('group', { name: 'Roles' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('region', { name: 'Cargando los datos' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'CUIT o DNI' })).toBeVisible()
+    const editLink = await screen.findByRole('link', { name: 'Editar' })
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(editLink)
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      vi.useRealTimers()
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(`/parties/${partyId}/edit`),
+      )
+      const heading = await screen.findByRole('heading', {
+        name: 'Editar datos',
+      })
+      expect(heading).toBeVisible()
+      await waitFor(() => expect(heading).toHaveFocus())
+      expect(screen.getByText(party.name)).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Más datos' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      )
+      expect(
+        screen.getByRole('form', { name: 'Editar datos' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('group', { name: 'Roles' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('region', { name: 'Cargando los datos' }),
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'CUIT o DNI' })).toBeVisible()
+      // T-003-F204 (003/INV-F5): cached detail data avoids another read on the ficha-to-edit transition.
+      expect(detailReads).toBe(1)
+    } finally {
+      vi.useRealTimers()
+      await queryClient.cancelQueries({
+        queryKey: queryKeys.parties.detail(partyId),
+        exact: true,
+      })
+      responseGate.open()
+      if (detailReads > 1) await detailRequestEnded
+    }
   })
 
   it('saves from the detail page, refreshes the cached agenda, and replaces the edit history entry', async () => {
@@ -101,6 +161,16 @@ describe('edición de datos del tercero', () => {
     let detailReads = 0
     const updates: PartyUpdate[] = []
     const listReads: URL[] = []
+    const patchGate = gate()
+    let patchInFlight = false
+    let startPatch!: () => void
+    let finishPatch!: () => void
+    const patchStarted = new Promise<void>((resolve) => {
+      startPatch = resolve
+    })
+    const patchEnded = new Promise<void>((resolve) => {
+      finishPatch = resolve
+    })
     server.use(
       http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
       http.get(`${base}/tenant`, () =>
@@ -130,53 +200,89 @@ describe('edición de datos del tercero', () => {
       http.patch(detailUrl, async ({ request }) => {
         const update = (await request.json()) as PartyUpdate
         updates.push(update)
-        current = { ...current, ...update } as Party
+        patchInFlight = true
+        startPatch()
+        try {
+          await Promise.race([
+            patchGate.opened,
+            new Promise<void>((resolve) =>
+              request.signal.addEventListener('abort', () => resolve(), {
+                once: true,
+              }),
+            ),
+          ])
+          current = { ...current, ...update } as Party
+        } finally {
+          patchInFlight = false
+          finishPatch()
+        }
         return HttpResponse.json(current)
       }),
     )
     const user = userEvent.setup()
-    const { router } = renderApp(['/parties'], {
+    const { router, queryClient } = renderApp(['/parties'], {
       configureQueryClient: (client) =>
         client.setDefaultOptions({ queries: { gcTime: 300_000 } }),
     })
-    await user.click(await screen.findByRole('link', { name: 'Juan Pérez' }))
-    await screen.findByRole('heading', { name: 'Juan Pérez' })
-    await user.click(screen.getByRole('link', { name: 'Editar' }))
-    const phone = await screen.findByRole('textbox', {
-      name: 'Teléfono 1 · Principal',
-    })
-    await user.clear(phone)
-    await user.type(phone, '11 2222-3333')
-    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-    // T-003-F204 (003/INV-F5): the PATCH body contains only changed fields.
-    await waitFor(() =>
-      expect(updates).toEqual([
-        { phones: [{ number: '11 2222-3333', label: 'Celular' }] },
-      ]),
-    )
-    expect(
-      await screen.findByText('Guardamos los cambios de «Juan Pérez».'),
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/parties/${partyId}`),
-    )
-    expect(
-      await screen.findByRole('link', { name: 'Llamar al 11 2222-3333' }),
-    ).toBeVisible()
-    expect(detailReads).toBe(1)
+    try {
+      await user.click(await screen.findByRole('link', { name: 'Juan Pérez' }))
+      await screen.findByRole('heading', { name: 'Juan Pérez' })
+      await user.click(screen.getByRole('link', { name: 'Editar' }))
+      const phone = await screen.findByRole('textbox', {
+        name: 'Teléfono 1 · Principal',
+      })
+      await user.clear(phone)
+      await user.type(phone, '11 2222-3333')
+      await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+      await patchStarted
+      expect(listReads).toHaveLength(1)
+      // T-003-F204 (003/INV-F5): the PATCH body contains only changed fields.
+      await waitFor(() =>
+        expect(updates).toEqual([
+          { phones: [{ number: '11 2222-3333', label: 'Celular' }] },
+        ]),
+      )
+      patchGate.open()
+      await patchEnded
+      expect(
+        await screen.findByText('Guardamos los cambios de «Juan Pérez».'),
+      ).toBeInTheDocument()
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(`/parties/${partyId}`),
+      )
+      expect(
+        await screen.findByRole('link', { name: 'Llamar al 11 2222-3333' }),
+      ).toBeVisible()
+      expect(detailReads).toBe(1)
 
-    await router.navigate(-1)
-    expect(router.state.location.pathname).toBe(`/parties/${partyId}`)
-    expect(
-      screen.queryByRole('form', { name: 'Editar datos' }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: '← Agenda' }))
-    await waitFor(() => expect(listReads).toHaveLength(2))
-    expect(router.state.location.pathname).toBe('/parties')
-    expect(
-      screen.getByRole('link', { name: 'Llamar a Juan Pérez' }),
-    ).toHaveAttribute('href', 'tel:1122223333')
-    expect(detailReads).toBe(1)
+      await router.navigate(-1)
+      expect(router.state.location.pathname).toBe(`/parties/${partyId}`)
+      expect(
+        screen.queryByRole('form', { name: 'Editar datos' }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('link', { name: '← Agenda' }))
+      expect(router.state.location.pathname).toBe('/parties')
+      // T-003-F204 (003/INV-F5): the list is fresh during the held PATCH; this waits for the updated GET result.
+      await waitFor(() =>
+        expect(
+          screen.getByRole('link', { name: 'Llamar a Juan Pérez' }),
+        ).toHaveAttribute('href', 'tel:1122223333'),
+      )
+      expect(listReads).toHaveLength(2)
+      expect(detailReads).toBe(1)
+    } finally {
+      patchGate.open()
+      if (patchInFlight) await patchEnded
+      if (updates.length > 0)
+        await waitFor(() =>
+          expect(
+            queryClient
+              .getMutationCache()
+              .findAll({ mutationKey: queryKeys.parties.write(partyId) })[0]
+              ?.state.status,
+          ).toBe('success'),
+        )
+    }
   })
 
   it('does not send an update when unchanged and reports the result', async () => {
