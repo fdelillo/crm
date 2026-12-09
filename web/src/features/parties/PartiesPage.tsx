@@ -4,6 +4,7 @@ import { LoaderCircle } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import type { PartyListFilters, PartyRole, PartySummary } from '@/api/types'
 import { useTerminology } from '@/api/labels'
+import { isApiError } from '@/api/errors'
 import { ErrorState } from '@/components/ErrorState'
 import { EmptyState } from '@/components/EmptyState'
 import { FormAlert } from '@/components/FormAlert'
@@ -207,7 +208,12 @@ export function PartiesPage() {
     </Button>
   )
 
-  if (!canRead && query.isError && query.error.status === 403)
+  if (
+    !canRead &&
+    query.isError &&
+    isApiError(query.error) &&
+    query.error.code === 'forbidden'
+  )
     return <ForbiddenState />
 
   return (

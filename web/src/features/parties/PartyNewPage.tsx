@@ -12,10 +12,11 @@ import {
   type UserMessage,
 } from '@/api/errorMessages'
 import { PageHeader } from '@/components/PageHeader'
-import { useCan, useSession } from '@/features/auth/session'
+import { useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
+import { useInitialFocus } from '@/lib/initialFocus'
 import { useCreateParty } from './api'
 import { usePartyAbilities } from './abilities'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
@@ -52,7 +53,6 @@ function prefillFromState(
 // T-003-F203 (003/BR-F2, BR-F3, DD-F10, DD-F14, INV-F6): quick create is one POST; the returned record is ready for its card.
 export function PartyNewPage() {
   const { data: session } = useSession()
-  const canUseParties = useCan('customers.manage')
   const abilities = usePartyAbilities()
   const terminology = partyRoleLabels(useTerminology())
   const [searchParams] = useSearchParams()
@@ -94,9 +94,11 @@ export function PartyNewPage() {
   )
   const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
 
-  useEffect(() => {
-    form.setFocus(defaultValues.name ? 'phones.0.number' : 'name')
-  }, [defaultValues.name, form])
+  useInitialFocus(() =>
+    document.getElementById(
+      defaultValues.name ? 'party-phone-0' : 'party-name',
+    ),
+  )
 
   useEffect(() => {
     if (!saved || !createdParty) return
@@ -187,7 +189,14 @@ export function PartyNewPage() {
     }
   }
 
-  if (session && !canUseParties) return <ForbiddenState />
+  if (
+    create.error &&
+    isApiError(create.error) &&
+    create.error.code === 'forbidden' &&
+    session &&
+    !session.permissions.includes('customers.manage')
+  )
+    return <ForbiddenState />
 
   return (
     <>
@@ -198,6 +207,8 @@ export function PartyNewPage() {
       />
       <PartyForm
         mode="create"
+        formLabel={titleText}
+        initialFocus={defaultValues.name ? 'phone' : 'name'}
         form={form}
         roleOptions={manageableRoles.map((value) => ({
           value,

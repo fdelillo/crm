@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import {
   adminPartySession,
   buildParty,
   operatorPartySession,
+  buildPartySummary,
   servePartyDetails,
 } from '@/test/parties'
 
@@ -33,8 +34,8 @@ describe('ficha del tercero en lectura', () => {
     vi.useRealTimers()
   })
 
-  // T-003-F203 (003/DD-F2): useCan gates the detail query as well as its presentation.
-  it('blocks users without customers.manage without requesting the party', async () => {
+  // T-003-F203 (003/DD-F22, INV-F14): cached permissions do not suppress the server read.
+  it('shows the returned party even when the cached session lacks customers.manage', async () => {
     const requests = serveParty(buildParty())
     server.use(
       http.get(`${base}/me`, () =>
@@ -43,12 +44,53 @@ describe('ficha del tercero en lectura', () => {
     )
     renderApp([`/parties/${partyId}`])
     expect(
+      await screen.findByRole('heading', { name: 'Juan Pérez' }),
+    ).toBeInTheDocument()
+    expect(requests).toHaveLength(1)
+    expect(
+      screen.queryByRole('heading', { name: 'No tenés acceso a esta sección' }),
+    ).toBeNull()
+  })
+
+  // T-003-F203 (003/INV-F14): a forbidden read becomes a screen only after /me is refreshed.
+  it('shows ForbiddenState after the detail request is forbidden and the refreshed session lacks permission', async () => {
+    let sessionReads = 0
+    let detailReads = 0
+    server.use(
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json({
+          ...adminPartySession(),
+          permissions: sessionReads === 1 ? ['customers.manage'] : [],
+        })
+      }),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        )
+      }),
+    )
+    renderApp([`/parties/${partyId}`])
+    expect(
       await screen.findByRole('heading', {
         name: 'No tenés acceso a esta sección',
       }),
     ).toBeInTheDocument()
-    expect(requests).toHaveLength(0)
-    expect(screen.queryByRole('heading', { name: 'Juan Pérez' })).toBeNull()
+    expect(detailReads).toBe(1)
+    expect(sessionReads).toBeGreaterThanOrEqual(2)
   })
 
   it('shows the active party data, role labels, phone actions, and no future sections or role controls', async () => {
@@ -75,7 +117,8 @@ describe('ficha del tercero en lectura', () => {
       level: 1,
       name: 'Juan Pérez',
     })
-    expect(heading).toHaveFocus()
+    // Direct navigation on initial document load leaves focus where the browser had it.
+    expect(heading).not.toHaveFocus()
     expect(document.title).toBe('Juan Pérez · Empresa de prueba')
     expect(
       screen.getByText('Persona · Cliente · Proveedor'),
@@ -115,7 +158,33 @@ describe('ficha del tercero en lectura', () => {
     expect(requests).toHaveLength(1)
   })
 
-  // T-003-F203 (003/INV-F9): background refreshes do not steal focus from a phone action.
+  // T-003-F203 (003/DD-F21, INV-F13): arrival focus is supplied by RootLayout after the skeleton.
+  it('focuses the party heading when arriving from the agenda', async () => {
+    const party = buildParty()
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(`${base}/parties`, () =>
+        HttpResponse.json({
+          items: [buildPartySummary({ id: partyId, name: party.name })],
+          has_more: false,
+        }),
+      ),
+      http.get(partyPath, () => HttpResponse.json(party)),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await user.click(await screen.findByRole('link', { name: 'Juan Pérez' }))
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Juan Pérez',
+    })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  // T-003-F203 (003/INV-F13): background refreshes do not steal focus from a phone action.
   it('keeps focus on the phone action when a refetch updates the party', async () => {
     let reads = 0
     const initial = buildParty()

@@ -22,9 +22,12 @@ import { countCodePoints } from '@/lib/textLength'
 import { partyKindLabels, payPeriodLabels } from '../labels'
 import type { PartyFormValues } from '../schemas'
 import { PhoneFieldList } from './PhoneFieldList'
+import { useInitialFocus } from '@/lib/initialFocus'
 
 export interface PartyFormProps {
   mode: 'create' | 'edit'
+  formLabel?: string
+  initialFocus?: 'name' | 'phone'
   form: UseFormReturn<PartyFormValues>
   roleOptions: ReadonlyArray<{ value: PartyRole; label: string }>
   showReferencePay: boolean
@@ -44,6 +47,8 @@ export interface PartyFormProps {
 
 // T-003-F203 (003/BR-F20, BR-F22, C-15): a reusable, network-free party form.
 export function PartyForm({
+  formLabel = 'Datos del tercero',
+  initialFocus,
   form,
   roleOptions,
   moreOpen,
@@ -73,7 +78,13 @@ export function PartyForm({
   const taxId = useWatch({ control, name: 'tax_id' })
   const notes = useWatch({ control, name: 'notes' })
   const nameRegistration = register('name')
-
+  useInitialFocus(
+    initialFocus === 'name'
+      ? () => document.getElementById('party-name')
+      : initialFocus === 'phone'
+        ? () => document.getElementById('party-phone-0')
+        : null,
+  )
   const errorId = (name: string, error: unknown) =>
     error ? `party-${name.replaceAll('.', '-')}-error` : undefined
   const join = (...ids: Array<string | undefined>) =>
@@ -127,7 +138,7 @@ export function PartyForm({
   return (
     <FormProvider {...form}>
       <form
-        aria-labelledby="party-form-heading"
+        aria-label={formLabel}
         className="space-y-6"
         noValidate
         onSubmit={(event) => void handleSubmit(onSubmit, onInvalid)(event)}

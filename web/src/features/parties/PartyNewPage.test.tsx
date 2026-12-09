@@ -103,6 +103,113 @@ describe('alta rápida', () => {
     await user.tab()
   })
 
+  // T-003-F203 (003/INV-F14): the server's 403 plus refreshed session decides whether access is denied.
+  it('shows the form until a forbidden create is followed by a session refresh without permission', async () => {
+    const user = userEvent.setup()
+    let sessionReads = 0
+    const requests: PartyCreate[] = []
+    server.use(
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json({
+          ...operatorPartySession(),
+          permissions: sessionReads === 1 ? ['customers.manage'] : [],
+        })
+      }),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.post(partyUrl, async ({ request }) => {
+        requests.push((await request.json()) as PartyCreate)
+        return HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        )
+      }),
+    )
+    renderApp(['/parties/new?role=customer'])
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    expect(name).toBeInTheDocument()
+    await user.type(name, 'Ana Ruiz')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No tenés acceso a esta sección',
+      }),
+    ).toBeInTheDocument()
+    expect(requests).toHaveLength(1)
+    expect(sessionReads).toBeGreaterThanOrEqual(2)
+  })
+
+  // T-003-F203 (003/DD-F22, INV-F14): a forbidden response with retained permission is an inline form error.
+  it('keeps entered values when a forbidden create is followed by a session that still has permission', async () => {
+    const user = userEvent.setup()
+    let sessionReads = 0
+    let posts = 0
+    server.use(
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json({
+          ...operatorPartySession(),
+          permissions: ['customers.manage'],
+        })
+      }),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.post(partyUrl, () => {
+        posts += 1
+        return HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        )
+      }),
+    )
+    renderApp(['/parties/new?role=customer'])
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    await user.type(name, 'Ana Ruiz')
+    const phone = screen.getByRole('textbox', {
+      name: 'Teléfono 1 · Principal',
+    })
+    await user.type(phone, '11 4567-8901')
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(
+      await screen.findByText('No tenés permiso para hacer esto.'),
+    ).toBeInTheDocument()
+    expect(name).toHaveValue('Ana Ruiz')
+    expect(phone).toHaveValue('11 4567-8901')
+    expect(screen.getByRole('checkbox', { name: 'Cliente' })).toBeChecked()
+    expect(
+      screen.queryByRole('checkbox', { name: 'Proveedor' }),
+    ).not.toBeInTheDocument()
+    expect(posts).toBe(1)
+    expect(sessionReads).toBeGreaterThanOrEqual(2)
+  })
+
   // T-003-F203 (003/BR-F2, BR-F3, INV-F2): the Administrator's abilities expose all four creatable roles.
   it('preselects employee and exposes all four roles to an administrator', async () => {
     server.use(
@@ -126,8 +233,8 @@ describe('alta rápida', () => {
       ).toBeInTheDocument()
   })
 
-  // T-003-F203 (003/BR-F2, DD-F2): useCan denies the screen before the user can submit.
-  it('blocks users without customers.manage', async () => {
+  // T-003-F203 (003/DD-F22, INV-F14): cached permissions do not suppress the server read.
+  it('renders the form without permission and waits for the server response', async () => {
     const { requests, detailRequests } = createHandler()
     server.use(
       http.get(`${base}/me`, () =>
@@ -136,11 +243,11 @@ describe('alta rápida', () => {
     )
     renderApp(['/parties/new?role=customer'])
     expect(
-      await screen.findByRole('heading', {
-        name: 'No tenés acceso a esta sección',
-      }),
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: 'Alta de tercero' })).toBeNull()
+    expect(
+      screen.queryByRole('heading', { name: 'No tenés acceso a esta sección' }),
+    ).toBeNull()
     expect(requests).toHaveLength(0)
     expect(detailRequests).toHaveLength(0)
   })

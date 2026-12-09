@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Party, PartyRole } from '@/api/types'
 import { isApiError } from '@/api/errors'
@@ -6,7 +6,7 @@ import { messageForError } from '@/api/errorMessages'
 import { ErrorState } from '@/components/ErrorState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCan, useSession } from '@/features/auth/session'
+import { useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { formatTaxId } from './taxId'
@@ -23,11 +23,9 @@ import { FormAlert } from '@/components/FormAlert'
 export function PartyPage() {
   const { partyId = '' } = useParams()
   const { data: session } = useSession()
-  const canUseParties = useCan('customers.manage')
   const terminology = useTerminology()
-  const query = useParty(partyId, canUseParties)
+  const query = useParty(partyId)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const focusedPartyId = useRef<string | null>(null)
   const abilities = usePartyAbilities()
   const roleLabels = partyRoleLabels(terminology)
   const party = query.data
@@ -35,14 +33,14 @@ export function PartyPage() {
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
 
-  useEffect(() => {
-    if (party && focusedPartyId.current !== partyId) {
-      headingRef.current?.focus()
-      focusedPartyId.current = partyId
-    }
-  }, [party, partyId])
-
-  if (session && !canUseParties) return <ForbiddenState />
+  if (
+    query.error &&
+    isApiError(query.error) &&
+    query.error.code === 'forbidden' &&
+    session &&
+    !session.permissions.includes('customers.manage')
+  )
+    return <ForbiddenState />
 
   if (query.isPending) {
     return (

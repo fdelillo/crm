@@ -70,10 +70,9 @@ export function useCreateParty() {
   })
 }
 
-export function useParty(id: string, enabled = true) {
+export function useParty(id: string) {
   return useQuery<Party, ApiError>({
     queryKey: queryKeys.parties.detail(id),
-    enabled,
     queryFn: async ({ signal }) =>
       unwrap(
         await api.GET('/parties/{partyId}', {
