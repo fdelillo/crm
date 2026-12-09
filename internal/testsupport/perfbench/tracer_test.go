@@ -31,6 +31,9 @@ type event struct {
 	Label      string
 	Start, End time.Time
 	Err        error
+	// SQL and Args are what the driver sent, kept so a bench can run EXPLAIN on exactly that statement.
+	SQL  string
+	Args []any
 }
 
 type sample struct {
@@ -55,6 +58,9 @@ var knownLabels = map[string]bool{
 	"InsertFirstAdmin": true, "GetUserEmail": true, "InsertVerificationToken": true,
 	"InsertMessage": true, "InsertSession": true, "InsertAudit": true,
 	"SeedTenantSettings": true, "SeedStages": true, "SeedCategories": true, "SeedCatalogItems": true,
+	// The party search gate (T-003-B801).
+	"ListParties": true, "ListRolesForParties": true, "PrimaryPhonesForParties": true,
+	"FindPartiesByPhoneKeys": true, "FindPartiesByEmail": true, "FindPartiesByDocumentKey": true,
 }
 
 // seedLabels are the four statements of TemplateSeeder.Seed (002/INV-10), in execution order.
@@ -103,7 +109,7 @@ var _ pgxpool.AcquireTracer = (*benchTracer)(nil)
 
 func (tr *benchTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	if s := currentSample(ctx); s != nil {
-		return context.WithValue(ctx, spanKey{}, event{ID: s.ID, PID: conn.PgConn().PID(), Label: labelSQL(data.SQL), Start: time.Now()})
+		return context.WithValue(ctx, spanKey{}, event{ID: s.ID, PID: conn.PgConn().PID(), Label: labelSQL(data.SQL), Start: time.Now(), SQL: data.SQL, Args: data.Args})
 	}
 	return ctx
 }

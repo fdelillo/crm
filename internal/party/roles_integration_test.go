@@ -157,24 +157,49 @@ func (s *scriptedBalances) NonZeroBalances(ctx context.Context, tx db.Tx, _, _ u
 }
 
 // failingRecorder is an audit.Recorder that always fails, to see that the operation is undone.
+// partyUpdatedAt reads parties.updated_at straight from the table.
+func partyUpdatedAt(t *testing.T, tenantID, id uuid.UUID) time.Time {
+	t.Helper()
+	var at time.Time
+	err := testRunner(t).InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT updated_at FROM app.parties WHERE tenant_id = $1 AND id = $2`, tenantID, id).Scan(&at)
+	})
+	if err != nil {
+		t.Fatalf("read parties.updated_at: %v", err)
+	}
+	return at
+}
+
+// wantPartyUpdatedAt checks that a role operation left parties.updated_at as it was: giving or taking a role is a change
+// of the role row, not of the party (decision of 2026-12-08). The test moves the clock before the operation, so a
+// write of updated_at would show.
+func (e *env) wantPartyUpdatedAt(id uuid.UUID, want time.Time) {
+	e.t.Helper()
+	if got := partyUpdatedAt(e.t, e.co.ID, id); !got.Equal(want) {
+		e.t.Fatalf("parties.updated_at = %s after a role operation, want %s (the role operations do not move it)", got, want)
+	}
+}
+
 type failingRecorder struct{ err error }
 
 func (f failingRecorder) Record(context.Context, db.Tx, audit.Entry) error { return f.err }
 
 // T-003-B601 (Historia 3.2, 003/DD-5, DD-4): adding the customer role to a supplier keeps the role order and audits it,
 // the same for the administrator and the operator.
+// T-003-B701 (003/DD-4, Codex review of PR #104): and it does not move parties.updated_at.
 func TestAssignRoleAddsCustomerToASupplier(t *testing.T) {
 	for _, who := range []string{"admin", "operator"} {
 		t.Run(who, func(t *testing.T) {
 			e := newEnv(t)
 			actor := map[string]authz.Principal{"admin": e.co.Admin, "operator": e.co.Operator}[who]
 			p := e.create("Ferretería Sur", []string{"11 4567-0001"}, "", party.RoleSupplier)
-			before := e.audit()
+			before, updatedAt := e.audit(), partyUpdatedAt(t, e.co.ID, p.ID)
 			e.clk.Advance(time.Hour)
 			got, err := e.assign(actor, p.ID, party.RoleCustomer, party.RoleData{})
 			if err != nil {
 				t.Fatal(err)
 			}
+			e.wantPartyUpdatedAt(p.ID, updatedAt)
 			equal(t, "roles", roleList(got), []party.Role{party.RoleCustomer, party.RoleSupplier})
 			equal(t, "stored roles", activeRoles(t, e.co.ID, p.ID), []party.Role{party.RoleCustomer, party.RoleSupplier})
 			e.wantAudit(before, actor, "party.role_assigned", p.ID, map[string]any{"role": "customer"})
@@ -223,6 +248,7 @@ func TestAssignEmployeeWithReferencePay(t *testing.T) {
 
 // T-003-B601 (003/DD-11, INV-10): changing the reference pay of an active employee audits party.role_updated; the same pay is
 // no change; null clears the three columns.
+// T-003-B701 (003/DD-4, Codex review of PR #104): changing it does not move parties.updated_at.
 func TestAssignActiveEmployeeChangesAndClearsTheReferencePay(t *testing.T) {
 	e := newEnv(t)
 	p := e.create("Ana Gómez", []string{"11 4567-8901"}, "", party.RoleEmployee)
@@ -235,11 +261,13 @@ func TestAssignActiveEmployeeChangesAndClearsTheReferencePay(t *testing.T) {
 		}
 	})
 	monthly := &party.ReferencePay{Amount: party.Money{AmountCents: 9000, Currency: "USD"}, Period: party.PeriodMonth}
-	before := e.audit()
+	before, updatedAt := e.audit(), partyUpdatedAt(t, e.co.ID, p.ID)
+	e.clk.Advance(time.Hour)
 	got, err := e.assign(e.co.Admin, p.ID, party.RoleEmployee, setPay(monthly))
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.wantPartyUpdatedAt(p.ID, updatedAt)
 	equal(t, "reference pay answered", referencePayOf(got, party.RoleEmployee), monthly)
 	e.wantAudit(before, e.co.Admin, "party.role_updated", p.ID, map[string]any{"role": "employee", "fields": []any{"reference_pay"}})
 
@@ -294,14 +322,16 @@ func TestAssignRoleValidatesReferencePay(t *testing.T) {
 
 // T-003-B601 (Historia 4.2, 003/DD-4, DD-5): the administrator removes the supplier role of a customer and supplier; the role
 // keeps its row, with removed_at set.
+// T-003-B701 (003/DD-4, Codex review of PR #104): and parties.updated_at does not move.
 func TestRemoveRoleKeepsTheRowAndAudits(t *testing.T) {
 	e := newEnv(t)
 	p := e.create("Ferretería Sur", []string{"11 4567-0001"}, "", party.RoleCustomer, party.RoleSupplier)
-	before := e.audit()
+	before, updatedAt := e.audit(), partyUpdatedAt(t, e.co.ID, p.ID)
 	e.clk.Advance(time.Hour)
 	if err := e.remove(e.co.Admin, p.ID, party.RoleSupplier); err != nil {
 		t.Fatal(err)
 	}
+	e.wantPartyUpdatedAt(p.ID, updatedAt)
 	row := readRoleRows(t, e.co.ID, p.ID)["supplier"]
 	if row.RemovedAt == nil || !row.RemovedAt.Equal(e.clk.Now()) {
 		t.Fatalf("removed_at = %v, want %s", row.RemovedAt, e.clk.Now())
@@ -344,6 +374,7 @@ func TestRemoveInactiveRoleWritesNothing(t *testing.T) {
 
 // T-003-B601 (003/DD-4, DD-11, P-8): removing the employee role and giving it again reuses the same row, active again,
 // with the reference pay it had.
+// T-003-B701 (003/DD-4, Codex review of PR #104): and parties.updated_at does not move.
 func TestReassignRoleReusesTheRowAndKeepsTheReferencePay(t *testing.T) {
 	e := newEnv(t)
 	p := e.create("Ana Gómez", []string{"11 4567-8901"}, "", party.RoleCustomer, party.RoleEmployee)
@@ -358,12 +389,13 @@ func TestReassignRoleReusesTheRowAndKeepsTheReferencePay(t *testing.T) {
 	if removed.RemovedAt == nil || removed.PayCents == nil {
 		t.Fatalf("a removed role keeps its pay: %+v", removed)
 	}
-	before := e.audit()
+	before, updatedAt := e.audit(), partyUpdatedAt(t, e.co.ID, p.ID)
 	e.clk.Advance(time.Hour)
 	got, err := e.assign(e.co.Admin, p.ID, party.RoleEmployee, party.RoleData{}) // no pay in the body: keep it
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.wantPartyUpdatedAt(p.ID, updatedAt)
 	again := readRoleRows(t, e.co.ID, p.ID)["employee"]
 	if again.ID != first.ID || again.RemovedAt != nil || again.PayCents == nil || *again.PayCents != 250000000 || *again.Currency != "ARS" || *again.Period != "day" {
 		t.Fatalf("reassigned %+v, first %+v", again, first)

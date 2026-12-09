@@ -1,0 +1,38 @@
+Limit  (cost=3691.22..3691.27 rows=21 width=240) (actual time=9.452..9.457 rows=21.00 loops=1)
+  Buffers: shared hit=406
+  InitPlan 1
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.006..0.006 rows=1.00 loops=1)
+  InitPlan 2
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.012..0.012 rows=1.00 loops=1)
+  ->  Sort  (cost=3691.16..3693.22 rows=826 width=240) (actual time=9.451..9.453 rows=21.00 loops=1)
+        Sort Key: ((p.search_name ~~ 'm%'::text)) DESC, p.search_name, p.id
+        Sort Method: top-N heapsort  Memory: 34kB
+        Buffers: shared hit=406
+        ->  Result  (cost=1119.40..3668.89 rows=826 width=240) (actual time=2.543..6.610 rows=7050.00 loops=1)
+              One-Time Filter: (((InitPlan 2).col1 = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid) AND ((InitPlan 1).col1 = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid))
+              Buffers: shared hit=406
+              ->  Hash Semi Join  (cost=1119.40..3666.82 rows=826 width=239) (actual time=2.522..5.830 rows=7050.00 loops=1)
+                    Hash Cond: (p.id = r.party_id)
+                    Buffers: shared hit=406
+                    ->  Bitmap Heap Scan on parties p  (cost=320.98..2834.04 rows=9591 width=239) (actual time=0.352..2.376 rows=7275.00 loops=1)
+                          Recheck Cond: (tenant_id = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid)
+                          Filter: ((archived_at IS NULL) AND ((search_name ~~ '%m%'::text) OR (email_search ~~ '%m%'::text)))
+                          Rows Removed by Filter: 2725
+                          Heap Blocks: exact=214
+                          Buffers: shared hit=277
+                          ->  Bitmap Index Scan on parties_tenant_id_id_key  (cost=0.00..318.59 rows=9889 width=0) (actual time=0.325..0.325 rows=10000.00 loops=1)
+                                Index Cond: (tenant_id = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid)
+                                Index Searches: 1
+                                Buffers: shared hit=63
+                    ->  Hash  (cost=679.95..679.95 rows=9477 width=16) (actual time=2.161..2.162 rows=9677.00 loops=1)
+                          Buckets: 16384  Batches: 1  Memory Usage: 582kB
+                          Buffers: shared hit=129
+                          ->  Index Only Scan using party_roles_active_role_idx on party_roles r  (cost=0.42..679.95 rows=9477 width=16) (actual time=0.015..1.056 rows=9677.00 loops=1)
+                                Index Cond: ((tenant_id = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid) AND (role = ANY ('{customer,supplier,employee,partner}'::text[])))
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=129
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.354 ms
+Execution Time: 9.493 ms

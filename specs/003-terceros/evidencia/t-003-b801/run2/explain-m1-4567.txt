@@ -1,0 +1,47 @@
+Limit  (cost=72905.81..72905.87 rows=21 width=240) (actual time=38.622..38.628 rows=10.00 loops=1)
+  Buffers: shared hit=66981
+  InitPlan 5
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.006..0.006 rows=1.00 loops=1)
+  InitPlan 6
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.010..0.011 rows=1.00 loops=1)
+  ->  Sort  (cost=72905.75..72906.50 rows=298 width=240) (actual time=38.621..38.623 rows=10.00 loops=1)
+        Sort Key: ((p.search_name ~~ '4567%'::text)) DESC, p.search_name, p.id
+        Sort Method: quicksort  Memory: 27kB
+        Buffers: shared hit=66981
+        ->  Result  (cost=513.21..72897.72 rows=298 width=240) (actual time=5.585..38.598 rows=10.00 loops=1)
+              One-Time Filter: (((InitPlan 6).col1 = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid) AND ((InitPlan 5).col1 = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid))
+              Buffers: shared hit=66981
+              ->  Nested Loop  (cost=513.21..72896.97 rows=298 width=239) (actual time=5.567..38.576 rows=10.00 loops=1)
+                    Buffers: shared hit=66981
+                    ->  HashAggregate  (cost=512.78..581.39 rows=6861 width=16) (actual time=2.773..4.020 rows=9677.00 loops=1)
+                          Group Key: r.party_id
+                          Batches: 1  Memory Usage: 793kB
+                          Buffers: shared hit=129
+                          ->  Index Only Scan using party_roles_active_role_idx on party_roles r  (cost=0.42..495.63 rows=6861 width=16) (actual time=0.015..0.963 rows=9677.00 loops=1)
+                                Index Cond: ((tenant_id = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid) AND (role = ANY ('{customer,supplier,employee,partner}'::text[])))
+                                Heap Fetches: 0
+                                Index Searches: 1
+                                Buffers: shared hit=129
+                    ->  Index Scan using parties_pkey on parties p  (cost=0.42..10.53 rows=1 width=239) (actual time=0.003..0.003 rows=0.00 loops=9677)
+                          Index Cond: (id = r.party_id)
+                          Filter: ((archived_at IS NULL) AND (tenant_id = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid) AND ((search_name ~~ '%4567%'::text) OR (email_search ~~ '%4567%'::text) OR (tax_id ~~ '%4567%'::text) OR EXISTS(SubPlan 2)))
+                          Rows Removed by Filter: 1
+                          Index Searches: 9677
+                          Buffers: shared hit=66852
+                          SubPlan 2
+                            ->  Result  (cost=0.45..8.47 rows=1 width=0) (actual time=0.002..0.002 rows=0.00 loops=9381)
+                                  One-Time Filter: ((InitPlan 1).col1 = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid)
+                                  Buffers: shared hit=28144
+                                  InitPlan 1
+                                    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.009..0.009 rows=1.00 loops=1)
+                                  ->  Index Only Scan using party_phones_normalized_number_key on party_phones ph  (cost=0.45..8.47 rows=1 width=0) (actual time=0.002..0.002 rows=0.00 loops=9381)
+                                        Index Cond: ((tenant_id = '01a25868-65d7-7bc7-a2d3-36e7b5001e9a'::uuid) AND (party_id = p.id))
+                                        Filter: (normalized_number ~~ '%4567%'::text)
+                                        Rows Removed by Filter: 2
+                                        Heap Fetches: 0
+                                        Index Searches: 9381
+                                        Buffers: shared hit=28144
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.469 ms
+Execution Time: 38.721 ms
