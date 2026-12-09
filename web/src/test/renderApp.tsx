@@ -43,8 +43,10 @@ export function renderApp(
       options.onUnauthenticated
         ? options.onUnauthenticated()
         : handlers.onUnauthenticated(),
-    onForbidden: () =>
-      options.onForbidden ? options.onForbidden() : handlers.onForbidden(),
+    onForbidden: (suppressToast) =>
+      options.onForbidden
+        ? options.onForbidden()
+        : handlers.onForbidden(suppressToast),
   })
   const handlers = createSessionErrorHandlers(queryClient, router)
   options.configureQueryClient?.(queryClient)

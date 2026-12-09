@@ -104,6 +104,9 @@ export function PartyNewPage() {
   const [restoreDeniedFocusId, setRestoreDeniedFocusId] = useState<
     string | null
   >(null)
+  const [restore404FocusTarget, setRestore404FocusTarget] = useState<
+    'heading' | 'save' | null
+  >(null)
   const [partyToOpen, setPartyToOpen] = useState<string | null>(null)
   const restoreDialogReturnFocus = useRef<HTMLElement | null>(null)
   const restoreMutation = useRestoreParty(restoreTarget?.party.id ?? '')
@@ -113,6 +116,16 @@ export function PartyNewPage() {
     session ? `${titleText} · ${session.tenant.name}` : titleText,
   )
   const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
+
+  useEffect(() => {
+    if (!restore404FocusTarget) return
+    const heading = duplicatesHeadingRef.current
+    if (restore404FocusTarget === 'heading' && heading?.isConnected) {
+      heading.focus()
+    } else {
+      document.getElementById('party-form-submit')?.focus()
+    }
+  }, [restore404FocusTarget])
 
   useEffect(() => {
     if (!saved || !createdParty) return
@@ -147,8 +160,14 @@ export function PartyNewPage() {
         setRestoreTarget(null)
         toast('No encontramos a esta persona o empresa.')
         setRestoreDeniedFocusId(null)
-        await duplicatesRetry()
-        duplicatesHeadingRef.current?.focus()
+        const refreshed = await duplicatesRetry()
+        setRestore404FocusTarget(
+          refreshed.data &&
+            (refreshed.data.matches.length > 0 ||
+              refreshed.data.hidden_match_count > 0)
+            ? 'heading'
+            : 'save',
+        )
         return
       }
       setRestoreTarget(null)
@@ -161,7 +180,7 @@ export function PartyNewPage() {
   }
 
   async function duplicatesRetry() {
-    await duplicates.refresh()
+    return duplicates.refresh()
   }
 
   async function save(values: PartyFormValues) {
@@ -296,6 +315,7 @@ export function PartyNewPage() {
             restoreDeniedIds={restoreDeniedIds}
             restoreDeniedFocusId={restoreDeniedFocusId}
             onRestore={(match, trigger) => {
+              setRestore404FocusTarget(null)
               restoreDialogReturnFocus.current = trigger
               setRestoreTarget(match)
             }}
@@ -305,6 +325,7 @@ export function PartyNewPage() {
         pending={create.isPending}
         generalError={generalError}
         submitLabel="Guardar"
+        submitId="party-form-submit"
         pendingLabel="Guardando…"
         submitBlocked={false}
         onSubmit={(values) => void save(values)}

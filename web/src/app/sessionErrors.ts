@@ -28,8 +28,8 @@ export function createSessionErrorHandlers(
       // A 401 or a null session during an exit in progress changes nothing (DD-F35).
       exitSession(client, 'session_expired')
     },
-    onForbidden: () => {
-      toast.error('No tenés permiso para hacer esto.')
+    onForbidden: (suppressToast = false) => {
+      if (!suppressToast) toast.error('No tenés permiso para hacer esto.')
       void client.invalidateQueries({ queryKey: queryKeys.session })
     },
   }

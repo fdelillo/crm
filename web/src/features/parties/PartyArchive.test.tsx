@@ -27,13 +27,15 @@ function prepareParty(
 ) {
   const party = options.party ?? buildParty({ id: partyId })
   const writes: string[] = []
+  let sessionReads = 0
   let current = party
   server.use(
-    http.get(`${base}/me`, () =>
-      HttpResponse.json(
+    http.get(`${base}/me`, () => {
+      sessionReads += 1
+      return HttpResponse.json(
         options.operator ? operatorPartySession() : adminPartySession(),
-      ),
-    ),
+      )
+    }),
     http.get(`${base}/tenant`, () =>
       HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
     ),
@@ -92,7 +94,7 @@ function prepareParty(
       return HttpResponse.json(current)
     }),
   )
-  return { writes }
+  return { writes, sessionReads: () => sessionReads }
 }
 
 // T-003-F501 (003/FR-006, BR-F6–BR-F8, BR-F21, INV-F9, INV-F10): visible archive controls follow the API result and permissions.
@@ -189,8 +191,9 @@ describe('archivo y restauración de terceros', () => {
     ).not.toBeInTheDocument()
   })
 
+  // T-003-F501 (003/INV-F10, INV-F14): archive 403 stays inline without a toast and rereads /me.
   it('does not reveal a hidden role when the server rejects archive and focuses the replacement notice', async () => {
-    prepareParty({
+    const { sessionReads } = prepareParty({
       operator: true,
       archiveStatus: 403,
       party: buildParty({
@@ -234,10 +237,15 @@ describe('archivo y restauración de terceros', () => {
     expect(
       screen.queryByText(/empleado|socio|otro rol/i),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('No tenés permiso para hacer esto.'),
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(sessionReads()).toBeGreaterThan(1))
   })
 
+  // T-003-F501 (003/INV-F10, INV-F14): restore 403 stays inline without a toast and rereads /me.
   it('keeps a denied restore notice instead of exposing the hidden role', async () => {
-    prepareParty({
+    const { sessionReads } = prepareParty({
       operator: true,
       restoreStatus: 403,
       party: buildParty({ id: partyId, archived: true }),
@@ -268,6 +276,10 @@ describe('archivo y restauración de terceros', () => {
     expect(
       screen.queryByRole('button', { name: 'Restaurar' }),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('No tenés permiso para hacer esto.'),
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(sessionReads()).toBeGreaterThan(1))
   })
 
   it('shows restore guidance when an operator sees an archived supplier', async () => {

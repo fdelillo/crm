@@ -9,7 +9,9 @@ export interface SubmitButtonProps {
   describedBy?: string
   variant?: 'default' | 'destructive'
   className?: string
+  buttonRef?: React.Ref<HTMLButtonElement>
   ref?: React.Ref<HTMLButtonElement>
+  id?: string
 }
 
 export function SubmitButton({
@@ -20,11 +22,14 @@ export function SubmitButton({
   describedBy,
   variant = 'default',
   className,
+  buttonRef,
   ref,
+  id,
 }: SubmitButtonProps) {
   return (
     <Button
-      ref={ref}
+      ref={buttonRef ?? ref}
+      id={id}
       type="submit"
       variant={variant}
       disabled={pending || disabled}

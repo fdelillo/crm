@@ -220,10 +220,6 @@ export function useRemovePartyRole(id: string) {
         })
       } else if (error.code === 'forbidden') {
         await client.invalidateQueries({
-          queryKey: queryKeys.session,
-          exact: true,
-        })
-        await client.invalidateQueries({
           queryKey: queryKeys.parties.detail(id),
           exact: true,
         })
@@ -238,6 +234,7 @@ function usePartyArchiveMutation(id: string, operation: 'archive' | 'restore') {
   return useMutation<Party, ApiError, void>({
     scope: { id: `party:${id}` },
     mutationKey: queryKeys.parties.write(id),
+    meta: { suppressForbiddenToast: true },
     mutationFn: async () =>
       operation === 'archive'
         ? unwrap(

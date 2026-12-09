@@ -43,6 +43,8 @@ export interface PartyFormProps {
   pending: boolean
   generalError: UserMessage | null
   submitLabel: string
+  submitRef?: React.Ref<HTMLButtonElement>
+  submitId?: string
   pendingLabel: string
   submitBlocked: boolean
   onSubmit: (values: PartyFormValues) => void
@@ -67,6 +69,8 @@ export function PartyForm({
   pending,
   generalError,
   submitLabel,
+  submitRef,
+  submitId,
   pendingLabel,
   submitBlocked,
   onSubmit,
@@ -417,6 +421,8 @@ export function PartyForm({
           />
         )}
         <SubmitButton
+          buttonRef={submitRef}
+          id={submitId}
           pending={pending}
           pendingLabel={pendingLabel}
           disabled={submitBlocked}
