@@ -24,7 +24,7 @@ export const PartyListItem = memo(function PartyListItem({
           id={`party-${party.id}`}
           ref={linkRef}
           to={`/parties/${party.id}`}
-          className="inline-flex min-h-11 items-center text-lg font-semibold text-primary underline"
+          className="inline-flex min-h-11 max-w-full items-center text-lg font-semibold text-primary underline [overflow-wrap:anywhere]"
         >
           {party.name}
         </Link>
@@ -41,7 +41,7 @@ export const PartyListItem = memo(function PartyListItem({
             showUnavailable={false}
           />
         ) : party.email ? (
-          <p>{party.email}</p>
+          <p className="min-w-0 [overflow-wrap:anywhere]">{party.email}</p>
         ) : null}
       </div>
     </li>

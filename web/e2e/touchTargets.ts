@@ -91,8 +91,10 @@ export async function expectConfigurationTouchTargets(
 
 // What a person taps: buttons and links, plus the <label> card of each radio option (the 16 px
 // circle itself is not the target, see expectCircleRadios).
+// ui.md §18: for a choosable option (radio or checkbox) the target is its <label>, not the
+// 16 px Radix control inside it, so those controls are measured through their label.
 const tappable =
-  'button:not([role="radio"]), a[href], label:has([role="radio"])'
+  'button:not([role="radio"]):not([role="checkbox"]), a[href], label:has([role="radio"]), label:has([role="checkbox"])'
 
 async function visibleBoxes(scope: Locator) {
   const targets = scope.locator(tappable)
@@ -187,6 +189,15 @@ export async function expectNoHorizontalScroll(page: Page, width: number) {
 export async function expectInsideViewport(layer: Locator) {
   const viewport = layer.page().viewportSize()
   expect(viewport).not.toBeNull()
+  // A layer that is still entering (sonner slides toasts in from below) is measured mid-transition;
+  // wait for its own animations and transitions to finish first, as the axe helper does.
+  await layer.evaluate((element) =>
+    Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished),
+    ),
+  )
   const bounds = await box(layer)
   expect(bounds.x, 'borde izquierdo').toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width, 'borde derecho').toBeLessThanOrEqual(

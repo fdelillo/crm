@@ -1,7 +1,18 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { useNavigate, type RouteObject } from 'react-router'
+import {
+  createBrowserRouter,
+  useNavigate,
+  type RouteObject,
+} from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Party } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -11,6 +22,8 @@ import { base } from '@/test/company'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
+import { createTestQueryClient } from '@/test/queryClient'
+import { Application } from '@/app/application'
 import {
   adminPartySession,
   buildParty,
@@ -19,6 +32,7 @@ import {
   juan,
   laura,
   operatorPartySession,
+  servePartyDetails,
   serveParties,
   vidrieria,
 } from '@/test/parties'
@@ -273,6 +287,17 @@ describe('agenda', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('allows an unbroken party name to wrap within the agenda row', async () => {
+    const longName = 'L'.repeat(120)
+    serveParties({ parties: [buildParty({ name: longName })] })
+    renderApp(['/parties'])
+    await heading()
+    const partyLink = await screen.findByRole('link', {
+      name: new RegExp(`^${longName}$`),
+    })
+    expect(partyLink).toHaveClass('max-w-full', '[overflow-wrap:anywhere]')
+  })
+
   it('shows email instead of phone actions when a party has no phone', async () => {
     serveParties({ parties: [laura()] })
     renderApp(['/parties'])
@@ -283,6 +308,29 @@ describe('agenda', () => {
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: /WhatsApp a Laura Díaz/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  // T-003-F602 (003/NFR-F6): the email-only branch wraps without widening the agenda row.
+  it('allows a long unbroken email without a phone to wrap inside its agenda row', async () => {
+    const email = `${'a'.repeat(241)}@example.test`
+    serveParties({
+      parties: [
+        buildParty({
+          name: 'Contacto sin teléfono',
+          phones: [],
+          email,
+        }),
+      ],
+    })
+    renderApp(['/parties'])
+    await heading()
+
+    const emailText = await screen.findByText(email, { exact: true })
+    expect(emailText).toBeVisible()
+    expect(emailText).toHaveClass('min-w-0', '[overflow-wrap:anywhere]')
+    expect(
+      screen.queryByRole('link', { name: /Llamar a Contacto sin teléfono/ }),
     ).not.toBeInTheDocument()
   })
 
@@ -397,6 +445,173 @@ describe('agenda', () => {
       heldSearch.open()
       vi.useRealTimers()
       navigate.mockRestore()
+    }
+  })
+
+  it('restores the settled search after opening a result and using browser history', async () => {
+    const party = buildParty({
+      id: '0199bada-0000-7000-8000-000000000111',
+      name: 'Cliente y proveedor',
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'supplier', reference_pay: null },
+      ],
+    })
+    serveParties({ parties: [party] })
+    const detailRequests = servePartyDetails({ parties: [party] }).requests
+    window.history.replaceState(null, '', '/parties')
+    const router = createBrowserRouter(appRoutes)
+    const queryClient = createTestQueryClient({
+      onUnauthenticated: () => undefined,
+      onForbidden: () => undefined,
+    })
+    render(<Application router={router} queryClient={queryClient} />)
+    const user = userEvent.setup()
+
+    try {
+      await heading()
+      const search = screen.getByRole('searchbox', { name: 'Buscar' })
+      const result = await screen.findByRole('link', {
+        name: /^Cliente y proveedor$/u,
+      })
+
+      vi.useFakeTimers()
+      act(() => search.focus())
+      fireEvent.change(search, {
+        target: { value: 'cliente y proveedor' },
+      })
+      expect(window.history.state.usr).not.toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      await act(async () => vi.advanceTimersByTimeAsync(300))
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(window.history.state.usr).toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      vi.useRealTimers()
+      await user.click(result)
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Cliente y proveedor',
+        }),
+      ).toBeVisible()
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+      expect(detailRequests).toEqual([party.id])
+
+      await act(async () => router.navigate(-1))
+
+      expect(router.state.location.state).toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue(
+        'cliente y proveedor',
+      )
+      expect(window.location.pathname + window.location.search).toBe('/parties')
+      expect(window.location.href).not.toContain('cliente y proveedor')
+    } finally {
+      vi.useRealTimers()
+      router.dispose()
+      queryClient.clear()
+    }
+  })
+
+  it('restores the in-flight search after browser back from a party row', async () => {
+    const heldSearch = gate()
+    const searchStarted = gate()
+    const observed: string[] = []
+    const party = buildParty({
+      id: '0199bada-0000-7000-8000-000000000112',
+      name: 'Cliente y proveedor',
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'supplier', reference_pay: null },
+      ],
+    })
+    serveParties({ parties: [party] })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const q = new URL(request.url).searchParams.get('q') ?? ''
+        observed.push(q)
+        if (q === 'cliente') {
+          searchStarted.open()
+          await heldSearch.opened
+        }
+        return HttpResponse.json({
+          items: q ? [] : [summaryFor(party)],
+          has_more: false,
+        })
+      }),
+    )
+    servePartyDetails({ parties: [party] })
+    window.history.replaceState(null, '', '/parties')
+    const router = createBrowserRouter(appRoutes)
+    const queryClient = createTestQueryClient({
+      onUnauthenticated: () => undefined,
+      onForbidden: () => undefined,
+    })
+    render(<Application router={router} queryClient={queryClient} />)
+
+    try {
+      await heading()
+      const search = screen.getByRole('searchbox', { name: 'Buscar' })
+      await screen.findByRole('link', {
+        name: /^Cliente y proveedor$/u,
+      })
+
+      vi.useFakeTimers()
+      act(() => search.focus())
+      fireEvent.change(search, { target: { value: 'cliente' } })
+      await act(async () => vi.advanceTimersByTimeAsync(300))
+      expect(screen.getByRole('list', { name: 'Resultados' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      await act(async () => searchStarted.opened)
+      expect(observed).toEqual(['', 'cliente'])
+
+      vi.useRealTimers()
+      let stopListening!: () => void
+      const detailNavigation = new Promise<void>((resolve) => {
+        stopListening = router.subscribe((state) => {
+          if (state.location.pathname === `/parties/${party.id}`) {
+            stopListening()
+            resolve()
+          }
+        })
+      })
+      act(() => {
+        fireEvent.blur(search)
+        fireEvent.click(
+          screen.getByRole('link', { name: /^Cliente y proveedor$/u }),
+        )
+      })
+      await act(async () => detailNavigation)
+      expect(observed).toEqual(['', 'cliente'])
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+
+      const backNavigation = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true })
+      })
+      act(() => window.history.back())
+      await backNavigation
+      expect(window.location.pathname).toBe('/parties')
+      expect(router.state.location.state).toMatchObject({
+        partySearch: 'cliente',
+      })
+      expect(
+        await screen.findByRole('searchbox', { name: 'Buscar' }),
+      ).toHaveValue('cliente')
+    } finally {
+      heldSearch.open()
+      vi.useRealTimers()
+      router.dispose()
+      queryClient.clear()
     }
   })
 

@@ -33,6 +33,18 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       {...props}
+      toastOptions={{
+        ...props.toastOptions,
+        classNames: {
+          ...props.toastOptions?.classNames,
+          toast: [
+            props.toastOptions?.classNames?.toast,
+            'max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere]',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        },
+      }}
     />
   )
 }

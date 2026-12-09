@@ -5,7 +5,10 @@ import { useLocation, useNavigate } from 'react-router'
 export function useHistoryStateValue(
   key: string,
   initial: string,
-): [value: string, setValue: (value: string) => void] {
+): [
+  value: string,
+  setValue: (value: string, options?: { flushSync?: boolean }) => void,
+] {
   const location = useLocation()
   const navigate = useNavigate()
   const state = useMemo(
@@ -18,11 +21,12 @@ export function useHistoryStateValue(
   const value = typeof state[key] === 'string' ? state[key] : initial
 
   const setValue = useCallback(
-    (nextValue: string) => {
+    (nextValue: string, options?: { flushSync?: boolean }) => {
       navigate(location, {
         replace: true,
         state: { ...state, [key]: nextValue },
         preventScrollReset: true,
+        ...(options?.flushSync ? { flushSync: true } : {}),
       })
     },
     [key, location, navigate, state],

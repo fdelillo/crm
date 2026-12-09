@@ -71,7 +71,7 @@ export function PossibleDuplicatesNotice({
         <section
           aria-labelledby="possible-duplicates-heading"
           aria-busy={state.refreshing || undefined}
-          className="space-y-3 rounded-lg border p-4"
+          className="min-w-0 space-y-3 rounded-lg border p-4 [overflow-wrap:anywhere]"
         >
           <h2
             id="possible-duplicates-heading"
@@ -87,19 +87,26 @@ export function PossibleDuplicatesNotice({
           </p>
           <ul className="space-y-3">
             {state.matches.map(({ party, matched_on }) => (
-              <li key={party.id} className="rounded-md border p-3">
-                <p className="font-medium">
+              <li
+                key={party.id}
+                className="min-w-0 rounded-md border p-3 [overflow-wrap:anywhere]"
+              >
+                <p className="min-w-0 font-medium [overflow-wrap:anywhere]">
                   {party.name}
                   {party.archived && <span className="ml-2">Archivado</span>}
                 </p>
-                <p className="text-sm text-muted-foreground">
+                <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   {party.roles.map((role) => roleLabels[role]).join(' · ')} ·{' '}
                   {describeMatch(matched_on)}
                 </p>
                 {party.primary_phone ? (
-                  <p className="text-sm">{party.primary_phone.number}</p>
+                  <p className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                    {party.primary_phone.number}
+                  </p>
                 ) : party.email ? (
-                  <p className="break-all text-sm">{party.email}</p>
+                  <p className="min-w-0 break-all text-sm [overflow-wrap:anywhere]">
+                    {party.email}
+                  </p>
                 ) : null}
                 {party.archived && restoreDeniedIds?.has(party.id) ? (
                   <div
@@ -138,7 +145,7 @@ export function PossibleDuplicatesNotice({
             ))}
           </ul>
           {state.hiddenCount > 0 && (
-            <p>
+            <p className="min-w-0 [overflow-wrap:anywhere]">
               Además, hay {state.hiddenCount}{' '}
               {state.hiddenCount === 1 ? 'coincidencia' : 'coincidencias'} con
               alguien que no ves en tu agenda. Si creés que es la misma persona
