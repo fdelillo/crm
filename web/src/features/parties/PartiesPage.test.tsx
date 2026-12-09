@@ -576,6 +576,66 @@ describe('agenda', () => {
     )
   })
 
+  // T-003-F501 (003/FR-006, BR-F15, BR-F21): archived parties are opt-in through the URL filter.
+  it('includes archived parties on request and preserves the search and role filters', async () => {
+    const archived = buildParty({
+      id: '0199bada-0000-7000-8000-000000000006',
+      name: 'J. Perez',
+      archived: true,
+    })
+    const { requests } = serveParties({ parties: [juan(), archived] })
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties?role=customer'])
+    await heading()
+    expect(
+      await screen.findByRole('link', { name: 'Juan Pérez' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'J. Perez' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Incluir archivados' }),
+    )
+    expect(router.state.location.search).toBe(
+      '?role=customer&include_archived=1',
+    )
+    expect(await screen.findByRole('link', { name: 'J. Perez' })).toBeVisible()
+    expect(screen.getByText('Cliente · Archivado')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(requests.at(-1)?.searchParams.get('include_archived')).toBe(
+        'true',
+      ),
+    )
+  })
+
+  // T-003-F501 (003/BR-F15, ADR-033): asking to search archived parties retains the search in history state.
+  it('repeats an empty search with archived parties while keeping personal text out of the URL', async () => {
+    const archived = buildParty({
+      id: '0199bada-0000-7000-8000-000000000006',
+      name: 'J. Perez',
+      archived: true,
+    })
+    const { requests } = serveParties({ parties: [archived] })
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties'])
+    await heading()
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'per')
+    expect(await screen.findByText('No encontramos «per».')).toBeVisible()
+    await user.click(
+      screen.getByRole('button', { name: 'Buscar también en archivados' }),
+    )
+    expect(await screen.findByRole('link', { name: 'J. Perez' })).toBeVisible()
+    await waitFor(() =>
+      expect(requests.at(-1)?.searchParams.get('include_archived')).toBe(
+        'true',
+      ),
+    )
+    expect(router.state.location.search).toBe('?include_archived=1')
+    expect(router.state.location.state).toMatchObject({ partySearch: 'per' })
+    expect(router.state.location.search).not.toContain('per')
+  })
+
   it('passes a numeric phone search to the add link as navigation state', async () => {
     serveParties({ parties: [] })
     const { router } = renderApp(['/parties'])

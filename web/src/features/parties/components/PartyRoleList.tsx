@@ -14,6 +14,7 @@ export interface PartyRoleListProps {
   employeeReferencePay: string | null
   canEditReferencePay: boolean
   removable: readonly PartyRole[]
+  soleRoleGuidance: string | null
   addable: readonly PartyRole[]
   pending: { action: 'add' | 'remove' | 'referencePay'; role: PartyRole } | null
   blocked: boolean
@@ -32,6 +33,7 @@ export function PartyRoleList({
   employeeReferencePay,
   canEditReferencePay,
   removable,
+  soleRoleGuidance,
   addable,
   pending,
   blocked,
@@ -65,6 +67,11 @@ export function PartyRoleList({
           >
             <div className="min-w-0">
               <span id={`party-role-${role}`}>{labels[role]}</span>
+              {roles.length === 1 && soleRoleGuidance && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {soleRoleGuidance}
+                </p>
+              )}
               {role === 'employee' && employeeReferencePay && (
                 <p className="mt-2 text-sm">
                   Dato de referencia: {employeeReferencePay}

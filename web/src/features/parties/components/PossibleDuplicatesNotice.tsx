@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import type { PartyRole, PossibleDuplicate } from '@/api/types'
 import { FormAlert } from '@/components/FormAlert'
 import { LiveRegion } from '@/components/LiveRegion'
+import { Button } from '@/components/ui/button'
 import type { UserMessage } from '@/api/errorMessages'
 import { describeMatch } from '../labels'
 
@@ -25,6 +27,10 @@ export interface PossibleDuplicatesNoticeProps {
   state: PossibleDuplicatesNoticeState
   roleLabels: Record<PartyRole, string>
   headingRef: React.Ref<HTMLHeadingElement>
+  canRestore?: (match: PossibleDuplicate) => boolean
+  restoreDeniedIds?: ReadonlySet<string>
+  restoreDeniedFocusId?: string | null
+  onRestore?: (match: PossibleDuplicate, trigger: HTMLButtonElement) => void
 }
 
 // T-003-F301 (003/C-06, BR-F11, BR-F12, INV-F7, INV-F10): render only what the contract makes visible.
@@ -32,7 +38,15 @@ export function PossibleDuplicatesNotice({
   state,
   roleLabels,
   headingRef,
+  canRestore,
+  restoreDeniedIds,
+  restoreDeniedFocusId,
+  onRestore,
 }: PossibleDuplicatesNoticeProps) {
+  const deniedNoticeRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (restoreDeniedFocusId) deniedNoticeRef.current?.focus()
+  }, [restoreDeniedFocusId])
   if (state.status === 'hidden') return null
   if (state.status === 'error')
     return (
@@ -86,6 +100,33 @@ export function PossibleDuplicatesNotice({
                   <p className="text-sm">{party.primary_phone.number}</p>
                 ) : party.email ? (
                   <p className="break-all text-sm">{party.email}</p>
+                ) : null}
+                {party.archived && restoreDeniedIds?.has(party.id) ? (
+                  <div
+                    ref={
+                      party.id === restoreDeniedFocusId
+                        ? deniedNoticeRef
+                        : undefined
+                    }
+                    tabIndex={-1}
+                    className="mt-2 outline-none"
+                  >
+                    <FormAlert
+                      variant="warning"
+                      title="No podés restaurar a esta persona o empresa."
+                      description="Pedíselo a un administrador."
+                    />
+                  </div>
+                ) : party.archived && canRestore?.({ party, matched_on }) ? (
+                  <Button
+                    type="button"
+                    className="mt-2 min-h-11"
+                    onClick={(event) =>
+                      onRestore?.({ party, matched_on }, event.currentTarget)
+                    }
+                  >
+                    Restaurar y abrir
+                  </Button>
                 ) : null}
                 <Link
                   className="mt-2 inline-flex min-h-11 items-center text-primary underline"

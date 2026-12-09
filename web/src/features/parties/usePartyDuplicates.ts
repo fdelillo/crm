@@ -58,5 +58,5 @@ export function usePartyDuplicates(
             }
           : { status: 'hidden' as const }
 
-  return { state, flush: debounced.flush }
+  return { state, flush: debounced.flush, refresh: query.refetch }
 }

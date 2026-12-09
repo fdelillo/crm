@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import type { Party, PartyRole } from '@/api/types'
+import type { Party, PartyRole, PossibleDuplicate } from '@/api/types'
 import { useTerminology } from '@/api/labels'
 import { isApiError } from '@/api/errors'
 import {
@@ -12,12 +12,13 @@ import {
   type UserMessage,
 } from '@/api/errorMessages'
 import { PageHeader } from '@/components/PageHeader'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
-import { useCreateParty } from './api'
-import { usePartyAbilities } from './abilities'
+import { useCreateParty, useRestoreParty } from './api'
+import { canArchiveOrRestore, usePartyAbilities } from './abilities'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PartyForm } from './components/PartyForm'
 import { PossibleDuplicatesNotice } from './components/PossibleDuplicatesNotice'
@@ -94,6 +95,18 @@ export function PartyNewPage() {
   const [createdParty, setCreatedParty] = useState<Party | null>(null)
   const [generalError, setGeneralError] = useState<UserMessage | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [restoreTarget, setRestoreTarget] = useState<PossibleDuplicate | null>(
+    null,
+  )
+  const [restoreDeniedIds, setRestoreDeniedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const [restoreDeniedFocusId, setRestoreDeniedFocusId] = useState<
+    string | null
+  >(null)
+  const [partyToOpen, setPartyToOpen] = useState<string | null>(null)
+  const restoreDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const restoreMutation = useRestoreParty(restoreTarget?.party.id ?? '')
   const lastValues = useRef<PartyFormValues | null>(null)
   const titleText = `Nuevo ${terminology[role].lower}`
   useDocumentTitle(
@@ -107,6 +120,49 @@ export function PartyNewPage() {
       replace: true,
     })
   }, [createdParty, navigate, saved])
+
+  useEffect(() => {
+    if (!partyToOpen) return
+    void navigate(`/parties/${partyToOpen}`, { replace: true })
+  }, [navigate, partyToOpen])
+
+  async function restoreAndOpen() {
+    const target = restoreTarget
+    if (!target) return
+    try {
+      const restored = await restoreMutation.mutateAsync(undefined)
+      setRestoreTarget(null)
+      toast(`Restauraste a «${restored.name}». Revisá sus datos.`)
+      setSaved(true)
+      setPartyToOpen(restored.id)
+    } catch (error) {
+      if (isApiError(error) && error.code === 'forbidden') {
+        setRestoreTarget(null)
+        setRestoreDeniedIds((ids) => new Set(ids).add(target.party.id))
+        setRestoreDeniedFocusId(target.party.id)
+        return
+      }
+      if (isApiError(error) && error.code === 'not_found') {
+        restoreDialogReturnFocus.current = duplicatesHeadingRef.current
+        setRestoreTarget(null)
+        toast('No encontramos a esta persona o empresa.')
+        setRestoreDeniedFocusId(null)
+        await duplicatesRetry()
+        duplicatesHeadingRef.current?.focus()
+        return
+      }
+      setRestoreTarget(null)
+      const message = messageForError(error, 'partyRestore')
+      toast(
+        message.title,
+        message.description ? { description: message.description } : undefined,
+      )
+    }
+  }
+
+  async function duplicatesRetry() {
+    await duplicates.refresh()
+  }
 
   async function save(values: PartyFormValues) {
     lastValues.current = values
@@ -234,6 +290,15 @@ export function PartyNewPage() {
               partner: terminology.partner.singular,
             }}
             headingRef={duplicatesHeadingRef}
+            canRestore={(match) =>
+              canArchiveOrRestore(abilities, match.party.roles)
+            }
+            restoreDeniedIds={restoreDeniedIds}
+            restoreDeniedFocusId={restoreDeniedFocusId}
+            onRestore={(match, trigger) => {
+              restoreDialogReturnFocus.current = trigger
+              setRestoreTarget(match)
+            }}
           />
         }
         onDuplicateProbeBlur={duplicates.flush}
@@ -244,6 +309,23 @@ export function PartyNewPage() {
         submitBlocked={false}
         onSubmit={(values) => void save(values)}
         onRetry={() => lastValues.current && void save(lastValues.current)}
+      />
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRestoreTarget(null)
+        }}
+        title={
+          restoreTarget
+            ? `¿Restaurar a «${restoreTarget.party.name}» y descartar lo que cargaste?`
+            : ''
+        }
+        description="Se abrirá su ficha para que revises los datos."
+        confirmLabel="Restaurar y abrir"
+        pendingLabel="Restaurando…"
+        pending={restoreMutation.isPending}
+        returnFocusRef={restoreDialogReturnFocus}
+        onConfirm={() => void restoreAndOpen()}
       />
       <LeaveWithoutSavingDialog blocker={blocker} />
     </>

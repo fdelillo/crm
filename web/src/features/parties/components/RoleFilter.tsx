@@ -1,13 +1,18 @@
 import type { PartyRole } from '@/api/types'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Checkbox } from '@/components/ui/checkbox'
 
 export function RoleFilter({
   value,
   onChange,
+  includeArchived,
+  onIncludeArchivedChange,
   options,
 }: {
   value: PartyRole | null
   onChange: (role: PartyRole | null) => void
+  includeArchived: boolean
+  onIncludeArchivedChange: (include: boolean) => void
   options: ReadonlyArray<{ value: PartyRole | null; label: string }>
 }) {
   return (
@@ -34,6 +39,19 @@ export function RoleFilter({
           )
         })}
       </RadioGroup>
+      <label
+        htmlFor="party-include-archived"
+        className="flex min-h-11 cursor-pointer items-center gap-3"
+      >
+        <Checkbox
+          id="party-include-archived"
+          checked={includeArchived}
+          onCheckedChange={(checked) =>
+            onIncludeArchivedChange(checked === true)
+          }
+        />
+        <span>Incluir archivados</span>
+      </label>
     </fieldset>
   )
 }

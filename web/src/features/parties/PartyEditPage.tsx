@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Link, useNavigate, useParams } from 'react-router'
-import type { Party } from '@/api/types'
+import type { Party, PossibleDuplicate } from '@/api/types'
 import { isApiError } from '@/api/errors'
 import {
   fieldErrorMessage,
@@ -13,6 +13,7 @@ import {
 import { ErrorState } from '@/components/ErrorState'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { FormAlert } from '@/components/FormAlert'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { useSession } from '@/features/auth/session'
@@ -20,7 +21,13 @@ import { useTerminology } from '@/api/labels'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useParty, usePartyWritePending, useUpdateParty } from './api'
+import {
+  useParty,
+  usePartyWritePending,
+  useRestoreParty,
+  useUpdateParty,
+} from './api'
+import { canArchiveOrRestore, usePartyAbilities } from './abilities'
 import { PartyForm } from './components/PartyForm'
 import { PossibleDuplicatesNotice } from './components/PossibleDuplicatesNotice'
 import { partyRoleLabels } from './labels'
@@ -110,6 +117,7 @@ function EditPartyForm({ party }: { party: Party }) {
   const [baseParty] = useState(party)
   const navigate = useNavigate()
   const update = useUpdateParty(baseParty.id)
+  const abilities = usePartyAbilities()
   const writePending = usePartyWritePending(baseParty.id)
   const initialValues = useMemo(
     () => partyFormValues(baseParty, { role: null, baseCurrency: 'ARS' }),
@@ -132,13 +140,25 @@ function EditPartyForm({ party }: { party: Party }) {
   const roleLabels = partyRoleLabels(useTerminology())
   const [generalError, setGeneralError] = useState<UserMessage | null>(null)
   const [saved, setSaved] = useState(false)
+  const [restoreTarget, setRestoreTarget] = useState<PossibleDuplicate | null>(
+    null,
+  )
+  const [restoreDeniedIds, setRestoreDeniedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const [restoreDeniedFocusId, setRestoreDeniedFocusId] = useState<
+    string | null
+  >(null)
+  const [partyToOpen, setPartyToOpen] = useState<string | null>(null)
+  const restoreDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const restoreMutation = useRestoreParty(restoreTarget?.party.id ?? '')
   const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
   const lastValues = useRef<PartyFormValues | null>(null)
 
   useEffect(() => {
     if (!saved) return
-    void navigate(`/parties/${baseParty.id}`, { replace: true })
-  }, [baseParty.id, navigate, saved])
+    void navigate(`/parties/${partyToOpen ?? baseParty.id}`, { replace: true })
+  }, [baseParty.id, navigate, partyToOpen, saved])
 
   async function save(nextValues: PartyFormValues) {
     const changes = partyChanges(baseParty, nextValues)
@@ -199,6 +219,40 @@ function EditPartyForm({ party }: { party: Party }) {
     }
   }
 
+  async function restoreAndOpen() {
+    const target = restoreTarget
+    if (!target) return
+    try {
+      const restored = await restoreMutation.mutateAsync(undefined)
+      setRestoreTarget(null)
+      toast(`Restauraste a «${restored.name}». Revisá sus datos.`)
+      setPartyToOpen(restored.id)
+      setSaved(true)
+    } catch (error) {
+      if (isApiError(error) && error.code === 'forbidden') {
+        setRestoreTarget(null)
+        setRestoreDeniedIds((ids) => new Set(ids).add(target.party.id))
+        setRestoreDeniedFocusId(target.party.id)
+        return
+      }
+      if (isApiError(error) && error.code === 'not_found') {
+        restoreDialogReturnFocus.current = duplicatesHeadingRef.current
+        setRestoreTarget(null)
+        toast('No encontramos a esta persona o empresa.')
+        setRestoreDeniedFocusId(null)
+        await duplicates.refresh()
+        duplicatesHeadingRef.current?.focus()
+        return
+      }
+      setRestoreTarget(null)
+      const message = messageForError(error, 'partyRestore')
+      toast(
+        message.title,
+        message.description ? { description: message.description } : undefined,
+      )
+    }
+  }
+
   if (
     update.error &&
     isApiError(update.error) &&
@@ -254,6 +308,15 @@ function EditPartyForm({ party }: { party: Party }) {
               partner: roleLabels.partner.singular,
             }}
             headingRef={duplicatesHeadingRef}
+            canRestore={(match) =>
+              canArchiveOrRestore(abilities, match.party.roles)
+            }
+            restoreDeniedIds={restoreDeniedIds}
+            restoreDeniedFocusId={restoreDeniedFocusId}
+            onRestore={(match, trigger) => {
+              restoreDialogReturnFocus.current = trigger
+              setRestoreTarget(match)
+            }}
           />
         }
         onDuplicateProbeBlur={duplicates.flush}
@@ -264,6 +327,23 @@ function EditPartyForm({ party }: { party: Party }) {
         submitBlocked={writePending}
         onSubmit={(submitted) => void save(submitted)}
         onRetry={() => lastValues.current && void save(lastValues.current)}
+      />
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRestoreTarget(null)
+        }}
+        title={
+          restoreTarget
+            ? `¿Restaurar a «${restoreTarget.party.name}» y descartar lo que cargaste?`
+            : ''
+        }
+        description="Se abrirá su ficha para que revises los datos."
+        confirmLabel="Restaurar y abrir"
+        pendingLabel="Restaurando…"
+        pending={restoreMutation.isPending}
+        returnFocusRef={restoreDialogReturnFocus}
+        onConfirm={() => void restoreAndOpen()}
       />
       <LeaveWithoutSavingDialog blocker={blocker} />
     </>
