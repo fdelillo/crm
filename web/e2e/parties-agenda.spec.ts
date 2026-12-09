@@ -186,6 +186,16 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await operator.goBack()
   await expect(search).toHaveValue('perez')
   expectPersonalCanariesOutsideUrl(operator, personalCanaries)
+  // P-F10 / ADR-033: a row opened before the 300 ms debounce settles still leaves the typed term in
+  // history; tapping the row blurs the field, which stores it (the result list is the previous one).
+  await search.fill('juan')
+  await operator.getByRole('link', { name: 'Juan Pérez', exact: true }).click()
+  await expect(
+    operator.getByRole('heading', { level: 1, name: 'Juan Pérez' }),
+  ).toBeVisible()
+  await operator.goBack()
+  await expect(search).toHaveValue('juan')
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   await search.fill('')
   await operator.getByRole('link', { name: '+ Nuevo cliente' }).click()
   await operator

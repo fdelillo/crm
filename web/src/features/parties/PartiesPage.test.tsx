@@ -520,7 +520,9 @@ describe('agenda', () => {
     }
   })
 
-  it('preserves a pending search on blur without starting its request early', async () => {
+  it('restores the in-flight search after browser back from a party row', async () => {
+    const heldSearch = gate()
+    const searchStarted = gate()
     const observed: string[] = []
     const party = buildParty({
       id: '0199bada-0000-7000-8000-000000000112',
@@ -530,76 +532,84 @@ describe('agenda', () => {
         { role: 'supplier', reference_pay: null },
       ],
     })
-    serveParties({
-      parties: [party],
-      onList: (url) => observed.push(url.searchParams.get('q') ?? ''),
-    })
-    const detailRequests = servePartyDetails({ parties: [party] }).requests
+    serveParties({ parties: [party] })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const q = new URL(request.url).searchParams.get('q') ?? ''
+        observed.push(q)
+        if (q === 'cliente') {
+          searchStarted.open()
+          await heldSearch.opened
+        }
+        return HttpResponse.json({
+          items: q ? [] : [summaryFor(party)],
+          has_more: false,
+        })
+      }),
+    )
+    servePartyDetails({ parties: [party] })
     window.history.replaceState(null, '', '/parties')
     const router = createBrowserRouter(appRoutes)
     const queryClient = createTestQueryClient({
       onUnauthenticated: () => undefined,
       onForbidden: () => undefined,
     })
-    const debounceCallbacks: ReturnType<typeof vi.fn>[] = []
-    const interceptedTimeouts = new Set<unknown>()
-    const originalSetTimeout = globalThis.setTimeout.bind(globalThis)
-    const originalClearTimeout = globalThis.clearTimeout.bind(globalThis)
-    let nextTimeoutId = 0
-    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-      callback: TimerHandler,
-      delay?: number,
-      ...args: unknown[]
-    ) => {
-      if (delay === 300 && typeof callback === 'function') {
-        const pendingTimeout = nextTimeoutId++ as unknown as ReturnType<
-          typeof setTimeout
-        >
-        interceptedTimeouts.add(pendingTimeout)
-        debounceCallbacks.push(vi.fn(() => callback(...(args as []))))
-        return pendingTimeout
-      }
-      return originalSetTimeout(callback, delay, ...args)
-    }) as typeof setTimeout)
-    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timeout) => {
-      if (interceptedTimeouts.has(timeout)) return
-      originalClearTimeout(timeout as ReturnType<typeof setTimeout>)
-    })
     render(<Application router={router} queryClient={queryClient} />)
 
     try {
       await heading()
       const search = screen.getByRole('searchbox', { name: 'Buscar' })
-      const result = await screen.findByRole('link', {
+      await screen.findByRole('link', {
         name: /^Cliente y proveedor$/u,
       })
 
-      const user = userEvent.setup()
+      vi.useFakeTimers()
       act(() => search.focus())
-      fireEvent.change(search, { target: { value: 'cliente y proveedor' } })
-      const pendingDebounce = debounceCallbacks.at(-1)
-      expect(pendingDebounce).toBeDefined()
-      await user.click(result)
-      expect(pendingDebounce).not.toHaveBeenCalled()
-      expect(observed).toEqual([''])
-
-      expect(
-        await screen.findByRole('heading', {
-          level: 1,
-          name: 'Cliente y proveedor',
-        }),
-      ).toBeVisible()
-      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
-      expect(detailRequests).toEqual([party.id])
-      await act(async () => router.navigate(-1))
-      expect(router.state.location.state).toMatchObject({
-        partySearch: 'cliente y proveedor',
-      })
-      expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue(
-        'cliente y proveedor',
+      fireEvent.change(search, { target: { value: 'cliente' } })
+      await act(async () => vi.advanceTimersByTimeAsync(300))
+      expect(screen.getByRole('list', { name: 'Resultados' })).toHaveAttribute(
+        'aria-busy',
+        'true',
       )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      await act(async () => searchStarted.opened)
+      expect(observed).toEqual(['', 'cliente'])
+
+      vi.useRealTimers()
+      let stopListening!: () => void
+      const detailNavigation = new Promise<void>((resolve) => {
+        stopListening = router.subscribe((state) => {
+          if (state.location.pathname === `/parties/${party.id}`) {
+            stopListening()
+            resolve()
+          }
+        })
+      })
+      act(() => {
+        fireEvent.blur(search)
+        fireEvent.click(
+          screen.getByRole('link', { name: /^Cliente y proveedor$/u }),
+        )
+      })
+      await act(async () => detailNavigation)
+      expect(observed).toEqual(['', 'cliente'])
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+
+      const backNavigation = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true })
+      })
+      act(() => window.history.back())
+      await backNavigation
+      expect(window.location.pathname).toBe('/parties')
+      expect(router.state.location.state).toMatchObject({
+        partySearch: 'cliente',
+      })
+      expect(
+        await screen.findByRole('searchbox', { name: 'Buscar' }),
+      ).toHaveValue('cliente')
     } finally {
-      vi.restoreAllMocks()
+      heldSearch.open()
+      vi.useRealTimers()
       router.dispose()
       queryClient.clear()
     }

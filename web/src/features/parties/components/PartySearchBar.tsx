@@ -3,12 +3,10 @@ import { Search } from 'lucide-react'
 export function PartySearchBar({
   value,
   onChange,
-  onBlur,
   searching,
 }: {
   value: string
   onChange: (value: string) => void
-  onBlur: () => void
   searching: boolean
 }) {
   return (
@@ -30,7 +28,6 @@ export function PartySearchBar({
           autoComplete="off"
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}
-          onBlur={onBlur}
           className="min-h-11 min-w-0 flex-1 bg-transparent outline-none"
         />
         {searching && (
