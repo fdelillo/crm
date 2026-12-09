@@ -152,9 +152,16 @@ describe('ficha del tercero en lectura', () => {
         name: /Proyectos|Saldos|Cuenta corriente/,
       }),
     ).not.toBeInTheDocument()
+    const roles = screen.getByRole('region', { name: 'Roles' })
     expect(
-      screen.queryByRole('button', { name: /Quitar|Agregar rol/ }),
-    ).not.toBeInTheDocument()
+      within(roles).getByRole('button', { name: 'Quitar rol de Cliente' }),
+    ).toBeInTheDocument()
+    expect(
+      within(roles).getByRole('button', { name: 'Quitar rol de Proveedor' }),
+    ).toBeInTheDocument()
+    expect(
+      within(roles).getByRole('button', { name: 'Agregar rol' }),
+    ).toBeInTheDocument()
     expect(requests).toHaveLength(1)
   })
 

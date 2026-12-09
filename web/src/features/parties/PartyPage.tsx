@@ -1,8 +1,10 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Party, PartyRole } from '@/api/types'
 import { isApiError } from '@/api/errors'
 import { messageForError } from '@/api/errorMessages'
+import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorState } from '@/components/ErrorState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,13 +13,20 @@ import { ForbiddenState } from '@/components/ForbiddenState'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { formatTaxId } from './taxId'
 import { useTerminology } from '@/api/labels'
-import { useParty } from './api'
+import {
+  useAssignPartyRole,
+  useParty,
+  usePartyWritePending,
+  useRemovePartyRole,
+} from './api'
 import { usePartyAbilities } from './abilities'
 import { partyKindLabels, partyRoleLabels, payPeriodLabels } from './labels'
 import { formatMoney } from '@/lib/money'
-import { canEditContact } from './abilities'
+import { addableRoles, canEditContact, removableRoles } from './abilities'
 import { PhoneActions } from './components/PhoneActions'
 import { FormAlert } from '@/components/FormAlert'
+import { PartyRoleList } from './components/PartyRoleList'
+import { focusTargetAfterRemoval } from '@/lib/removalFocus'
 
 // T-003-F203 (003/FR-001, FR-007, BR-F10, BR-F23): the card presents saved contact data and safe call actions.
 export function PartyPage() {
@@ -29,9 +38,113 @@ export function PartyPage() {
   const abilities = usePartyAbilities()
   const roleLabels = partyRoleLabels(terminology)
   const party = query.data
+  const assignMutation = useAssignPartyRole(partyId)
+  const removeMutation = useRemovePartyRole(partyId)
+  const writePending = usePartyWritePending(partyId)
+  const roleHeadingRef = useRef<HTMLHeadingElement>(null)
+  const addRoleRef = useRef<HTMLButtonElement>(null)
+  const removeRoleRefs = useRef(new Map<PartyRole, HTMLButtonElement>())
+  const roleDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const [roleDialog, setRoleDialog] = useState<
+    | { action: 'remove'; role: PartyRole; trigger: HTMLButtonElement }
+    | { action: 'addSupplier'; role: PartyRole; trigger: HTMLButtonElement }
+    | null
+  >(null)
+  const focusAfterRoleChange = useRef<{
+    action: 'add' | 'remove'
+    role: PartyRole
+    oldRoles: PartyRole[]
+  } | null>(null)
+  const focusAfterRoleError = useRef<{
+    role: PartyRole
+    oldRoles: PartyRole[]
+    trigger: HTMLButtonElement
+  } | null>(null)
+  const [focusAfterRoleErrorVersion, setFocusAfterRoleErrorVersion] =
+    useState(0)
   useDocumentTitle(
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
+  // T-003-F401 (003/INV-F9): after the dialog and any error refetch settle, focus the first connected role control.
+  useLayoutEffect(() => {
+    const focusChange = focusAfterRoleChange.current
+    if (!focusChange || !party) return
+    if (focusChange.action === 'remove') {
+      const remainingRemovable = removableRoles(
+        abilities,
+        party.roles
+          .filter(({ role }) => abilities.canSee(role))
+          .map(({ role }) => role),
+      )
+      const next = focusTargetAfterRemoval(
+        focusChange.oldRoles,
+        focusChange.role,
+        remainingRemovable,
+      )
+      const nextButton = next
+        ? removeRoleRefs.current.get(next as PartyRole)
+        : null
+      if (nextButton?.isConnected) nextButton.focus()
+      else if (addRoleRef.current?.isConnected) addRoleRef.current.focus()
+      else if (roleHeadingRef.current?.isConnected)
+        roleHeadingRef.current.focus()
+    } else if (addRoleRef.current?.isConnected) {
+      addRoleRef.current.focus()
+    } else if (
+      removableRoles(
+        abilities,
+        party.roles.map(({ role }) => role),
+      ).includes(focusChange.role)
+    ) {
+      removeRoleRefs.current.get(focusChange.role)?.focus()
+    } else {
+      roleHeadingRef.current?.focus()
+    }
+    focusAfterRoleChange.current = null
+  }, [abilities, assignMutation.isSuccess, party, removeMutation.isSuccess])
+  useLayoutEffect(() => {
+    const focusChange = focusAfterRoleError.current
+    if (
+      !focusChange ||
+      roleDialog !== null ||
+      assignMutation.isPending ||
+      removeMutation.isPending ||
+      query.isFetching
+    )
+      return
+    const visibleRoles =
+      party?.roles
+        .filter(({ role }) => abilities.canSee(role))
+        .map(({ role }) => role) ?? []
+    const removable = removableRoles(abilities, visibleRoles)
+    const next = focusChange.oldRoles.includes(focusChange.role)
+      ? focusTargetAfterRemoval(
+          focusChange.oldRoles,
+          focusChange.role,
+          removable,
+        )
+      : removable[0]
+    const nextButton = next
+      ? removeRoleRefs.current.get(next as PartyRole)
+      : null
+    const targets = [
+      focusChange.trigger,
+      nextButton,
+      addRoleRef.current,
+      roleHeadingRef.current,
+    ]
+    const target = targets.find((element) => element?.isConnected)
+    target?.focus()
+    focusAfterRoleError.current = null
+  }, [
+    abilities,
+    assignMutation.isPending,
+    focusAfterRoleErrorVersion,
+    party,
+    query.isFetching,
+    removeMutation.isPending,
+    roleDialog,
+  ])
 
   if (
     query.error &&
@@ -103,25 +216,171 @@ export function PartyPage() {
   }
 
   if (!party) return null
-  return (
-    <PartyDetails
-      party={party}
-      headingRef={headingRef}
-      roleLabels={
-        Object.fromEntries(
-          Object.entries(roleLabels).map(([role, values]) => [
+  const assignRole = (role: PartyRole, trigger: HTMLButtonElement) => {
+    assignMutation.mutate(
+      { role, body: {} },
+      {
+        onSuccess: (updated) => {
+          toast(`«${updated.name}» ahora también es ${roleLabels[role].lower}.`)
+          focusAfterRoleChange.current = {
+            action: 'add',
             role,
-            values.singular,
-          ]),
-        ) as Record<PartyRole, string>
-      }
-      canEditContact={canEditContact(
-        abilities,
-        party.roles.map(({ role }) => role),
-      )}
-      canSee={abilities.canSee}
-      canManageEmployee={abilities.canManage('employee')}
-    />
+            oldRoles: party.roles.map(({ role: existing }) => existing),
+          }
+        },
+        onError: (error) => {
+          if (error.code !== 'not_found') {
+            const message = messageForError(error, 'partyRole')
+            toast(
+              message.title,
+              message.description
+                ? { description: message.description }
+                : undefined,
+            )
+          }
+          if (error.code !== 'not_found') {
+            focusAfterRoleError.current = {
+              role,
+              trigger,
+              oldRoles: party.roles.map(({ role: existing }) => existing),
+            }
+            setFocusAfterRoleErrorVersion((version) => version + 1)
+          }
+        },
+      },
+    )
+  }
+  const removeRole = (role: PartyRole, trigger: HTMLButtonElement) => {
+    removeMutation.mutate(
+      { role },
+      {
+        onSuccess: () => {
+          toast(
+            `Le quitaste el rol de ${roleLabels[role].lower} a «${party.name}».`,
+          )
+          focusAfterRoleChange.current = {
+            action: 'remove',
+            role,
+            oldRoles: party.roles.map(({ role: existing }) => existing),
+          }
+        },
+        onError: (error) => {
+          if (error.code !== 'not_found') {
+            const message = messageForError(error, 'partyRole')
+            toast(
+              message.title,
+              message.description
+                ? { description: message.description }
+                : undefined,
+            )
+          }
+          if (error.code !== 'not_found') {
+            focusAfterRoleError.current = {
+              role,
+              trigger,
+              oldRoles: party.roles.map(({ role: existing }) => existing),
+            }
+            setFocusAfterRoleErrorVersion((version) => version + 1)
+          }
+        },
+      },
+    )
+  }
+  const onAdd = (role: PartyRole, trigger: HTMLButtonElement) => {
+    if (role === 'supplier' && !abilities.canRetire('supplier')) {
+      roleDialogReturnFocus.current = trigger
+      setRoleDialog({ action: 'addSupplier', role, trigger })
+      return
+    }
+    // T-003-F401: C-11 (dato de referencia) llega con T-003-F402
+    assignRole(role, trigger)
+  }
+  const requestRoleRemoval = (role: PartyRole, trigger: HTMLButtonElement) => {
+    roleDialogReturnFocus.current = trigger
+    setRoleDialog({ action: 'remove', role, trigger })
+  }
+  return (
+    <>
+      <PartyDetails
+        party={party}
+        headingRef={headingRef}
+        roleLabels={
+          Object.fromEntries(
+            Object.entries(roleLabels).map(([role, values]) => [
+              role,
+              values.singular,
+            ]),
+          ) as Record<PartyRole, string>
+        }
+        canEditContact={canEditContact(
+          abilities,
+          party.roles.map(({ role }) => role),
+        )}
+        canSee={abilities.canSee}
+        canManageEmployee={abilities.canManage('employee')}
+        removable={removableRoles(
+          abilities,
+          party.roles
+            .filter(({ role }) => abilities.canSee(role))
+            .map(({ role }) => role),
+        )}
+        addable={addableRoles(
+          abilities,
+          party.roles
+            .filter(({ role }) => abilities.canSee(role))
+            .map(({ role }) => role),
+        )}
+        blocked={writePending}
+        roleHeadingRef={roleHeadingRef}
+        addRoleRef={addRoleRef}
+        removeRoleRefs={removeRoleRefs}
+        pendingRoleAction={
+          assignMutation.isPending && assignMutation.variables
+            ? { action: 'add', role: assignMutation.variables.role }
+            : removeMutation.isPending && removeMutation.variables
+              ? { action: 'remove', role: removeMutation.variables.role }
+              : null
+        }
+        onRemoveRole={requestRoleRemoval}
+        onAddRole={onAdd}
+      />
+      <ConfirmDialog
+        open={roleDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setRoleDialog(null)
+        }}
+        title={
+          roleDialog?.action === 'addSupplier'
+            ? `¿Sumar a «${party.name}» como proveedor?`
+            : roleDialog
+              ? `¿Quitarle el rol de ${roleLabels[roleDialog.role].lower} a «${party.name}»?`
+              : ''
+        }
+        description={
+          roleDialog?.action === 'addSupplier'
+            ? 'Después, solo un administrador puede quitarle ese rol.'
+            : 'Conserva su historia: si se lo volvés a asignar, la recupera.'
+        }
+        confirmLabel={
+          roleDialog?.action === 'addSupplier'
+            ? 'Sumar proveedor'
+            : 'Quitar rol'
+        }
+        pendingLabel={
+          roleDialog?.action === 'addSupplier' ? 'Agregando…' : 'Quitando…'
+        }
+        pending={false}
+        returnFocusRef={roleDialogReturnFocus}
+        onConfirm={() => {
+          const selected = roleDialog
+          if (!selected) return
+          setRoleDialog(null)
+          if (selected.action === 'remove')
+            removeRole(selected.role, selected.trigger)
+          else assignRole(selected.role, selected.trigger)
+        }}
+      />
+    </>
   )
 }
 
@@ -132,6 +391,15 @@ function PartyDetails({
   canEditContact,
   canSee,
   canManageEmployee,
+  removable,
+  addable,
+  blocked,
+  roleHeadingRef,
+  addRoleRef,
+  removeRoleRefs,
+  pendingRoleAction,
+  onRemoveRole,
+  onAddRole,
 }: {
   party: Party
   headingRef: React.RefObject<HTMLHeadingElement | null>
@@ -139,11 +407,29 @@ function PartyDetails({
   canEditContact: boolean
   canSee: (role: PartyRole) => boolean
   canManageEmployee: boolean
+  removable: PartyRole[]
+  addable: PartyRole[]
+  blocked: boolean
+  roleHeadingRef: React.RefObject<HTMLHeadingElement | null>
+  addRoleRef: React.RefObject<HTMLButtonElement | null>
+  removeRoleRefs: React.RefObject<Map<PartyRole, HTMLButtonElement>>
+  pendingRoleAction: { action: 'add' | 'remove'; role: PartyRole } | null
+  onRemoveRole: (role: PartyRole, trigger: HTMLButtonElement) => void
+  onAddRole: (role: PartyRole, trigger: HTMLButtonElement) => void
 }) {
   const visibleRoles = party.roles
     .filter((assignment) => canSee(assignment.role))
     .map((assignment) => roleLabels[assignment.role])
     .filter(Boolean)
+  const employeeReference = canManageEmployee
+    ? party.roles.find(({ role }) => role === 'employee')?.reference_pay
+    : null
+  const employeeReferencePay = employeeReference
+    ? `${formatMoney(
+        employeeReference.amount.amount_cents,
+        employeeReference.amount.currency,
+      )} ${payPeriodLabels[employeeReference.period].per}`
+    : null
   return (
     <>
       <PageHeader
@@ -155,6 +441,11 @@ function PartyDetails({
             <Link
               className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
               to={`/parties/${party.id}/edit`}
+              aria-disabled={blocked || undefined}
+              tabIndex={blocked ? -1 : undefined}
+              onClick={(event) => {
+                if (blocked) event.preventDefault()
+              }}
             >
               Editar
             </Link>
@@ -225,32 +516,23 @@ function PartyDetails({
           </dl>
         )}
       </section>
-      <section aria-labelledby="party-roles-heading" className="space-y-3">
-        <h2 id="party-roles-heading" className="text-lg font-semibold">
-          Roles
-        </h2>
-        <ul className="space-y-2">
-          {party.roles
-            .filter((assignment) => canSee(assignment.role))
-            .map((assignment) => (
-              <li key={assignment.role} className="rounded-md border p-3">
-                <span>{roleLabels[assignment.role]}</span>
-                {canManageEmployee &&
-                  assignment.role === 'employee' &&
-                  assignment.reference_pay && (
-                    <p className="mt-2 text-sm">
-                      Dato de referencia:{' '}
-                      {formatMoney(
-                        assignment.reference_pay.amount.amount_cents,
-                        assignment.reference_pay.amount.currency,
-                      )}{' '}
-                      {payPeriodLabels[assignment.reference_pay.period].per}
-                    </p>
-                  )}
-              </li>
-            ))}
-        </ul>
-      </section>
+      <PartyRoleList
+        roles={party.roles.filter((assignment) => canSee(assignment.role))}
+        labels={roleLabels as Record<PartyRole, string>}
+        employeeReferencePay={employeeReferencePay}
+        removable={removable}
+        addable={addable}
+        pending={pendingRoleAction}
+        blocked={blocked}
+        headingRef={roleHeadingRef}
+        addRef={addRoleRef}
+        removeRefs={(role) => (element) => {
+          if (element) removeRoleRefs.current.set(role, element)
+          else removeRoleRefs.current.delete(role)
+        }}
+        onRemove={onRemoveRole}
+        onAdd={onAddRole}
+      />
     </>
   )
 }

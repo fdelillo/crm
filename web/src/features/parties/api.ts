@@ -16,6 +16,8 @@ import type {
   PartyListFilters,
   PartySummary,
   PartyUpdate,
+  PartyRole,
+  RoleAssign,
 } from '@/api/types'
 
 // T-003-F202 (003/INV-F11, DD-F4): each settled term/filter combination owns its pages in query cache.
@@ -107,6 +109,101 @@ export function useUpdateParty(id: string) {
       client.setQueryData(queryKeys.parties.detail(id), party)
       void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
       void client.removeQueries({ queryKey: queryKeys.parties.duplicatesAll })
+    },
+  })
+}
+
+// T-003-F401 (003/INV-F4): assigning roles uses the same per-party write queue as contact edits.
+export function useAssignPartyRole(id: string) {
+  const client = useQueryClient()
+  return useMutation<Party, ApiError, { role: PartyRole; body: RoleAssign }>({
+    scope: { id: `party:${id}` },
+    mutationKey: queryKeys.parties.write(id),
+    mutationFn: async ({ role, body }) =>
+      unwrap(
+        await api.PUT('/parties/{partyId}/roles/{role}', {
+          params: { path: { partyId: id, role } },
+          body,
+        }),
+      ),
+    onSuccess: async (party) => {
+      await client.cancelQueries({
+        queryKey: queryKeys.parties.detail(id),
+        exact: true,
+      })
+      client.setQueryData(queryKeys.parties.detail(id), party)
+      void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+    },
+    onError: async (error) => {
+      if (error.code === 'not_found') {
+        client.removeQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+        void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      } else if (error.code === 'forbidden') {
+        await client.invalidateQueries({
+          queryKey: queryKeys.session,
+          exact: true,
+        })
+        await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+      }
+    },
+  })
+}
+
+// T-003-F401 (003/DD-F8): a 204 removes a visible role from cache without waiting for the background refetch.
+export function useRemovePartyRole(id: string) {
+  const client = useQueryClient()
+  return useMutation<void, ApiError, { role: PartyRole }>({
+    scope: { id: `party:${id}` },
+    mutationKey: queryKeys.parties.write(id),
+    mutationFn: async ({ role }) =>
+      unwrap(
+        await api.DELETE('/parties/{partyId}/roles/{role}', {
+          params: { path: { partyId: id, role } },
+        }),
+      ),
+    onSuccess: async (_result, { role }) => {
+      const key = queryKeys.parties.detail(id)
+      const current = client.getQueryData<Party>(key)
+      const remaining = current?.roles.filter(
+        (assignment) => assignment.role !== role,
+      )
+      if (current && remaining && remaining.length > 0) {
+        await client.cancelQueries({ queryKey: key, exact: true })
+        client.setQueryData<Party>(key, { ...current, roles: remaining })
+        void client.invalidateQueries({ queryKey: key, exact: true })
+      } else {
+        await client.invalidateQueries({ queryKey: key, exact: true })
+      }
+      void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+    },
+    onError: async (error) => {
+      if (error.code === 'not_found') {
+        client.removeQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+        void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      } else if (error.code === 'invalid_state') {
+        await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+      } else if (error.code === 'forbidden') {
+        await client.invalidateQueries({
+          queryKey: queryKeys.session,
+          exact: true,
+        })
+        await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+      }
     },
   })
 }
