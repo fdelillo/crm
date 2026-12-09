@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Party, PartyRole, ReferencePay } from '@/api/types'
 import { isApiError } from '@/api/errors'
@@ -72,6 +72,16 @@ export function PartyPage() {
   } | null>(null)
   const [focusAfterRoleErrorVersion, setFocusAfterRoleErrorVersion] =
     useState(0)
+  // T-003-F402 (003/BR-F9): discard reference pay form state as soon as a refreshed session loses employee access.
+  useEffect(() => {
+    if (!referenceDialog || abilities.canManage('employee')) return
+    referenceDialogReturnFocus.current = roleHeadingRef.current
+    const clearReferenceDialog = window.setTimeout(() => {
+      setReferenceDialog(null)
+      setReferencePayAmountError(null)
+    }, 0)
+    return () => window.clearTimeout(clearReferenceDialog)
+  }, [abilities, referenceDialog])
   useDocumentTitle(
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
@@ -117,6 +127,7 @@ export function PartyPage() {
     if (
       !focusChange ||
       roleDialog !== null ||
+      referenceDialog !== null ||
       assignMutation.isPending ||
       removeMutation.isPending ||
       query.isFetching
@@ -152,6 +163,7 @@ export function PartyPage() {
     focusAfterRoleErrorVersion,
     party,
     query.isFetching,
+    referenceDialog,
     removeMutation.isPending,
     roleDialog,
   ])
@@ -368,7 +380,7 @@ export function PartyPage() {
         onEditReferencePay={onEditReferencePay}
       />
       <ReferencePayDialog
-        open={referenceDialog !== null}
+        open={referenceDialog !== null && abilities.canManage('employee')}
         mode={referenceDialog?.mode ?? 'edit'}
         initial={referenceDialog?.initial ?? null}
         baseCurrency={session?.tenant.base_currency ?? 'ARS'}

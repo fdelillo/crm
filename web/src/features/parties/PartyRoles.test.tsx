@@ -490,6 +490,119 @@ describe('roles en la ficha', () => {
     ).not.toBeInTheDocument()
   })
 
+  // T-003-F402 (003/BR-F9): C-11 blocks an amount without a period before sending a request.
+  it('requires a period in C-11 when an amount is entered', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [{ role: 'employee', reference_pay: null }],
+    })
+    let puts = 0
+    servePartyDetails({ session: adminPartySession(), parties: [initial] })
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.put(rolePath, () => {
+        puts += 1
+        return HttpResponse.json(initial)
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Cargar dato de referencia' }),
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Importe' }), '25.000')
+    await user.click(
+      screen.getByRole('button', { name: 'Guardar dato de referencia' }),
+    )
+    expect(await screen.findByText('Elegí el período.')).toBeInTheDocument()
+    expect(puts).toBe(0)
+  })
+
+  // T-003-F402 (003/BR-F9, INV-F9): losing employee permission on a 403 closes C-11 and moves focus to connected role content.
+  it('closes C-11 and hides reference pay when a 403 refresh revokes employee permission', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [
+        { role: 'customer', reference_pay: null },
+        {
+          role: 'employee',
+          reference_pay: {
+            amount: { amount_cents: 2500000, currency: 'ARS' },
+            period: 'day',
+          },
+        },
+      ],
+    })
+    let sessionReads = 0
+    let detailReads = 0
+    servePartyDetails({ session: adminPartySession(), parties: [initial] })
+    server.use(
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json(
+          sessionReads === 1
+            ? adminPartySession()
+            : { ...operatorPartySession(), permissions: ['customers.manage'] },
+        )
+      }),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(initial)
+      }),
+      http.put(rolePath, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Cambiar dato de referencia' }),
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Cambiar dato de referencia',
+      }),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Guardar dato de referencia' }),
+    )
+    expect(
+      await screen.findByText('No tenés permiso para cambiar ese rol.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(sessionReads).toBeGreaterThan(1))
+    await waitFor(() => expect(detailReads).toBeGreaterThan(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({ queryKey: ['parties', 'detail', partyId] }),
+      ).toBe(0),
+    )
+    expect(screen.queryByText(/25\.000,00/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Empleado')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Roles' })).toHaveFocus()
+  })
+
   // T-003-F402 (003/BR-F9): reference changes are visible from the server response.
   it('edits and clears reference pay with the role PUT and keeps the visible row current', async () => {
     const initial = buildParty({
@@ -1010,12 +1123,19 @@ describe('roles en la ficha', () => {
     expect(remove).toHaveFocus()
   })
 
-  it('does not render employee or partner text for the operator even if the API payload contains hidden roles', async () => {
+  // T-003-F402 (003/BR-F9): an operator cannot see employee role data, even when the API payload includes it.
+  it('does not render employee or partner text or reference pay for the operator even if the API payload contains hidden roles', async () => {
     const party = buildParty({
       id: partyId,
       roles: ['customer', 'employee', 'partner'].map((role) => ({
         role: role as 'customer' | 'employee' | 'partner',
-        reference_pay: null,
+        reference_pay:
+          role === 'employee'
+            ? {
+                amount: { amount_cents: 2500000, currency: 'ARS' },
+                period: 'day',
+              }
+            : null,
       })),
     })
     const session = operatorPartySession()
@@ -1029,6 +1149,13 @@ describe('roles en la ficha', () => {
     renderApp([`/parties/${partyId}`])
     await screen.findByRole('heading', { name: 'Juan Pérez' })
     expect(screen.queryByText(/Empleado|Socio/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/25\.000,00/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Cambiar dato de referencia' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Cargar dato de referencia' }),
+    ).not.toBeInTheDocument()
   })
 
   // T-003-F401 (003/INV-F10): the role-control invariant counts only roles visible under the current session.

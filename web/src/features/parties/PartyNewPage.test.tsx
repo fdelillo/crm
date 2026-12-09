@@ -236,6 +236,9 @@ describe('alta rápida', () => {
         .getByRole('radiogroup', { name: 'Período del dato de referencia' })
         .querySelector('[aria-checked="true"]'),
     ).toBeNull()
+    expect(
+      screen.getByText('Dato de referencia (opcional)', { exact: true }),
+    ).toBeInTheDocument()
     for (const roleName of ['Cliente', 'Proveedor', 'Empleado', 'Socio'])
       expect(
         screen.getByRole('checkbox', { name: roleName }),
@@ -265,13 +268,22 @@ describe('alta rápida', () => {
     await user.click(screen.getByRole('radio', { name: 'Por día' }))
     await user.click(screen.getByRole('button', { name: 'Guardar' }))
     await screen.findByRole('heading', { name: 'Carlos Gómez' })
-    expect(requests[0]).toMatchObject({
-      roles: ['employee'],
-      employee_reference_pay: {
-        amount: { amount_cents: 2500000, currency: 'ARS' },
-        period: 'day',
-      },
-    })
+    expect(JSON.stringify(requests[0])).toBe(
+      JSON.stringify({
+        name: 'Carlos Gómez',
+        kind: 'person',
+        tax_id: null,
+        phones: [{ number: '11 4567-8901', label: null }],
+        email: null,
+        address: null,
+        notes: null,
+        roles: ['employee'],
+        employee_reference_pay: {
+          amount: { amount_cents: 2500000, currency: 'ARS' },
+          period: 'day',
+        },
+      }),
+    )
   })
 
   // T-003-F402 (003/BR-F9): empty employee reference is null; unchecking employee omits it.
