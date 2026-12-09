@@ -53,8 +53,9 @@ export function PartiesPage() {
   const { value: debouncedSearch } = useDebouncedValue(searchText, 300)
   const settledSearch = debouncedSearch.trim()
   useEffect(() => {
-    if (debouncedSearch !== historySearch) setHistorySearch(debouncedSearch)
-  }, [debouncedSearch, historySearch, setHistorySearch])
+    if (debouncedSearch === searchText && debouncedSearch !== historySearch)
+      setHistorySearch(debouncedSearch)
+  }, [debouncedSearch, historySearch, searchText, setHistorySearch])
   const params = new URLSearchParams(location.search)
   const requestedRole = params.get('role') as PartyRole | null
   const requestedRoleIsVisible =
@@ -235,6 +236,10 @@ export function PartiesPage() {
         <PartySearchBar
           value={searchText}
           onChange={setSearchText}
+          onBlur={() => {
+            if (searchText !== debouncedSearch)
+              setHistorySearch(searchText, { flushSync: true })
+          }}
           searching={
             searchText.trim() !== settledSearch ||
             (query.isFetching && query.isPlaceholderData)
