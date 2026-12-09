@@ -100,13 +100,17 @@ export async function captureBrowserDiagnostics(
 export async function expectNoAccessibilityViolations(
   page: Page,
 ): Promise<void> {
-  // Axe measures contrast mid-animation, so wait until no toast is leaving and every visible one is
-  // opaque. A single polled check: a toast can start leaving between counting and inspecting it.
+  // Axe measures contrast mid-transition, so wait until UI animations have settled, no toast is
+  // leaving, and every visible toast is opaque. One polled check avoids a race between inspecting
+  // toast state and starting the scan.
   await expect
     .poll(
       () =>
         page.evaluate(
           () =>
+            document.documentElement
+              .getAnimations({ subtree: true })
+              .every((animation) => animation.playState !== 'running') &&
             !document.querySelector(
               '[data-sonner-toast][data-removed="true"]',
             ) &&
@@ -116,7 +120,10 @@ export async function expectNoAccessibilityViolations(
               ),
             ).every((toast) => getComputedStyle(toast).opacity === '1'),
         ),
-      { message: 'toasts settled before the accessibility scan' },
+      {
+        message:
+          'UI animations and toasts settled before the accessibility scan',
+      },
     )
     .toBe(true)
 

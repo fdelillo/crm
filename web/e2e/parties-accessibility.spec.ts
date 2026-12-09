@@ -183,7 +183,7 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
       page.getByRole('heading', { level: 1, name: 'Agenda' }),
     ).toBeVisible()
     await expectNoAccessibilityViolations(page)
-    const search = page.getByRole('searchbox', { name: 'Buscar en la agenda' })
+    const search = page.getByRole('searchbox', { name: 'Buscar' })
     await search.fill('no-existe-este-tercero')
     await expect(
       page.getByText('No encontramos «no-existe-este-tercero».', {
@@ -204,7 +204,8 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     ).toBeVisible()
     await expectNoHorizontalScroll(adminScreen, width)
     const row = adminScreen.getByRole('link', {
-      name: new RegExp(unbroken(120)),
+      name: unbroken(120),
+      exact: true,
     })
     await expect(row).toBeVisible()
     await expectNoHorizontalScroll(adminScreen, width)
@@ -234,6 +235,44 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     if (await confirm.count()) await confirm.click()
   }
 
+  // NFR-F6: C-13 and the C-12 title reflow at 320 px with a maximum-length party name.
+  const assignSupplier = await admin.request.put(
+    `/api/v1/parties/${longId}/roles/supplier`,
+    { data: {}, headers: { Origin: origin } },
+  )
+  expect(assignSupplier.status()).toBe(200)
+  const archiveLongParty = await post(
+    admin.request,
+    `/parties/${longId}/archive`,
+  )
+  expect(archiveLongParty.status()).toBe(200)
+  await adminScreen.setViewportSize({ width: 320, height: 812 })
+  await adminScreen.goto(`/parties/${longId}`)
+  await expect(
+    adminScreen.getByRole('heading', { level: 1, name: unbroken(120) }),
+  ).toBeVisible()
+  await expect(
+    adminScreen.getByText(
+      /No aparece en la agenda ni se ofrece para operaciones nuevas/,
+    ),
+  ).toBeVisible()
+  await expectNoHorizontalScroll(adminScreen, 320)
+  await adminScreen
+    .getByRole('button', { name: 'Quitar rol de Proveedor' })
+    .click()
+  await expect(
+    adminScreen.getByRole('heading', {
+      name: `¿Quitarle el rol de proveedor a «${unbroken(120)}»?`,
+    }),
+  ).toBeVisible()
+  await expectNoHorizontalScroll(adminScreen, 320)
+  await adminScreen.keyboard.press('Escape')
+  const restoreLongParty = await post(
+    admin.request,
+    `/parties/${longId}/restore`,
+  )
+  expect(restoreLongParty.status()).toBe(200)
+
   // S-21 form and C-06; the duplicate alert must remain accessible and reflow at narrow widths.
   await adminScreen.setViewportSize({ width: 375, height: 812 })
   await adminScreen.goto('/parties/new?role=customer')
@@ -252,6 +291,7 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   await expectNoHorizontalScroll(adminScreen, 375)
 
   // S-22 active/archived, C-11 and C-12; then S-23.
+  // C-11 requires party_finances.manage, so this dialog is checked as Administrator only.
   await adminScreen.goto(`/parties/${employeeId}`)
   await expect(
     adminScreen.getByRole('heading', {
@@ -290,7 +330,7 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   // NFR-F5: touch geometry on phone actions, pagination, role filters, checkboxes, and role controls.
   await adminScreen.goto('/parties')
   await adminScreen
-    .getByRole('searchbox', { name: 'Buscar en la agenda' })
+    .getByRole('searchbox', { name: 'Buscar' })
     .fill('Paginación')
   await expect(
     adminScreen.getByRole('button', { name: 'Ver más resultados' }),
@@ -328,21 +368,39 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   await adminScreen.setViewportSize({ width: 375, height: 812 })
   await adminScreen.goto('/parties')
   const keyboardSearch = adminScreen.getByRole('searchbox', {
-    name: 'Buscar en la agenda',
+    name: 'Buscar',
   })
   await keyboardSearch.fill('cliente y proveedor')
   await expect(
-    adminScreen.getByRole('link', { name: /Cliente y proveedor/ }),
+    adminScreen.getByRole('link', {
+      name: 'Cliente y proveedor',
+      exact: true,
+    }),
   ).toBeVisible()
+  const firstResult = adminScreen.getByRole('link', {
+    name: 'Cliente y proveedor',
+    exact: true,
+  })
   await keyboardSearch.focus()
-  await adminScreen.keyboard.press('Tab')
+  // T-003-F602: Tab through the role filters to the first agenda row.
+  for (let tab = 0; tab < 10; tab += 1) {
+    if (
+      await firstResult.evaluate(
+        (element) => element === document.activeElement,
+      )
+    )
+      break
+    await adminScreen.keyboard.press('Tab')
+  }
+  await expect(firstResult).toBeFocused()
   await adminScreen.keyboard.press('Enter')
   await expect(
     adminScreen.getByRole('heading', { level: 1, name: 'Cliente y proveedor' }),
   ).toBeFocused()
-  await adminScreen.keyboard.press('Alt+ArrowLeft')
+  // tasks.md dice Alt+←: es el atajo de historial del navegador; headless no lo procesa, por eso page.goBack() (ui.md: historial del navegador)
+  await adminScreen.goBack()
   await expect(
-    adminScreen.getByRole('searchbox', { name: 'Buscar en la agenda' }),
+    adminScreen.getByRole('searchbox', { name: 'Buscar' }),
   ).toHaveValue('cliente y proveedor')
 
   // INV-F9: removal moves focus to the remaining role action; a stale next page focuses Results, never body.
@@ -360,12 +418,10 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   await expect(
     firstPage.getByRole('heading', { level: 1, name: 'Agenda' }),
   ).toBeVisible()
-  await firstPage
-    .getByRole('searchbox', { name: 'Buscar en la agenda' })
-    .fill('Paginación')
-  await expect(firstPage.getByRole('link', { name: /Paginación/ })).toHaveCount(
-    20,
-  )
+  await firstPage.getByRole('searchbox', { name: 'Buscar' }).fill('Paginación')
+  await expect(
+    firstPage.getByRole('link', { name: /^Paginación \d{2}$/ }),
+  ).toHaveCount(20)
   const concurrentAdmin = await browser.newContext({ storageState: adminState })
   for (const id of pageSeeds.slice(0, 2)) {
     const response = await post(

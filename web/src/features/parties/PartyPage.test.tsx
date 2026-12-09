@@ -254,6 +254,65 @@ describe('ficha del tercero en lectura', () => {
     ).toBeInTheDocument()
   })
 
+  it('wraps unbroken party content in the detail, archived notice, and confirmation dialog', async () => {
+    const longName = 'N'.repeat(120)
+    const longEmail = `${'e'.repeat(241)}@example.test`
+    const party = buildParty({
+      name: longName,
+      email: longEmail,
+      address: 'A'.repeat(300),
+      notes: 'n'.repeat(2000),
+      archived: true,
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'supplier', reference_pay: null },
+      ],
+    })
+    serveParty(party)
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: longName,
+    })
+    expect(heading).toHaveClass('min-w-0', '[overflow-wrap:anywhere]')
+    expect(screen.getByText('Persona · Cliente · Proveedor')).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+    expect(screen.getByText(longEmail)).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+    expect(screen.getByText('A'.repeat(300))).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+    expect(screen.getByText('n'.repeat(2000))).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+    expect(
+      screen
+        .getByText(
+          /No aparece en la agenda ni se ofrece para operaciones nuevas/,
+        )
+        .closest('div'),
+    ).toHaveClass('min-w-0', '[overflow-wrap:anywhere]')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Quitar rol de Cliente' }),
+    )
+    const confirmation = screen.getByRole('alertdialog')
+    expect(confirmation).toHaveClass('min-w-0', 'grid-cols-[minmax(0,1fr)]')
+    expect(
+      screen.getByRole('heading', {
+        name: `¿Quitarle el rol de cliente a «${longName}»?`,
+      }),
+    ).toHaveClass('[overflow-wrap:anywhere]')
+  })
+
   it('shows only supplier contact information and no hidden employee data to an operator', async () => {
     const supplier = buildParty({
       roles: [

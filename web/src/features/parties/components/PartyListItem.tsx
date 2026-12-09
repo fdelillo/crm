@@ -24,7 +24,7 @@ export const PartyListItem = memo(function PartyListItem({
           id={`party-${party.id}`}
           ref={linkRef}
           to={`/parties/${party.id}`}
-          className="inline-flex min-h-11 items-center text-lg font-semibold text-primary underline"
+          className="inline-flex min-h-11 max-w-full items-center text-lg font-semibold text-primary underline [overflow-wrap:anywhere]"
         >
           {party.name}
         </Link>

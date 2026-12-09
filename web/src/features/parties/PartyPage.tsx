@@ -682,7 +682,7 @@ function PartyDetails({
           ) : undefined
         }
       />
-      <p className="mb-6 text-muted-foreground">
+      <p className="mb-6 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
         {partyKindLabels[party.kind]}
         {visibleRoles.length ? ` · ${visibleRoles.join(' · ')}` : ''}
       </p>
@@ -723,7 +723,7 @@ function PartyDetails({
             {party.phones.map((phone, index) => (
               <li
                 key={`${phone.number}-${index}`}
-                className="min-w-0 space-y-2 overflow-wrap-anywhere rounded-md border p-4"
+                className="min-w-0 space-y-2 [overflow-wrap:anywhere] rounded-md border p-4"
               >
                 <p className="text-sm text-muted-foreground">
                   {[phone.label, index === 0 ? 'Principal' : null]

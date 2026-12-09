@@ -27,7 +27,12 @@ export function PageHeader({
         </Link>
       )}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 id={titleId} ref={titleRef} tabIndex={-1}>
+        <h1
+          id={titleId}
+          ref={titleRef}
+          tabIndex={-1}
+          className="min-w-0 [overflow-wrap:anywhere]"
+        >
           {title}
         </h1>
         {actions}

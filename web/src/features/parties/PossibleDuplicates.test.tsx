@@ -1114,4 +1114,44 @@ describe('aviso de posibles duplicados', () => {
     ])
     await waitFor(() => expect(finished).toHaveLength(1))
   })
+
+  it('wraps long C-06 match details while editing a party', async () => {
+    const longName = 'M'.repeat(120)
+    const longEmail = `${'e'.repeat(241)}@example.test`
+    const match: PossibleDuplicate = {
+      party: {
+        id: '0199bada-0000-7000-8000-000000000099',
+        name: longName,
+        kind: 'company',
+        roles: ['customer'],
+        primary_phone: null,
+        email: longEmail,
+        archived: false,
+      },
+      matched_on: ['email'],
+    }
+    prepareDuplicates({ response: { matches: [match], hidden_match_count: 0 } })
+    renderApp(['/parties/0199bada-0000-7000-8000-000000000001/edit'])
+
+    const email = await screen.findByRole('textbox', { name: 'Email' })
+    fireEvent.change(email, {
+      target: { value: 'edited@example.test' },
+    })
+    fireEvent.blur(email)
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Posibles duplicados',
+    })
+    const notice = screen.getByRole('region', { name: 'Posibles duplicados' })
+    expect(heading).toBeInTheDocument()
+    expect(notice).toHaveClass('min-w-0', '[overflow-wrap:anywhere]')
+    expect(screen.getByText(longName)).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+    expect(screen.getByText(longEmail)).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    )
+  })
 })

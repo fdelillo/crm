@@ -128,22 +128,22 @@ test('agenda, party roles, search privacy, and browser console', async ({
   ).toBeVisible()
   expect(partyPosts).toHaveLength(1)
   await expect(
-    operator.getByRole('link', { name: 'Llamar a Juan Pérez' }),
+    operator.getByRole('link', { name: 'Llamar al 11 4567-8901' }),
   ).toHaveAttribute('href', 'tel:1145678901')
   await expect(
     operator.getByRole('link', {
-      name: 'WhatsApp a Juan Pérez (se abre en otra pestaña)',
+      name: 'WhatsApp al 11 4567-8901 (se abre en otra pestaña)',
     }),
   ).toHaveAttribute('href', 'https://wa.me/5491145678901')
 
   await operator.getByRole('link', { name: '← Agenda' }).click()
   const search = operator.getByRole('searchbox', {
-    name: 'Buscar en la agenda',
+    name: 'Buscar',
   })
   for (const term of ['perez', 'PÉREZ', '8901']) {
     await search.fill(term)
     await expect(
-      operator.getByRole('link', { name: /Juan Pérez/ }),
+      operator.getByRole('link', { name: 'Juan Pérez', exact: true }),
     ).toBeVisible()
     expect(new URL(operator.url()).search).not.toMatch(/perez|8901/i)
   }
@@ -163,7 +163,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
   ).toBeVisible()
   await expect(
     operator.getByRole('link', {
-      name: 'WhatsApp a Juan Pérez duplicado (se abre en otra pestaña)',
+      name: 'WhatsApp al 011 15 4567-8901 (se abre en otra pestaña)',
     }),
   ).toHaveCount(0)
 
@@ -200,7 +200,9 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(operator.getByText('Cliente', { exact: true })).toBeVisible()
 
   await operator.getByRole('link', { name: '← Agenda' }).click()
-  await operator.getByRole('link', { name: /Juan Pérez duplicado/ }).click()
+  await operator
+    .getByRole('link', { name: 'Juan Pérez duplicado', exact: true })
+    .click()
   await operator.getByRole('button', { name: 'Archivar' }).click()
   await expect(
     operator.getByRole('button', { name: 'Restaurar' }),
@@ -229,10 +231,14 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await page.getByRole('radio', { name: 'Por día' }).check()
   await page.getByRole('button', { name: 'Guardar' }).click()
   await expect(
-    page.getByRole('heading', { name: 'Carlos Gómez' }),
+    page.getByRole('heading', { name: 'Carlos Gómez', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByText(/Dato de referencia: ARS 25\.000,00 por día/),
+    page
+      .getByRole('listitem', { name: 'Empleado' })
+      .getByText('Dato de referencia: ARS 25.000,00 por día', {
+        exact: true,
+      }),
   ).toBeVisible()
 
   await page.getByRole('link', { name: '← Agenda' }).click()
@@ -243,7 +249,9 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await page.getByRole('checkbox', { name: 'Socio' }).check()
   await page.getByRole('checkbox', { name: 'Empleado' }).check()
   await page.getByRole('button', { name: 'Guardar' }).click()
-  await expect(page.getByRole('heading', { name: 'Ana Ruiz' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Ana Ruiz', exact: true }),
+  ).toBeVisible()
 
   await operator
     .getByRole('link', { name: '← Agenda' })
@@ -253,9 +261,13 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await operator.getByRole('link', { name: '+ Nuevo cliente' }).click()
   await operator.getByLabel('Nombre o razón social').fill('Consulta oculta')
   await operator.getByLabel('Teléfono 1 · Principal').fill('11 5550-0101')
+  const hiddenMatchNotice = operator
+    .getByRole('region', { name: 'Posibles duplicados' })
+    .getByText(/Además, hay 1 coincidencia con alguien que no ves/)
+  await expect(hiddenMatchNotice).toBeVisible()
   await expect(
-    operator.getByText(/Además, hay 1 coincidencia con alguien que no ves/),
-  ).toBeVisible()
+    operator.getByRole('form', { name: 'Nuevo cliente' }).getByRole('status'),
+  ).toHaveText(/Además, hay 1 coincidencia con alguien que no ves/)
   await expect(operator.getByText('Carlos Gómez', { exact: true })).toHaveCount(
     0,
   )
@@ -263,9 +275,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
 
   // A synthetic console canary verifies that browser logging does not expose PII or query text.
   await operator.goto('/parties')
-  await operator
-    .getByRole('searchbox', { name: 'Buscar en la agenda' })
-    .fill('canariobusq')
+  await operator.getByRole('searchbox', { name: 'Buscar' }).fill('canariobusq')
   await expect(
     operator.getByText('No encontramos «canariobusq».', { exact: true }),
   ).toBeVisible()

@@ -12,5 +12,9 @@ export function RoleBadges({
 }) {
   const badges = roles.map((role) => labels[role])
   if (archived) badges.push('Archivado')
-  return <p className="text-sm text-muted-foreground">{badges.join(' · ')}</p>
+  return (
+    <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+      {badges.join(' · ')}
+    </p>
+  )
 }

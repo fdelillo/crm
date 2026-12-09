@@ -106,6 +106,21 @@ describe('alta rápida', () => {
     await user.tab()
   })
 
+  it('keeps a 120-character unbroken name inside the narrow create form', async () => {
+    const longName = 'N'.repeat(120)
+    createHandler()
+    renderApp(['/parties/new?role=customer'])
+
+    const form = await screen.findByRole('form', { name: 'Nuevo cliente' })
+    const name = screen.getByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    await userEvent.setup().type(name, longName)
+
+    expect(name).toHaveValue(longName)
+    expect(form).toHaveClass('min-w-0')
+  })
+
   // T-003-F203 (003/INV-F14): the server's 403 plus refreshed session decides whether access is denied.
   it('shows the form until a forbidden create is followed by a session refresh without permission', async () => {
     const user = userEvent.setup()

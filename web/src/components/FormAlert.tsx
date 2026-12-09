@@ -38,7 +38,7 @@ export function FormAlert({
     <div
       id={id}
       role={announce ? (variant === 'error' ? 'alert' : 'status') : undefined}
-      className={`space-y-2 rounded-lg border p-4 ${tones[variant]}`}
+      className={`min-w-0 space-y-2 rounded-lg border p-4 [overflow-wrap:anywhere] ${tones[variant]}`}
     >
       <p className="font-semibold">{title}</p>
       {description && <p>{description}</p>}

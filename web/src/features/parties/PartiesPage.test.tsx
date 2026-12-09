@@ -1,7 +1,18 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { useNavigate, type RouteObject } from 'react-router'
+import {
+  createBrowserRouter,
+  useNavigate,
+  type RouteObject,
+} from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Party } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -11,6 +22,8 @@ import { base } from '@/test/company'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
+import { createTestQueryClient } from '@/test/queryClient'
+import { Application } from '@/app/application'
 import {
   adminPartySession,
   buildParty,
@@ -19,6 +32,7 @@ import {
   juan,
   laura,
   operatorPartySession,
+  servePartyDetails,
   serveParties,
   vidrieria,
 } from '@/test/parties'
@@ -273,6 +287,17 @@ describe('agenda', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('allows an unbroken party name to wrap within the agenda row', async () => {
+    const longName = 'L'.repeat(120)
+    serveParties({ parties: [buildParty({ name: longName })] })
+    renderApp(['/parties'])
+    await heading()
+    const partyLink = await screen.findByRole('link', {
+      name: new RegExp(`^${longName}$`),
+    })
+    expect(partyLink).toHaveClass('max-w-full', '[overflow-wrap:anywhere]')
+  })
+
   it('shows email instead of phone actions when a party has no phone', async () => {
     serveParties({ parties: [laura()] })
     renderApp(['/parties'])
@@ -397,6 +422,75 @@ describe('agenda', () => {
       heldSearch.open()
       vi.useRealTimers()
       navigate.mockRestore()
+    }
+  })
+
+  it('restores search after opening a result with Enter and using browser history', async () => {
+    const party = buildParty({
+      id: '0199bada-0000-7000-8000-000000000111',
+      name: 'Cliente y proveedor',
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'supplier', reference_pay: null },
+      ],
+    })
+    serveParties({ parties: [party] })
+    const detailRequests = servePartyDetails({ parties: [party] }).requests
+    window.history.replaceState(null, '', '/parties')
+    const router = createBrowserRouter(appRoutes)
+    const queryClient = createTestQueryClient({
+      onUnauthenticated: () => undefined,
+      onForbidden: () => undefined,
+    })
+    render(<Application router={router} queryClient={queryClient} />)
+
+    try {
+      await heading()
+      const search = screen.getByRole('searchbox', { name: 'Buscar' })
+      const result = await screen.findByRole('link', {
+        name: /^Cliente y proveedor$/u,
+      })
+
+      vi.useFakeTimers()
+      act(() => search.focus())
+      fireEvent.change(search, {
+        target: { value: 'cliente y proveedor' },
+      })
+      expect(window.history.state.usr).not.toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      act(() => result.focus())
+      expect(result).toHaveFocus()
+      expect(window.history.state.usr).toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      fireEvent.keyDown(result, { key: 'Enter', code: 'Enter' })
+      // JSDOM does not synthesize native anchor activation for Enter.
+      await act(async () => router.navigate(`/parties/${party.id}`))
+      vi.useRealTimers()
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Cliente y proveedor',
+        }),
+      ).toBeVisible()
+      expect(detailRequests).toEqual([party.id])
+
+      await act(async () => router.navigate(-1))
+
+      expect(router.state.location.state).toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue(
+        'cliente y proveedor',
+      )
+      expect(window.location.pathname + window.location.search).toBe('/parties')
+      expect(window.location.href).not.toContain('cliente y proveedor')
+    } finally {
+      vi.useRealTimers()
+      router.dispose()
+      queryClient.clear()
     }
   })
 

@@ -154,7 +154,7 @@ export function PartyForm({
     <FormProvider {...form}>
       <form
         aria-label={formLabel}
-        className="space-y-6"
+        className="min-w-0 space-y-6"
         noValidate
         onSubmit={(event) => void handleSubmit(onSubmit, onInvalid)(event)}
       >
