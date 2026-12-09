@@ -399,8 +399,9 @@ v0.7.0 (T-003-B205), por `suppliers.manage_contact`.
 
 Comunes: `401`; `403` (permiso base o CSRF); con body JSON, `400 malformed_request`, `413`, `415`. Un
 `{partyId}` que no es UUID o un `{role}` desconocido responden `404`. `chi` resuelve el segmento
-estático `/parties/possible-duplicates` antes que `/parties/{partyId}`; un `GET` a esa ruta responde
-`405` con `Allow: POST` (S-6). En la práctica `chi` no se detiene en el segmento estático cuando el método no coincide: un `GET` caería en `/parties/{partyId}` y respondería `404`. El `405` lo da el middleware `postOnlyPossibleDuplicates` de `internal/party/http.go` (PR #101), que lo fija un test de rutas.
+estático `/parties/possible-duplicates` antes que `/parties/{partyId}` solo para `POST`: sin el middleware
+`postOnlyPossibleDuplicates` (`internal/party/http.go`, PR #101), un `GET` caería en `/parties/{partyId}` y daría `404`; con el
+middleware, la ruta vigente responde `405` con `Allow: POST` (S-6), y lo fija un test de rutas.
 
 ### 8.2 Cambio en la matriz y en el contrato de 001 (v0.7.0, *minor*) — lo aplica T-003-B205
 
@@ -1035,7 +1036,7 @@ No son decisiones del usuario sino verificaciones.
 | S-3 | No hay terceros en producción que migrar | Estado de producción (P-1 de 001 abierta) | Una migración de datos aparte |
 | S-4 | sqlc v1.31.1 lee columnas generadas (`GENERATED ALWAYS AS … STORED`) de la migración y no las incluye en los parámetros de `INSERT` | T-003-B102 (`make generate`) | Respaldo: columnas comunes escritas por el servicio con `CHECK (match_key = right(replace(normalized_number, '+', ''), 8))` y el equivalente para `document_key` |
 | S-5 | La regla de `rowlocks_test` no confunde `INSERT … ON CONFLICT … DO UPDATE` con un `FOR UPDATE` | T-003-B103 | Excepción declarada en la regla, con el motivo de §11.2 |
-| S-6 | *Corregido en la práctica*: chi resuelve el segmento estático `possible-duplicates` antes que `{partyId}` solo para `POST`; un `GET` a esa ruta cae en `GET /parties/{partyId}` y responde `404`. El `405` con `Allow: POST` lo da el middleware `postOnlyPossibleDuplicates` de `internal/party/http.go` (PR #101) | Test de rutas en T-003-B503 | Mover la ruta a `/party-duplicates` (cambio de contrato antes de publicarlo) |
+| S-6 | *Corregido en la práctica*: chi resuelve el segmento estático `possible-duplicates` antes que `{partyId}` solo para `POST`. Sin el middleware `postOnlyPossibleDuplicates` de `internal/party/http.go` (PR #101), un `GET` a esa ruta caería en `GET /parties/{partyId}` y daría `404`; con el middleware, la ruta vigente responde `405` con `Allow: POST` | Test de rutas en T-003-B503 | Mover la ruta a `/party-duplicates` (cambio de contrato antes de publicarlo) |
 | S-7 | *Reemplazado* por los requisitos de despliegue D-1 y D-2 (§12.3, DD-21): ya no es un supuesto sino una condición verificable para habilitar las rutas | — | — |
 | S-8 | Los textos de terceros se tratan como no confiables en los PDF y mensajes de 005 (como S-8 de 002) | Plan de 005 | Inyección de contenido en el PDF |
 | S-9 | Ningún test ni código existente fuera de `authz` fija la lista exacta de permisos de `/me` (aparte de `TestPermissionMatrixAndContract`) | T-003-B204 (búsqueda en los tests de `internal/app` y `web`) | Actualizar esas listas en la misma rama |
