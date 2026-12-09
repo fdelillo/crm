@@ -1,6 +1,7 @@
 {
   "commit": "9e6fc311b81221ea051710dc5af08ad244475170",
   "supplement_commit": "e5c8e355bb250a408d8d44c2987b6750c0e9b879",
+  "supplement_commit_003": "bab1e2d51cda3d1a8534c2c04c456705c826a78e",
   "permissions": [
     "customers.manage",
     "projects.manage",
@@ -9,6 +10,7 @@
     "balances.view",
     "project_costs.view",
     "suppliers.view_contact",
+    "suppliers.manage_contact",
     "party_finances.manage",
     "money_accounts.manage",
     "financial_operations.manage",
@@ -24,7 +26,8 @@
     "quotes.manage",
     "customer_receipts.create",
     "balances.view",
-    "suppliers.view_contact"
+    "suppliers.view_contact",
+    "suppliers.manage_contact"
   ],
   "areas": [
     {
@@ -44,7 +47,7 @@
       "label": "Negocio previsto"
     }
   ],
-  "figure_count": 61,
+  "figure_count": 62,
   "interactive_figure_count": 17,
   "topic_count": 33,
   "diagram_page_count": 38,

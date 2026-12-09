@@ -30,17 +30,17 @@ class Links(HTMLParser):
         if tag in ('script','img','iframe','link'):
             self.resources.extend(a[k] for k in ('src','href') if a.get(k))
 
-# Páginas, figuras y recorridos interactivos del atlas (38/59/17 en la revisión de referencia; +2 figuras de 09-esquema en la suplementaria).
-EXPECTED_PAGES,EXPECTED_FIGURES,EXPECTED_INTERACTIVE=38,61,17
+# Páginas, figuras y recorridos interactivos del atlas (38/59/17 en la revisión de referencia; +2 figuras de 09-esquema en la suplementaria de 002 y +1 en la de 003).
+EXPECTED_PAGES,EXPECTED_FIGURES,EXPECTED_INTERACTIVE=38,62,17
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo',type=Path,required=True)
     parser.add_argument('--self-check',type=Path)
     args=parser.parse_args();root=Path(__file__).resolve().parent
-    manifest=json.loads((root/'manifest.json').read_text());sha=manifest['commit'];supplement=manifest.get('supplement_commit')
-    assert supplement is None or re.fullmatch('[0-9a-f]{40}',supplement)
-    shas=[sha]+([supplement] if supplement else [])
+    manifest=json.loads((root/'manifest.json').read_text());sha=manifest['commit'];supplements=[v for k,v in manifest.items() if k.startswith('supplement_commit')]
+    assert all(re.fullmatch('[0-9a-f]{40}',x) for x in supplements)
+    shas=[sha]+supplements
     assert re.fullmatch('[0-9a-f]{40}',sha)
     issues=[];urls=set();local_links=0;figures=0;interactive=0;diagram_pages=[]
     def issue(msg):issues.append(str(msg))

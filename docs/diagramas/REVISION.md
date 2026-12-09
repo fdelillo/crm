@@ -14,12 +14,12 @@ El ruleset de main se verificó con `gh api repos/fdelillo/crm/rules/branches/ma
 |---|---|---|
 | [01-contexto · Contexto del sistema](01-contexto.html) | Mixto | Se mantienen actores, límite CRM y servicios SMTP/S3; se distingue negocio previsto del backend actual. |
 | [02-arquitectura · Arquitectura general](02-arquitectura.html) | Mixto | serve conserva API y worker, PostgreSQL/S3/SMTP; root conserva SPAUnavailableHandler 503 y SPA prevista. |
-| [03-modulos · Mapa de módulos](03-modulos.html) | Mixto | tenant, identity, authz e industrytemplate existen; el nodo Configuración (settings, spec 002) pasa a actual y se contrastó contra main en e5c8e35 (revisión suplementaria). |
+| [03-modulos · Mapa de módulos](03-modulos.html) | Mixto | tenant, identity, authz e industrytemplate existen; el nodo Terceros (party, spec 003) pasa a actual y se contrastó contra main en bab1e2d (revisión suplementaria); el nodo Configuración (settings, spec 002) pasa a actual y se contrastó contra main en e5c8e35 (revisión suplementaria). |
 | [04-fronteras · Dependencias y fronteras](04-fronteras.html) | Actual | Se contrastan fronteras de imports y depguard; app compone, tenant consume identidad y ambos usan platform. La nota omite también settings (spec 002), que solo importa authz, industrytemplate y platform; esa mención se contrastó contra main en e5c8e35 (revisión suplementaria, `go list` de los imports de settings, tenant e identity). |
 | [05-peticion · Recorrido de una petición](05-peticion.html) | Actual | PATCH repite authz.Can con el Principal y luego LockTenant, actualización y auditoría; DD-44 excluye releer actor/sesión en escrituras de empresa. |
 | [06-aislamiento · Aislamiento entre empresas](06-aislamiento.html) | Actual | TxRunner, SET LOCAL ROLE, RLS forzada y reintento 42501 previo al callback permanecen iguales en esta revisión. |
-| [07-permisos · Permisos compartidos](07-permisos.html) | Actual | 15 permisos y 6 del operador coinciden con authz.go; se agregan DD-48, DD-44 y la excepción GET /users. |
-| [07-permisos · Permisos de administración](07-permisos.html) | Actual | 15 permisos y 6 del operador coinciden con authz.go; se agregan DD-48, DD-44 y la excepción GET /users. |
+| [07-permisos · Permisos compartidos](07-permisos.html) | Actual | 16 permisos y 7 del operador coinciden con authz.go (suppliers.manage_contact, spec 003, contrastado contra main en bab1e2d, revisión suplementaria); se agregan DD-48, DD-44 y la excepción GET /users. |
+| [07-permisos · Permisos de administración](07-permisos.html) | Actual | 16 permisos y 7 del operador coinciden con authz.go (suppliers.manage_contact, spec 003, contrastado contra main en bab1e2d, revisión suplementaria); se agregan DD-48, DD-44 y la excepción GET /users. |
 | [08-dominio · Modelo comercial](08-dominio.html) | Especificado | Modelo conceptual de negocio, sin afirmar tablas físicas ni implementación. |
 | [08-dominio · Los tres libros financieros](08-dominio.html) | Especificado | Modelo conceptual de negocio, sin afirmar tablas físicas ni implementación. |
 | [09-esquema · Empresa y usuarios](09-esquema.html) | Actual | Las siete tablas y sus DDL coinciden con las migraciones de referencia; se citan privilegios de 00001 y excepción de readiness de 00009. |
@@ -30,6 +30,7 @@ El ruleset de main se verificó con `gh api repos/fdelillo/crm/rules/branches/ma
 | [09-esquema · Contadores de login](09-esquema.html) | Actual | Las siete tablas y sus DDL coinciden con las migraciones de referencia; se citan privilegios de 00001 y excepción de readiness de 00009. |
 | [09-esquema · Configuración: nombres y etapas](09-esquema.html) | Actual | tenant_settings y stages coinciden con la migración 00010 de main en e5c8e35 (revisión suplementaria); el DDL completo está en el detalle. |
 | [09-esquema · Configuración: categorías y catálogo](09-esquema.html) | Actual | categories y catalog_items coinciden con la migración 00010 de main en e5c8e35 (revisión suplementaria); el DDL completo está en el detalle. |
+| [09-esquema · Terceros: agenda, roles y teléfonos](09-esquema.html) | Actual | parties, party_roles y party_phones coinciden con la migración 00011 de main en bab1e2d (revisión suplementaria); el DDL completo está en el detalle. |
 | [10-entorno-local · Entorno local de desarrollo](10-entorno-local.html) | Mixto | Compose, loopback, TLS local y SPA ausente contrastados; se precisa toolchain go1.27.2; Vite sigue previsto. |
 | [11-registro · Registro de empresa](11-registro.html) | Actual | Registro mantiene cupos IP/global, aprovisionamiento y atomicidad de usuario/token/outbox/auditoría. |
 | [12-autenticacion · Ingreso y creación de sesión](12-autenticacion.html) | Actual | Cupo IP antes del body (20, 1/3 s), orden hasher/conexión, bloqueo y vigencia de sesión; limpiar throttle requiere activo con credencial válida. |
@@ -75,3 +76,5 @@ El ruleset de main se verificó con `gh api repos/fdelillo/crm/rules/branches/ma
 | [33-reportes · Linaje de reportes y margen](33-reportes.html) | Especificado | Linaje conceptual de reportes; exclusión de anulados/transferencias y previsión de cheques sin duplicarlos. |
 
 Las referencias precisas se encuentran al pie de cada página y en manifest.json. Sus rutas, SHA y rangos de líneas se verifican con `validar.py`, usando `git cat-file -e` y la longitud del blob en ese mismo SHA. No se descarga ni se genera una copia de las fuentes.
+
+**Revisión suplementaria (2026-12-08)**: la fila `suppliers.manage_contact` de 07-permisos, el nodo Terceros de 03-modulos y las tres tablas de terceros de 09-esquema (migración 00011) se contrastaron contra main en `bab1e2d51cda3d1a8534c2c04c456705c826a78e` (spec 003). El resto del atlas sigue en la revisión de referencia hasta la próxima revisión completa.

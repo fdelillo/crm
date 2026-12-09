@@ -152,3 +152,28 @@ directo), nunca en el pago que lo cancela. Así no se cuenta dos veces.
 - **Catálogo**: el precio de referencia es opcional; si existe, trae importe en centavos y moneda (ARS o
   USD) juntos. Una unidad `other` exige un nombre de unidad ("jornada"). Las categorías y los ítems del
   catálogo se archivan, no se borran.
+
+### Terceros
+
+Una sola agenda por empresa: cada persona o empresa con la que se trabaja es un `Party`, sin importar si es
+cliente, proveedor, empleado o socio (spec 003).
+
+- **Roles como filas**: el rol (`customer`, `supplier`, `employee`, `partner`) es una fila `PartyRole` del
+  tercero, no un campo de su ficha. Un mismo tercero puede cumplir varios (un socio que también es empleado).
+  Quitar un rol lo retira sin borrar la fila: se vuelve a asignar sin perder su historia. Un tercero tiene
+  siempre al menos un rol y al menos un teléfono o un email.
+- **Visibilidad y permisos por rol**: el Operador ve y maneja clientes y proveedores; los empleados y los
+  socios los ve solo el Administrador, y un tercero sin un rol visible para el usuario responde como
+  inexistente. El Operador da de alta y edita proveedores, pero no quita el rol de proveedor ni archiva
+  o restaura un tercero que lo tenga.
+- **Archivo**: archivar deja de ofrecer al tercero en la agenda sin borrarlo; se puede restaurar. Ninguna
+  fila de terceros ni de roles se borra; solo los teléfonos de contacto se reemplazan.
+- **Teléfono principal y WhatsApp**: el primer teléfono es el principal; el número de WhatsApp se deriva
+  del teléfono cuando se puede, y es vacío si no.
+- **Posibles duplicados**: al cargar, el sistema avisa si otro tercero comparte teléfono, email o
+  documento; avisa, no bloquea.
+- **Dato de referencia del empleado**: importe, moneda y período acordados, como ayuda para cargar cargos;
+  no genera movimientos.
+- **Quitar un rol con saldo** (desde la spec 007): si el tercero tiene saldo en la cuenta corriente de ese
+  rol, no se puede quitar. Hasta 007 no hay cuentas corrientes, así que el puerto existe y no encuentra
+  saldos.

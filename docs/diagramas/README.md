@@ -2,7 +2,7 @@
 
 [Abrir índice](index.html) · [Cobertura](cobertura.html) · [Estilo](ESTILO.md) · [Revisión de contenido](REVISION.md) · [Validación](VALIDACION.md) · [Manifest](manifest.json)
 
-33 temas, 38 páginas con diagramas, 61 figuras y 17 recorridos interactivos. Los 33 temas del catálogo inicial están cubiertos.
+33 temas, 38 páginas con diagramas, 62 figuras y 17 recorridos interactivos. Los 33 temas del catálogo inicial están cubiertos.
 
 ## Organización por área
 
@@ -36,7 +36,7 @@ El hosting de producción, su implementación operativa y las specs en borrador 
 
 ## Mantenimiento
 
-Excepción vigente: las figuras de configuración (spec 002: 09-esquema, el nodo Configuración de 03-modulos y la mención de settings en la nota de 04-fronteras) enlazan a una revisión suplementaria, `e5c8e355bb250a408d8d44c2987b6750c0e9b879`, registrada como `supplement_commit` en el manifiesto. El resto sigue en la revisión de referencia hasta la próxima revisión completa del atlas.
+Excepciones vigentes. Terceros (spec 003): la fila `suppliers.manage_contact` de 07-permisos, el nodo Terceros de 03-modulos y las tres tablas de 09-esquema enlazan a una segunda revisión suplementaria, `bab1e2d51cda3d1a8534c2c04c456705c826a78e`, registrada como `supplement_commit_003` en el manifiesto; `validar.py` acepta todas las claves `supplement_commit*`. Configuración (spec 002): las figuras de configuración (spec 002: 09-esquema, el nodo Configuración de 03-modulos y la mención de settings en la nota de 04-fronteras) enlazan a una revisión suplementaria, `e5c8e355bb250a408d8d44c2987b6750c0e9b879`, registrada como `supplement_commit` en el manifiesto. El resto sigue en la revisión de referencia hasta la próxima revisión completa del atlas.
 
 Cuando cambien arquitectura, contrato, permisos, migraciones o reglas financieras, actualizar figuras afectadas y todos sus enlaces a una nueva revisión única; registrar esa revisión en índice, manifest e informe de validación. Mantener el estilo de `ESTILO.md` y comprobar enlaces, accesibilidad, geometría y controles en escritorio y celular.
 

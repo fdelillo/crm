@@ -17,6 +17,16 @@ con el requisito de despliegue D-1 (DD-21, §12.3).
 **D-2** para los cuerpos de `POST /parties/possible-duplicates` (canario de cuerpo que no aparece en
 ningún registro), en §12 y en T-003-B902.
 
+**Estado de la implementación (2026-12-08)**: el backend de 003 está implementado (fases 1 a 9). Las 9
+operaciones del contrato están registradas y la lista `pendingOperations` del test de rutas se eliminó
+(T-003-B901, como 002 en T-002-B801). El escenario de SC-001 por la API es
+`TestPartyAgendaThroughTheAPI` (`internal/app/party_agenda_scenario_integration_test.go`). Los requisitos de
+despliegue D-1 y D-2 tienen su procedimiento y su registro de verificaciones en
+[`docs/operacion-despliegue.md`](../../docs/operacion-despliegue.md): el servidor de la aplicación está
+verificado (2026-12-08, entorno local de pruebas, cero apariciones); proxy, CDN, *tracing* o APM y registros
+del proveedor siguen pendientes porque no existen todavía (§12.3). El frontend sigue su propia sección de
+`tasks.md`.
+
 Artefactos de esta spec:
 
 | Archivo | Contenido |
