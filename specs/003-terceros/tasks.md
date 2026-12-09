@@ -764,7 +764,20 @@ Autor: `frontend-architect`. Implementa: `frontend-developer`, **una fase por in
 completo (`.claude/dev-mode`). Diseño: [`ui.md`](ui.md) (Aprobado, 2026-12-05) · ADR-033 (*Accepted*, 2026-12-05) · ADR-015 a ADR-023,
 ADR-027 y ADR-030.
 
-### Estado (2026-12-05)
+### Estado de la implementación (2026-12-09)
+
+Fases **F1 a F5 implementadas** con sus checkpoints. En F6, T-003-F601 y T-003-F602 están
+implementadas; T-003-F604 está medida y documentada abajo; T-003-F605 queda documentada en este
+cierre. **T-003-F603 sigue pendiente**: el usuario hará las pruebas manuales de accesibilidad y
+SC-001 en un celular real antes del cierre final, como T-002-F603. Por eso 003 no se declara
+completamente verificada.
+
+El atlas refleja las cuatro pantallas implementadas (S-20 a S-23), sus rutas y los componentes C-06,
+C-10, C-11, C-12 y C-13. Glosario y ADR-033 están revisados; la documentación de implementación
+queda cerrada con este cambio. Validaciones de documentación y checkpoint: ver reporte de
+`T-003-F605` en `crm-progreso`.
+
+### Aprobación y revisiones (2026-12-05 en adelante)
 
 **Aprobado (2026-12-05)** junto con `ui.md`: el usuario aprobó P-F1 a P-F10 con la opción A
 (`ui.md` §24) y ADR-033 pasó a *Accepted*. Ninguna fase empezada. Se empieza por **F1**, que se mergea
@@ -1385,6 +1398,13 @@ métrica separada en los artefactos. Reporte y mediciones: [`evidencia/t-003-f60
   implementación en `ui.md` y en esta sección; `docs/diagramas/24-frontend.html` y
   `docs/diagramas/25-navegacion.html` con las pantallas de 003 y su `manifest.json`, según
   `docs/diagramas/README.md`; ADR-033 en el índice con su estado.
+
+**Estado de T-003-F605 (2026-12-09)**: hecho. El glosario incorpora los nombres de pantalla y sus
+componentes; `ui.md` y esta sección registran la implementación y dejan T-003-F603 pendiente. Las
+dos vistas del atlas, su índice, cobertura, README, manifest y validación reflejan las pantallas,
+rutas y componentes de Terceros; el manifest añade el suplemento de fuentes. ADR-033 ya figuraba
+como *Accepted* en `docs/adr/README.md`, así que no requirió cambio. `make lint` y el validador con
+`--self-check` pasan; el detalle queda en el reporte de la tarea.
 
 **Checkpoint Fase F6**: `npm run check` y los grupos de Playwright del CI en verde (WebKit por
 `workflow_dispatch` antes de liberar) + reportes de T-003-F604 adjuntos. T-003-F603 puede quedar

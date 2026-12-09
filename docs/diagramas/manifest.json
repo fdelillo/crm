@@ -47,7 +47,7 @@
       "label": "Negocio previsto"
     }
   ],
-  "figure_count": 62,
+  "figure_count": 64,
   "interactive_figure_count": 17,
   "topic_count": 33,
   "diagram_page_count": 38,
@@ -424,7 +424,7 @@
       "slug": "24-frontend",
       "title": "Arquitectura del frontend",
       "kind": "Componentes / secuencia",
-      "status": "Especificado",
+      "status": "Mixto",
       "area": "Desarrollo y operación",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/015-frontend-stack-y-estructura.md",
@@ -433,19 +433,37 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/020-pwa-service-worker-minimo.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/ui.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/ui.md#L1870-L1876",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/ui.md#L430"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/ui.md#L430",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/specs/003-terceros/ui.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/specs/003-terceros/tasks.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/router.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/AppShell.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/PartiesPage.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/PartyNewPage.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/PartyPage.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/PartyEditPage.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/PossibleDuplicatesNotice.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/PartyRoleList.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/ReferencePayDialog.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/components/ConfirmDialog.tsx"
       ]
     },
     {
       "slug": "25-navegacion",
       "title": "Navegación y acceso a pantallas",
       "kind": "Mapa de acceso",
-      "status": "Especificado",
+      "status": "Mixto",
       "area": "Desarrollo y operación",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/ui.md#L1066-L1078",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/017-router-react-router-spa.md",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/018-server-state-tanstack-query-openapi.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/018-server-state-tanstack-query-openapi.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/specs/003-terceros/ui.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/specs/003-terceros/tasks.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/router.tsx",
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/AppShell.tsx"
       ]
     },
     {
@@ -647,5 +665,6 @@
       "Anuncios accesibles en español",
       "Organización por áreas"
     ]
-  }
+  },
+  "supplement_commit_003_frontend": "fefd2451b8ceb8e745328211081650e1808d8bde"
 }

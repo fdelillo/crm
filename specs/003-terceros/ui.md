@@ -1688,6 +1688,18 @@ todavía": lo corrige una edición de este diseño.
 
 ---
 
+### Estado de implementación (2026-12-09)
+
+Las cuatro pantallas diseñadas en §4 están implementadas en `PartiesPage`, `PartyNewPage`,
+`PartyPage` y `PartyEditPage`, en las rutas `/parties`, `/parties/new`, `/parties/:partyId` y
+`/parties/:partyId/edit`. La navegación usa `location.state` para el término y los datos de
+precarga, de acuerdo con ADR-033; la URL conserva solo identificadores y filtros no personales.
+También están implementados C-06, C-10, C-11, C-12 y C-13. El atlas registra esta implementación.
+
+T-003-F601, T-003-F602 y T-003-F604 tienen su estado en `tasks.md`. T-003-F603 —las pruebas
+manuales de accesibilidad y la medición de SC-001 en un celular real— sigue pendiente hasta las
+pruebas manuales finales. La spec no queda declarada completamente verificada.
+
 ## 27. Matriz de mantenimiento (documentación viva)
 
 La actualización va **en el mismo cambio** que el código.
