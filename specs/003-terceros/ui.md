@@ -38,6 +38,7 @@ Las alternativas de cada decisión están en la columna "Descartado" de §22.
 | 2026-12-05 | Revisión 2 de Codex del PR #92 (el usuario aprobó corregir los dos hallazgos) | (1) **`403` al restaurar desde C-06**: §13.1 distingue la ficha del aviso de duplicados, con la misma forma en las dos superficies (aviso neutro en lugar del botón, con el foco, sin toast) y el formulario intacto en C-06 (BR-F13, §11.1, §14.5, §15.4, C-06). (2) **Cola con `useRestoreParty`**: el test de la cola cubre también restaurar, con su mutación (INV-F4) |
 | 2026-12-08 | Hueco detectado al implementar T-003-F101 (el usuario eligió la opción A) | **Contexto `'partyRestore'`**: el `403` de archivar y el de restaurar tienen textos distintos (§13.1), pero `messageForError(error, context)` no recibe la operación. Restaurar usa su propio contexto, `'partyRestore'` (en la ficha y en "Restaurar y abrir" de C-06), y `'partyArchive'` queda solo para archivar (§11.1 estado local, §13.1, §16.4 `ErrorContext`; T-003-F101) |
 | 2026-12-08 | Decisión del usuario al revisar la Fase 3 del backend | **Tabulador en teléfonos**: dentro de un número, solo el carácter espacio separa; un tabulador u otro blanco es `invalid_format` (contrato v0.1.1). El cliente valida lo mismo (`phoneExactForm`, `phoneNumberProblem`, §13.2; T-003-F101) |
+| 2026-12-08 | Revisión del PR #108 (T-003-F203) por `code-reviewer` (el usuario aprobó DD-F21 y DD-F22 el 2026-12-08) | (1) **Foco inicial de S-21 tras navegar** (DD-F21, INV-F13, §18.1): el efecto de `RootLayout` corre después que el de la pantalla y le sacaba el foco al nombre para darlo al `<h1>`. La pantalla declara su destino con `useInitialFocus` y `RootLayout` lo aplica (T-003-F205, nueva, se mergea antes que T-003-F203). `PartyPage` deja de enfocar su `<h1>` por su cuenta. Se anotan INV-F10, §13, §15 y §18 del `ui.md` de 001. (2) **`useCan('customers.manage')` como guard** (DD-F22, INV-F14): S-21 y S-22 no cortan con la sesión en caché; "Sin permiso" sale del `403` del servidor con la sesión releída, como ya hace S-20. §6.1, §6.2, §13.1, §14, §14.2 a §14.4, §16, §18, §20, §22, §23 y §27 ajustados |
 
 ---
 
@@ -213,11 +214,13 @@ diálogo se descarta (como DD-F6 de 002).
 └── parties/:partyId/edit      PartyEditPage     (S-23)
 ```
 
-- Las cuatro rutas van **fuera** de `RequirePermission`. Todas las rutas de 003 exigen
-  `customers.manage` en el servidor, y lo tienen los dos roles de la matriz (plan DD-5). El guard de
-  001 está fijado a `settings.manage`; parametrizarlo para un permiso que tiene todo usuario sería
-  código muerto (DD-F2). Si algún día un rol no lo tuviera, el `403` de `GET /parties` cae en el
-  estado "Sin permiso" de S-20 (§14.1).
+- Las cuatro rutas van **fuera** de `RequirePermission` y **sin guard propio** (DD-F2, DD-F22). Todas
+  exigen `customers.manage` en el servidor (INV-11 del plan), y lo tienen los dos roles de la matriz
+  (plan DD-5). El guard de 001 está fijado a `settings.manage`; parametrizarlo para un permiso que tiene
+  todo usuario sería código muerto. Ninguna pantalla de 003 decide con `useCan('customers.manage')` si
+  se muestra ni si pide sus datos: "Sin permiso" aparece solo después de un `403 forbidden` del
+  servidor, cuando la sesión que relee el manejador global de 001 ya no tiene el permiso (INV-F14).
+  S-20, S-22 y S-23 lo muestran tras su primera lectura; S-21, que no pide nada al abrir, al guardar.
 - Parámetros de la URL de la SPA (ADR-033): `role` (`customer` | `supplier` | `employee` | `partner`)
   e `include_archived` (`1`) en `/parties`; `role` en `/parties/new` (rol preelegido). Ninguno es un
   dato personal. Un valor desconocido se ignora (S-20 muestra "Todos"; S-21 preelige el primer rol
@@ -231,8 +234,10 @@ diálogo se descarta (como DD-F6 de 002).
 
 ### 6.2 Guards y la autorización real
 
-Sin cambios en los guards de 001. La barra de navegación muestra "Agenda" con
-`useCan('customers.manage')`.
+Sin cambios en los guards de 001 y ningún guard nuevo (DD-F22). `useCan('customers.manage')` aparece en
+dos lugares y ninguno es un guard: la barra muestra "Agenda" con él, y las pantallas lo consultan
+**después** de un `403` para elegir entre "Sin permiso" (la sesión releída ya no tiene el permiso) y el
+manejo propio de ese `403` (en S-21, el de un rol que no puede dar de alta) (INV-F14).
 
 > **La autorización real la hace el servidor** (ADR-013, INV-6 e INV-11 del plan). Que la UI oculte
 > "Quitar rol" de un proveedor a un Operador es UX: si un cliente manipulado lo intenta, el servidor
@@ -409,6 +414,8 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene su t
 | INV-F10 | Ningún texto revela roles ocultos: los de `403` y `404` en terceros son neutros (§13.1), el de `hidden_match_count` no dice qué rol ni quién (BR-F12), y la UI no tiene textos de "empleado" o "socio" fuera de lo que habilita `canSee` | `partyErrorMessages.test.ts` (T-003-F101) + tests de pantalla con sesión de Operador |
 | INV-F11 | **Los resultados a la vista corresponden al término a la vista**: mientras se busca un término nuevo, la lista anterior se muestra marcada (`aria-busy`, "Buscando…"); si la lectura del término nuevo falla, la lista anterior no queda como si fuera el resultado: se reemplaza por el error con "Reintentar". Sale un pedido por término asentado (*debounce*); una respuesta vieja nunca pisa a una nueva (clave de query por término) | `PartiesPage.test.tsx` (T-003-F202) |
 | INV-F12 | Los enlaces externos se arman solo con datos validados: `https://wa.me/` + `whatsapp_number` (que cumple `^[0-9]{8,15}$`; si no, no hay enlace) y `tel:` + "+" opcional y los dígitos de `number`. Nunca con texto libre del usuario sin pasar por esas funciones | `phones.test.ts` (T-003-F101) |
+| INV-F13 | **El foco de llegada lo pone solo `RootLayout`**: ninguna pantalla ni componente de 003 llama a `focus()`, `setFocus` o `autoFocus` al montarse o cuando cambian sus datos. Un destino distinto del `<h1>` se declara con `useInitialFocus` (DD-F21, §18.1). Los movimientos de foco por una acción del usuario (INV-F9, errores al enviar) no cambian. Se rompe sin que falle la compilación si `PartyForm` vuelve a enfocar en un efecto propio (tras navegar, `RootLayout` se lo saca) o si `PartyPage` vuelve a enfocar su `<h1>` cuando cambia `party` (un refetch o una escritura le quita el foco a la acción, contra INV-F9) | `PartyNewPage.test.tsx` navegando desde S-20 y `PartyPage.test.tsx` con un refetch que trae datos nuevos (T-003-F203); `initialFocus.test.tsx` (T-003-F205) |
+| INV-F14 | **"Sin permiso" sale del servidor**: en 003, `ForbiddenState` aparece solo si un pedido de la pantalla recibió `403 forbidden` **y** la sesión releída por el manejador global de 001 no tiene `customers.manage`. Ninguna pantalla corta con `useCan('customers.manage')` ni lo pasa al `enabled` de una query. Se rompe sin que falle la compilación si una pantalla vuelve a `if (!useCan(...)) return <ForbiddenState/>` o apaga su lectura con el permiso en caché | `PartiesPage.test.tsx`, `PartyNewPage.test.tsx`, `PartyPage.test.tsx` (T-003-F203); `PartyEditPage.test.tsx` (T-003-F204) |
 
 ---
 
@@ -615,7 +622,7 @@ tienen contextos distintos porque sus textos de `403` difieren y `messageForErro
 |---|---|---|---|
 | `not_found` | `party` | "No encontramos a esta persona o empresa." / "Puede que ya no esté en tu agenda o que el enlace esté mal." | S-22 y S-23: estado "No encontrado" con "Volver a la agenda"; S-21 no lo recibe. El texto es el mismo para "no existe", "otra empresa" y "no la ves" (INV-F10) |
 | `not_found` | `partyRole`, `partyArchive`, `partyRestore` | Ídem | Diálogo cerrado; `removeQueries(detail)`; S-22 pasa a "No encontrado" |
-| `forbidden` | `party` | Texto de 001 ("No tenés permiso para hacer esto." / "Si lo necesitás, pedíselo a un administrador.") | Manejador global (refresca la sesión); la pantalla queda montada y, si el permiso se perdió, sin la acción |
+| `forbidden` | `party` | Texto de 001 ("No tenés permiso para hacer esto." / "Si lo necesitás, pedíselo a un administrador.") | Manejador global (toast y relectura de la sesión). Si la sesión releída ya no tiene `customers.manage`, la pantalla pasa a "Sin permiso" (`ForbiddenState`; S-20 a S-23, INV-F14). Si lo tiene, la pantalla queda montada y, si se perdió el permiso de la acción, sin la acción (en S-21: `FormAlert` y casillas recalculadas) |
 | `forbidden` | `partyRole` | "No tenés permiso para cambiar ese rol." / "Si hace falta, pedíselo a un administrador." | Toast; la ficha se relee |
 | `forbidden` | `partyArchive` (archivar) o `partyRestore` (restaurar), en la **ficha** (S-22: "Archivar" o "Restaurar") | `partyArchive`: "No podés archivar a esta persona o empresa." / "Para darlo de baja, pedíselo a un administrador."; `partyRestore`: "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador." | **Sin toast**: el botón se reemplaza por ese aviso (`FormAlert` `warning`, anunciado), que recibe el foco (`tabIndex={-1}`) y queda mientras la ficha está abierta (§11.1). El manejador global relee la sesión. Es el caso de roles ocultos (§9.3, H-2): el texto no los menciona (INV-F10) |
 | `forbidden` | `partyRestore`, en el **aviso de duplicados** (C-06: "Restaurar y abrir", en S-21 o S-23) | "No podés restaurar a esta persona o empresa." / "Pedíselo a un administrador." | La misma forma que en la ficha, en la coincidencia: C-12 se cierra; **sin toast**; "Restaurar y abrir" de esa coincidencia se reemplaza por el aviso (`FormAlert` `warning`, anunciado), que recibe el foco; "Ver ficha" sigue. **El formulario queda intacto** (valores, errores, "Más datos" y el aviso de salida). El rechazo se recuerda mientras el formulario está abierto (§11.1). No hay navegación. El manejador global relee la sesión. No menciona roles (INV-F10). Por qué la misma forma: en las dos superficies desaparece el botón que tenía el foco y la acción no va a funcionar en esta visita; un toast se pierde y dejaría el botón para repetir el mismo `403` |
@@ -667,7 +674,8 @@ si cliente y servidor se desalinean.
 
 ## 14. Pantallas
 
-Convenciones de 001 (§13 de 001): un `<h1>` por pantalla con foco al llegar, `document.title` =
+Convenciones de 001 (§13 de 001): un `<h1>` por pantalla con foco al llegar (salvo S-21, que declara
+su foco inicial: DD-F21, §18.1), `document.title` =
 "{h1} · {Empresa}", validación al enviar y después al cambiar, errores de campo con
 `aria-describedby`, error general en `FormAlert` arriba del botón. Leyenda de los wireframes: `[___]`
 campo, `( )`/`(•)` opción, `[ ]`/`[x]` casilla, `[ Botón ]`, letras = zonas. Los ejemplos usan una
@@ -814,8 +822,11 @@ empresa con los nombres por defecto ("Cliente") y datos ficticios.
 | Dirección | `address` | `input` | Opcional; ≤ 300 |
 | Notas | `notes` | `textarea` (crece) | Opcional; ≤ 2.000, con contador "{n} de 2.000." en la ayuda (como S-19 de 002) |
 
-- **Precarga**: `?role=` preelige el rol (BR-F2). `location.state.prefill` (BR-F15) llena el nombre o
-  el primer teléfono. El foco inicial va al nombre (o al teléfono si el nombre llegó precargado).
+- **Precarga y foco inicial**: `?role=` preelige el rol (BR-F2). `location.state.prefill` (BR-F15)
+  llena el nombre o el primer teléfono. S-21 **declara** su foco inicial (DD-F21, §18.1): "Nombre o
+  razón social" o, si llegó `prefill.name`, "Teléfono 1 · Principal". Lo aplica `RootLayout` al llegar
+  desde S-20 ("Nuevo {cliente}" o "Cargar a «…»") y en la carga directa de la URL; `PartyForm` no
+  enfoca por su cuenta (INV-F13). El `<form>` lleva como nombre accesible el texto del `<h1>`.
 - **Envío**: `POST /parties` con `toPartyCreate` (filas vacías fuera, textos recortados, opcionales
   vacíos → `null`, `employee_reference_pay` solo con Empleado). Enter en cualquier campo de una
   línea envía (formulario nativo). Éxito: toast "Guardamos a «{nombre}»." y `replace` a
@@ -825,11 +836,11 @@ empresa con los nombres por defecto ("Cliente") y datos ficticios.
 
 | Estado | Qué ve el usuario |
 |---|---|
-| Inicial | Formulario con el rol preelegido y el foco en el nombre; "Más datos" cerrado |
+| Inicial | Formulario con el rol preelegido y el foco en el nombre (en el teléfono si llegó `prefill.name`), también al llegar desde S-20 (DD-F21); "Más datos" cerrado |
 | Enviando | "Guardando…" en el botón; campos de solo lectura; C-06 sigue visible |
 | Error de campo (cliente o `422`) | Error junto al campo, foco al primero; si está en "Más datos", la sección se abre (BR-F22) |
 | Error general (red, `503`, `500`) | `FormAlert` con "Reintentar"; lo cargado intacto |
-| `403` (rol que no puede dar de alta; no pasa con la UI correcta) | `FormAlert` con el texto de `forbidden`; la sesión se relee y las casillas se recalculan |
+| `403` | Si la sesión releída no tiene `customers.manage`: "Sin permiso" (`ForbiddenState`, INV-F14). Si lo tiene (un rol que no puede dar de alta; no pasa con la UI correcta): `FormAlert` con el texto de `forbidden`, las casillas recalculadas y lo cargado intacto |
 | Sesión vencida | §13.1 (lo cargado se pierde) |
 | Sin conexión | "Guardar" falla enseguida con "No hay conexión." (`networkMode` `always` de las mutaciones, DD-F19 de 001); lo cargado intacto |
 
@@ -904,6 +915,8 @@ Con un empleado (Administrador), su fila de rol suma el dato de referencia:
 - **Quitar rol** (C-12): `DELETE …/roles/{role}` → toast "Le quitaste el rol de {rol} a «{nombre}»."
   Foco por INV-F9.
 - Una escritura a la vez (BR-F16, INV-F4).
+- El foco de llegada al `<h1>` lo pone `RootLayout` cuando el `<h1>` aparece (después del *skeleton*);
+  la ficha no lo enfoca por su cuenta, tampoco cuando cambian sus datos (INV-F13).
 
 | Estado | Qué ve el usuario |
 |---|---|
@@ -916,6 +929,7 @@ Con un empleado (Administrador), su fila de rol suma el dato de referencia:
 | Error de una acción | Toast con §13.1; el foco sigue en el botón de la acción |
 | Archivar o restaurar rechazado (`403`, rol oculto) | Sin "Archivar" (o sin "Restaurar"): en su lugar, el aviso de §13.1 con el foco. El resto de la ficha sigue igual |
 | Refetch | Los datos a la vista, sin indicador |
+| Sin permiso (`403` en `GET /parties/{id}` y la sesión releída sin `customers.manage`) | `ForbiddenState` de 001 (no pasa con la matriz actual). La consulta sale siempre: la ficha no decide con la sesión en caché (INV-F14) |
 | Sin teléfonos | Solo la sección Datos con el email (P-2) |
 
 ### 14.4 S-23 Editar datos (`/parties/:partyId/edit`) · Historia 1.4, 1.3
@@ -941,6 +955,8 @@ el tercero archivado, C-13 sin "Restaurar" (se restaura desde la ficha). Botón 
 | Enviando, error de campo, error general | Como S-21; `404` al guardar → estado "No encontrado" |
 | Escritura pendiente en el tercero (archivar desde la ficha, en cola) | "Guardar cambios" deshabilitado hasta que termine (INV-F4) |
 | Cambios sin guardar / sesión vencida | BR-F17 / §13.1 |
+| Foco al llegar | El `<h1>` "Editar datos" (no declara foco inicial, §18.1) |
+| Sin permiso | Como S-22 (INV-F14) |
 
 ### 14.5 C-06 Aviso de posibles duplicados (en S-21 y S-23) · Historia 1.3, P-5
 
@@ -1168,6 +1184,14 @@ calcula el contenedor.
 // pantalla nueva (el <h1>, §13 de 001). Ajuste de la revisión 2 del PR #96.
 export interface ConfirmDialogProps { /* los de 001 */ returnFocusRef?: React.RefObject<HTMLElement | null> }
 
+// src/lib/initialFocus.ts — 003/DD-F21. Mismo patrón que lib/unsavedChanges.ts: la pantalla declara, RootLayout lee y enfoca.
+/** Declara el destino del foco inicial mientras el componente esté montado. `null` = sin declaración (rige el <h1>).
+ *  Registra en un layout effect (antes del efecto de RootLayout del mismo commit) y retira la declaración al desmontarse.
+ *  Se usa la última función recibida; su identidad no importa. Una sola declaración vigente por pantalla. */
+export function useInitialFocus(resolveTarget: (() => HTMLElement | null) | null): void
+/** Solo para RootLayout: el destino declarado si está conectado al documento; si no, null. */
+export function declaredInitialFocusTarget(): HTMLElement | null
+
 // src/components/ui/checkbox.tsx — CLI de shadcn sobre radix-ui (ya instalado). La casilla no hereda el mínimo de
 // 44 px: el objetivo es la tarjeta <label> entera, como los radios (DD-F13 de 002).
 ```
@@ -1223,6 +1247,9 @@ export interface PartyFormProps {
   submitBlocked: boolean;                   // INV-F4 en S-23
   onSubmit: (values: PartyFormValues) => void;
   onRetry?: () => void;
+  initialFocus?: 'name' | 'firstPhone';     // 003/DD-F21: lo elige PartyNewPage ('firstPhone' si llegó prefill.name); PartyForm lo
+                                            // declara con useInitialFocus y nunca llama a focus() al montarse (INV-F13). S-23: sin valor
+  formLabel: string;                        // nombre accesible del <form>: el texto del <h1> ("Nuevo cliente", "Editar datos")
 }
 
 // C-07 features/parties/components/PhoneFieldList.tsx — <fieldset> "Teléfonos" con useFieldArray('phones')
@@ -1440,11 +1467,38 @@ Rigen §18 de 001 y de 002. Lo propio de 003:
 | Diálogos | C-11 con `FormDialog` y C-12 con `ConfirmDialog` + `returnFocusRef` (abiertos desde menús o botones que desaparecen); Esc cierra salvo mientras envía | 2.4.3 |
 | Textos sin espacios | `overflow-wrap: anywhere` en filas, `<h1>`, `<dl>`, C-06, diálogos y toasts; nunca scroll horizontal a 320 px (NFR-F6) | 1.4.10 |
 | Teclado numérico real | `type="tel"` e `inputmode` se verifican a mano en un celular (S-F4, T-003-F603) | — |
+| Foco inicial de S-21 | Declarado con `useInitialFocus` y aplicado por `RootLayout` (DD-F21, §18.1): el nombre, o el teléfono si llegó el nombre; el `<form>` lleva el nombre del `<h1>`. Las demás pantallas de 003, el `<h1>` | 2.4.3, 3.2.1 |
 
 **Lo que no se garantiza solo**: axe en E2E por pantalla y por diálogo (T-003-F602) y la verificación
 manual de T-003-F603 (teclado de punta a punta en S-20 a S-23, VoiceOver en iOS y, si hay, TalkBack y
 NVDA en la búsqueda, el aviso de duplicados, "Ver más" y quitar un rol; 320 px y zoom 200 %). Nada
 de 003 queda por debajo de AA a sabiendas.
+
+### 18.1 Foco inicial declarado por la pantalla (DD-F21)
+
+`RootLayout` (001) sigue siendo el único que mueve el foco al presentar una pantalla (INV-F10 de 001).
+Una pantalla puede **declarar** otro destino con `useInitialFocus` (§16.1), y `RootLayout` lo usa en
+lugar del `<h1>`. La pantalla nunca llama a `focus()` para su foco de llegada (INV-F13).
+
+| Momento | Sin declaración (todas las de 001 y 002) | Declaración con destino conectado | Declaración sin destino conectado |
+|---|---|---|---|
+| Entrada: cambio de `pathname` o salida de la pantalla de error de render | Foco al `<h1>` (sin cambio) | Foco al destino; el `<h1>` no recibe foco ni `tabIndex` | Foco al `<h1>` |
+| Carga del documento (la primera pantalla que aparece, sin navegación) | El foco no se mueve (sin cambio) | Foco al destino | El foco no se mueve |
+| La pantalla se reemplaza en el lugar (p. ej. tras "Reintentar") | Foco al `<h1>` nuevo (sin cambio) | Ídem: la declaración no aplica fuera de una entrada | Ídem |
+| `document.title` | Del `<h1>` | Del `<h1>` | Del `<h1>` |
+
+- La declaración se registra en un *layout effect*, así existe antes del efecto de `RootLayout` del
+  mismo commit (React corre los efectos del hijo antes que los del padre), y se retira al desmontarse:
+  atrás desde S-21 vuelve al `<h1>` "Agenda".
+- `RootLayout` la evalúa en el momento en que enfocaría el `<h1>`. Si el destino no está en el
+  documento, sigue con el `<h1>`.
+- **Quién puede declarar**: una pantalla cuyo único propósito es cargar datos y a la que se llega con
+  una acción explícita de alta ("Nuevo …", "Cargar a …"). Hoy, solo S-21. Las pantallas de lectura, las
+  listas y las de edición (S-23) siguen con el `<h1>`.
+- Con el foco en el campo, el lector de pantalla no lee el `<h1>`: el `<form>` lleva su texto como
+  nombre accesible (anuncio a verificar en T-003-F603 con VoiceOver de iOS y NVDA).
+- Teclado del celular: en Safari de iOS, un `focus()` que no sale del gesto del usuario puede no abrir
+  el teclado (S-F10). El foco igual queda en el campo correcto.
 
 ---
 
@@ -1474,7 +1528,8 @@ web/
     │   └── types.ts                     # + alias de 003
     ├── app/
     │   ├── router.tsx                   # rutas de §6.1
-    │   └── AppShell.tsx                 # "Agenda" en la barra (P-F1)
+    │   ├── AppShell.tsx                 # "Agenda" en la barra (P-F1)
+    │   └── RootLayout.tsx               # aplica la declaración de foco inicial (DD-F21)
     ├── components/
     │   ├── ConfirmDialog.tsx            # + returnFocusRef
     │   └── ui/checkbox.tsx              # CLI de shadcn
@@ -1491,7 +1546,8 @@ web/
     │   └── components/                  # C-06 a C-16
     ├── lib/
     │   ├── useHistoryStateValue.ts      # ADR-033
-    │   └── useDebouncedValue.ts
+    │   ├── useDebouncedValue.ts
+    │   └── initialFocus.ts              # useInitialFocus (DD-F21)
     └── test/
         └── parties.ts                   # handlers MSW y fixtures de 003 (datos ficticios, tipos generados, visibilidad por sesión)
 ```
@@ -1530,7 +1586,7 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | ID | Decisión | Por qué | Descartado | Trade-off |
 |---|---|---|---|---|
 | **DD-F1** | "Agenda" como tercer ítem de la barra (celular) y de la barra lateral (escritorio), entre "Inicio" y "Ajustes" (P-F1) | Es la palabra con que la spec, los ADR y la gente describen la lista ("cargá su agenda"); "Terceros" es jerga contable; el lugar del medio deja "Ajustes" al final, donde ya está | (a) "Terceros" (glosario, pero poco familiar fuera de la contabilidad); (b) "Contactos" (choca con "datos de contacto" y no está en el glosario); (c) `{Clientes}` con la terminología (la lista también tiene proveedores, empleados y socios); (d) dentro de "Ajustes" (no es configuración: es uso diario) | Un término de UI nuevo para el glosario ("Agenda"). 004 a 010 suman ítems a la barra; con más de cinco, la decisión de agrupar la toma la spec que llegue a ese número |
-| **DD-F2** | Rutas de 003 fuera de `RequirePermission` (§6.1) | Los dos roles tienen `customers.manage`; el guard está fijado a `settings.manage` y parametrizarlo sería código sin uso | (a) Parametrizar `RequirePermission` con `customers.manage` (cambia un guard compartido para un caso que no ocurre); (b) un guard propio de la feature | Si aparece un rol sin `customers.manage`, S-20 muestra "Sin permiso" por el `403` y no por el guard |
+| **DD-F2** | Rutas de 003 fuera de `RequirePermission` y sin guard propio (§6.1); "Sin permiso" sale del `403` del servidor (DD-F22) | Los dos roles tienen `customers.manage`; el guard está fijado a `settings.manage` y parametrizarlo sería código sin uso | (a) Parametrizar `RequirePermission` con `customers.manage` (cambia un guard compartido para un caso que no ocurre); (b) un guard propio de la feature | Si aparece un rol sin `customers.manage`, cada pantalla muestra "Sin permiso" después de su primer `403` (S-21, al guardar) y no por un guard |
 | **DD-F3** | El término de búsqueda vive en `location.state` (ADR-033, P-F10); rol e "incluir archivados" en la URL | La URL de la SPA se pide al servidor al recargar y pasa por proxies, historial sincronizado y enlaces copiados; D-1 cubre solo `/api/v1/parties`. El estado del historial sobrevive a atrás y a recargar sin salir del navegador | Ver ADR-033 | La búsqueda no se comparte por enlace |
 | **DD-F4** | Paginación con "Ver más resultados" (`useInfiniteQuery`, `offset`, de a 20) (P-F8) | Accesible con teclado y lector (el pie sigue alcanzable); un toque por página; encaja con `has_more` sin total (plan DD-19) | (a) Scroll infinito (el pie y la barra inferior se alejan al llegar; foco y anuncios difíciles; WCAG 2.1.1 y 2.4.3); (b) páginas numeradas (el contrato no da total; en el celular son objetivos chicos); (c) traer todo (hasta 10.000 terceros con datos personales, ADR-032 lo descartó) | Para llegar lejos hay que tocar varias veces; la búsqueda es el camino rápido |
 | **DD-F5** | Búsqueda con *debounce* de 300 ms, `keepPreviousData` y un pedido por término | 300 ms separa ráfagas de tecleo sin que se note la espera; la lista no parpadea; las respuestas fuera de orden no se mezclan (clave por término) | (a) Sin *debounce* (un pedido por tecla: tráfico sin valor y anuncios en cascada); (b) 500 ms o más (se siente lento en la obra); (c) botón "Buscar" (la spec pide resultados mientras se escribe) | 300 ms de espera mínima |
@@ -1549,6 +1605,8 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | **DD-F18** | La ficha no se siembra con la fila de la agenda | `PartySummary` no tiene teléfonos completos, documento, dirección ni notas; mostrar media ficha y completarla después mueve el contenido (CLS) y la lección de DD-F17 de 002 desaconseja sembrar con listas que pueden estar viejas | (a) `placeholderData` con el nombre de la fila (el `<h1>` aparece antes, pero la ficha "salta" al completarse); (b) sembrar con la fila (datos incompletos como si fueran la ficha) | Un *skeleton* breve al entrar (< 50 ms en el servidor) |
 | **DD-F19** | Edición en una pantalla propia (S-23), no en la ficha | El formulario tiene hasta 13 campos; en el celular una página con su "atrás" y su aviso de salida es más clara que editar en línea; reutiliza C-15 | (a) Edición en línea por sección en la ficha (más estados por sección); (b) un diálogo (13 campos en un diálogo en el celular) | Un toque más para editar |
 | **DD-F20** | Un archivado que aparece como posible duplicado se restaura desde el aviso con "Restaurar y abrir", que confirma que se descarta lo cargado (P-F4) | Es el caso para el que el plan incluye archivados en el aviso (DD-3): retomar al que ya existía en vez de crear otro | (a) Solo "Ver ficha" y restaurar desde ahí (dos pasos y el aviso de salida); (b) restaurar sin salir del formulario (quedarían dos formularios con los mismos datos) | Una confirmación más; lo cargado se pierde (era un duplicado) |
+| **DD-F21** | La pantalla **declara** su foco inicial con `useInitialFocus` (`lib/initialFocus.ts`) y `RootLayout` lo aplica en lugar del `<h1>`, tras navegar y en la carga del documento (§18.1). Solo S-21 declara | §14.2 y NFR-F2 (b) piden el foco en el nombre al abrir el alta, pero el efecto de `RootLayout` corre después que el de la pantalla y se lo sacaba para darlo al `<h1>` (revisión del PR #108; los tests entraban directo a la URL). Con la declaración, `RootLayout` sigue siendo el único que mueve el foco de llegada, nada cambia sin declaración, y el destino puede depender del estado (nombre o teléfono). Registro de módulo, como `lib/unsavedChanges.ts` | (a) Que `RootLayout` no mueva el foco si ya está dentro de `main`: implícito; no distingue el foco que puso la pantalla del que quedó en un nodo reutilizado (misma ruta, otros parámetros), y cualquier componente que se enfoca al montarse (`LockedNotice`) apagaría INV-F10 sin aviso; (b) `handle` de la ruta con "la pantalla se ocupa": estático (no elige nombre o teléfono) y deja dos responsables del foco; (c) Context de React provisto por `RootLayout`: igual comportamiento, pero un tercer mecanismo para señales pantalla → app; (d) enfocar con `setTimeout` o `requestAnimationFrame`: carrera, doble anuncio (`<h1>` y campo); (e) dejar el `<h1>` también en S-21: contra §14.2 aprobada y un toque más en SC-001 | Una pieza chica en `lib/` y un cambio en `RootLayout` (001). Quien usa lector de pantalla oye el campo y el nombre del formulario en lugar del `<h1>`. En iOS el teclado puede no abrirse solo (S-F10) |
+| **DD-F22** | En 003, "Sin permiso" solo después de un `403` del servidor con la sesión releída sin `customers.manage` (INV-F14). Ninguna pantalla corta con `useCan('customers.manage')` ni lo usa para no pedir sus datos. S-20 ya lo hacía así (T-003-F202); S-21, S-22 y S-23 lo siguen | El servidor exige `customers.manage` en todas las rutas de 003 (INV-11 del plan) y es quien decide. Un corte con `useCan` decide con la sesión en caché, que puede estar vieja: mostraría "Sin permiso" a un usuario al que ya le dieron el permiso sin preguntarle al servidor, el defecto que 001 corrigió en su guard con la relectura de DD-F34 (INV-F21 de 001). En S-22 además apagaba la consulta, así que el servidor nunca podía desmentirlo. Con la matriz actual es código que solo corre en tests con sesiones inventadas | (a) Aceptar el corte con `useCan` en S-21 y S-22 (lo que hizo T-003-F203: "Sin permiso" falso con caché vieja, sin relectura, y un guard por pantalla, que DD-F2 (b) descartó); (b) `usePermissionCheck('customers.manage', pathname)` de 001 en cada pantalla o `RequirePermission` parametrizado (correcto, con relectura, pero es DD-F2 (a): código para un rol que no existe); (c) sacar también el `useCan` de S-20 (el `403` de la agenda quedaría en `ErrorState` y no en "Sin permiso", contra §14.1) | Con un rol futuro sin `customers.manage` que llega a `/parties/new` por URL (la barra no le muestra "Agenda"), ve el formulario y recibe "Sin permiso" recién al guardar; S-20, S-22 y S-23 hacen un pedido antes de mostrarlo. Si ese rol entra en la matriz, se revisa DD-F2 (opción a, con la relectura de DD-F34 de 001) |
 
 ---
 
@@ -1565,6 +1623,7 @@ lo que comparta (la query de la agenda, `PartyListItem`, `partyAbilities`) se mu
 | S-F7 | El índice de `phones.N.*` en los `422` es el del arreglo **enviado** (contrato: "índice del elemento, desde 0") | Lo confirma un test con MSW contra el ejemplo del contrato; si el backend usara otro criterio, H nuevo |
 | S-F8 | Los grupos de E2E del CI caben en el límite de registros por IP con un grupo nuevo de 2 registros y 4 pedidos de invitación (§F6 de `tasks.md`) | Se parte en dos grupos con un `restart` más |
 | S-F9 | **No verificado**: qué pasa con `location.state` al **duplicar** una pestaña y al restaurar la sesión del navegador. El estándar HTML no lo fija, y los navegadores pueden copiar o no el historial al duplicar. Sí se sabe que algunos guardan `history.state` en disco para restaurar la sesión (MDN, `History.pushState`). El diseño no depende de ninguno de los dos comportamientos: con o sin el término, la agenda funciona. Se comprueba en T-003-F603 en Chrome de Android y Safari de iOS (piso de NFR-F02 de 001), y se anota | Si al duplicar se copia el término, la pestaña nueva arranca con la búsqueda (sin efecto en la privacidad: no sale del navegador). Si no, arranca vacía (RF-10) |
+| S-F10 | En Safari de iOS, un `focus()` que no sale de un gesto del usuario (llega después de navegar) puede dejar el campo enfocado **sin** abrir el teclado; en Chrome de Android, a verificar (**a validar** a mano en T-003-F603, junto con S-F4) | El foco sigue siendo correcto (teclado y lector); SC-001 en iOS puede necesitar el toque en el campo. Se anota en NFR-F2 (c) y no se agrega ningún truco de foco falso |
 
 ---
 
@@ -1650,3 +1709,6 @@ La actualización va **en el mismo cambio** que el código.
 | `ci.yml` (grupos de E2E) | El comentario con la cuenta de registros por IP + S-F8 |
 | Un `console.*` o un reporte de errores del cliente en `features/parties/` | Nunca con datos del tercero ni con el término (NFR-F8); la captura de consola con canarios de T-003-F601 lo vigila |
 | La indicación del único rol o el manejo del `403` al archivar (BR-F6, BR-F7) | `soleRoleHint` y su tabla (T-003-F101) + el escenario del cliente con rol oculto (T-003-F501) + §9.3 |
+| El foco de llegada de una pantalla (declarar o dejar de declarar `useInitialFocus`) | §18.1 (quién puede declarar) + la fila de la pantalla en §14 + su test **navegando desde la pantalla anterior**, no solo con la URL directa |
+| `RootLayout` o `lib/initialFocus.ts` | §18.1 + INV-F10 de 001 + los tests de foco de `shell.test.tsx` y de T-003-F205 |
+| Un rol de la matriz sin `customers.manage` | DD-F2 y DD-F22 (pasar a `RequirePermission` parametrizado, con la relectura de DD-F34 de 001) + §6.1 + INV-F14 |

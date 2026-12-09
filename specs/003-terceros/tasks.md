@@ -774,6 +774,7 @@ Registro de lo aprobado:
 | Fecha | Aprobado | Efecto en esta sección |
 |---|---|---|
 | 2026-12-05 | P-F1 a P-F10, todas A (`ui.md` §24); ADR-033 *Accepted* | Las fases F1 a F6 tal como están. P-F1: "Agenda" en T-003-F202 y el glosario aplicado (T-003-F605 solo lo revisa). P-F9: la medición de SC-001 en T-003-F601, T-003-F603 y T-003-F604. P-F10: `useHistoryStateValue` en T-003-F102 y S-F9 en T-003-F603 |
+| 2026-12-08 | DD-F21 (foco inicial declarado por la pantalla, `ui.md` §18.1) y DD-F22 (sin el corte con `useCan('customers.manage')`, INV-F14), surgidas de la revisión del PR #108; las anotaciones del `ui.md` de 001 (INV-F10, §13, §15, §18); T-003-F205 como tarea aparte | Nueva T-003-F205 (rama `feat/screen-initial-focus`, se mergea antes que T-003-F203 / PR #108, que se rebasa sobre ella); filas nuevas y Green ajustado en T-003-F203; dos filas nuevas en T-003-F204; trazabilidad de INV-F13 e INV-F14 |
 
 ### Convenciones de esta sección
 
@@ -1013,7 +1014,9 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10; `ui.md`
 
 **T-003-F203 [T] — S-21 Alta rápida y S-22 Ficha en lectura** · Historia 1.1, 1.5, 2.1, 2.5, 2.6,
 3.1; FR-001, FR-007; SC-001; BR-F2, BR-F3, BR-F10, BR-F17, BR-F18, BR-F19, BR-F20, BR-F22, BR-F23;
-INV-F6, INV-F9; DD-F10, DD-F11, DD-F14, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1
+INV-F6, INV-F9, INV-F13, INV-F14; DD-F10, DD-F11, DD-F14, DD-F18, DD-F21, DD-F22; NFR-F2 (a), NFR-F2 (b);
+P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1, §18.1
+- **Depende de T-003-F205**: el PR #108 se rebasa sobre ella antes del merge.
 - **Red** (`PartyNewPage.test.tsx`, `PartyPage.test.tsx`):
 
   | Caso | Esperado |
@@ -1031,7 +1034,20 @@ INV-F6, INV-F9; DD-F10, DD-F11, DD-F14, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` 
   | `503` al guardar / error de red | `FormAlert` con "Reintentar" / "No hay conexión." enseguida; en los dos, lo cargado intacto |
   | Salir con cambios sin guardar | el aviso de 001; "Quedarme" conserva todo |
   | Con `location.state.prefill.name` | el nombre precargado y el foco en el teléfono |
-  | Ficha con dos teléfonos (uno con `whatsapp_number`, otro sin) | `<h1>` con el nombre y el foco; "Persona · Cliente"; "Principal" en el primero; "Llamar al 11 4567-8901" y "WhatsApp al 11 4567-8901 (se abre en otra pestaña)"; en el segundo, "WhatsApp no disponible para este número." y la ayuda para quien edita |
+  | En S-20 (`/parties`), tocar "Nuevo cliente" | `/parties/new?role=customer`; `<h1>` "Nuevo cliente"; el foco en "Nombre o razón social", **no** en el `<h1>`, y sigue ahí después de un ciclo más (efectos y observador de `RootLayout`) (DD-F21) |
+  | En S-20 sin resultados para "zzz", tocar "Cargar a «zzz»" | el nombre "zzz" y el foco en "Teléfono 1 · Principal" (DD-F21) |
+  | En S-20 sin resultados para "8901 2345", tocar "Cargar a «8901 2345»" | el teléfono precargado y el foco en "Nombre o razón social" |
+  | Las dos primeras con `strictMode: true` | igual |
+  | Desde S-21 (llegado desde S-20), atrás | `<h1>` "Agenda" con el foco (la declaración de S-21 no queda vigente) |
+  | La ficha, llegando desde la agenda (enlace de la fila) | `<h1>` con el nombre y el foco, puesto cuando aparece después del *skeleton* |
+  | Entrada directa a `/parties/{id}` | el foco no se mueve (rige 001; INV-F13) |
+  | Con la ficha a la vista y el foco en "Llamar al 11 4567-8901", un refetch (foco de la ventana) trae otro email | el email nuevo a la vista y el foco sigue en "Llamar al 11 4567-8901" (INV-F13) |
+  | S-22 con la sesión sin `customers.manage` y `GET /parties/{id}` → `403 forbidden` | un `GET` de la ficha; después de releer `/me`, "No tenés acceso a esta sección" (INV-F14) |
+  | S-22 con la sesión en caché sin `customers.manage` pero `GET /parties/{id}` → `200` | la ficha (no hay "Sin permiso" falso) |
+  | S-21 con la sesión sin `customers.manage` | el formulario, ningún pedido al abrir; "Guardar" → `POST` `403` → releída `/me` sin el permiso → "No tenés acceso a esta sección" (INV-F14) |
+  | S-21: `POST` `403` con la sesión releída que todavía tiene `customers.manage` | `FormAlert` con el texto de `forbidden`; lo cargado intacto; casillas recalculadas |
+  | S-20 con la sesión sin `customers.manage` y `GET /parties` → `403` / con `GET` `200` | "No tenés acceso a esta sección" / la agenda (INV-F14; S-20 no cambia, se agrega la cobertura) |
+  | Ficha con dos teléfonos (uno con `whatsapp_number`, otro sin), llegando desde la agenda | `<h1>` con el nombre y el foco; "Persona · Cliente"; "Principal" en el primero; "Llamar al 11 4567-8901" y "WhatsApp al 11 4567-8901 (se abre en otra pestaña)"; en el segundo, "WhatsApp no disponible para este número." y la ayuda para quien edita |
   | Datos | `<dl>` con "CUIT o CUIL 20-12345678-3", el email, la dirección y las notas con sus saltos de línea; los campos vacíos no aparecen |
   | Secciones de proyectos y saldos (P-9) | no hay ningún encabezado "Proyectos", "Saldos" ni "Cuenta corriente" |
   | Roles en la ficha (antes de F4) | los roles visibles en texto, sin "Quitar" ni "Agregar rol" |
@@ -1041,6 +1057,12 @@ INV-F6, INV-F9; DD-F10, DD-F11, DD-F14, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` 
 - **Green (implementación)**: `PartyNewPage`, `PartyForm`, `PhoneFieldList`, `PartyPage` (Teléfonos,
   Datos y Roles en texto), `useCreateParty`, `useParty`, rutas `parties/new` y `parties/:partyId`.
   S-20 suma la precarga del chunk de S-21 al montarse (DD-F14; movida desde F202 el 2026-12-08).
+  `PartyForm` deja de enfocar al montarse (sin su efecto de foco) y declara con `useInitialFocus` el
+  campo que le indica `PartyNewPage` (`initialFocus`); el `<form>` lleva el texto del `<h1>` como
+  nombre (`formLabel`). `PartyPage` sin el efecto que enfoca su `<h1>`. Sin el corte con
+  `useCan('customers.manage')` en `PartyNewPage` y `PartyPage`, y sin el permiso en el `enabled` de
+  `useParty`; "Sin permiso" tras `403` + sesión releída, con la misma condición que `PartiesPage`
+  (DD-F22).
 - **Refactor**: `PartyForm` sin red ni rutas (todo por props); la ficha no conoce el formulario.
 
 **T-003-F204 [T] — S-23 Editar datos** · Historia 1.4; BR-F4, BR-F17, BR-F20; INV-F4 (el `PATCH` en
@@ -1059,9 +1081,42 @@ la cola del tercero), INV-F5; DD-F19; `ui.md` §14.4
   | Tercero archivado | el aviso de archivado sin "Restaurar"; se puede guardar |
   | Cambios sin guardar | el aviso de salida |
   | La mutación | `mutationKey` `['parties','write',id]` y `scope` `party:{id}` (inspección de la `MutationCache`) |
+  | "Editar" en la ficha | el foco en el `<h1>` "Editar datos" (no declara foco inicial, §18.1) |
+  | `GET` `403` con la sesión releída sin `customers.manage` | "No tenés acceso a esta sección" (INV-F14) |
 - **Green (implementación)**: `PartyEditPage` con `PartyForm` en modo edición; `useUpdateParty` en la
   cola del tercero; ruta `parties/:partyId/edit`.
 - **Refactor**: la preparación del formulario compartida entre S-21 y S-23.
+
+**T-003-F205 [T] — Foco inicial declarado por la pantalla (`RootLayout`)** · INV-F10 de 001; DD-F21,
+INV-F13; NFR-F2 (b); `ui.md` §16.1, §18.1
+- **Orden**: rama propia desde `main` (`feat/screen-initial-focus`); se mergea **antes** que
+  T-003-F203 (PR #108), que se rebasa y declara el foco de S-21 con esta pieza. Toca código de 001
+  (`RootLayout`); ninguna pantalla de 001 ni de 002 cambia.
+- **Red** (`app/initialFocus.test.tsx`, con `renderApp` y una pantalla de prueba inyectada con
+  `protectedPage`, con un `<h1>` y un campo que declara con `useInitialFocus`):
+
+  | Caso | Esperado |
+  |---|---|
+  | Desde Inicio, navegar a la pantalla de prueba | el foco en el campo, y sigue ahí después de que el observador procesa los cambios del DOM (un ciclo más); el `<h1>` sin `tabIndex`; `document.title` "{h1} · {Empresa}" |
+  | Lo mismo con `strictMode: true` | igual |
+  | La pantalla declara `null` / su resolutor devuelve `null` o un nodo desconectado | el foco en el `<h1>` |
+  | Carga directa de la URL de la pantalla que declara (la sesión llega después de `SessionLoader`) | el foco en el campo |
+  | Salir de la pantalla de error de render ("Ir al inicio") hacia la pantalla que declara | el foco en el campo |
+  | Desde la pantalla que declara, navegar a "Ajustes" | el foco en el `<h1>` "Ajustes" (la declaración se retiró al desmontarse) |
+  | En la pantalla que declara, su contenido se reemplaza en el lugar por otro `<h1>` con el foco en `<body>` | el foco en el `<h1>` nuevo (la declaración no aplica fuera de una entrada) |
+  | Con el foco ya en el campo, un cambio posterior del DOM (un toast) | el foco no se mueve |
+  | Los tests de INV-F10 de `shell.test.tsx` | verdes **sin modificarlos** |
+- **Mutaciones**: `RootLayout` que ignora la declaración → falla la primera fila; que la aplica en el
+  reemplazo en el lugar → falla esa fila; que no la retira al desmontar → falla "navegar a Ajustes"; que
+  enfoca el `<h1>` en la carga directa sin declaración → falla "does not move focus on an initial load…"
+  de `shell.test.tsx`.
+- **Green (implementación)**: `lib/initialFocus.ts` (`useInitialFocus`, `declaredInitialFocusTarget`,
+  mismo patrón que `lib/unsavedChanges.ts`); `RootLayout` consulta la declaración donde hoy enfoca el
+  `<h1>` por una entrada y en la primera presentación de la carga.
+- **Refactor**: una sola función decide el foco de llegada en `RootLayout`; el título sigue saliendo
+  solo del `<h1>`.
+- **Checkpoint**: `npm run check` (en `web/`) + `npm run e2e` (`configuration-accessibility.spec.ts`
+  y los de 001, verdes sin cambios).
 
 **Checkpoint Fase F2**: `npm run check` y `npm run e2e` en verde (los E2E existentes, incluida la
 barra con tres ítems a 320 px) + prueba independiente.
@@ -1345,6 +1400,8 @@ pendiente hasta las pruebas manuales del final, como T-002-F603.
 | INV-F10 | T-003-F101, T-003-F301, T-003-F401, T-003-F501 |
 | INV-F11 / DD-F5 | T-003-F202 |
 | INV-F12 | T-003-F101 |
+| INV-F13 / DD-F21 | T-003-F205, T-003-F203 |
+| INV-F14 / DD-F22 | T-003-F203, T-003-F204 (S-20 cumple desde T-003-F202; cobertura sumada en T-003-F203) |
 | DD-F8 (quitar un rol sin cuerpo) | T-003-F401 |
 | DD-F14 (precarga de S-21) | T-003-F203, T-003-F604 |
 | NFR-F1 a NFR-F4 | T-003-F604 |
