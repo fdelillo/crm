@@ -1,0 +1,3026 @@
+openapi: 3.1.0
+info:
+  title: CRM - API 004 Proyectos
+  version: 0.1.0
+  summary: Proyectos, etapas, bitácora, adjuntos y fronteras financieras.
+  description: >-
+    Contrato canónico PROPUESTO de 004, pendiente de aprobación de P-1 a P-5. Los tipos del cliente se derivan
+    de este archivo; handlers manuales y tests libopenapi existentes. No es evidencia de implementación.
+
+
+    P-1 propone núcleo autónomo y activación posterior de capacidades con x-dependencies. Todas las rutas se
+    registran; sin adaptador financiero instalado sus operaciones reciben 409 invalid_state antes de escribir
+    (después de permiso y de validar pertenencia si existe projectId). Falla de un adaptador instalado es 503
+    service_unavailable. GET Project solo muestra capabilities y nunca rellena importes ficticios. Aprobar
+    presupuesto es endpoint de 005; registrar cobro/caja/compra/cargo/rechazo es de 006/007/010.
+
+
+    Base /api/v1, snake_case, cookie __Host-crm_session y CSRF global de 001. JSON: Content-Type
+    application/json y máximo 65536 bytes. Tipos JSON erróneos, campos desconocidos o PATCH vacío: 400;
+    valor/enum/rango semántico: 422 validation_failed con errores de campo. Id de ruta malformado o ajeno:
+    404; query inválida: 400. Los paths de FieldError usan índice desde cero, como
+    items.0.amount.amount_cents.
+
+
+    Todos los recursos exigen projects.manage y permisos adicionales declarados; autorización base antes de
+    buscar. Lecturas financieras solo con balances.view; costos/margen solo con project_costs.view; las
+    operaciones de finanzas sensibles no se mandan al Operador en JSON. Nunca se registra cuerpo, nombre,
+    dirección, nota, bytes, clave S3 ni query q. Extender D-1/D-2 de 003 al despliegue de estas rutas y
+    comprobar con canarios.
+
+
+    Dinero: Money compartido de 001 (ADR-029), centavos int64 hasta 2^53-1 y ARS/USD; SignedMoney local para
+    saldo/margen/derivados. No float ni tipo de cambio persistido. Fecha de negocio date en día de empresa;
+    instantes date-time UTC.
+
+
+    expected_revision controla concurrencia en mutaciones del agregado; obsoleta es 409 invalid_state sin
+    efecto. Acciones ya alcanzadas (archivar/restaurar, anular ya anulado, retirar ya retirado, quitar plan
+    ausente) son no-op idempotentes. request_id protege creación ante reenvío: se compara actor y huella
+    normalizada, idéntico conserva resultado/201; distinto 409. Ningún reintento automático de un comando tras
+    COMMIT incierto.
+
+
+    Respuestas no-store, salvo bytes/304 autenticados de adjunto private,no-cache con ETag de UUID según
+    ADR-011. No se acepta ni retorna URL S3. Error RFC9457 y componentes compartidos de 001 v0.7.0 sin ampliar
+    ErrorCode. 409 invalid_state abarca capacidad ausente, revisión vieja, archivo, vínculos que bloquean
+    cambio, etapa no válida, límite de adjuntos, request_id incompatible o precondición financiera. El texto
+    detail es seguro, sin valores personales; se remite a plan §9 para tabla por operación.
+servers:
+  - url: /api/v1
+    description: Mismo origen de la SPA.
+tags:
+  - name: Proyectos
+    description: Capacidades operativas autónomas de 004.
+  - name: Proyectos - capacidades financieras
+    description: >-
+      Contratos propios de 004 dependientes de adaptadores de 005–007; no habilitan implementación sin
+      aprobación de esas specs.
+security:
+  - sessionCookie: []
+paths:
+  /projects:
+    get:
+      operationId: listProjects
+      summary: Buscar y filtrar proyectos
+      description: >-
+        Orden number DESC,id DESC. Sin búsqueda por nombres de cliente: usar customer_id del selector de 003.
+        Datos de etapas/clientes se resuelven por lote. Sin costos ni montos en tarjetas.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+        - name: q
+          in: query
+          schema:
+            type: string
+            minLength: 0
+            maxLength: 120
+          description: Nombre/dirección por contenido normalizado o número P-0001/1. No registrar query strings.
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: stage_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - all
+              - open
+              - closed
+          description: Default all.
+        - name: archived
+          in: query
+          schema:
+            type: string
+            enum:
+              - exclude
+              - include
+              - only
+          description: Default exclude.
+        - name: overdue
+          in: query
+          schema:
+            type: boolean
+          description: Solo atrasados cuando true; false no filtra.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+    post:
+      operationId: createProject
+      summary: Crear un proyecto normal
+      description: >-
+        Inicial de 002, cliente activo; contador y evento inicial y auditoría atómicos. Reenvío idéntico
+        devuelve 201 y mismo recurso, sin nuevo número.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+  /projects/ongoing:
+    post:
+      operationId: createOngoingProject
+      summary: Dar de alta un trabajo en curso sin caja
+      description: >-
+        Proyecto y operación inicial +monto/-cobrado previo (se omite si cero) en la misma tx. Sin presupuesto
+        ficticio ni CashMovement. Si falta capacidad 409 antes de escribir. No duplica saldo inicial general
+        de cliente.
+
+        Permiso: projects.manage + financial_operations.manage.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OngoingProjectCreate'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OngoingProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}:
+    get:
+      operationId: getProject
+      summary: Consultar ficha operativa
+      description: 'Permiso: projects.manage.'
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+    patch:
+      operationId: updateProject
+      summary: Corregir datos del proyecto
+      description: >-
+        expected_revision obsoleta 409. Cambiar cliente/moneda exige ausencia de vínculos comprometidos; 005
+        cambia moneda de borradores sin conversión y devuelve advertencia. Un archivado es de solo lectura.
+        No-op no mueve revisión.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectUpdate'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/stage:
+    put:
+      operationId: moveProjectStage
+      summary: Cambiar etapa o reabrir
+      description: >-
+        Destino activo en pipeline tenant; no-op conserva revisión. Reabrir exige cliente activo. Cierre no
+        afecta deuda; pending_balance advierte sin bloquear y financial_unavailable indica saldo no
+        verificado.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StageMove'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/stage-history:
+    get:
+      operationId: listProjectStageHistory
+      summary: Consultar cambios de etapa
+      description: |-
+        created_at DESC,id DESC. Incluye evento inicial y snapshots de nombres/tipos.
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StageChangeList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+  /projects/{projectId}/archive:
+    put:
+      operationId: archiveProject
+      summary: Archivar sin modificar dinero
+      description: >-
+        Permite saldo, costos y proyectos abiertos. Repetición ya archivado es no-op aunque revisión sea
+        anterior.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    delete:
+      operationId: restoreProject
+      summary: Restaurar proyecto
+      description: >-
+        Cliente activo y rol customer activo; etapa actual sigue activa por guard de 002. Repetición ya activo
+        es no-op.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/notes:
+    get:
+      operationId: listProjectNotes
+      summary: Leer bitácora
+      description: |-
+        created_at DESC,id DESC. Nota es texto plano; no interpreta HTML.
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+    post:
+      operationId: createProjectNote
+      summary: Agregar nota inmutable
+      description: >-
+        No existe endpoint de edición/borrado. Se acepta en cerrado, se rechaza en archivado. request_id
+        protege reenvío.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteCreate'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+  /projects/{projectId}/attachments:
+    get:
+      operationId: listProjectAttachments
+      summary: Listar archivos activos
+      description: 'Permiso: projects.manage.'
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+        - name: include_removed
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: >-
+            Solo con settings.manage. Incluye retirados para revisar cleanup_pending y reintentar DELETE por
+            id conocido; otro usuario que lo solicita recibe 403.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+    post:
+      operationId: uploadProjectAttachment
+      summary: Subir una imagen o PDF privado
+      description: >-
+        Una parte file y una parte request_id, sin otras partes. Archivo <=15 MiB, cuerpo <=15 MiB +64 KiB.
+        JPEG/PNG por firma y DecodeConfig, PDF por firma; PDF se descarga, no se renderiza en backend. Imagen
+        <=12000 px por lado y <=40M píxeles. 100 activos por proyecto bajo lock; cupo simultáneo 2/proceso
+        (429 si agotado). Put antes de confirmar referencia; COMMIT incierto no permite borrar sin verificar.
+        No guardar filename ni servir clave S3.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttachmentUpload'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '429':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/RateLimited
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/attachments/{attachmentId}:
+    delete:
+      operationId: removeProjectAttachment
+      summary: Retirar un archivo y auditar
+      description: >-
+        Autor o usuario con settings.manage (facultad administrativa de la matriz), además de projects.manage.
+        Un retirado del mismo proyecto repite 204 sin auditar y reintenta su limpieza física pendiente. Puede
+        retirarse de un archivado. Confirmar retiro antes de Delete S3; falla física no restaura acceso.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      responses:
+        '204':
+          description: Sin contenido. Repetición sin efecto no audita.
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/attachments/{attachmentId}/content:
+    get:
+      operationId: getProjectAttachmentContent
+      summary: Descargar contenido privado
+      description: >-
+        Autenticar y autorizar proyecto/adjunto activo antes de evaluar ETag. ETag UUIDv7 del adjunto; 304 sin
+        Get S3. Imagen con inline; PDF attachment. Nombre generado; MIME fijo y nosniff. Sin URL pública. Una
+        descarga autorizada que empezó antes del retiro puede terminar; siguientes pedidos ya no acceden.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Bytes autorizados, hasta 15 MiB.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: private, no-cache
+            ETag:
+              required: true
+              schema:
+                type: string
+            X-Content-Type-Options:
+              required: true
+              schema:
+                type: string
+                const: nosniff
+            Content-Disposition:
+              required: true
+              schema:
+                type: string
+              description: inline para JPEG/PNG; attachment para PDF; filename generado por servidor.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Referencia activa autorizada y ETag coincide; no se consultó S3.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: private, no-cache
+            ETag:
+              required: true
+              schema:
+                type: string
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/finance:
+    get:
+      operationId: getProjectFinance
+      summary: Consultar monto, cobrado y saldo
+      description: >-
+        Proveedor de libro instalado. Falta deliberada de capacidad da 409 invalid_state; falla transitoria da
+        503; nunca un snapshot vacío artificial.
+
+        Permiso: projects.manage + balances.view.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanceSummary'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/receipts:
+    get:
+      operationId: listProjectReceipts
+      summary: Consultar cobros y compensaciones imputados
+      description: >-
+        effective_date DESC,id DESC. No expone cuenta/saldo de caja; no crea cobros. Cobro sin proyecto no se
+        aplica a estas cuotas.
+
+        Permiso: projects.manage + balances.view.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+        - 010 para rechazos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/adjustments:
+    get:
+      operationId: listProjectAdjustments
+      summary: Listar adicionales y bonificaciones
+      description: |-
+        effective_date DESC,id DESC; incluye anulados. No se filtra solo en UI.
+        Permiso: projects.manage + financial_operations.manage.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjustmentList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    post:
+      operationId: createProjectAdjustment
+      summary: Registrar adicional o bonificación
+      description: >-
+        Fuente base vigente y proyecto no archivado; ajuste y entrada cliente +/- en una sola tx sin caja.
+        Money >0 y moneda del proyecto. Resultado monto >=0 y agregados seguros. No cambia cuotas existentes.
+
+        Permiso: projects.manage + financial_operations.manage.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustmentCreate'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjustmentResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/adjustments/{adjustmentId}/void:
+    post:
+      operationId: voidProjectAdjustment
+      summary: Anular un ajuste completo
+      description: >-
+        Con motivo. Operación ya anulada: devuelve mismo recurso sin nueva auditoría. No altera bytes/importes
+        originales. Monto resultante no negativo.
+
+        Permiso: projects.manage + movements.void.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: adjustmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjustmentResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/payment-schedule:
+    get:
+      operationId: getProjectPaymentSchedule
+      summary: Consultar cuotas y proyección
+      description: >-
+        404 si no existe plan. Cobertura derivada de cobrado neto vigente por due_date,position,id. Estado
+        overdue predomina si hay resto vencido; hoy no venció. Compensaciones/anulaciones recalculan sin
+        aplicaciones duplicadas.
+
+        Permiso: projects.manage + balances.view.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleView'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    put:
+      operationId: replaceProjectPaymentSchedule
+      summary: Acordar o reemplazar cuotas
+      description: >-
+        Con monto base vigente >0 y no archivado. Suma puede diferir; difference monto menos suma. Porcentajes
+        calculados sobre monto actual y congelados. No crea movimientos; reemplazo completo atómico y sin
+        historia de cobros en items. Cuerpo idéntico y revisión vigente es no-op.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleReplace'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleView'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    delete:
+      operationId: removeProjectPaymentSchedule
+      summary: Quitar plan sin cambiar deuda
+      description: >-
+        Ausencia de plan es 204 sin auditoría. Presencia exige revisión vigente y proyecto no archivado;
+        vuelve a proyección por entrega/mes actual.
+
+        Permiso: projects.manage.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionRequest'
+      responses:
+        '204':
+          description: Sin contenido. Repetición sin efecto no audita.
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/opening/void:
+    post:
+      operationId: voidProjectOpening
+      summary: Anular el alta inicial y archivar proyecto
+      description: >-
+        Solo origin ongoing, sin operaciones financieras posteriores/aprobación/costos vigentes; anula
+        movimientos iniciales juntos sin caja y archiva. Conserva proyecto/identidad/operación. No convierte
+        ongoing a normal ni lo deja restaurar para crear deuda nuevamente.
+
+        Permiso: projects.manage + movements.void.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/costs:
+    get:
+      operationId: getProjectCosts
+      summary: Consultar imputaciones por moneda
+      description: >-
+        Permiso antes de buscar id; Operador siempre 403, aun sin adaptador. Snapshot completo de fuentes para
+        totals. Margin calculable sin referencia solo si todas las monedas son proyecto o no hay costos; si
+        hay otra, margin null.
+
+        Permiso: projects.manage + project_costs.view. Si no hay filas de otra moneda, costos conocidos cero
+        son válidos solo con todas las fuentes instaladas.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '006'
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostView'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/margin-query:
+    post:
+      operationId: queryProjectMargin
+      summary: Consultar margen consolidado sin persistencia
+      description: >-
+        Consulta POST por sensibilidad; CSRF aplica. No registrar cuerpo ni los importes de referencia en
+        auditoría/logs. Convierte costos con razón de los dos importes, enteros amplios y mitad hacia arriba
+        por moneda agregada; margen total menos costos convertidos, porcentaje null con monto cero.
+
+        Permiso: projects.manage + project_costs.view.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '006'
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarginQuery'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarginResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          description: >-
+            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
+            sustituye por cero.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie
+  schemas:
+    Currency:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency
+    Money:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money
+    Problem:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    SignedMoney:
+      type: object
+      description: Importe derivado con signo. Nunca mezcla monedas ni excede el entero seguro de JavaScript.
+      required:
+        - amount_cents
+        - currency
+      additionalProperties: false
+      properties:
+        amount_cents:
+          type: integer
+          format: int64
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        currency:
+          $ref: '#/components/schemas/Currency'
+    StageReference:
+      type: object
+      required:
+        - id
+        - name
+        - type
+        - color
+        - position
+        - active
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        type:
+          type: string
+          enum:
+            - open
+            - won
+            - lost
+        color:
+          type: string
+          enum:
+            - gray
+            - blue
+            - teal
+            - green
+            - yellow
+            - orange
+            - red
+            - purple
+        position:
+          type: integer
+          minimum: 1
+        active:
+          type: boolean
+    CustomerReference:
+      type: object
+      description: >-
+        Contacto del cliente histórico autorizado por el proyecto; nunca contiene otros roles ni datos
+        financieros.
+      required:
+        - id
+        - name
+        - archived
+        - role_active
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        archived:
+          type: boolean
+        role_active:
+          type: boolean
+    Capabilities:
+      type: object
+      description: Disponibilidad efectiva del adaptador y permisos del usuario. false no significa importe cero.
+      required:
+        - financial_summary
+        - adjustments
+        - payment_schedule
+        - costs
+      additionalProperties: false
+      properties:
+        financial_summary:
+          type: boolean
+        adjustments:
+          type: boolean
+        payment_schedule:
+          type: boolean
+        costs:
+          type: boolean
+    Project:
+      type: object
+      description: >-
+        Ficha operativa sin costos ni saldos incrustados. number se formatea P-0001 y continúa sin tope de 4
+        dígitos.
+      required:
+        - id
+        - number
+        - name
+        - customer
+        - stage
+        - currency
+        - address
+        - estimated_delivery_date
+        - description
+        - origin
+        - revision
+        - archived
+        - closed
+        - delivery_overdue
+        - capabilities
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          minLength: 1
+          maxLength: 32
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        customer:
+          $ref: '#/components/schemas/CustomerReference'
+        stage:
+          $ref: '#/components/schemas/StageReference'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        address:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 300
+            - type: 'null'
+        estimated_delivery_date:
+          oneOf:
+            - type: string
+              format: date
+            - type: 'null'
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        origin:
+          type: string
+          enum:
+            - normal
+            - ongoing
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        archived:
+          type: boolean
+        closed:
+          type: boolean
+        delivery_overdue:
+          type: boolean
+        capabilities:
+          $ref: '#/components/schemas/Capabilities'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WarningCode:
+      type: string
+      enum:
+        - financial_unavailable
+        - pending_balance
+        - draft_quotes_currency_changed
+        - schedule_difference
+    ProjectResult:
+      type: object
+      required:
+        - project
+        - warnings
+      additionalProperties: false
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        warnings:
+          type: array
+          minItems: 0
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/WarningCode'
+    ProjectList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Project'
+        has_more:
+          type: boolean
+    ProjectCreate:
+      type: object
+      required:
+        - request_id
+        - name
+        - customer_id
+        - currency
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: >-
+            Identificador de comando generado por el cliente. Reenviar idéntico conserva resultado; otro
+            cuerpo/actor con mismo id da 409.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        customer_id:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/Currency'
+        address:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 300
+            - type: 'null'
+        estimated_delivery_date:
+          oneOf:
+            - type: string
+              format: date
+            - type: 'null'
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+    ProjectUpdate:
+      type: object
+      description: >-
+        PATCH: además de revisión exige al menos un campo editable. Ausente conserva; null limpia solo
+        opcionales. Con vínculos comprometidos no cambia cliente/moneda (409).
+      required:
+        - expected_revision
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        customer_id:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/Currency'
+        address:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 300
+            - type: 'null'
+        estimated_delivery_date:
+          oneOf:
+            - type: string
+              format: date
+            - type: 'null'
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+      minProperties: 2
+    RevisionRequest:
+      type: object
+      required:
+        - expected_revision
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    StageMove:
+      type: object
+      required:
+        - expected_revision
+        - stage_id
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        stage_id:
+          type: string
+          format: uuid
+    Author:
+      type: object
+      description: Autor histórico de la misma empresa, incluso desactivado.
+      required:
+        - id
+        - name
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    StageSnapshot:
+      type: object
+      required:
+        - id
+        - name
+        - type
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        type:
+          type: string
+          enum:
+            - open
+            - won
+            - lost
+    StageChange:
+      type: object
+      required:
+        - id
+        - from
+        - to
+        - author
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        from:
+          oneOf:
+            - $ref: '#/components/schemas/StageSnapshot'
+            - type: 'null'
+        to:
+          $ref: '#/components/schemas/StageSnapshot'
+        author:
+          $ref: '#/components/schemas/Author'
+        created_at:
+          type: string
+          format: date-time
+    StageChangeList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StageChange'
+        has_more:
+          type: boolean
+    Note:
+      type: object
+      required:
+        - id
+        - body
+        - author
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        author:
+          $ref: '#/components/schemas/Author'
+        created_at:
+          type: string
+          format: date-time
+    NoteCreate:
+      type: object
+      required:
+        - request_id
+        - body
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    NoteResult:
+      type: object
+      required:
+        - note
+        - project_revision
+      additionalProperties: false
+      properties:
+        note:
+          $ref: '#/components/schemas/Note'
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    NoteList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Note'
+        has_more:
+          type: boolean
+    Attachment:
+      type: object
+      description: >-
+        Sin clave S3, nombre original ni SHA. Imágenes con hasta 40 millones de píxeles; PDF tiene dimensiones
+        null. Ruta de contenido derivada del id autenticado.
+      required:
+        - id
+        - content_type
+        - size_bytes
+        - width
+        - height
+        - download_name
+        - author
+        - can_remove
+        - created_at
+        - removed_at
+        - cleanup_pending
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        content_type:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+            - application/pdf
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 15728640
+        width:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 12000
+            - type: 'null'
+        height:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 12000
+            - type: 'null'
+        download_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        author:
+          $ref: '#/components/schemas/Author'
+        can_remove:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        removed_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        cleanup_pending:
+          type: boolean
+          description: >-
+            True si retirado y Delete físico no confirmado; solo se observa usando include_removed
+            administrativo.
+    AttachmentList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Attachment'
+        has_more:
+          type: boolean
+    AttachmentResult:
+      type: object
+      required:
+        - attachment
+        - project_revision
+      additionalProperties: false
+      properties:
+        attachment:
+          $ref: '#/components/schemas/Attachment'
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    AttachmentUpload:
+      type: object
+      required:
+        - request_id
+        - file
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        file:
+          type: string
+          format: binary
+          description: >-
+            Un único archivo, 1..15.728.640 bytes; MIME detectado por contenido. El filename recibido se
+            ignora.
+    FinanceSummary:
+      type: object
+      description: >-
+        Snapshot de hechos vigentes en una transacción. source none produce ceros reales solo con proveedor
+        instalado. Porcentaje en centésimas, null si amount es cero, puede exceder 10000; sin float.
+      required:
+        - project_id
+        - currency
+        - source
+        - source_operation_id
+        - amount
+        - collected
+        - balance
+        - collected_basis_points
+        - reference_amount
+        - as_of
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/Currency'
+        source:
+          type: string
+          enum:
+            - none
+            - approved_quote
+            - ongoing
+        source_operation_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        amount:
+          $ref: '#/components/schemas/Money'
+        collected:
+          $ref: '#/components/schemas/SignedMoney'
+        balance:
+          $ref: '#/components/schemas/SignedMoney'
+        collected_basis_points:
+          oneOf:
+            - type: integer
+              format: int64
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: 'null'
+        reference_amount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        as_of:
+          type: string
+          format: date-time
+    Receipt:
+      type: object
+      description: >-
+        Detalle comercial sin saldo/cuenta de caja. applied en moneda del proyecto; received conserva la
+        moneda realmente recibida. Rechazos son operaciones compensatorias nuevas.
+      required:
+        - id
+        - effective_date
+        - received
+        - applied
+        - status
+        - operation_id
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        effective_date:
+          type: string
+          format: date
+        received:
+          $ref: '#/components/schemas/Money'
+        applied:
+          $ref: '#/components/schemas/SignedMoney'
+        status:
+          type: string
+          enum:
+            - active
+            - voided
+            - compensating
+        operation_id:
+          type: string
+          format: uuid
+    ReceiptList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Receipt'
+        has_more:
+          type: boolean
+    Adjustment:
+      type: object
+      required:
+        - id
+        - project_id
+        - kind
+        - description
+        - amount
+        - effective_date
+        - author
+        - voided_at
+        - void_reason
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - addition
+            - discount
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        amount:
+          $ref: '#/components/schemas/Money'
+        effective_date:
+          type: string
+          format: date
+        author:
+          $ref: '#/components/schemas/Author'
+        voided_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        void_reason:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 2000
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+    AdjustmentCreate:
+      type: object
+      description: >-
+        Money mayor que cero, misma moneda del proyecto. Requiere fuente base vigente y resultado del monto no
+        negativo.
+      required:
+        - request_id
+        - expected_revision
+        - kind
+        - description
+        - amount
+        - effective_date
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        kind:
+          type: string
+          enum:
+            - addition
+            - discount
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        amount:
+          $ref: '#/components/schemas/Money'
+        effective_date:
+          type: string
+          format: date
+    AdjustmentList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Adjustment'
+        has_more:
+          type: boolean
+    AdjustmentResult:
+      type: object
+      required:
+        - adjustment
+        - finance
+        - project_revision
+      additionalProperties: false
+      properties:
+        adjustment:
+          $ref: '#/components/schemas/Adjustment'
+        finance:
+          $ref: '#/components/schemas/FinanceSummary'
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    VoidRequest:
+      type: object
+      required:
+        - request_id
+        - expected_revision
+        - reason
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    ScheduleAmountInput:
+      type: object
+      description: Importe positivo en moneda del proyecto.
+      required:
+        - due_date
+        - amount
+      additionalProperties: false
+      properties:
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 120
+            - type: 'null'
+        due_date:
+          type: string
+          format: date
+        amount:
+          $ref: '#/components/schemas/Money'
+    SchedulePercentInput:
+      type: object
+      description: >-
+        Porcentaje entero en centésimas (5000 = 50%). Se materializa contra monto vigente y se redondea mitad
+        hacia arriba; resultado cero se rechaza.
+      required:
+        - due_date
+        - basis_points
+      additionalProperties: false
+      properties:
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 120
+            - type: 'null'
+        due_date:
+          type: string
+          format: date
+        basis_points:
+          type: integer
+          minimum: 1
+          maximum: 10000
+    ScheduleReplace:
+      type: object
+      required:
+        - expected_revision
+        - items
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        items:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ScheduleAmountInput'
+              - $ref: '#/components/schemas/SchedulePercentInput'
+    ScheduleItem:
+      type: object
+      description: >-
+        overdue tiene prioridad sobre partial/pending si fecha < hoy local y remaining > 0. covered permite
+        distinguir parcial vencida.
+      required:
+        - id
+        - position
+        - description
+        - due_date
+        - amount
+        - input_basis_points
+        - covered
+        - remaining
+        - status
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 1
+          maximum: 60
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 120
+            - type: 'null'
+        due_date:
+          type: string
+          format: date
+        amount:
+          $ref: '#/components/schemas/Money'
+        input_basis_points:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 10000
+            - type: 'null'
+        covered:
+          $ref: '#/components/schemas/Money'
+        remaining:
+          $ref: '#/components/schemas/Money'
+        status:
+          type: string
+          enum:
+            - paid
+            - partial
+            - pending
+            - overdue
+    ProjectionItem:
+      type: object
+      description: La suma de proyección nunca supera max(balance,0); due_date null solo en fallback al mes actual.
+      required:
+        - due_date
+        - month
+        - amount
+        - origin
+      additionalProperties: false
+      properties:
+        due_date:
+          oneOf:
+            - type: string
+              format: date
+            - type: 'null'
+        month:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}$
+        amount:
+          $ref: '#/components/schemas/Money'
+        origin:
+          type: string
+          enum:
+            - schedule
+            - delivery
+            - current_month
+    ScheduleView:
+      type: object
+      description: >-
+        difference = monto actual menos suma nominal de cuotas. No se guarda cobertura/proyección. No existe
+        plan responde 404; quitarlo no cambia deuda ni cobros.
+      required:
+        - project_id
+        - project_revision
+        - basis_amount
+        - current_amount
+        - items
+        - difference
+        - projection
+        - as_of
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        basis_amount:
+          $ref: '#/components/schemas/Money'
+        current_amount:
+          $ref: '#/components/schemas/Money'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/ScheduleItem'
+        difference:
+          $ref: '#/components/schemas/SignedMoney'
+        projection:
+          type: array
+          minItems: 0
+          maxItems: 61
+          items:
+            $ref: '#/components/schemas/ProjectionItem'
+        as_of:
+          type: string
+          format: date-time
+    OngoingProjectCreate:
+      type: object
+      description: >-
+        Solo Administrador, requiere 007. agreed > 0; collected 0..agreed, ambos moneda proyecto. reference en
+        la otra moneda y >0 si existe. Fecha efectiva no futura respecto del día de empresa.
+      required:
+        - request_id
+        - name
+        - customer_id
+        - currency
+        - effective_date
+        - agreed_amount
+        - collected_before
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: >-
+            Identificador de comando generado por el cliente. Reenviar idéntico conserva resultado; otro
+            cuerpo/actor con mismo id da 409.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        customer_id:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/Currency'
+        address:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 300
+            - type: 'null'
+        estimated_delivery_date:
+          oneOf:
+            - type: string
+              format: date
+            - type: 'null'
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        effective_date:
+          type: string
+          format: date
+        agreed_amount:
+          $ref: '#/components/schemas/Money'
+        collected_before:
+          $ref: '#/components/schemas/Money'
+        reference_amount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+    OngoingProjectResult:
+      type: object
+      required:
+        - project
+        - finance
+        - operation_id
+      additionalProperties: false
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        finance:
+          $ref: '#/components/schemas/FinanceSummary'
+        operation_id:
+          type: string
+          format: uuid
+    CostItem:
+      type: object
+      description: >-
+        Solo Administrador; imputación devengada vigente, nunca pago. No duplica comprobantes ni archivos en
+        sección operativa.
+      required:
+        - id
+        - source_type
+        - source_id
+        - category_id
+        - category_name
+        - description
+        - amount
+        - effective_date
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_type:
+          type: string
+          enum:
+            - purchase
+            - employee_charge
+            - direct_expense
+        source_id:
+          type: string
+          format: uuid
+        category_id:
+          type: string
+          format: uuid
+        category_name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        description:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        amount:
+          $ref: '#/components/schemas/Money'
+        effective_date:
+          type: string
+          format: date
+    CostView:
+      type: object
+      description: >-
+        Totales de todas las imputaciones, no solo la página. Margin null con monedas mixtas; nunca se suman
+        ARS/USD sin referencia.
+      required:
+        - project_id
+        - items
+        - has_more
+        - totals
+        - margin
+        - margin_basis_points
+        - as_of
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CostItem'
+        has_more:
+          type: boolean
+        totals:
+          type: array
+          minItems: 0
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/Money'
+        margin:
+          oneOf:
+            - $ref: '#/components/schemas/SignedMoney'
+            - type: 'null'
+        margin_basis_points:
+          oneOf:
+            - type: integer
+              format: int64
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: 'null'
+        as_of:
+          type: string
+          format: date-time
+    MarginQuery:
+      type: object
+      description: >-
+        Dos importes de consulta. Su razón no se persiste, no va en URL/logs ni cambia hechos. Redondeo mitad
+        hacia arriba al convertir costos.
+      required:
+        - ars_reference
+        - usd_reference
+      additionalProperties: false
+      properties:
+        ars_reference:
+          type: object
+          required:
+            - amount_cents
+            - currency
+          additionalProperties: false
+          properties:
+            amount_cents:
+              type: integer
+              format: int64
+              minimum: 1
+              maximum: 9007199254740991
+            currency:
+              type: string
+              const: ARS
+        usd_reference:
+          type: object
+          required:
+            - amount_cents
+            - currency
+          additionalProperties: false
+          properties:
+            amount_cents:
+              type: integer
+              format: int64
+              minimum: 1
+              maximum: 9007199254740991
+            currency:
+              type: string
+              const: USD
+    MarginResult:
+      type: object
+      description: >-
+        Consolidado en moneda de proyecto; no repite la referencia enviada. Consulta sin escrituras ni
+        auditoría de datos monetarios.
+      required:
+        - project_id
+        - amount
+        - cost_total
+        - margin
+        - margin_basis_points
+        - as_of
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        amount:
+          $ref: '#/components/schemas/Money'
+        cost_total:
+          $ref: '#/components/schemas/Money'
+        margin:
+          $ref: '#/components/schemas/SignedMoney'
+        margin_basis_points:
+          oneOf:
+            - type: integer
+              format: int64
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: 'null'
+        as_of:
+          type: string
+          format: date-time

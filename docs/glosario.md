@@ -80,3 +80,26 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 - **Saldo negativo**: **le debemos** al tercero (acreedor). Ej. proveedor con compras impagas.
 
 En la interfaz nunca se muestran signos: se usan las leyendas "Te debe" y "Le debés".
+
+## Propuesta de términos de 004 (pendiente de aprobación)
+
+Esta sección acompaña el diseño de Proyectos del 2026-12-09. Sus precisiones P-1…P-5 son propuestas; no cambian por sí mismas las decisiones aprobadas de 001–003.
+
+| Término (ES) | Código (EN) | Definición propuesta |
+|---|---|---|
+| Número de proyecto | `ProjectNumber` | Correlativo por empresa, mostrado P-0001; independiente del UUID público y sin reutilizar números confirmados. |
+| Revisión de proyecto | `ProjectRevision` | Versión entera del agregado; una edición con versión vieja se rechaza para no sobrescribir otro cambio. |
+| Capacidades del proyecto | `ProjectCapabilities` | Disponibilidad efectiva de resumen, ajustes, cuotas y costos según módulos instalados y permisos; falta de capacidad no equivale a importe cero. |
+| Historial de etapas | `StageChange` | Evento inmutable con etapa de origen/destino, sus nombres/tipos al momento del cambio, autor y fecha. |
+| Proyecto cerrado | `ClosedProject` | Proyecto cuya etapa actual es ganada o perdida; cerrar no anula deuda, cobros ni costos y se puede reabrir según P-2. |
+| Proyecto archivado | `ArchivedProject` | Trabajo retirado de listas habituales, conservando etapa e historia financiera/operativa; independiente de que esté abierto o cerrado. |
+| Atraso de entrega | `DeliveryOverdue` | Fecha estimada anterior al día de la empresa, solo para proyectos abiertos no archivados; derivado al consultar. |
+| Operación inicial de proyecto | `OpeningOperation` | Hecho de 007 coordinado por el alta en curso de 004: aumenta deuda por monto acordado y la reduce por cobrado previo; no mueve caja ni crea presupuesto ficticio. |
+| Resumen financiero del proyecto | `FinanceSnapshot` | Monto, cobrado neto y saldo en la moneda del proyecto, derivados de hechos vigentes en una misma transacción; separado de costos. |
+| Cobertura de cuota | `ScheduleCoverage` | Parte de una cuota cubierta por el cobrado neto del proyecto, aplicada por fecha y posición; se recalcula, no es otro movimiento. |
+| Proyección de cobros | `CollectionProjection` | Distribución temporal del saldo real pendiente usando cuotas, entrega o mes actual; nunca supera ese saldo ni crea deuda. |
+| Centésimas de porcentaje | `BasisPoints` | Porcentaje como entero: 5.000 representa 50 %. Se materializa a centavos al guardar cuotas, sin punto flotante. |
+| Solicitud de comando | `CommandRequestID` | UUID del cliente para reconocer un reenvío del mismo comando y evitar duplicados; diferente del id técnico de logs y nunca autorización. |
+| Limpieza pendiente de adjunto | `AttachmentCleanupPending` | Referencia ya retirada pero borrado físico S3 todavía no confirmado; no vuelve a permitir acceso normal. |
+
+En 004, `PaymentSchedule` sigue siendo acuerdo informativo, no cuenta corriente; `ProjectAdjustment` y `OpeningOperation` son operaciones financieras inmutables del libro de 007, coordinadas sin crear un segundo saldo en `Project`. Los adjuntos operativos son compartidos con ambos roles; los comprobantes financieros conservan la protección del módulo propietario.
