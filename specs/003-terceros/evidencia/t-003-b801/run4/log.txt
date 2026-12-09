@@ -1,0 +1,49 @@
+=== RUN   TestPartySearchGate
+2026/12/08 22:27:10 github.com/testcontainers/testcontainers-go - Connected to docker: 
+  Server Version: 29.7.2
+  API Version: 1.55
+  Operating System: Docker Desktop
+  Total Memory: 7937 MB
+  Labels:
+    com.docker.desktop.address=unix://~/Library/Containers/com.docker.docker/Data/docker-cli.sock
+  Testcontainers for Go Version: v0.44.0
+  Resolved Docker Host: unix://~/.docker/run/docker.sock
+  Resolved Docker Socket Path: /var/run/docker.sock
+  Test SessionID: ccf6f4b3a72b19b2121033596dde3bc46a1f2c7fd5b703fe9dc7cd2cfb71c0bd
+  Test ProcessID: 1f8a935b-3114-4b39-9f1d-fcb1c245a371
+2026/12/08 22:27:10 🐳 Creating container for image postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+2026/12/08 22:27:11 🐳 Creating container for image testcontainers/ryuk:0.14.0
+2026/12/08 22:27:11 ✅ Container created: be68616b58f9
+2026/12/08 22:27:11 🐳 Starting container: be68616b58f9
+2026/12/08 22:27:11 ✅ Container started: be68616b58f9
+2026/12/08 22:27:11 ⏳ Waiting for container id be68616b58f9 image: testcontainers/ryuk:0.14.0. Waiting for: all of: [log message "Started", port 8080/tcp to be listening]
+2026/12/08 22:27:11 Shell not found in container
+2026/12/08 22:27:11 🔔 Container is ready: be68616b58f9
+2026/12/08 22:27:11 ✅ Container created: 4707e670ab08
+2026/12/08 22:27:11 🐳 Starting container: 4707e670ab08
+2026/12/08 22:27:11 ✅ Container started: 4707e670ab08
+2026/12/08 22:27:11 ⏳ Waiting for container id 4707e670ab08 image: postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722. Waiting for: all of: [log message "database system is ready to accept connections" (occurrence: 2), port 5432/tcp to be listening]
+2026/12/08 22:27:13 🔔 Container is ready: 4707e670ab08
+    party_search_gate_test.go:399: BENCH environment run=party-search-run4 digest=postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 container=4707e670ab08 server_version=18.6 (Debian 18.6-1.pgdg13+2) go=go1.27.4 os=darwin arch=amd64 cpus=8 docker_memory_bytes=8322801664 pool_max_conns=8 trace=<dir>/trace-4707e670ab08.csv
+    party_search_gate_test.go:419: BENCH seeded parties=110000 phones=220000 companies=51 (main company: 10000 parties, 20000 phones)
+    party_search_gate_test.go:456: BENCH M-1 term=mar attempt=1 service_p50=8.574 service_p95=9.759 statement_p50=6.215 statement_p95=6.727 load_start=2.79 load_end=2.79
+    party_search_gate_test.go:473: BENCH M-1 term="mar" matches=2733 explain_first=Index Only Scan using party_roles_active_role_idx tenant_index=true quiet_run=true
+    party_search_gate_test.go:456: BENCH M-1 term=zzqx attempt=1 service_p50=4.001 service_p95=4.685 statement_p50=2.899 statement_p95=3.255 load_start=2.79 load_end=2.79
+    party_search_gate_test.go:473: BENCH M-1 term="zzqx" matches=0 explain_first=Index Only Scan using party_roles_active_role_idx tenant_index=true quiet_run=true
+    party_search_gate_test.go:456: BENCH M-1 term=4567 attempt=1 service_p50=40.219 service_p95=45.122 statement_p50=36.543 statement_p95=42.094 load_start=2.79 load_end=2.59
+    party_search_gate_test.go:473: BENCH M-1 term="4567" matches=11 explain_first=Index Only Scan using party_roles_active_role_idx tenant_index=true quiet_run=true
+    party_search_gate_test.go:456: BENCH M-1 term=m attempt=1 service_p50=11.038 service_p95=12.496 statement_p50=8.825 statement_p95=9.599 load_start=2.59 load_end=2.59
+    party_search_gate_test.go:473: BENCH M-1 term="m" matches=7511 explain_first=Bitmap Index Scan using parties_tenant_id_id_key tenant_index=true quiet_run=true
+    party_search_gate_test.go:513: BENCH M-2 attempt=1 service_p50=4.185 service_p95=5.107 statement_p50=2.302 statement_p95=2.759 load_start=2.59 load_end=2.59
+    party_search_gate_test.go:527: BENCH M-2 explain FindPartiesByPhoneKeys first=Index Scan using party_phones_match_key_idx tenant_index=true
+    party_search_gate_test.go:527: BENCH M-2 explain FindPartiesByEmail first=Index Scan using parties_email_idx tenant_index=true
+    party_search_gate_test.go:527: BENCH M-2 explain FindPartiesByDocumentKey first=Index Scan using parties_document_key_idx tenant_index=true
+    party_search_gate_test.go:535: BENCH measurement T-003-B801 {"conditions":{"explain_starts_by_tenant_index":true,"m1_p95_le_50ms_each_term":true,"m2_p95_le_20ms":true},"m1":[{"term":"mar","matching_parties":2733,"attempts":[{"load_start":2.79,"load_end":2.79,"service":{"samples":200,"p50_ms":8.574352,"p95_ms":9.758767,"max_ms":17.441579},"statement":{"samples":200,"p50_ms":6.214911,"p95_ms":6.727441,"max_ms":8.068955}}],"explain_first_node":"Index Only Scan using party_roles_active_role_idx","explain_starts_by_tenant_index":true,"quiet_run":true},{"term":"zzqx","matching_parties":0,"attempts":[{"load_start":2.79,"load_end":2.79,"service":{"samples":200,"p50_ms":4.000835,"p95_ms":4.684634,"max_ms":5.925089},"statement":{"samples":200,"p50_ms":2.898639,"p95_ms":3.255005,"max_ms":4.082462}}],"explain_first_node":"Index Only Scan using party_roles_active_role_idx","explain_starts_by_tenant_index":true,"quiet_run":true},{"term":"4567","matching_parties":11,"attempts":[{"load_start":2.79,"load_end":2.59,"service":{"samples":200,"p50_ms":40.218954,"p95_ms":45.12181,"max_ms":49.728253},"statement":{"samples":200,"p50_ms":36.543451,"p95_ms":42.094365,"max_ms":46.689604}}],"explain_first_node":"Index Only Scan using party_roles_active_role_idx","explain_starts_by_tenant_index":true,"quiet_run":true},{"term":"m","matching_parties":7511,"attempts":[{"load_start":2.59,"load_end":2.59,"service":{"samples":200,"p50_ms":11.038285,"p95_ms":12.49628,"max_ms":14.165388},"statement":{"samples":200,"p50_ms":8.825308,"p95_ms":9.59857,"max_ms":11.084844}}],"explain_first_node":"Bitmap Index Scan using parties_tenant_id_id_key","explain_starts_by_tenant_index":true,"quiet_run":true}],"m2":{"attempts":[{"load_start":2.59,"load_end":2.59,"service":{"samples":200,"p50_ms":4.185377,"p95_ms":5.107393,"max_ms":7.404328},"statement":{"samples":200,"p50_ms":2.302438,"p95_ms":2.758522,"max_ms":4.130492}}],"explain_starts_by_tenant_index":{"FindPartiesByDocumentKey":true,"FindPartiesByEmail":true,"FindPartiesByPhoneKeys":true},"quiet_run":true},"passed":true}
+    party_search_gate_test.go:543: BENCH gate T-003-B801 passed=true conditions=[true true true]
+2026/12/08 22:27:38 🐳 Stopping container: 4707e670ab08
+2026/12/08 22:27:38 ✅ Container stopped: 4707e670ab08
+2026/12/08 22:27:38 🐳 Terminating container: 4707e670ab08
+2026/12/08 22:27:39 🚫 Container terminated: 4707e670ab08
+--- PASS: TestPartySearchGate (28.24s)
+PASS
+ok  	github.com/fdelillo/crm/internal/testsupport/perfbench	28.921s

@@ -958,6 +958,68 @@ Si la compuerta de T-003-B801 falla, la fase se detiene: la salida es un índice
 `search_name` y `email_search` (y sobre `party_phones.normalized_number`), que vuelve al arquitecto
 como ADR nuevo con la aprobación del usuario.
 
+### 13.1 Resultado de la compuerta T-003-B801 (medida el 2026-12-08)
+
+**Decisión: la regla se cumple, la compuerta pasa y no se aplica la salida `pg_trgm`.** No se cambió ningún índice ni consulta.
+
+Cómo se midió (`TestPartySearchGate`, build tag `bench`, `internal/testsupport/perfbench`; fuera de `make check`):
+PostgreSQL 18.6 en contenedor (la imagen fijada de T-B910), una empresa con 10.000 terceros y 20.000 teléfonos más 50
+empresas con 2.000 terceros y 4.000 teléfonos cada una (110.000 y 220.000 en total), `VACUUM (ANALYZE)` después de
+cargar; las consultas, como el rol de la empresa (RLS) y con el servicio real (`party.Service`); 20 llamadas de
+calentamiento y 200 medidas por término, `limit` 20 (la consulta pide 21 filas). Los tiempos de "servicio" son la
+llamada completa a `List` o a `FindPossibleDuplicates` (transacción, `SET ROLE` y las sentencias); los de "sentencia",
+solo la consulta `ListParties` o las tres de duplicados. La regla se aplicó sobre el servicio, que es lo más estricto.
+Corrida 1 (carga `uptime` de 1,69 a 1,82 durante toda la corrida; ninguna superó 6, así que nada se repitió):
+
+| Medición | Coincidencias | Servicio p50 / p95 (ms) | Sentencia p50 / p95 (ms) | Umbral p95 | Primer índice del `EXPLAIN` |
+|---|---:|---|---|---:|---|
+| M-1 `mar` (muchas coincidencias) | 2.733 | 8,5 / 10,2 | 6,2 / 7,2 | 50 | `party_roles_active_role_idx` `(tenant_id, role, party_id)` |
+| M-1 `zzqx` (sin coincidencias) | 0 | 3,9 / 4,2 | 2,9 / 3,0 | 50 | `party_roles_active_role_idx` |
+| M-1 `4567` (4 dígitos) | 11 | 10,9 / 12,1 | 8,9 / 9,4 | 50 | `parties_tenant_id_id_key` `(tenant_id, id)` (bitmap) |
+| M-1 `m` (prefijo de una letra) | 7.511 | 11,0 / 12,9 | 8,9 / 9,7 | 50 | `parties_tenant_id_id_key` (bitmap) |
+| M-2 duplicados (5 teléfonos, email y documento) | — | 3,8 / 4,1 | 2,2 / 2,4 | 20 | `party_phones_match_key_idx`, `parties_email_idx`, `parties_document_key_idx` `(tenant_id, …)` |
+
+Las corridas 2, 3 y 4 (las mismas condiciones, empresas nuevas cada vez) dieron el mismo veredicto. Servicio p95 en ms
+(carga `uptime` de la corrida entre paréntesis):
+
+| Corrida (carga) | `mar` | `zzqx` | `4567` | `m` | M-2 |
+|---|---:|---:|---:|---:|---:|
+| 1 (1,69–1,82) | 10,2 | 4,2 | 12,1 | 12,9 | 4,1 |
+| 2 (1,45–1,83) | 9,9 | 4,2 | **41,7** | 13,2 | 6,0 |
+| 3 (3,00–3,08) | 11,8 | 5,0 | 12,8 | 13,7 | 5,5 |
+| 4 (2,59–2,79) | 9,8 | 4,7 | **45,1** | 12,5 | 5,1 |
+
+`EXPLAIN (ANALYZE, BUFFERS)` de cada término, tal como lo envió el servicio, en
+[`evidencia/t-003-b801/`](evidencia/t-003-b801/) (`run1` a `run4`: `explain-*.txt`, `results.json`, `log.txt`; las trazas
+`trace-*.csv` quedaron fuera del repo). Resumen de la corrida 1:
+
+- `mar`, `zzqx`: `Hash Right Semi Join` de los roles activos (índice `party_roles_active_role_idx` con `tenant_id` y `role`) con
+  los terceros de la empresa (`Bitmap Index Scan` por `parties_tenant_id_id_key` y filtro `LIKE` sobre las filas de la
+  empresa: 10.000 leídas); orden `top-N heapsort`. 406 y 281 *buffers* leídos, todos en caché.
+- `4567`: igual, con el filtro numérico (`tax_id` y un `SubPlan` hasheado de `party_phones` por
+  `party_phones_normalized_number_key`, con `tenant_id` primero); 573 *buffers*.
+- `m`: `Hash Semi Join` con el mismo recorrido; 406 *buffers*.
+- M-2: tres `Index Scan` con `tenant_id` primero (`party_phones_match_key_idx` y unión por clave, `parties_email_idx`,
+  `parties_document_key_idx`); 0,08 a 0,11 ms de ejecución.
+
+Condiciones de la regla: M-1 con p95 ≤ 50 ms en los cuatro términos (peor caso 45,1 ms); M-2 p95 ≤ 20 ms (peor caso
+6,0 ms); todos los `EXPLAIN` empiezan por un índice cuya primera columna es `tenant_id`. Las cuatro corridas se hicieron con
+carga baja (≤ 3,1).
+
+**Observaciones que el diseño no esperaba (no cambian el veredicto):**
+1. **El plan del término numérico no es estable.** En las corridas 2 y 4, el `EXPLAIN` de `4567` cambió a un `Nested Loop`
+   que recorre los 9.677 roles activos y busca cada tercero por `parties_pkey` con un `SubPlan` de teléfonos por fila
+   (66.981 *buffers*, 38,7 y 36,9 ms de ejecución) en lugar del `Hash Semi Join` de 7,3 ms de las corridas 1 y 3; el p95 del
+   servicio sube a 41,7 y 45,1 ms, a 5 ms del umbral. Con los mismos datos y otros ids se eligió un plan o el otro; la causa probable es la
+   muestra de `ANALYZE` y la estimación de 1 fila de `LIKE '%…%'` (no se verificó). Con una empresa más grande que S-1 este término es el primero que
+   pasaría de 50 ms.
+2. Ningún plan usa `parties_search_name_idx` (`(tenant_id, search_name, id)`): con `ORDER BY` por una expresión y un filtro
+   por contenido, el recorrido por empresa se hace por `parties_tenant_id_id_key` y ordena con `top-N`. La cota de costo
+   es la de la empresa (10.000 filas), como dice DD-6; el índice de nombre no aporta a esta consulta.
+
+Estas dos observaciones quedan para el usuario y el arquitecto (por ejemplo, vigilar `4567` en el runbook de §12.2);
+esta tarea no toma ninguna decisión sobre índices ni consultas.
+
 ---
 
 ## 14. Supuestos y preguntas
@@ -1006,7 +1068,7 @@ incorporadas al cuerpo de [`spec.md`](spec.md) y registradas en su sesión de cl
 | ID | Riesgo | Prob. | Impacto | Mitigación |
 |---|---|:---:|:---:|---|
 | R-1 | Una regla de visibilidad o de nivel de permiso olvidada en alguna operación expone empleados o socios al Operador, o le deja retirar un proveedor | Media | **Alto** (datos laborales y de socios; retiro de proveedores) | Tres funciones puras para todas las operaciones (INV-6); barrido de visibilidad y permisos de las 9 operaciones contra la tabla de §8.4 (T-003-B603), con mutaciones que lo hacen fallar |
-| R-2 | La búsqueda por contenido no alcanza el target con una empresa grande | Baja (S-1) | Medio | Compuerta T-003-B801 antes de cerrar; salida `pg_trgm` definida (ADR-032) |
+| R-2 | La búsqueda por contenido no alcanza el target con una empresa grande | Baja (S-1) | Medio | Compuerta T-003-B801 antes de cerrar; salida `pg_trgm` definida (ADR-032); **medida el 2026-12-08: pasa** (peor p95 de 45,1 ms contra 50; el término numérico cambia de plan entre corridas, §13.1) |
 | R-3 | 007 mueve saldos sin tomar `LockPartyRole` y un rol se quita con saldo | Media | Alto (principio IV) | ADR-031 §4 lo deja como compromiso de 007; INV-7 e INV-14; la matriz de mantenimiento obliga a 007 a revisarlos; 007 hereda el test de concurrencia de T-003-B601 con su implementación real |
 | R-4 | La regla de WhatsApp deriva un número equivocado (p. ej. un fijo de otra provincia escrito con 10 dígitos que no tiene WhatsApp) | Media | Bajo | WhatsApp solo abre una conversación; el usuario ve el número. La regla vive en una función pura con tabla de casos (T-003-B301); cambiarla no exige migrar |
 | R-5 | Falsos positivos de duplicados por la regla de 8 dígitos o del DNI dentro de un CUIT de empresa | Media | Bajo | Es un aviso que no bloquea; `matched_on` dice qué coincidió; la unicidad usa la forma exacta, no la clave de aviso |

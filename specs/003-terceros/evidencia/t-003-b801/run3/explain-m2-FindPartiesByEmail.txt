@@ -1,0 +1,22 @@
+Result  (cost=0.44..30.23 rows=1 width=96) (actual time=0.077..0.078 rows=1.00 loops=1)
+  One-Time Filter: ((InitPlan 5).col1 = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid)
+  Buffers: shared hit=16
+  InitPlan 5
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.022..0.022 rows=1.00 loops=1)
+  ->  Index Scan using parties_email_idx on parties p  (cost=0.41..8.43 rows=1 width=95) (actual time=0.023..0.024 rows=1.00 loops=1)
+        Index Cond: ((tenant_id = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid) AND (email = 'luis.rodriguez0@example.test'::text))
+        Index Searches: 1
+        Buffers: shared hit=4
+  SubPlan 2
+    ->  Result  (cost=0.45..21.76 rows=1 width=0) (actual time=0.027..0.027 rows=0.00 loops=1)
+          One-Time Filter: ((InitPlan 1).col1 = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid)
+          Buffers: shared hit=12
+          InitPlan 1
+            ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.007..0.007 rows=1.00 loops=1)
+          ->  Index Only Scan using party_roles_active_role_idx on party_roles r  (cost=0.45..21.76 rows=1 width=0) (actual time=0.019..0.019 rows=0.00 loops=1)
+                Index Cond: ((tenant_id = '01a25869-03f7-749f-847d-3c881bd99bc1'::uuid) AND (role = ANY ('{customer,supplier,employee,partner}'::text[])) AND (party_id = p.id))
+                Heap Fetches: 0
+                Index Searches: 4
+                Buffers: shared hit=12
+Planning Time: 0.318 ms
+Execution Time: 0.101 ms

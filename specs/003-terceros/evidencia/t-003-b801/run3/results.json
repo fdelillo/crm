@@ -1,0 +1,136 @@
+{
+  "conditions": {
+    "explain_starts_by_tenant_index": true,
+    "m1_p95_le_50ms_each_term": true,
+    "m2_p95_le_20ms": true
+  },
+  "m1": [
+    {
+      "term": "mar",
+      "matching_parties": 2733,
+      "attempts": [
+        {
+          "load_start": 3,
+          "load_end": 3.08,
+          "service": {
+            "samples": 200,
+            "p50_ms": 9.273955,
+            "p95_ms": 11.78547,
+            "max_ms": 14.430302
+          },
+          "statement": {
+            "samples": 200,
+            "p50_ms": 6.536141,
+            "p95_ms": 8.149164,
+            "max_ms": 9.785537
+          }
+        }
+      ],
+      "explain_first_node": "Index Only Scan using party_roles_active_role_idx",
+      "explain_starts_by_tenant_index": true,
+      "quiet_run": true
+    },
+    {
+      "term": "zzqx",
+      "matching_parties": 0,
+      "attempts": [
+        {
+          "load_start": 3.08,
+          "load_end": 3.08,
+          "service": {
+            "samples": 200,
+            "p50_ms": 4.427373,
+            "p95_ms": 4.955904,
+            "max_ms": 5.751731
+          },
+          "statement": {
+            "samples": 200,
+            "p50_ms": 3.096402,
+            "p95_ms": 3.473326,
+            "max_ms": 3.97834
+          }
+        }
+      ],
+      "explain_first_node": "Index Only Scan using party_roles_active_role_idx",
+      "explain_starts_by_tenant_index": true,
+      "quiet_run": true
+    },
+    {
+      "term": "4567",
+      "matching_parties": 11,
+      "attempts": [
+        {
+          "load_start": 3.08,
+          "load_end": 3.08,
+          "service": {
+            "samples": 200,
+            "p50_ms": 11.172336,
+            "p95_ms": 12.810594,
+            "max_ms": 15.060261
+          },
+          "statement": {
+            "samples": 200,
+            "p50_ms": 9.02725,
+            "p95_ms": 9.820797,
+            "max_ms": 12.177048
+          }
+        }
+      ],
+      "explain_first_node": "Bitmap Index Scan using parties_tenant_id_id_key",
+      "explain_starts_by_tenant_index": true,
+      "quiet_run": true
+    },
+    {
+      "term": "m",
+      "matching_parties": 7511,
+      "attempts": [
+        {
+          "load_start": 3.07,
+          "load_end": 3.07,
+          "service": {
+            "samples": 200,
+            "p50_ms": 11.840843,
+            "p95_ms": 13.727057,
+            "max_ms": 15.724298
+          },
+          "statement": {
+            "samples": 200,
+            "p50_ms": 9.147529,
+            "p95_ms": 10.041719,
+            "max_ms": 12.47227
+          }
+        }
+      ],
+      "explain_first_node": "Bitmap Index Scan using parties_tenant_id_id_key",
+      "explain_starts_by_tenant_index": true,
+      "quiet_run": true
+    }
+  ],
+  "m2": {
+    "attempts": [
+      {
+        "load_start": 3.07,
+        "load_end": 3.07,
+        "service": {
+          "samples": 200,
+          "p50_ms": 4.67415,
+          "p95_ms": 5.515933,
+          "max_ms": 9.340467
+        },
+        "statement": {
+          "samples": 200,
+          "p50_ms": 2.523283,
+          "p95_ms": 2.921798,
+          "max_ms": 5.632043
+        }
+      }
+    ],
+    "explain_starts_by_tenant_index": {
+      "FindPartiesByDocumentKey": true,
+      "FindPartiesByEmail": true,
+      "FindPartiesByPhoneKeys": true
+    },
+    "quiet_run": true
+  },
+  "passed": true
+}
