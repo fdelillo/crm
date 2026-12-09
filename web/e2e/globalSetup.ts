@@ -7,6 +7,7 @@ const setupHelp =
   'Prepará el entorno siguiendo README.md y ui.md §21.3: make dev-certs, mkcert -install, docker compose up -d --wait y NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem".'
 
 export default async function globalSetup(): Promise<void> {
+  const baseURL = process.env.E2E_BASE_URL ?? 'https://localhost:8443'
   const caPath = process.env.NODE_EXTRA_CA_CERTS
   if (!caPath || !existsSync(caPath)) {
     throw new Error(
@@ -56,19 +57,19 @@ export default async function globalSetup(): Promise<void> {
 
   let response: Response
   try {
-    response = await fetch('https://localhost:8443/healthz', {
+    response = await fetch(`${baseURL}/healthz`, {
       signal: AbortSignal.timeout(5000),
     })
   } catch (error) {
     throw new Error(
-      `No se pudo validar https://localhost:8443/healthz con la CA configurada. Revisá TLS y S-12. ${setupHelp}`,
+      `No se pudo validar ${baseURL}/healthz con la CA configurada. Revisá TLS y S-12. ${setupHelp}`,
       { cause: error },
     )
   }
 
   if (response.status !== 200) {
     throw new Error(
-      `https://localhost:8443/healthz respondió ${response.status}; se esperaba 200. ${setupHelp}`,
+      `${baseURL}/healthz respondió ${response.status}; se esperaba 200. ${setupHelp}`,
     )
   }
 }
