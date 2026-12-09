@@ -1327,6 +1327,8 @@ export const matchFieldLabels: Record<MatchField, string>;                      
 export function describeMatch(on: readonly MatchField[]): string;
 ```
 
+> **Implementación de C-13 (T-003-F501):** no se extrajo `ArchivedPartyNotice`. El aviso es un `FormAlert variant="warning" announce={false}` escrito directamente en `PartyPage` (S-22, con "Restaurar" o el motivo de BR-F7) y en `PartyEditPage` (S-23). El texto y el comportamiento son los de BR-F21.
+
 C-12 no es un componente nuevo: son tres usos de `ConfirmDialog` (quitar rol, sumar proveedor sin
 poder retirarlo, restaurar un duplicado), con `returnFocusRef`.
 
@@ -1687,6 +1689,18 @@ todavía": lo corrige una edición de este diseño.
 | RF-12 | La regla de WhatsApp del servidor da un número que no tiene WhatsApp (fijo de 10 dígitos) | Media | Bajo | R-4 del plan: el enlace solo abre una conversación; el usuario ve el número |
 
 ---
+
+### Estado de implementación (2026-12-09)
+
+Las cuatro pantallas diseñadas en §4 están implementadas en `PartiesPage`, `PartyNewPage`,
+`PartyPage` y `PartyEditPage`, en las rutas `/parties`, `/parties/new`, `/parties/:partyId` y
+`/parties/:partyId/edit`. La navegación usa `location.state` para el término y los datos de
+precarga, de acuerdo con ADR-033; la URL conserva solo identificadores y filtros no personales.
+También están implementados C-06, C-10, C-11, C-12 y C-13. El atlas registra esta implementación.
+
+T-003-F601, T-003-F602 y T-003-F604 tienen su estado en `tasks.md`. T-003-F603 —las pruebas
+manuales de accesibilidad y la medición de SC-001 en un celular real— sigue pendiente hasta las
+pruebas manuales finales. La spec no queda declarada completamente verificada.
 
 ## 27. Matriz de mantenimiento (documentación viva)
 

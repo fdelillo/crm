@@ -31,7 +31,7 @@ class Links(HTMLParser):
             self.resources.extend(a[k] for k in ('src','href') if a.get(k))
 
 # Páginas, figuras y recorridos interactivos del atlas (38/59/17 en la revisión de referencia; +2 figuras de 09-esquema en la suplementaria de 002 y +1 en la de 003).
-EXPECTED_PAGES,EXPECTED_FIGURES,EXPECTED_INTERACTIVE=38,62,17
+EXPECTED_PAGES,EXPECTED_FIGURES,EXPECTED_INTERACTIVE=38,64,17
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

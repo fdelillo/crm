@@ -17,8 +17,10 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Condiciones comerciales por defecto | `QuoteDefaults` | Texto libre y validez en días que se proponen al crear un presupuesto. |
 | Archivar | `Archive` | Dejar de ofrecer una categoría, un ítem de catálogo o un tercero sin borrarlo; se puede restaurar. |
 | Tercero | `Party` | Persona o empresa con la que se opera. Puede tener uno o más roles. |
-| Agenda | — (pantalla `/parties`) | Lista de los terceros de la empresa en la interfaz; se busca por nombre, teléfono, email o documento y se filtra por rol. |
-| Ficha | — (pantalla `/parties/{id}`) | Pantalla de un tercero con sus datos, teléfonos ("Llamar", "WhatsApp") y roles; desde 004 y 007 suma proyectos y saldos. |
+| Agenda | `PartiesPage` (pantalla `/parties`) | Lista de los terceros de la empresa; se busca por nombre, teléfono, email o documento y se filtra por rol. El término no aparece en la URL de la SPA (ADR-033). |
+| Alta de tercero | `PartyNewPage` (pantalla `/parties/new`) | Formulario para crear un tercero y sus roles, con aviso no bloqueante de posibles duplicados. |
+| Ficha | `PartyPage` (pantalla `/parties/{partyId}`) | Pantalla de un tercero con sus datos, teléfonos ("Llamar", "WhatsApp") y roles; permite archivar o restaurar. Desde 004 y 007 suma proyectos y saldos. |
+| Edición de tercero | `PartyEditPage` (pantalla `/parties/{partyId}/edit`) | Formulario para corregir los datos de contacto de un tercero; los roles se cambian en la ficha. |
 | Cliente | `Customer` (rol de `Party`) | Tercero al que se le hacen proyectos. |
 | Proveedor | `Supplier` (rol de `Party`) | Tercero al que se le compra. |
 | Empleado | `Employee` (rol de `Party`) | Tercero que trabaja para la empresa. |
@@ -27,7 +29,7 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Tipo de tercero | `PartyKind` | Persona o empresa. |
 | Documento | `TaxID` | CUIT, CUIL o DNI de un tercero, guardado solo con sus números. |
 | Teléfono principal | `PartyPhone` (posición 1) | El primero de los teléfonos de un tercero; el que se usa para WhatsApp. |
-| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números, o el número completo si tiene menos), email o documento. Se avisa; no impide guardar. |
+| Posible duplicado | `PossibleDuplicate` | Otro tercero con el mismo teléfono (últimos 8 números, o el número completo si tiene menos), email o documento. `PossibleDuplicatesNotice` lo muestra en el alta y la edición; se avisa, no impide guardar. |
 | Dato de referencia del empleado | `ReferencePay` | Importe, moneda y período (hora, día, semana, quincena o mes) acordados con un empleado, como ayuda para cargar cargos. No genera movimientos. |
 | Proyecto | `Project` | Trabajo para un cliente (ej. "Aberturas casa Pérez"). El nombre es configurable ("Obra", "Trabajo"). |
 | Etapa | `Stage` | Estado de un proyecto dentro del pipeline configurable de la empresa. |

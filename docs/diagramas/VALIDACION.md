@@ -49,4 +49,6 @@ Se agregan dos figuras de esquema (configuración de la empresa), se actualiza e
 ## Actualización 2026-12-08 (spec 003)
 
 Se agrega una figura de esquema (terceros: `parties`, `party_roles` y `party_phones`, migración 00011), el nodo Terceros de 03-modulos pasa a actual y 07-permisos suma `suppliers.manage_contact` (16 permisos, 7 del Operador): 62 figuras en 38 páginas. Esos contenidos se contrastaron contra main en `bab1e2d51cda3d1a8534c2c04c456705c826a78e` (segunda revisión suplementaria, `supplement_commit_003` en el manifiesto). `validar.py` acepta ahora todas las claves `supplement_commit*` del manifiesto y sus constantes esperadas pasan a 38 páginas, 62 figuras y 17 recorridos.
+
+Para T-003-F605, 24-frontend y 25-navegacion suman dos figuras estáticas que documentan la UI implementada de Terceros (64 figuras en total). Las rutas y componentes remiten al suplemento `fefd2451b8ceb8e745328211081650e1808d8bde` (`supplement_commit_003_frontend`). El validador estructural y `--self-check` pasan con 38 páginas, 64 figuras y 17 recorridos; las 38 páginas pasan las comprobaciones del plugin de geometría y accesibilidad.
 Resultado con `--self-check`: 38/38 páginas sin incidencias; 125 URLs únicas, 111 rutas verificadas con `git cat-file -e` y 22 anclas de línea.
