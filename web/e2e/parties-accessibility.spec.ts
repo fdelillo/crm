@@ -10,7 +10,13 @@ import {
   extractEmailLink,
   waitForEmail,
 } from './support'
-import { expectNoHorizontalScroll } from './touchTargets'
+import {
+  expectAllOptionCards,
+  expectInsideViewport,
+  expectNoHorizontalScroll,
+  expectTargetsAtLeast44,
+  expectTargetsSeparated,
+} from './touchTargets'
 
 const origin = process.env.E2E_BASE_URL ?? 'https://localhost:8443'
 const password = 'Fictional party accessibility password 123!'
@@ -100,7 +106,7 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     name: unbroken(120),
     kind: 'person',
     tax_id: null,
-    phones: [{ number: '11 5551-0001', label: 'Celular' }],
+    phones: [],
     email: `${unbroken(241)}@example.test`,
     address: unbroken(100),
     notes: unbroken(2000),
@@ -192,6 +198,10 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     ).toBeVisible()
     await expectNoAccessibilityViolations(page)
     await search.fill('')
+    await expect(
+      page.getByRole('link', { name: unbroken(120), exact: true }),
+    ).toBeVisible()
+    await expectNoAccessibilityViolations(page)
   }
 
   // Restore the long record and make its three most constrained text fields exercise 320/375 px reflow.
@@ -241,22 +251,26 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     { data: {}, headers: { Origin: origin } },
   )
   expect(assignSupplier.status()).toBe(200)
-  const archiveLongParty = await post(
-    admin.request,
-    `/parties/${longId}/archive`,
-  )
-  expect(archiveLongParty.status()).toBe(200)
   await adminScreen.setViewportSize({ width: 320, height: 812 })
   await adminScreen.goto(`/parties/${longId}`)
   await expect(
     adminScreen.getByRole('heading', { level: 1, name: unbroken(120) }),
   ).toBeVisible()
+  await adminScreen.getByRole('button', { name: 'Archivar' }).click()
+  const archiveToastText = `Archivaste a «${unbroken(120)}». Aparece en la agenda con «Incluir archivados».`
+  const archiveToast = adminScreen
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: archiveToastText })
+  await expect(archiveToast).toHaveText(archiveToastText)
+  await expectInsideViewport(archiveToast)
+  await expectNoHorizontalScroll(adminScreen, 320)
   await expect(
     adminScreen.getByText(
       /No aparece en la agenda ni se ofrece para operaciones nuevas/,
     ),
   ).toBeVisible()
   await expectNoHorizontalScroll(adminScreen, 320)
+  await expectNoAccessibilityViolations(adminScreen)
   await adminScreen
     .getByRole('button', { name: 'Quitar rol de Proveedor' })
     .click()
@@ -267,28 +281,32 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   ).toBeVisible()
   await expectNoHorizontalScroll(adminScreen, 320)
   await adminScreen.keyboard.press('Escape')
-  const restoreLongParty = await post(
-    admin.request,
-    `/parties/${longId}/restore`,
-  )
-  expect(restoreLongParty.status()).toBe(200)
-
-  // S-21 form and C-06; the duplicate alert must remain accessible and reflow at narrow widths.
   await adminScreen.setViewportSize({ width: 375, height: 812 })
-  await adminScreen.goto('/parties/new?role=customer')
-  await expect(
-    adminScreen.getByRole('heading', { level: 1, name: 'Nuevo cliente' }),
-  ).toBeVisible()
-  await adminScreen
-    .getByLabel('Nombre o razón social')
-    .fill('Coincidencia larga')
-  await adminScreen.getByLabel('Email').fill(`${unbroken(241)}@example.test`)
-  await expect(
-    adminScreen.getByRole('heading', { name: 'Posibles duplicados' }),
-  ).toBeVisible()
-  await adminScreen.getByRole('button', { name: 'Más datos' }).click()
-  await expectNoAccessibilityViolations(adminScreen)
+  await adminScreen.getByRole('button', { name: 'Restaurar' }).click()
+  const restoreToastText = `Restauraste a «${unbroken(120)}».`
+  const restoreToast = adminScreen
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: restoreToastText })
+  await expect(restoreToast).toHaveText(restoreToastText)
+  await expectInsideViewport(restoreToast)
   await expectNoHorizontalScroll(adminScreen, 375)
+
+  // S-21 and C-06 are scanned under both permission sets with the same visible match.
+  for (const page of [adminScreen, operatorScreen]) {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/parties/new?role=customer')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Nuevo cliente' }),
+    ).toBeVisible()
+    await page.getByLabel('Nombre o razón social').fill('Coincidencia larga')
+    await page.getByLabel('Email').fill(`${unbroken(241)}@example.test`)
+    await expect(
+      page.getByRole('heading', { name: 'Posibles duplicados' }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Más datos' }).click()
+    await expectNoAccessibilityViolations(page)
+    await expectNoHorizontalScroll(page, 375)
+  }
 
   // S-22 active/archived, C-11 and C-12; then S-23.
   // C-11 requires party_finances.manage, so this dialog is checked as Administrator only.
@@ -309,6 +327,21 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
   await expect(
     adminScreen.getByRole('heading', { level: 1, name: 'Cliente y proveedor' }),
   ).toBeVisible()
+  await expectNoAccessibilityViolations(adminScreen)
+  await operatorScreen.goto(`/parties/${rolePartyId}`)
+  await expect(
+    operatorScreen.getByRole('heading', {
+      level: 1,
+      name: 'Cliente y proveedor',
+    }),
+  ).toBeVisible()
+  await expectNoAccessibilityViolations(operatorScreen)
+  await operatorScreen
+    .getByRole('button', { name: 'Quitar rol de Cliente' })
+    .click()
+  await expect(operatorScreen.getByRole('alertdialog')).toBeVisible()
+  await expectNoAccessibilityViolations(operatorScreen)
+  await operatorScreen.keyboard.press('Escape')
   await adminScreen
     .getByRole('button', { name: 'Quitar rol de Proveedor' })
     .click()
@@ -321,44 +354,84 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
     adminScreen.getByRole('button', { name: 'Restaurar' }),
   ).toBeVisible()
   await expectNoAccessibilityViolations(adminScreen)
+  await operatorScreen.goto(`/parties/${archivedId}`)
+  await expect(
+    operatorScreen.getByRole('button', { name: 'Restaurar' }),
+  ).toBeVisible()
+  await expectNoAccessibilityViolations(operatorScreen)
   await adminScreen.getByRole('link', { name: 'Editar' }).click()
   await expect(
     adminScreen.getByRole('heading', { level: 1, name: 'Editar datos' }),
   ).toBeVisible()
   await expectNoAccessibilityViolations(adminScreen)
+  await operatorScreen.getByRole('link', { name: 'Editar' }).click()
+  await expect(
+    operatorScreen.getByRole('heading', { level: 1, name: 'Editar datos' }),
+  ).toBeVisible()
+  await expectNoAccessibilityViolations(operatorScreen)
 
   // NFR-F5: touch geometry on phone actions, pagination, role filters, checkboxes, and role controls.
   await adminScreen.goto('/parties')
   await adminScreen
     .getByRole('searchbox', { name: 'Buscar' })
     .fill('Paginación')
+  const agenda = adminScreen.getByRole('main')
   await expect(
-    adminScreen.getByRole('button', { name: 'Ver más resultados' }),
+    agenda.getByRole('button', { name: 'Ver más resultados' }),
   ).toBeVisible()
-  await adminScreen.goto(`/parties/${longId}`)
-  await expect(
-    adminScreen.getByRole('heading', { level: 1, name: unbroken(120) }),
-  ).toBeVisible()
-  for (const name of ['Llamar', 'WhatsApp']) {
-    const action = adminScreen
-      .getByRole('link', { name: new RegExp(name) })
-      .first()
-    if (await action.count())
-      expect(await targetSize(action)).toEqual({ min: 44 })
-  }
-  await adminScreen.goto('/parties/new?role=customer')
-  const customerCheckbox = adminScreen.getByRole('checkbox', {
-    name: 'Cliente',
+  await expectTargetsAtLeast44(agenda)
+  await expectAllOptionCards(agenda)
+  const includeArchived = adminScreen.getByRole('checkbox', {
+    name: 'Incluir archivados',
   })
-  const checkboxBox = await customerCheckbox.boundingBox()
-  expect(checkboxBox).not.toBeNull()
-  expect(checkboxBox!.width).toBeLessThanOrEqual(24)
-  expect(checkboxBox!.height).toBeLessThanOrEqual(24)
-  const checkboxLabel = adminScreen
+  const includeArchivedBox = await includeArchived.boundingBox()
+  expect(includeArchivedBox).not.toBeNull()
+  expect(includeArchivedBox!.width).toBeLessThanOrEqual(24)
+  expect(includeArchivedBox!.height).toBeLessThanOrEqual(24)
+  const includeArchivedLabel = adminScreen
     .locator('label')
-    .filter({ has: customerCheckbox })
+    .filter({ has: includeArchived })
     .first()
-  expect(await targetSize(checkboxLabel)).toEqual({ min: 44 })
+  expect(await targetSize(includeArchivedLabel)).toEqual({ min: 44 })
+
+  await adminScreen.goto('/parties')
+  await adminScreen
+    .getByRole('searchbox', { name: 'Buscar' })
+    .fill('Cliente y proveedor')
+  const agendaRow = adminScreen
+    .getByRole('list', { name: 'Resultados' })
+    .getByRole('listitem')
+    .filter({
+      has: adminScreen.getByRole('link', {
+        name: 'Cliente y proveedor',
+        exact: true,
+      }),
+    })
+  await expect(agendaRow).toBeVisible()
+  await expectTargetsAtLeast44(agendaRow)
+  await expectTargetsSeparated(agendaRow)
+
+  await adminScreen.goto(`/parties/${rolePartyId}`)
+  const phoneSection = adminScreen.getByRole('region', { name: 'Teléfonos' })
+  await expect(phoneSection).toBeVisible()
+  await expectTargetsAtLeast44(phoneSection)
+  await expectTargetsSeparated(phoneSection)
+  const roleSection = adminScreen.getByRole('region', { name: 'Roles' })
+  await expectTargetsAtLeast44(roleSection)
+
+  await adminScreen.goto('/parties/new?role=customer')
+  const partyForm = adminScreen.getByRole('form', { name: 'Nuevo cliente' })
+  for (const roleName of ['Cliente', 'Proveedor', 'Empleado', 'Socio']) {
+    const roleCheckbox = partyForm.getByRole('checkbox', { name: roleName })
+    await expect(roleCheckbox, `casilla de rol ${roleName}`).toHaveCount(1)
+    const roleCheckboxBox = await roleCheckbox.boundingBox()
+    expect(roleCheckboxBox).not.toBeNull()
+    expect(roleCheckboxBox!.width).toBeLessThanOrEqual(24)
+    expect(roleCheckboxBox!.height).toBeLessThanOrEqual(24)
+    const roleCard = roleCheckbox.locator('xpath=ancestor::label[1]')
+    await expect(roleCard, `tarjeta del rol ${roleName}`).toHaveCount(1)
+    expect(await targetSize(roleCard)).toEqual({ min: 44 })
+  }
   for (const width of [320, 375]) {
     await adminScreen.setViewportSize({ width, height: 812 })
     await expectNoHorizontalScroll(adminScreen, width)

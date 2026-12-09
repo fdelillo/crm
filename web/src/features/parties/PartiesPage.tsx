@@ -236,7 +236,10 @@ export function PartiesPage() {
         <PartySearchBar
           value={searchText}
           onChange={setSearchText}
-          onBlur={() => setHistorySearch(searchText)}
+          onBlur={() => {
+            if (searchText !== debouncedSearch)
+              setHistorySearch(searchText, { flushSync: true })
+          }}
           searching={
             searchText.trim() !== settledSearch ||
             (query.isFetching && query.isPlaceholderData)

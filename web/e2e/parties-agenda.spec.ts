@@ -5,6 +5,11 @@ import { extractEmailLink, waitForEmail } from './support'
 const origin = process.env.E2E_BASE_URL ?? 'https://localhost:8443'
 const password = 'Fictional party e2e password 123!'
 
+function expectPersonalCanariesOutsideUrl(page: Page, canaries: string[]) {
+  const url = decodeURIComponent(page.url()).toLowerCase()
+  for (const value of canaries) expect(url).not.toContain(value.toLowerCase())
+}
+
 // T-003-F601 (003/SC-001, INV-F1, NFR-F8): run the agenda against the real HTTPS binary.
 test('agenda, party roles, search privacy, and browser console', async ({
   browser,
@@ -104,6 +109,21 @@ test('agenda, party roles, search privacy, and browser console', async ({
     }),
   ).toBeVisible()
 
+  const personalCanaries = [
+    'Canario Consola',
+    '11 5550-0199',
+    '1155500199',
+    'canario-consola@example.test',
+    '20123456783',
+    'canariobusq',
+    'Juan Pérez',
+    '11 4567-8901',
+    '1145678901',
+    'juan@example.test',
+    'perez',
+    'PÉREZ',
+    '8901',
+  ]
   const partyPosts: string[] = []
   operator.on('request', (request) => {
     if (
@@ -126,6 +146,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(
     operator.getByRole('heading', { level: 1, name: 'Juan Pérez' }),
   ).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   expect(partyPosts).toHaveLength(1)
   await expect(
     operator.getByRole('link', { name: 'Llamar al 11 4567-8901' }),
@@ -135,6 +156,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
       name: 'WhatsApp al 11 4567-8901 (se abre en otra pestaña)',
     }),
   ).toHaveAttribute('href', 'https://wa.me/5491145678901')
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
 
   await operator.getByRole('link', { name: '← Agenda' }).click()
   const search = operator.getByRole('searchbox', {
@@ -145,8 +167,25 @@ test('agenda, party roles, search privacy, and browser console', async ({
     await expect(
       operator.getByRole('link', { name: 'Juan Pérez', exact: true }),
     ).toBeVisible()
-    expect(new URL(operator.url()).search).not.toMatch(/perez|8901/i)
+    expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   }
+  await search.fill('perez')
+  await expect(operator.getByText('Buscando…')).toBeVisible()
+  // BR-F14 / DD-F5: open the row only after this term has settled in history.state.
+  await expect(operator.getByText('Buscando…')).toBeHidden()
+  await expect(
+    operator.getByRole('link', { name: 'Juan Pérez', exact: true }),
+  ).toBeVisible()
+  await operator.getByRole('link', { name: 'Juan Pérez', exact: true }).click()
+  await expect(
+    operator.getByRole('heading', { level: 1, name: 'Juan Pérez' }),
+  ).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
+  // ui.md "Botón atrás del navegador" (ADR-033): the term comes back with browser history; the
+  // "← Agenda" link is a fresh navigation to /parties and does not promise to restore it.
+  await operator.goBack()
+  await expect(search).toHaveValue('perez')
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   await search.fill('')
   await operator.getByRole('link', { name: '+ Nuevo cliente' }).click()
   await operator
@@ -161,6 +200,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(
     operator.getByRole('heading', { level: 1, name: 'Juan Pérez duplicado' }),
   ).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   await expect(
     operator.getByRole('link', {
       name: 'WhatsApp al 011 15 4567-8901 (se abre en otra pestaña)',
@@ -178,6 +218,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(
     operator.getByRole('heading', { name: 'Vidriería Norte' }),
   ).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   const supplierId = new URL(operator.url()).pathname.split('/').at(-1)!
   await expect(operator.getByRole('button', { name: 'Archivar' })).toHaveCount(
     0,
@@ -194,10 +235,12 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(
     operator.getByText('11 4567-0102', { exact: true }),
   ).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
 
   await operator.getByRole('button', { name: 'Agregar rol' }).click()
   await operator.getByRole('menuitem', { name: 'Cliente' }).click()
   await expect(operator.getByText('Cliente', { exact: true })).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
 
   await operator.getByRole('link', { name: '← Agenda' }).click()
   await operator
@@ -209,6 +252,7 @@ test('agenda, party roles, search privacy, and browser console', async ({
   ).toBeVisible()
   await operator.getByRole('button', { name: 'Restaurar' }).click()
   await expect(operator.getByRole('button', { name: 'Archivar' })).toBeVisible()
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
 
   await page.goto(`/parties/${supplierId}`)
   await expect(
@@ -279,37 +323,35 @@ test('agenda, party roles, search privacy, and browser console', async ({
   await expect(
     operator.getByText('No encontramos «canariobusq».', { exact: true }),
   ).toBeVisible()
-  const canary = [
-    'Canario Consola',
-    '11 5550-0199',
-    '1155500199',
-    'canario-consola@example.test',
-    'canariobusq',
-  ]
+  expectPersonalCanariesOutsideUrl(operator, personalCanaries)
   for (const pageError of pageErrors) {
-    for (const value of canary)
+    for (const value of personalCanaries)
       expect(pageError.toLowerCase()).not.toContain(value.toLowerCase())
   }
   await Promise.all(pendingArguments)
   for (const message of consoleMessages) {
-    for (const value of canary)
+    for (const value of personalCanaries)
       expect(message.toLowerCase()).not.toContain(value.toLowerCase())
   }
-  const storage = await operator.evaluate(() => ({
-    local: JSON.stringify(localStorage),
-    session: JSON.stringify(sessionStorage),
-  }))
-  for (const value of [
+  const storageSnapshots = await Promise.all(
+    [page, operator].map((sessionPage) =>
+      sessionPage.evaluate(() => ({
+        local: JSON.stringify(localStorage),
+        session: JSON.stringify(sessionStorage),
+      })),
+    ),
+  )
+  const storedPersonalCanaries = [
     adminName,
     adminEmail,
     operatorEmail,
-    'Juan Pérez',
-    '8901',
-    'canariobusq',
-  ]) {
-    expect(storage.local.toLowerCase()).not.toContain(value.toLowerCase())
-    expect(storage.session.toLowerCase()).not.toContain(value.toLowerCase())
-  }
+    ...personalCanaries,
+  ]
+  for (const storage of storageSnapshots)
+    for (const value of storedPersonalCanaries) {
+      expect(storage.local.toLowerCase()).not.toContain(value.toLowerCase())
+      expect(storage.session.toLowerCase()).not.toContain(value.toLowerCase())
+    }
   await testInfo.attach('browser-console-summary', {
     body: JSON.stringify({
       consoleMessages: consoleMessages.length,

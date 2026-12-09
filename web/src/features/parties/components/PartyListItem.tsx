@@ -41,7 +41,7 @@ export const PartyListItem = memo(function PartyListItem({
             showUnavailable={false}
           />
         ) : party.email ? (
-          <p>{party.email}</p>
+          <p className="min-w-0 [overflow-wrap:anywhere]">{party.email}</p>
         ) : null}
       </div>
     </li>

@@ -311,6 +311,29 @@ describe('agenda', () => {
     ).not.toBeInTheDocument()
   })
 
+  // T-003-F602 (003/NFR-F6): the email-only branch wraps without widening the agenda row.
+  it('allows a long unbroken email without a phone to wrap inside its agenda row', async () => {
+    const email = `${'a'.repeat(241)}@example.test`
+    serveParties({
+      parties: [
+        buildParty({
+          name: 'Contacto sin teléfono',
+          phones: [],
+          email,
+        }),
+      ],
+    })
+    renderApp(['/parties'])
+    await heading()
+
+    const emailText = await screen.findByText(email, { exact: true })
+    expect(emailText).toBeVisible()
+    expect(emailText).toHaveClass('min-w-0', '[overflow-wrap:anywhere]')
+    expect(
+      screen.queryByRole('link', { name: /Llamar a Contacto sin teléfono/ }),
+    ).not.toBeInTheDocument()
+  })
+
   it('uses company terminology in filters, badges and the new-party action', async () => {
     serveParties({ parties: [laura()] })
     server.use(
@@ -425,7 +448,7 @@ describe('agenda', () => {
     }
   })
 
-  it('restores search after opening a result with Enter and using browser history', async () => {
+  it('restores the settled search after opening a result and using browser history', async () => {
     const party = buildParty({
       id: '0199bada-0000-7000-8000-000000000111',
       name: 'Cliente y proveedor',
@@ -443,6 +466,7 @@ describe('agenda', () => {
       onForbidden: () => undefined,
     })
     render(<Application router={router} queryClient={queryClient} />)
+    const user = userEvent.setup()
 
     try {
       await heading()
@@ -459,22 +483,24 @@ describe('agenda', () => {
       expect(window.history.state.usr).not.toMatchObject({
         partySearch: 'cliente y proveedor',
       })
-      act(() => result.focus())
-      expect(result).toHaveFocus()
+      await act(async () => vi.advanceTimersByTimeAsync(300))
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
       expect(window.history.state.usr).toMatchObject({
         partySearch: 'cliente y proveedor',
       })
-      fireEvent.keyDown(result, { key: 'Enter', code: 'Enter' })
-      // JSDOM does not synthesize native anchor activation for Enter.
-      await act(async () => router.navigate(`/parties/${party.id}`))
       vi.useRealTimers()
-      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+      await user.click(result)
       expect(
         await screen.findByRole('heading', {
           level: 1,
           name: 'Cliente y proveedor',
         }),
       ).toBeVisible()
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
       expect(detailRequests).toEqual([party.id])
 
       await act(async () => router.navigate(-1))
@@ -489,6 +515,91 @@ describe('agenda', () => {
       expect(window.location.href).not.toContain('cliente y proveedor')
     } finally {
       vi.useRealTimers()
+      router.dispose()
+      queryClient.clear()
+    }
+  })
+
+  it('preserves a pending search on blur without starting its request early', async () => {
+    const observed: string[] = []
+    const party = buildParty({
+      id: '0199bada-0000-7000-8000-000000000112',
+      name: 'Cliente y proveedor',
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'supplier', reference_pay: null },
+      ],
+    })
+    serveParties({
+      parties: [party],
+      onList: (url) => observed.push(url.searchParams.get('q') ?? ''),
+    })
+    const detailRequests = servePartyDetails({ parties: [party] }).requests
+    window.history.replaceState(null, '', '/parties')
+    const router = createBrowserRouter(appRoutes)
+    const queryClient = createTestQueryClient({
+      onUnauthenticated: () => undefined,
+      onForbidden: () => undefined,
+    })
+    const debounceCallbacks: ReturnType<typeof vi.fn>[] = []
+    const interceptedTimeouts = new Set<unknown>()
+    const originalSetTimeout = globalThis.setTimeout.bind(globalThis)
+    const originalClearTimeout = globalThis.clearTimeout.bind(globalThis)
+    let nextTimeoutId = 0
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      callback: TimerHandler,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (delay === 300 && typeof callback === 'function') {
+        const pendingTimeout = nextTimeoutId++ as unknown as ReturnType<
+          typeof setTimeout
+        >
+        interceptedTimeouts.add(pendingTimeout)
+        debounceCallbacks.push(vi.fn(() => callback(...(args as []))))
+        return pendingTimeout
+      }
+      return originalSetTimeout(callback, delay, ...args)
+    }) as typeof setTimeout)
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timeout) => {
+      if (interceptedTimeouts.has(timeout)) return
+      originalClearTimeout(timeout as ReturnType<typeof setTimeout>)
+    })
+    render(<Application router={router} queryClient={queryClient} />)
+
+    try {
+      await heading()
+      const search = screen.getByRole('searchbox', { name: 'Buscar' })
+      const result = await screen.findByRole('link', {
+        name: /^Cliente y proveedor$/u,
+      })
+
+      const user = userEvent.setup()
+      act(() => search.focus())
+      fireEvent.change(search, { target: { value: 'cliente y proveedor' } })
+      const pendingDebounce = debounceCallbacks.at(-1)
+      expect(pendingDebounce).toBeDefined()
+      await user.click(result)
+      expect(pendingDebounce).not.toHaveBeenCalled()
+      expect(observed).toEqual([''])
+
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Cliente y proveedor',
+        }),
+      ).toBeVisible()
+      expect(router.state.location.pathname).toBe(`/parties/${party.id}`)
+      expect(detailRequests).toEqual([party.id])
+      await act(async () => router.navigate(-1))
+      expect(router.state.location.state).toMatchObject({
+        partySearch: 'cliente y proveedor',
+      })
+      expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue(
+        'cliente y proveedor',
+      )
+    } finally {
+      vi.restoreAllMocks()
       router.dispose()
       queryClient.clear()
     }
