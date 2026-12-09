@@ -21,6 +21,7 @@ import { RoleFilter } from './components/RoleFilter'
 import { flattenParties, useParties } from './api'
 import { partyRoleLabels } from './labels'
 import { PARTY_ROLES, usePartyAbilities } from './abilities'
+import { partyNewPageLazy } from './routeLazy'
 
 const phoneSearch = /^[0-9+().\- ]+$/u
 
@@ -77,6 +78,10 @@ export function PartiesPage() {
   const lastFilters = useRef({ search: settledSearch, role, includeArchived })
   const lastSearchText = useRef(searchText)
   const [announcement, setAnnouncement] = useState('')
+
+  useEffect(() => {
+    void partyNewPageLazy()
+  }, [])
   const countLabel = partyRoleLabels(terminology)
   const roleName = role ? countLabel[role].plural.toLowerCase() : null
   const addLabel = `+ Nuevo ${role ? countLabel[role].lower : countLabel.customer.lower}`

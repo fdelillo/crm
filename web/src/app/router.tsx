@@ -6,6 +6,7 @@ import {
   RequirePermission,
   RequireSession,
 } from './guards/routeGuards'
+import { partyNewPageLazy } from '@/features/parties/routeLazy'
 
 type AuthPage = keyof typeof import('@/features/auth/pages')
 
@@ -85,6 +86,14 @@ export const appRoutes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import('@/features/parties/PartiesPage'))
                     .PartiesPage,
+                }),
+              },
+              { path: 'parties/new', lazy: partyNewPageLazy },
+              {
+                path: 'parties/:partyId',
+                lazy: async () => ({
+                  Component: (await import('@/features/parties/PartyPage'))
+                    .PartyPage,
                 }),
               },
               {

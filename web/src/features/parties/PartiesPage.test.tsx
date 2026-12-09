@@ -21,6 +21,7 @@ import {
   serveParties,
   vidrieria,
 } from '@/test/parties'
+import * as partyRoute from './routeLazy'
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 'Agenda' })
 const list = () => screen.getByRole('list', { name: 'Resultados' })
@@ -64,6 +65,15 @@ function routesWithPartyDetailStub(routes: RouteObject[]): RouteObject[] {
 describe('agenda', () => {
   beforeEach(() => {
     vi.useRealTimers()
+  })
+
+  // T-003-F203 (003/DD-F14): agenda mounting calls the same lazy route loader used by navigation.
+  it('preloads the S-21 route chunk when the agenda mounts', async () => {
+    const preload = vi.spyOn(partyRoute, 'partyNewPageLazy')
+    serveParties({ parties: [juan()] })
+    renderApp(['/parties'])
+    await heading()
+    await waitFor(() => expect(preload).toHaveBeenCalled())
   })
 
   it('shows the Agenda link in the shell for both roles and marks it active', async () => {
