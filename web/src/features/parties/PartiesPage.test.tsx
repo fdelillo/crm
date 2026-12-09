@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useNavigate, type RouteObject } from 'react-router'
@@ -94,6 +94,19 @@ describe('agenda', () => {
     }
   })
 
+  it('focuses Agenda after navigating from Inicio', async () => {
+    serveParties({ parties: [juan()] })
+    const user = userEvent.setup()
+    renderApp(['/'])
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Hola, Persona de prueba',
+    })
+    await user.click(screen.getByRole('link', { name: 'Agenda' }))
+    const h1 = await heading()
+    expect(h1).toHaveFocus()
+  })
+
   it('hides Agenda navigation when the session lacks its permission', async () => {
     const session = adminPartySession()
     session.permissions = []
@@ -152,6 +165,9 @@ describe('agenda', () => {
     expect(
       screen.queryByRole('link', { name: /WhatsApp a Vidriería Norte/ }),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('WhatsApp no disponible para este número.'),
+    ).not.toBeInTheDocument()
   })
 
   it('shows email instead of phone actions when a party has no phone', async () => {
@@ -194,28 +210,53 @@ describe('agenda', () => {
     await heading()
     await screen.findByRole('link', { name: 'Juan Pérez' })
     const search = screen.getByRole('searchbox', { name: 'Buscar' })
-    fireEvent.change(search, { target: { value: 'p' } })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    fireEvent.change(search, { target: { value: 'pe' } })
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    fireEvent.change(search, { target: { value: 'per' } })
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    expect(observed).toEqual([''])
-    await waitFor(() => expect(observed).toEqual(['', 'per']))
+    vi.useFakeTimers()
+    try {
+      const type = (value: string) =>
+        fireEvent.change(search, { target: { value } })
+      type('p')
+      await act(async () => vi.advanceTimersByTimeAsync(100))
+      type('pe')
+      await act(async () => vi.advanceTimersByTimeAsync(100))
+      type('per')
+      await act(async () => vi.advanceTimersByTimeAsync(299))
+      expect(observed.filter(Boolean)).toEqual([])
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      vi.useRealTimers()
+      expect(await screen.findByText('No encontramos «per».')).toBeVisible()
+      expect(observed).toEqual(['', 'per'])
+    } finally {
+      vi.useRealTimers()
+    }
     expect(router.state.location.pathname).toBe('/parties')
     expect(router.state.location.search).toBe('')
     expect(router.state.location.state).toMatchObject({ partySearch: 'per' })
     expect(
       router.state.location.pathname + router.state.location.search,
     ).not.toContain('per')
-    expect(await screen.findByText('No encontramos «per».')).toBeVisible()
   })
 
   it('persists search text to history state once, after 300 ms without typing', async () => {
-    serveParties({ parties: [] })
+    const heldSearch = gate()
+    const observed: string[] = []
+    serveParties({ parties: [juan()] })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const q = new URL(request.url).searchParams.get('q') ?? ''
+        if (q) {
+          observed.push(q)
+          await heldSearch.opened
+          return HttpResponse.json({ items: [], has_more: false })
+        }
+        return HttpResponse.json({
+          items: [summaryFor(juan())],
+          has_more: false,
+        })
+      }),
+    )
     const { router } = renderApp(['/parties'])
     await heading()
-    await screen.findByText('Tu agenda está vacía.')
+    await screen.findByRole('link', { name: 'Juan Pérez' })
     const navigate = vi.spyOn(router, 'navigate')
     vi.useFakeTimers()
     try {
@@ -226,18 +267,31 @@ describe('agenda', () => {
       expect(router.state.location.state).not.toMatchObject({
         partySearch: 'per',
       })
-      await vi.advanceTimersByTimeAsync(299)
+      await act(async () => vi.advanceTimersByTimeAsync(299))
+      expect(observed.filter(Boolean)).toEqual([])
       expect(router.state.location.state).not.toMatchObject({
         partySearch: 'per',
       })
-      await vi.advanceTimersByTimeAsync(1)
-      await vi.waitFor(() =>
-        expect(router.state.location.state).toMatchObject({
-          partySearch: 'per',
-        }),
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      expect(screen.getByRole('list', { name: 'Resultados' })).toHaveAttribute(
+        'aria-busy',
+        'true',
       )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(observed).toEqual(['per'])
+      expect(router.state.location.state).toMatchObject({ partySearch: 'per' })
+      heldSearch.open()
+      vi.useRealTimers()
+      expect(await screen.findByText('No encontramos «per».')).toBeVisible()
+      expect(router.state.location.state).toMatchObject({ partySearch: 'per' })
       expect(navigate).toHaveBeenCalledTimes(1)
     } finally {
+      heldSearch.open()
       vi.useRealTimers()
       navigate.mockRestore()
     }
@@ -246,7 +300,7 @@ describe('agenda', () => {
   it('keeps prior rows busy during a search and never lets an older response replace the current term', async () => {
     const old = gate()
     let heldTerm = ''
-    serveParties({ parties: [juan()] })
+    serveParties({ parties: [juan(), vidrieria(), laura()] })
     server.use(
       http.get(`${base}/parties`, async ({ request }) => {
         const url = new URL(request.url)
@@ -272,15 +326,9 @@ describe('agenda', () => {
               : q
                 ? []
                 : [
-                    {
-                      id: juan().id,
-                      name: 'Juan Pérez',
-                      kind: 'person',
-                      roles: ['customer'],
-                      primary_phone: juan().phones[0]!,
-                      email: 'juan@example.test',
-                      archived: false,
-                    },
+                    summaryFor(juan()),
+                    summaryFor(vidrieria()),
+                    summaryFor(laura()),
                   ],
           has_more: false,
         })
@@ -294,6 +342,9 @@ describe('agenda', () => {
     ).toBeVisible()
     const search = screen.getByRole('searchbox', { name: 'Buscar' })
     try {
+      expect(
+        screen.getAllByRole('status').map((region) => region.textContent),
+      ).toContain('3 resultados.')
       await user.type(search, 'per')
       await waitFor(() =>
         expect(
@@ -309,10 +360,8 @@ describe('agenda', () => {
         screen.getByRole('list', { name: 'Resultados' }),
       ).not.toHaveAttribute('aria-busy')
       expect(
-        screen
-          .getAllByRole('status')
-          .some((region) => region.textContent?.includes('1 resultados.')),
-      ).toBe(true)
+        screen.getAllByRole('status').map((region) => region.textContent),
+      ).toContain('1 resultados.')
       old.open()
       expect(
         await screen.findByRole('link', { name: 'Pedro Perez' }),
@@ -711,7 +760,7 @@ describe('agenda', () => {
               }
             }),
           ])
-          if (released === 'aborted') return
+          if (released === 'aborted') return HttpResponse.error()
         }
         respondedOffsets.push(offset)
         return HttpResponse.json(
@@ -719,7 +768,7 @@ describe('agenda', () => {
             ? { items: [matchingParty], has_more: false }
             : {
                 items: offset === 0 ? [summaryFor(juan())] : [],
-                has_more: true,
+                has_more: !q,
               },
         )
       }),
@@ -742,16 +791,85 @@ describe('agenda', () => {
       ).toBeVisible()
       expect(search).toHaveFocus()
       expect(
-        screen
-          .getAllByRole('status')
-          .some((region) => region.textContent?.includes('1 resultados.')),
-      ).toBe(true)
+        screen.getAllByRole('status').map((region) => region.textContent),
+      ).toContain('1 resultados.')
     } finally {
       held.open()
     }
     expect(respondedOffsets).not.toContain(20)
     expect(abortedOffsets).toContain(20)
     expect(respondedOffsets).toContain(0)
+  })
+
+  it('keeps focus in the search when a held next page resolves while typing', async () => {
+    const held = gate()
+    const parties = generatedParties(6)
+    serveParties({ parties: parties.slice(0, 1) })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        if (offset > 0) await held.opened
+        return HttpResponse.json({
+          items: (offset > 0 ? parties.slice(1) : parties.slice(0, 1)).map(
+            summaryFor,
+          ),
+          has_more: offset === 0,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: parties[0]!.name })
+    await user.click(screen.getByRole('button', { name: 'Ver más resultados' }))
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    try {
+      await user.click(search)
+      await user.type(search, 'Te')
+      held.open()
+      await screen.findByRole('link', { name: parties[5]!.name })
+      expect(search).toHaveFocus()
+      await user.type(search, 'r')
+      expect(search).toHaveValue('Ter')
+    } finally {
+      held.open()
+    }
+  })
+
+  it('does not hand focus from the search to a row when search text is unchanged', async () => {
+    const held = gate()
+    const parties = generatedParties(2)
+    serveParties({ parties: parties.slice(0, 1) })
+    server.use(
+      http.get(`${base}/parties`, async ({ request }) => {
+        const offset = Number(
+          new URL(request.url).searchParams.get('offset') ?? 0,
+        )
+        if (offset > 0) await held.opened
+        return HttpResponse.json({
+          items: (offset > 0 ? parties.slice(1) : parties.slice(0, 1)).map(
+            summaryFor,
+          ),
+          has_more: offset === 0,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'])
+    await heading()
+    await screen.findByRole('link', { name: parties[0]!.name })
+    await user.click(screen.getByRole('button', { name: 'Ver más resultados' }))
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    try {
+      await user.click(search)
+      held.open()
+      await screen.findByRole('link', { name: parties[1]!.name })
+      expect(search).toHaveFocus()
+    } finally {
+      held.open()
+    }
   })
 
   it('focuses the first newly loaded row when the last page has new rows', async () => {

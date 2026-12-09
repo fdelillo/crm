@@ -36,6 +36,7 @@ export function PartyListItem({
             phone={phone}
             subject={party.name}
             showWhatsAppHint={false}
+            showUnavailable={false}
           />
         ) : party.email ? (
           <p>{party.email}</p>

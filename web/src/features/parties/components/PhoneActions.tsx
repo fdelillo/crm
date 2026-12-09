@@ -6,10 +6,12 @@ export function PhoneActions({
   subject,
   phone,
   showWhatsAppHint,
+  showUnavailable = true,
 }: {
   subject: string
   phone: Phone
   showWhatsAppHint: boolean
+  showUnavailable?: boolean
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -35,7 +37,7 @@ export function PhoneActions({
           WhatsApp
         </a>
       )}
-      {!phone.whatsapp_number && (
+      {!phone.whatsapp_number && showUnavailable && (
         <span>
           WhatsApp no disponible para este número.
           {showWhatsAppHint &&

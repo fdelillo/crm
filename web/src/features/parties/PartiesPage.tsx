@@ -16,8 +16,8 @@ import { useCan, useSession } from '@/features/auth/session'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useHistoryStateValue } from '@/lib/useHistoryStateValue'
 import { PartyListItem } from './components/PartyListItem'
-import { PartySearchBar } from './PartySearchBar'
-import { RoleFilter } from './RoleFilter'
+import { PartySearchBar } from './components/PartySearchBar'
+import { RoleFilter } from './components/RoleFilter'
 import { flattenParties, useParties } from './api'
 import { partyRoleLabels } from './labels'
 import { PARTY_ROLES, usePartyAbilities } from './abilities'
@@ -75,6 +75,7 @@ export function PartiesPage() {
   const pageRequestPending = useRef(false)
   const previousCount = useRef(0)
   const lastFilters = useRef({ search: settledSearch, role, includeArchived })
+  const lastSearchText = useRef(searchText)
   const [announcement, setAnnouncement] = useState('')
   const countLabel = partyRoleLabels(terminology)
   const roleName = role ? countLabel[role].plural.toLowerCase() : null
@@ -92,6 +93,15 @@ export function PartiesPage() {
   const firstNewPartyId = pageFocusHandoffPending.current
     ? parties[previousCount.current]?.id
     : undefined
+
+  useEffect(() => {
+    if (lastSearchText.current !== searchText) {
+      lastSearchText.current = searchText
+      pageFocusHandoffPending.current = false
+      pageRequestPending.current = false
+      previousCount.current = 0
+    }
+  }, [searchText])
 
   useEffect(() => {
     if (query.isFetchNextPageError) retryMoreRef.current?.focus()
@@ -132,18 +142,28 @@ export function PartiesPage() {
     if (pageFocusHandoffPending.current) {
       const newParties = items.slice(previousCount.current)
       const hasMore = query.hasNextPage
-      if (!hasMore && newParties.length === 0) {
-        resultsHeadingRef.current?.focus()
-        setAnnouncement(pageAnnouncement(0, false))
-      } else if (newParties.length > 0 && !hasMore) {
-        firstNewPartyLinkRef.current?.focus()
-        setAnnouncement(pageAnnouncement(newParties.length, false))
-      } else if (newParties.length > 0) {
-        loadMoreRef.current?.focus()
-        setAnnouncement(pageAnnouncement(newParties.length, true))
+      const activeElement = document.activeElement
+      if (
+        activeElement === loadMoreRef.current ||
+        activeElement === document.body
+      ) {
+        if (!hasMore && newParties.length === 0) {
+          resultsHeadingRef.current?.focus()
+          setAnnouncement(pageAnnouncement(0, false))
+        } else if (newParties.length > 0 && !hasMore) {
+          firstNewPartyLinkRef.current?.focus()
+          setAnnouncement(pageAnnouncement(newParties.length, false))
+        } else if (newParties.length > 0) {
+          loadMoreRef.current?.focus()
+          setAnnouncement(pageAnnouncement(newParties.length, true))
+        } else {
+          loadMoreRef.current?.focus()
+          setAnnouncement(pageAnnouncement(0, true))
+        }
       } else {
-        loadMoreRef.current?.focus()
-        setAnnouncement(pageAnnouncement(0, true))
+        setAnnouncement(
+          resultsAnnouncement(items.length, hasMore, settledSearch),
+        )
       }
       pageFocusHandoffPending.current = false
     } else {
