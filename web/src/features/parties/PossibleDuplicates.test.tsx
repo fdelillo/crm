@@ -36,13 +36,15 @@ function prepareDuplicates(
   const probes: PossibleDuplicatesQuery[] = []
   const finished: PossibleDuplicatesQuery[] = []
   const creates: PartyCreate[] = []
+  let sessionReads = 0
   let created = buildParty()
   server.use(
-    http.get(`${base}/me`, () =>
-      HttpResponse.json(
+    http.get(`${base}/me`, () => {
+      sessionReads += 1
+      return HttpResponse.json(
         options.operator ? operatorPartySession() : adminPartySession(),
-      ),
-    ),
+      )
+    }),
     http.get(`${base}/tenant`, () =>
       HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
     ),
@@ -67,7 +69,7 @@ function prepareDuplicates(
     }),
     http.get(`${base}/parties/:partyId`, () => HttpResponse.json(created)),
   )
-  return { probes, finished, creates }
+  return { probes, finished, creates, sessionReads: () => sessionReads }
 }
 
 // T-003-F301 (003/BR-F11, BR-F12, INV-F7, INV-F10, DD-F9): exercise C-06 through HTTP and accessible UI.
@@ -446,7 +448,7 @@ describe('aviso de posibles duplicados', () => {
     await waitFor(() => expect(finished).toHaveLength(1))
   })
 
-  it('describes combined criteria, marks archived matches, and offers only Ver ficha in this phase', async () => {
+  it('describes combined criteria, marks archived matches, and offers restore when permitted', async () => {
     const user = userEvent.setup()
     prepareDuplicates({
       response: {
@@ -477,8 +479,474 @@ describe('aviso de posibles duplicados', () => {
       screen.getByText(/Cliente · Mismo teléfono y mismo email/u),
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /Restaurar y abrir/u }),
-    ).toBeNull()
+      screen.getByRole('button', { name: 'Restaurar y abrir' }),
+    ).toBeInTheDocument()
+  })
+
+  // T-003-F501 (003/BR-F13, DD-F20, INV-F9): restore and open replaces the form only after an explicit confirmation.
+  it('confirms restoring an archived duplicate, then opens its saved ficha', async () => {
+    const duplicateId = '0199bada-0000-7000-8000-000000000009'
+    const restoredParty = buildParty({
+      id: duplicateId,
+      name: 'J. Perez',
+      archived: false,
+    })
+    prepareDuplicates({
+      response: {
+        matches: [
+          {
+            party: {
+              ...restoredParty,
+              roles: ['customer'],
+              archived: true,
+              primary_phone: null,
+            },
+            matched_on: ['phone'],
+          },
+        ],
+        hidden_match_count: 0,
+      },
+    })
+    const restores: string[] = []
+    server.use(
+      http.post(`${base}/parties/:partyId/restore`, ({ params }) => {
+        restores.push(String(params.partyId))
+        return HttpResponse.json(restoredParty)
+      }),
+      http.get(`${base}/parties/:partyId`, () =>
+        HttpResponse.json(restoredParty),
+      ),
+    )
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties', '/parties/new?role=customer'])
+    const phone = await screen.findByRole('textbox', {
+      name: 'Teléfono 1 · Principal',
+    })
+    await user.type(phone, '11 4567-8901')
+    await user.click(
+      await screen.findByRole('button', { name: 'Restaurar y abrir' }),
+    )
+    expect(
+      await screen.findByRole('alertdialog', {
+        name: '¿Restaurar a «J. Perez» y descartar lo que cargaste?',
+      }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    expect(
+      await screen.findByRole('heading', { name: 'J. Perez' }),
+    ).toBeInTheDocument()
+    expect(restores).toEqual([duplicateId])
+    expect(router.state.location.pathname).toBe(`/parties/${duplicateId}`)
+    expect(
+      await screen.findByText('Restauraste a «J. Perez». Revisá sus datos.'),
+    ).toBeInTheDocument()
+    await router.navigate(-1)
+    expect(router.state.location.pathname).toBe('/parties')
+  })
+
+  // T-003-F501 (003/BR-F13): each archived row must restore the party selected in that row.
+  it('restores the archived duplicate from the selected row', async () => {
+    const firstId = '0199bada-0000-7000-8000-000000000011'
+    const secondId = '0199bada-0000-7000-8000-000000000012'
+    const candidates = [
+      { id: firstId, name: 'Primera archivada' },
+      { id: secondId, name: 'Segunda archivada' },
+    ]
+    const restores: string[] = []
+    prepareDuplicates({
+      response: {
+        matches: candidates.map(({ id, name }) => ({
+          party: {
+            ...buildParty({ id, name, archived: true }),
+            roles: ['customer'],
+            primary_phone: null,
+          },
+          matched_on: ['phone'],
+        })),
+        hidden_match_count: 0,
+      },
+    })
+    server.use(
+      http.post(`${base}/parties/:partyId/restore`, ({ params }) => {
+        const partyId = String(params.partyId)
+        restores.push(partyId)
+        const candidate = candidates.find(({ id }) => id === partyId)!
+        return HttpResponse.json(buildParty({ ...candidate, archived: false }))
+      }),
+      http.get(`${base}/parties/:partyId`, ({ params }) => {
+        const candidate = candidates.find(
+          ({ id }) => id === String(params.partyId),
+        )!
+        return HttpResponse.json(buildParty({ ...candidate, archived: false }))
+      }),
+    )
+    const user = userEvent.setup()
+    const { router } = renderApp(['/parties/new?role=customer'])
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    const rows = await screen.findAllByRole('listitem')
+    await user.click(
+      within(rows[1]!).getByRole('button', { name: 'Restaurar y abrir' }),
+    )
+    expect(
+      await screen.findByRole('alertdialog', {
+        name: '¿Restaurar a «Segunda archivada» y descartar lo que cargaste?',
+      }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    await screen.findByRole('heading', { name: 'Segunda archivada' })
+    expect(restores).toEqual([secondId])
+    expect(router.state.location.pathname).toBe(`/parties/${secondId}`)
+  })
+
+  // T-003-F501 (003/BR-F13, INV-F10): a hidden role denied by the backend stays neutral and preserves edits.
+  it('keeps the form and moves focus to a neutral notice after a hidden-role restore is forbidden', async () => {
+    const duplicateId = '0199bada-0000-7000-8000-000000000007'
+    const match = {
+      party: {
+        id: duplicateId,
+        name: 'Rosa Medina',
+        kind: 'person' as const,
+        roles: ['customer' as const],
+        primary_phone: {
+          number: '11 5550-0199',
+          label: null,
+          whatsapp_number: null,
+        },
+        email: 'rosa@example.test',
+        archived: true,
+      },
+      matched_on: ['phone' as const],
+    }
+    const { probes, creates, sessionReads } = prepareDuplicates({
+      operator: true,
+      response: { matches: [match], hidden_match_count: 0 },
+    })
+    server.use(
+      http.post(`${base}/parties/${duplicateId}/restore`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties/new?role=customer'])
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+      'Rosa cargada',
+    )
+    const phone = await screen.findByRole('textbox', {
+      name: 'Teléfono 1 · Principal',
+    })
+    await user.type(phone, '11 5550-0199')
+    const email = await screen.findByRole('textbox', { name: 'Email' })
+    await user.type(email, 'cargado@example.test')
+    await user.click(screen.getByRole('button', { name: 'Más datos' }))
+    const notes = await screen.findByRole('textbox', { name: 'Notas' })
+    await user.type(notes, 'Dato adicional cargado')
+    await user.click(
+      await screen.findByRole('button', { name: 'Restaurar y abrir' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    const notice = await screen.findByText(
+      'No podés restaurar a esta persona o empresa.',
+    )
+    expect(document.activeElement?.textContent).toContain(
+      'No podés restaurar a esta persona o empresa.',
+    )
+    expect(document.activeElement?.textContent).toContain(
+      'Pedíselo a un administrador.',
+    )
+    expect(notice).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver ficha' })).toHaveAttribute(
+      'href',
+      `/parties/${duplicateId}`,
+    )
+    expect(
+      screen.getByRole('textbox', { name: 'Nombre o razón social' }),
+    ).toHaveValue('Rosa cargada')
+    expect(phone).toHaveValue('11 5550-0199')
+    expect(email).toHaveValue('cargado@example.test')
+    expect(notes).toHaveValue('Dato adicional cargado')
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+    expect(
+      screen.queryByText(/empleado|socio|otro rol/i),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Agenda' }))
+    expect(
+      await screen.findByRole('alertdialog', {
+        name: 'Tenés cambios sin guardar. ¿Salir igual?',
+      }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Quedarme' }))
+    expect(notes).toHaveValue('Dato adicional cargado')
+    expect(phone).toHaveValue('11 5550-0199')
+    expect(
+      screen.queryByText('No tenés permiso para hacer esto.'),
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(sessionReads()).toBeGreaterThan(1))
+    await user.clear(email)
+    await user.type(email, 'otro@example.test')
+    await waitFor(() => expect(probes).toHaveLength(2))
+    expect(
+      screen.queryByRole('button', { name: 'Restaurar y abrir' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('No podés restaurar a esta persona o empresa.'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    await screen.findByRole('heading', { name: 'Rosa cargada' })
+    expect(creates).toHaveLength(1)
+  })
+
+  // T-003-F501 (003/BR-F13, INV-F9): retryable restore failures preserve the form and return focus to the action.
+  it('keeps the form and restore action available after a service error', async () => {
+    const duplicateId = '0199bada-0000-7000-8000-000000000013'
+    const { probes } = prepareDuplicates({
+      response: () =>
+        probes.length === 1
+          ? {
+              matches: [
+                {
+                  party: {
+                    ...buildParty({
+                      id: duplicateId,
+                      name: 'J. Perez',
+                      archived: true,
+                    }),
+                    roles: ['customer'],
+                    primary_phone: null,
+                  },
+                  matched_on: ['phone'],
+                },
+              ],
+              hidden_match_count: 0,
+            }
+          : { matches: [], hidden_match_count: 0 },
+    })
+    server.use(
+      http.post(`${base}/parties/${duplicateId}/restore`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/service-unavailable',
+            status: 503,
+            title: 'Service unavailable',
+            code: 'service_unavailable',
+          },
+          {
+            status: 503,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties/new?role=customer'])
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    await user.type(name, 'Rosa cargada')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    const restore = await screen.findByRole('button', {
+      name: 'Restaurar y abrir',
+    })
+    await user.click(restore)
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    expect(
+      await screen.findByText(
+        'El servicio no está disponible en este momento.',
+      ),
+    ).toBeInTheDocument()
+    expect(name).toHaveValue('Rosa cargada')
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Restaurar y abrir' }),
+    ).toHaveFocus()
+    expect(probes).toHaveLength(1)
+  })
+
+  // T-003-F501 (003/BR-F13, INV-F9): a missing duplicate is rechecked without discarding form state.
+  it('rechecks duplicates after restore returns 404 and focuses the section heading', async () => {
+    const duplicateId = '0199bada-0000-7000-8000-000000000014'
+    const { probes } = prepareDuplicates({
+      response: {
+        matches: [
+          {
+            party: {
+              ...buildParty({
+                id: duplicateId,
+                name: 'J. Perez',
+                archived: true,
+              }),
+              roles: ['customer'],
+              primary_phone: null,
+            },
+            matched_on: ['phone'],
+          },
+        ],
+        hidden_match_count: 0,
+      },
+    })
+    server.use(
+      http.post(`${base}/parties/${duplicateId}/restore`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/not-found',
+            status: 404,
+            title: 'Not found',
+            code: 'not_found',
+          },
+          {
+            status: 404,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties/new?role=customer'])
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    await user.type(name, 'Rosa cargada')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Restaurar y abrir' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    expect(
+      await screen.findByText('No encontramos a esta persona o empresa.'),
+    ).toBeInTheDocument()
+    expect(name).toHaveValue('Rosa cargada')
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+    await waitFor(() => expect(probes).toHaveLength(2))
+    expect(
+      screen.getByRole('heading', { name: 'Posibles duplicados' }),
+    ).toHaveFocus()
+  })
+
+  // T-003-F501 (003/BR-F13, INV-F9): focus Save when a 404 refetch removes every duplicate.
+  it('focuses Guardar after a 404 recheck removes the duplicate section', async () => {
+    const duplicateId = '0199bada-0000-7000-8000-000000000015'
+    const { probes } = prepareDuplicates({
+      response: () =>
+        probes.length === 1
+          ? {
+              matches: [
+                {
+                  party: {
+                    ...buildParty({
+                      id: duplicateId,
+                      name: 'J. Perez',
+                      archived: true,
+                    }),
+                    roles: ['customer'],
+                    primary_phone: null,
+                  },
+                  matched_on: ['phone'],
+                },
+              ],
+              hidden_match_count: 0,
+            }
+          : { matches: [], hidden_match_count: 0 },
+    })
+    server.use(
+      http.post(`${base}/parties/${duplicateId}/restore`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/not-found',
+            status: 404,
+            title: 'Not found',
+            code: 'not_found',
+          },
+          {
+            status: 404,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties/new?role=customer'])
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    await user.type(name, 'Rosa cargada')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Restaurar y abrir' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Restaurar y abrir' }))
+    expect(
+      await screen.findByText('No encontramos a esta persona o empresa.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(probes).toHaveLength(2))
+    expect(
+      screen.queryByRole('heading', { name: 'Posibles duplicados' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveFocus()
+    expect(name).toHaveValue('Rosa cargada')
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+  })
+
+  // T-003-F501 (003/P-1): an operator cannot restore a visible supplier from duplicate results.
+  it('shows only Ver ficha for an archived supplier to an operator', async () => {
+    const response: PossibleDuplicates = {
+      matches: [
+        {
+          party: {
+            id: '0199bada-0000-7000-8000-000000000008',
+            name: 'Vidriería Norte',
+            kind: 'company',
+            roles: ['supplier'],
+            primary_phone: null,
+            email: null,
+            archived: true,
+          },
+          matched_on: ['phone'],
+        },
+      ],
+      hidden_match_count: 0,
+    }
+    prepareDuplicates({ operator: true, response })
+    renderApp(['/parties/new?role=customer'])
+    fireEvent.change(
+      await screen.findByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      {
+        target: { value: '11 4567-8901' },
+      },
+    )
+    fireEvent.blur(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+    )
+    await screen.findByText('Vidriería Norte')
+    expect(
+      screen.queryByRole('button', { name: 'Restaurar y abrir' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver ficha' })).toHaveAttribute(
+      'href',
+      `/parties/0199bada-0000-7000-8000-000000000008`,
+    )
   })
 
   it('keeps each visible match linked to its own party row', async () => {

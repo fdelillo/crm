@@ -14,17 +14,24 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { formatTaxId } from './taxId'
 import { useTerminology } from '@/api/labels'
 import {
+  useArchiveParty,
   useAssignPartyRole,
   useParty,
   usePartyWritePending,
   useRemovePartyRole,
+  useRestoreParty,
 } from './api'
-import { usePartyAbilities } from './abilities'
+import {
+  canArchiveOrRestore,
+  soleRoleHint,
+  usePartyAbilities,
+} from './abilities'
 import { partyKindLabels, partyRoleLabels, payPeriodLabels } from './labels'
 import { formatMoney } from '@/lib/money'
 import { addableRoles, canEditContact, removableRoles } from './abilities'
 import { PhoneActions } from './components/PhoneActions'
 import { FormAlert } from '@/components/FormAlert'
+import { Button } from '@/components/ui/button'
 import { PartyRoleList } from './components/PartyRoleList'
 import { focusTargetAfterRemoval } from '@/lib/removalFocus'
 import { ReferencePayDialog } from './components/ReferencePayDialog'
@@ -41,6 +48,8 @@ export function PartyPage() {
   const party = query.data
   const assignMutation = useAssignPartyRole(partyId)
   const removeMutation = useRemovePartyRole(partyId)
+  const archiveMutation = useArchiveParty(partyId)
+  const restoreMutation = useRestoreParty(partyId)
   const writePending = usePartyWritePending(partyId)
   const roleHeadingRef = useRef<HTMLHeadingElement>(null)
   const addRoleRef = useRef<HTMLButtonElement>(null)
@@ -54,6 +63,12 @@ export function PartyPage() {
   } | null>(null)
   const [referencePayAmountError, setReferencePayAmountError] = useState<
     string | null
+  >(null)
+  const archiveButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreButtonRef = useRef<HTMLButtonElement>(null)
+  const deniedActionRef = useRef<HTMLDivElement>(null)
+  const [deniedArchiveAction, setDeniedArchiveAction] = useState<
+    'archive' | 'restore' | null
   >(null)
   const [roleDialog, setRoleDialog] = useState<
     | { action: 'remove'; role: PartyRole; trigger: HTMLButtonElement }
@@ -85,6 +100,18 @@ export function PartyPage() {
   useDocumentTitle(
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
+  // T-003-F501 (003/INV-F9): focus moves to the replacement notice after the server rejects an action.
+  useLayoutEffect(() => {
+    if (deniedArchiveAction && party && !query.isFetching)
+      deniedActionRef.current?.focus()
+  }, [deniedArchiveAction, party, query.isFetching])
+  // T-003-F501 (003/INV-F9): successful archive actions focus the control that replaces the one just used.
+  useLayoutEffect(() => {
+    if (archiveMutation.isSuccess && party?.archived)
+      restoreButtonRef.current?.focus()
+    else if (restoreMutation.isSuccess && party && !party.archived)
+      archiveButtonRef.current?.focus()
+  }, [archiveMutation.isSuccess, party, restoreMutation.isSuccess])
   // T-003-F401 (003/INV-F9): after the dialog and any error refetch settle, focus the first connected role control.
   useLayoutEffect(() => {
     const focusChange = focusAfterRoleChange.current
@@ -333,6 +360,51 @@ export function PartyPage() {
     roleDialogReturnFocus.current = trigger
     setRoleDialog({ action: 'remove', role, trigger })
   }
+  const runArchiveAction = (action: 'archive' | 'restore') => {
+    const mutation = action === 'archive' ? archiveMutation : restoreMutation
+    mutation.mutate(undefined, {
+      onSuccess: (updated) => {
+        setDeniedArchiveAction(null)
+        if (action === 'archive') {
+          toast(
+            `Archivaste a «${updated.name}». Aparece en la agenda con «Incluir archivados».`,
+          )
+        } else {
+          toast(`Restauraste a «${updated.name}».`)
+        }
+      },
+      onError: (error) => {
+        if (error.code === 'forbidden') {
+          setDeniedArchiveAction(action)
+        } else if (error.code !== 'not_found') {
+          const message = messageForError(
+            error,
+            action === 'archive' ? 'partyArchive' : 'partyRestore',
+          )
+          toast(
+            message.title,
+            message.description
+              ? { description: message.description }
+              : undefined,
+          )
+        }
+      },
+    })
+  }
+  const visibleRoles = party.roles
+    .filter(({ role }) => abilities.canSee(role))
+    .map(({ role }) => role)
+  const archiveAllowed = canArchiveOrRestore(abilities, visibleRoles)
+  const supplierBlocked = visibleRoles.includes('supplier') && !archiveAllowed
+  const roleHint = soleRoleHint(abilities, visibleRoles)
+  const soleRoleGuidance =
+    roleHint === 'archive'
+      ? 'Para darlo de baja, archivalo.'
+      : roleHint === 'archiveOrAsk'
+        ? 'Para darlo de baja, archivalo; si no te deja, pedíselo a un administrador.'
+        : roleHint === 'ask'
+          ? 'Para darlo de baja, pedíselo a un administrador.'
+          : null
   return (
     <>
       <PartyDetails
@@ -358,6 +430,7 @@ export function PartyPage() {
             .filter(({ role }) => abilities.canSee(role))
             .map(({ role }) => role),
         )}
+        soleRoleGuidance={soleRoleGuidance}
         addable={addableRoles(
           abilities,
           party.roles
@@ -377,6 +450,16 @@ export function PartyPage() {
         }
         onRemoveRole={requestRoleRemoval}
         onAddRole={onAdd}
+        archiveAllowed={archiveAllowed}
+        supplierBlocked={supplierBlocked}
+        deniedArchiveAction={deniedArchiveAction}
+        archivePending={archiveMutation.isPending}
+        restorePending={restoreMutation.isPending}
+        archiveButtonRef={archiveButtonRef}
+        restoreButtonRef={restoreButtonRef}
+        deniedActionRef={deniedActionRef}
+        onArchive={() => runArchiveAction('archive')}
+        onRestore={() => runArchiveAction('restore')}
         onEditReferencePay={onEditReferencePay}
       />
       <ReferencePayDialog
@@ -512,6 +595,7 @@ function PartyDetails({
   canSee,
   canManageEmployee,
   removable,
+  soleRoleGuidance,
   addable,
   blocked,
   roleHeadingRef,
@@ -521,6 +605,16 @@ function PartyDetails({
   onRemoveRole,
   onAddRole,
   onEditReferencePay,
+  archiveAllowed,
+  supplierBlocked,
+  deniedArchiveAction,
+  archivePending,
+  restorePending,
+  archiveButtonRef,
+  restoreButtonRef,
+  deniedActionRef,
+  onArchive,
+  onRestore,
 }: {
   party: Party
   headingRef: React.RefObject<HTMLHeadingElement | null>
@@ -529,6 +623,7 @@ function PartyDetails({
   canSee: (role: PartyRole) => boolean
   canManageEmployee: boolean
   removable: PartyRole[]
+  soleRoleGuidance: string | null
   addable: PartyRole[]
   blocked: boolean
   roleHeadingRef: React.RefObject<HTMLHeadingElement | null>
@@ -541,6 +636,16 @@ function PartyDetails({
   onRemoveRole: (role: PartyRole, trigger: HTMLButtonElement) => void
   onAddRole: (role: PartyRole, trigger: HTMLButtonElement) => void
   onEditReferencePay: (trigger: HTMLButtonElement) => void
+  archiveAllowed: boolean
+  supplierBlocked: boolean
+  deniedArchiveAction: 'archive' | 'restore' | null
+  archivePending: boolean
+  restorePending: boolean
+  archiveButtonRef: React.RefObject<HTMLButtonElement | null>
+  restoreButtonRef: React.RefObject<HTMLButtonElement | null>
+  deniedActionRef: React.RefObject<HTMLDivElement | null>
+  onArchive: () => void
+  onRestore: () => void
 }) {
   const visibleRoles = party.roles
     .filter((assignment) => canSee(assignment.role))
@@ -587,7 +692,24 @@ function PartyDetails({
           announce={false}
           title="Está archivado"
           description="No aparece en la agenda ni se ofrece para operaciones nuevas. Podés editarlo y cambiar sus roles."
+          {...(deniedArchiveAction === 'restore'
+            ? {}
+            : archiveAllowed
+              ? {
+                  action: {
+                    label: restorePending ? 'Restaurando…' : 'Restaurar',
+                    onClick: onRestore,
+                    ariaDisabled: blocked,
+                  },
+                  actionRef: restoreButtonRef,
+                }
+              : {})}
         />
+      )}
+      {party.archived && supplierBlocked && !deniedArchiveAction && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Solo un administrador puede restaurar a un proveedor.
+        </p>
       )}
       {party.phones.length > 0 && (
         <section
@@ -647,6 +769,7 @@ function PartyDetails({
         employeeReferencePay={employeeReferencePay}
         canEditReferencePay={canManageEmployee}
         removable={removable}
+        soleRoleGuidance={soleRoleGuidance}
         addable={addable}
         pending={pendingRoleAction}
         blocked={blocked}
@@ -660,6 +783,45 @@ function PartyDetails({
         onAdd={onAddRole}
         onEditReferencePay={onEditReferencePay}
       />
+      {!party.archived && (
+        <div className="mt-6">
+          {deniedArchiveAction === 'archive' ? (
+            <div ref={deniedActionRef} tabIndex={-1} className="outline-none">
+              <FormAlert
+                variant="warning"
+                title="No podés archivar a esta persona o empresa."
+                description="Para darlo de baja, pedíselo a un administrador."
+              />
+            </div>
+          ) : archiveAllowed ? (
+            <Button
+              ref={archiveButtonRef}
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              aria-disabled={blocked || undefined}
+              onClick={() => {
+                if (!blocked) onArchive()
+              }}
+            >
+              {archivePending ? 'Archivando…' : 'Archivar'}
+            </Button>
+          ) : supplierBlocked ? (
+            <p className="text-sm text-muted-foreground">
+              Solo un administrador puede archivar a un proveedor.
+            </p>
+          ) : null}
+        </div>
+      )}
+      {deniedArchiveAction === 'restore' && (
+        <div ref={deniedActionRef} tabIndex={-1} className="mt-6 outline-none">
+          <FormAlert
+            variant="warning"
+            title="No podés restaurar a esta persona o empresa."
+            description="Pedíselo a un administrador."
+          />
+        </div>
+      )}
     </>
   )
 }

@@ -231,6 +231,8 @@ export function PartiesPage() {
         <RoleFilter
           value={role}
           onChange={(nextRole) => updateUrl(nextRole)}
+          includeArchived={includeArchived}
+          onIncludeArchivedChange={(include) => updateUrl(role, include)}
           options={roleFilterOptions}
         />
         <LiveRegion>{announcement}</LiveRegion>
@@ -285,6 +287,15 @@ export function PartiesPage() {
                 Probá con otra parte del nombre o con los últimos números del
                 teléfono.
               </p>
+              {!includeArchived && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => updateUrl(role, true)}
+                >
+                  Buscar también en archivados
+                </Button>
+              )}
               <Button asChild>
                 <Link
                   to={addHref}

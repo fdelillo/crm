@@ -12,7 +12,13 @@ import { gate } from '@/test/gate'
 import { createTestQueryClient } from '@/test/queryClient'
 import { server } from '@/test/msw/server'
 import { buildParty } from '@/test/parties'
-import { useAssignPartyRole, useParty, useRemovePartyRole } from './api'
+import {
+  useArchiveParty,
+  useAssignPartyRole,
+  useParty,
+  useRemovePartyRole,
+  useRestoreParty,
+} from './api'
 
 const partyId = '0199bada-0000-7000-8000-000000000001'
 const detailKey = queryKeys.parties.detail(partyId)
@@ -74,6 +80,26 @@ function RoleMutationHarness({
         Actualizar ficha
       </button>
       {acceptedPut && <p>Respuesta del PUT aplicada</p>}
+    </section>
+  )
+}
+
+function PartyArchiveMutationHarness() {
+  const party = useParty(partyId)
+  const archive = useArchiveParty(partyId)
+  const restore = useRestoreParty(partyId)
+  const assign = useAssignPartyRole(partyId)
+  return (
+    <section>
+      <p aria-label="Estado guardado">
+        {party.data?.archived ? 'Archivado' : 'Activo'} ·{' '}
+        {party.data?.roles.map(({ role }) => role).join(', ')}
+      </p>
+      <button onClick={() => archive.mutate(undefined)}>Archivar</button>
+      <button onClick={() => restore.mutate(undefined)}>Restaurar</button>
+      <button onClick={() => assign.mutate({ role: 'partner', body: {} })}>
+        Agregar Socio
+      </button>
     </section>
   )
 }
@@ -314,4 +340,99 @@ describe('cola de escrituras de roles', () => {
       client.clear()
     }
   })
+})
+
+// T-003-F501 (003/INV-F4): archiving and restoring serialize with every other write for the party.
+describe('cola de archivo y restauración', () => {
+  it.each([
+    { action: 'archive' as const, archived: false },
+    { action: 'restore' as const, archived: true },
+  ])(
+    'waits for the $action response before sending PUT and caches each response',
+    async ({ action, archived }) => {
+      const initial = buildParty({
+        id: partyId,
+        archived,
+        roles: [{ role: 'customer', reference_pay: null }],
+      })
+      const changedState = { ...initial, archived: !archived }
+      const assignedState = {
+        ...changedState,
+        roles: [
+          ...changedState.roles,
+          { role: 'partner' as const, reference_pay: null },
+        ],
+      }
+      const firstGate = gate()
+      const secondGate = gate()
+      const firstArrived = gate()
+      const secondArrived = gate()
+      const requests: string[] = []
+      const listKey = queryKeys.parties.list({
+        q: '',
+        role: null,
+        includeArchived: false,
+      })
+      server.use(
+        http.post(`${partyPath}/${action}`, async () => {
+          requests.push(action)
+          firstArrived.open()
+          await firstGate.opened
+          return HttpResponse.json(changedState)
+        }),
+        http.put(rolePath, async () => {
+          requests.push('PUT')
+          secondArrived.open()
+          await secondGate.opened
+          return HttpResponse.json(assignedState)
+        }),
+      )
+      const client = createTestQueryClient()
+      client.setDefaultOptions({
+        ...client.getDefaultOptions(),
+        queries: {
+          ...client.getDefaultOptions().queries,
+          gcTime: 300_000,
+          staleTime: 30_000,
+        },
+      })
+      client.setQueryData(detailKey, initial)
+      client.setQueryData(listKey, {
+        items: [],
+        has_more: false,
+        hidden_match_count: 0,
+      })
+      const user = userEvent.setup()
+      render(
+        <QueryClientProvider client={client}>
+          <PartyArchiveMutationHarness />
+        </QueryClientProvider>,
+      )
+      try {
+        await user.click(
+          screen.getByRole('button', {
+            name: action === 'archive' ? 'Archivar' : 'Restaurar',
+          }),
+        )
+        await firstArrived.opened
+        await user.click(screen.getByRole('button', { name: 'Agregar Socio' }))
+        expect(requests).toEqual([action])
+        firstGate.open()
+        await secondArrived.opened
+        await waitFor(() =>
+          expect(client.getQueryData<Party>(detailKey)).toEqual(changedState),
+        )
+        expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
+        expect(requests).toEqual([action, 'PUT'])
+        secondGate.open()
+        await waitFor(() =>
+          expect(client.getQueryData<Party>(detailKey)).toEqual(assignedState),
+        )
+      } finally {
+        firstGate.open()
+        secondGate.open()
+        client.clear()
+      }
+    },
+  )
 })

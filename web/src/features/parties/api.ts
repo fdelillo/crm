@@ -33,6 +33,7 @@ export function useParties(filters: PartyListFilters) {
             query: {
               ...(filters.q ? { q: filters.q } : {}),
               ...(filters.role ? { role: filters.role } : {}),
+              ...(filters.includeArchived ? { include_archived: true } : {}),
               limit: 20,
               offset: pageParam as number,
             },
@@ -219,6 +220,49 @@ export function useRemovePartyRole(id: string) {
         })
       } else if (error.code === 'forbidden') {
         await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+      }
+    },
+  })
+}
+
+// T-003-F501 (003/INV-F4): archive and restore share the party write queue and update the same server-state cache.
+function usePartyArchiveMutation(id: string, operation: 'archive' | 'restore') {
+  const client = useQueryClient()
+  return useMutation<Party, ApiError, void>({
+    scope: { id: `party:${id}` },
+    mutationKey: queryKeys.parties.write(id),
+    meta: { suppressForbiddenToast: true },
+    mutationFn: async () =>
+      operation === 'archive'
+        ? unwrap(
+            await api.POST('/parties/{partyId}/archive', {
+              params: { path: { partyId: id } },
+            }),
+          )
+        : unwrap(
+            await api.POST('/parties/{partyId}/restore', {
+              params: { path: { partyId: id } },
+            }),
+          ),
+    onSuccess: async (party) => {
+      const key = queryKeys.parties.detail(id)
+      await client.cancelQueries({ queryKey: key, exact: true })
+      client.setQueryData(key, party)
+      void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      void client.removeQueries({ queryKey: queryKeys.parties.duplicatesAll })
+    },
+    onError: async (error) => {
+      if (error.code === 'not_found') {
+        client.removeQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+        void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      } else if (error.code === 'forbidden') {
+        await client.invalidateQueries({
           queryKey: queryKeys.session,
           exact: true,
         })
@@ -229,6 +273,14 @@ export function useRemovePartyRole(id: string) {
       }
     },
   })
+}
+
+export function useArchiveParty(id: string) {
+  return usePartyArchiveMutation(id, 'archive')
+}
+
+export function useRestoreParty(id: string) {
+  return usePartyArchiveMutation(id, 'restore')
 }
 
 export function usePartyWritePending(id: string): boolean {

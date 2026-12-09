@@ -27,7 +27,8 @@ export function createApplication({
   })
   const queryClient = createAppQueryClient({
     onUnauthenticated: () => sessionErrors.onUnauthenticated(),
-    onForbidden: () => sessionErrors.onForbidden(),
+    onForbidden: (suppressForbiddenToast) =>
+      sessionErrors.onForbidden(suppressForbiddenToast),
   })
   const router = createRouter()
   const sessionErrors = createSessionErrorHandlers(queryClient, router)

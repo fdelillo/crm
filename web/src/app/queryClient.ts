@@ -4,19 +4,19 @@ import { isApiError, isRetryable, isUnauthenticated } from '@/api/errors'
 import { markSessionPresented, sessionLifecycleOf } from '@/lib/sessionExit'
 export interface AppQueryClientOptions {
   onUnauthenticated: () => void
-  onForbidden: () => void
+  onForbidden: (suppressToast?: boolean) => void
 }
 export function createAppQueryClient(options?: AppQueryClientOptions) {
-  const onError = (error: unknown) => {
+  const onError = (error: unknown, suppressForbiddenToast = false) => {
     if (!isApiError(error)) return
     if (isUnauthenticated(error)) options?.onUnauthenticated()
     if (error.status === 403 && error.code === 'forbidden')
-      options?.onForbidden()
+      options?.onForbidden(suppressForbiddenToast)
   }
   const isSession = (query: { queryKey: readonly unknown[] }) =>
     query.queryKey.length === 1 && query.queryKey[0] === queryKeys.session[0]
   const queryCache = new QueryCache({
-    onError,
+    onError: (error) => onError(error),
     onSuccess: (data, query) => {
       if (
         isSession(query) &&
@@ -28,7 +28,10 @@ export function createAppQueryClient(options?: AppQueryClientOptions) {
   })
   const client: QueryClient = new QueryClient({
     queryCache,
-    mutationCache: new MutationCache({ onError }),
+    mutationCache: new MutationCache({
+      onError: (error, _variables, _context, mutation) =>
+        onError(error, mutation.meta?.suppressForbiddenToast === true),
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

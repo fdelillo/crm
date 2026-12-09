@@ -4,12 +4,56 @@ import { createMemoryRouter, type RouteObject } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { toast } from 'sonner'
+import { unwrap } from '@/api/errors'
 import { buildSessionInfo, buildTenant } from '@/test/fixtures'
 import { server } from '@/test/msw/server'
 import { appRoutes } from './router'
 import { Application, createApplication } from './application'
 
 const base = 'https://localhost:5173/api/v1'
+// T-003-F501 (003/INV-F10, INV-F14): production composition must honor the mutation's neutral 403 policy.
+it('does not show the generic forbidden toast for a suppressed mutation', async () => {
+  const showErrorToast = vi.spyOn(toast, 'error')
+  const application = createApplication({
+    createRouter: () =>
+      createMemoryRouter([{ path: '/', element: null }], {
+        initialEntries: ['/'],
+      }),
+  })
+  const view = render(<Application {...application} />)
+  const mutation = application.queryClient
+    .getMutationCache()
+    .build(application.queryClient, {
+      mutationFn: async () =>
+        unwrap({
+          error: {
+            type: '/problems/forbidden',
+            title: 'Forbidden',
+            status: 403,
+            code: 'forbidden',
+          },
+          response: new Response(null, {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          }),
+        }),
+      meta: { suppressForbiddenToast: true },
+    })
+
+  try {
+    await act(async () => {
+      await mutation.execute(undefined).catch(() => undefined)
+    })
+    expect(
+      screen.queryByText('No tenés permiso para hacer esto.'),
+    ).not.toBeInTheDocument()
+    expect(showErrorToast).not.toHaveBeenCalled()
+  } finally {
+    view.unmount()
+    application.dispose()
+  }
+})
+
 // T-F106/T-F107 (review: initial lazy chunk failure): exercise startup before any layout mounts.
 it('reloads one failed initial chunk and exposes update after the next failed startup', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
