@@ -8,9 +8,6 @@ import (
 	"github.com/fdelillo/crm/internal/testsupport/contract"
 )
 
-// pendingOperations lists operationIds declared in 003 until their route phase implements them (003/DD-13).
-var pendingOperations = map[string]bool{}
-
 // contractRouteProblems compares the declared operations with the routes the router implements.
 // implemented holds "METHOD /api/v1/path" keys.
 func contractRouteProblems(ops []contract.Operation, implemented map[string]bool) []string {
@@ -22,12 +19,6 @@ func contractRouteProblems(ops []contract.Operation, implemented map[string]bool
 		}
 		key := op.Method + " /api/v1" + op.Path
 		declared[key] = true
-		if pendingOperations[op.ID] {
-			if implemented[key] {
-				problems = append(problems, "remove it from pendingOperations: "+op.ID)
-			}
-			continue
-		}
 		if !implemented[key] {
 			problems = append(problems, "contract route not implemented: "+key)
 		}
@@ -54,59 +45,7 @@ func TestSecondContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): every pending ID is a 003 operation and no other contract's operation is
-// pending. Each phase shrinks the list; contractRouteProblems catches a 003 operation that is neither
-// routed nor pending.
-func TestThirdContractOperationsArePending(t *testing.T) {
-	declared := map[string]bool{}
-	for _, op := range contract.Default(t).Operations() {
-		if op.Document == contract.Documents[2] {
-			declared[op.ID] = true
-		} else if pendingOperations[op.ID] {
-			t.Errorf("non-003 operation %q is pending", op.ID)
-		}
-	}
-	for id := range pendingOperations {
-		if !declared[id] {
-			t.Errorf("pending operation %q is not declared by 003", id)
-		}
-	}
-}
-
-// T-003-B201 (003/DD-13): actual contract operations detect routes added too early and missing routes outside pending.
-// T-003-B703: with the archive operations routed, pendingOperations is empty, so the example puts restoreParty in it for the
-// duration of the test.
-func TestContractRouteProblemsForPendingThirdOperations(t *testing.T) {
-	all := contract.Default(t).Operations()
-	var selected []contract.Operation
-	var restoreParty, archiveParty, getMe contract.Operation
-	for _, op := range all {
-		switch op.ID {
-		case "restoreParty":
-			restoreParty = op
-		case "archiveParty":
-			archiveParty = op
-		case "getMe":
-			getMe = op
-		}
-	}
-	selected = append(selected, restoreParty, archiveParty, getMe)
-	pendingOperations[restoreParty.ID] = true
-	defer delete(pendingOperations, restoreParty.ID)
-	implemented := map[string]bool{restoreParty.Method + " /api/v1" + restoreParty.Path: true}
-	want := []string{
-		"contract route not implemented: POST /api/v1" + archiveParty.Path,
-		"contract route not implemented: GET /api/v1" + getMe.Path,
-		"remove it from pendingOperations: restoreParty",
-	}
-	slices.Sort(want)
-	got := contractRouteProblems(selected, implemented)
-	if !slices.Equal(got, want) {
-		t.Fatalf("problems=%q, want %q", got, want)
-	}
-}
-
-// T-002-B203 (T-002-B801, DD-13): every declared operation has a route and every route is declared.
+// T-002-B203 (T-002-B801, T-003-B901, DD-13): every declared operation has a route and every route is declared.
 func TestContractRouteProblems(t *testing.T) {
 	ops := []contract.Operation{
 		{Method: "GET", Path: "/me", ID: "getMe", Document: contract.Documents[0]},

@@ -17,6 +17,7 @@ de aluminio; el diseño es genérico y se adapta a otros rubros mediante configu
 | [Visión](docs/vision.md) | Problema, usuarios, alcance del MVP y orden de construcción |
 | [Modelo de dominio](docs/modelo-dominio.md) | Entidades, efectos de cada operación, multimoneda |
 | [Glosario](docs/glosario.md) | Términos del negocio y su nombre en el código |
+| [Operación del despliegue](docs/operacion-despliegue.md) | Requisitos de despliegue y su verificación (datos personales fuera de los registros, spec 003) |
 | [Atlas de desarrollo](docs/diagramas/index.html) | Arquitectura, seguridad, datos, desarrollo, operación y negocio previsto; recorridos interactivos |
 
 Los diagramas son HTML autocontenidos: abrir `docs/diagramas/index.html` en un navegador o
@@ -128,7 +129,7 @@ curl -c /tmp/crm-cookies.txt -H 'Content-Type: application/json' \
 curl -b /tmp/crm-cookies.txt https://localhost:8443/api/v1/me
 ```
 
-El registro responde `201`, `/me` devuelve el usuario `admin` con sus 15 permisos y el correo de
+El registro responde `201`, `/me` devuelve el usuario `admin` con sus 16 permisos y el correo de
 verificación aparece en [Mailpit](http://localhost:8025). El adaptador SMTP usa por defecto
 `localhost:1025` y `no-reply@crm.local` en modo local; `SMTP_HOST`, `SMTP_PORT` y `SMTP_FROM`
 permiten cambiarlos.

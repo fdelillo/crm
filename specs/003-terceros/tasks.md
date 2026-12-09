@@ -17,6 +17,22 @@ y contrato de 001 v0.7.0) y cambia las filas del Operador con proveedores.
 Autor: `backend-architect`. Implementa: `backend-developer`, **una fase por invocación**, en modo
 completo (`.claude/dev-mode`).
 
+### Estado de la implementación (2026-12-08)
+
+Fases 1 a 9 implementadas: **con la Fase 9 la sección Backend de 003 queda completa.**
+T-003-B901: `TestPartyAgendaThroughTheAPI` recorre la tabla solo con la API (registro con `generic`,
+Operador invitado, alta con un solo pedido, búsqueda, duplicados, proveedor, empleado y socio del
+Administrador, visibilidad, roles, permisos de P-1 y archivo), sin cambios de código de producción;
+`pendingOperations` se eliminó del test de rutas. Dos detalles de la tabla que el escenario resuelve:
+Carlos Gómez y Ana Ruiz llevan un teléfono, porque todo tercero necesita un teléfono o un email
+(P-2, INV-2), y el segundo alta lleva el teléfono escrito como en la consulta de duplicados.
+T-003-B902: glosario (ya aplicado con el PR #91) y sección "Terceros" de `docs/modelo-dominio.md`;
+procedimiento y registro de D-1 y D-2 en `docs/operacion-despliegue.md`, con el servidor verificado el
+2026-12-08 (cero apariciones; `TestPartyRoutesLeaveNoCanaryInTheServerLog` lo repite en cada
+`make check`) y los demás componentes pendientes por falta de entorno; atlas: `07-permisos` y
+`manifest.json` con `suppliers.manage_contact`, nodo Terceros de `03-modulos` y las tres tablas en
+`09-esquema`, validados con `docs/diagramas/validar.py`.
+
 ### Convenciones de esta sección
 
 Rigen las de la sección Backend de [`tasks.md` de 001](../001-empresas-usuarios/tasks.md) y de
@@ -664,9 +680,9 @@ anotada (T-003-B902).
   | Operador: `POST /parties` con **solo** nombre "Juan Pérez", teléfono `"11 4567-8901"` y `roles: ["customer"]` (SC-001: un pedido) | `201`; `whatsapp_number` `"5491145678901"` |
   | Operador: `GET /parties?q=perez`, `?q=PÉREZ`, `?q=8901` | "Juan Pérez" en los tres |
   | Operador: `POST /parties/possible-duplicates` con `{"phones": ["011 15 4567-8901"]}` | 1 coincidencia, `matched_on: ["phone"]` |
-  | Operador: `POST /parties` "J. Perez" con el mismo teléfono escrito así | `201` (el duplicado no bloquea) |
+  | Operador: `POST /parties` "J. Perez" con el mismo teléfono escrito `"011 15 4567-8901"` | `201` (el duplicado no bloquea) |
   | Operador: `POST /parties` "Vidriería Norte" con `roles: ["supplier"]`; `PATCH` de su teléfono (P-1) | `201`; `200` |
-  | Admin: crea "Carlos Gómez" (`employee`, 2.500.000 ARS por día) y "Ana Ruiz" (`partner` y `employee`) | `201` cada uno |
+  | Admin: crea "Carlos Gómez" (`employee`, 2.500.000 ARS por día) y "Ana Ruiz" (`partner` y `employee`), cada uno con un teléfono (INV-2: teléfono o email) | `201` cada uno |
   | Operador: `GET /parties` | Juan Pérez, J. Perez y Vidriería Norte (con `roles: ["supplier"]`); ni Carlos ni Ana |
   | Operador: `GET` de Carlos | `404` |
   | Operador: `PUT /parties/{vidrieria}/roles/customer` | `200`, `roles: ["customer","supplier"]` |
