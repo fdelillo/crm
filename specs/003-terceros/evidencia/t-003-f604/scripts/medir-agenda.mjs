@@ -1,15 +1,18 @@
 // T-003-F604: browser performance runs for the approved third-party screens. No app instrumentation.
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { arch, cpus, freemem, platform, release, totalmem } from 'node:os'
 
 const web = resolve('web')
-const require = createRequire(join(web, 'package.json'))
-const { chromium } = require('playwright')
 const [outputArg, base = 'https://localhost:8443', ...options] = process.argv.slice(2)
-if (!outputArg) throw new Error('Uso: node medir-agenda.mjs DIRECTORIO_DATOS [BASE_URL] [--from=NFR-F3|NFR-F4] o --trace=NFR-F4 o --profile=NFR-F4 (opciones separadas)')
+if (!outputArg) throw new Error('Uso: node medir-agenda.mjs DIRECTORIO_DATOS [BASE_URL] [--from=NFR-F2|NFR-F3|NFR-F4] [--trace=NFR-F4|--profile=NFR-F4] [--dry-run]')
+const dryRun = options.includes('--dry-run')
+const unknownOptions = options.filter((option) => option !== '--dry-run' && !option.startsWith('--from=') && !option.startsWith('--trace=') && !option.startsWith('--profile='))
+if (unknownOptions.length) throw new Error(`Opciones no válidas: ${unknownOptions.join(', ')}`)
 const traceTarget = options.find((option) => option.startsWith('--trace='))?.slice('--trace='.length) ?? null
 if (traceTarget && traceTarget !== 'NFR-F4') throw new Error(`Traza no disponible: ${traceTarget}`)
 const profileTarget = options.find((option) => option.startsWith('--profile='))?.slice('--profile='.length) ?? null
@@ -20,8 +23,6 @@ if (traceTarget && profileTarget) throw new Error('--trace=NFR-F4 y --profile=NF
 const startAt = fromOption?.slice('--from='.length) ?? 'NFR-F2'
 if (!['NFR-F2', 'NFR-F3', 'NFR-F4'].includes(startAt)) throw new Error(`Punto de inicio no válido: ${startAt}`)
 const output = resolve(outputArg)
-mkdirSync(output, { recursive: true })
-const save = (file, value) => writeFileSync(join(output, file), JSON.stringify(value, null, 2) + '\n')
 const previousStatistics = startAt === 'NFR-F3' || startAt === 'NFR-F4'
   ? JSON.parse(readFileSync(join(output, 'statistics.json'), 'utf8'))
   : null
@@ -29,6 +30,30 @@ if (startAt === 'NFR-F3' && !previousStatistics?.NFR_F2)
   throw new Error('Para iniciar en NFR-F3 se necesitan las estadísticas NFR_F2 existentes en el directorio de salida')
 if (startAt === 'NFR-F4' && (!previousStatistics?.NFR_F2 || !previousStatistics?.NFR_F3))
   throw new Error('Para iniciar en NFR-F4 se necesitan las estadísticas NFR_F2 y NFR_F3 existentes en el directorio de salida')
+if (dryRun) {
+  process.stdout.write(JSON.stringify({
+    dryRun: true,
+    output,
+    startAt: traceTarget || profileTarget ? null : startAt,
+    controlRun: traceTarget ? 'trace:NFR-F4' : profileTarget ? 'profile:NFR-F4' : null,
+    browserWillLaunch: false,
+    filesToWrite: traceTarget
+      ? ['trazas/nfr-f4-warmup.trace.json', 'trazas/nfr-f4-run-1.trace.json', 'trazas/nfr-f4-run-2.trace.json', 'trazas/nfr-f4-run-3.trace.json']
+      : profileTarget
+        ? ['trazas/nfr-f4-render.cpuprofile', 'trazas/nfr-f4-render-profile-metadata.json']
+      : [
+          ...(startAt === 'NFR-F2' ? ['create-runs.json'] : []),
+          ...(startAt !== 'NFR-F4' ? ['search-runs.json'] : []),
+          'page-render-runs.json', 'more-results-runs.json', 'statistics.json', 'served-assets.json', 'environment.json', 'seed-summary.json',
+        ],
+  }, null, 2) + '\n')
+  process.exit(0)
+}
+const require = createRequire(join(web, 'package.json'))
+const { chromium } = require('playwright')
+mkdirSync(output, { recursive: true })
+const save = (file, value) => writeFileSync(join(output, file), JSON.stringify(value, null, 2) + '\n')
+const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 const percentile75 = (values) => [...values].sort((a, b) => a - b)[Math.ceil(0.75 * values.length) - 1]
 const summarize = (values) => ({
   samples: values,
@@ -45,6 +70,24 @@ const browser = await chromium.launch({
 })
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 412, height: 915 } })
 const failure = []
+const servedAssets = new Map()
+const assetCaptureTasks = []
+const assetCaptureFailures = []
+context.on('response', (response) => {
+  const url = new URL(response.url())
+  if (url.origin !== new URL(base).origin || !url.pathname.startsWith('/assets/')) return
+  if (!/\.(?:m?js|css)$/.test(url.pathname) || !response.ok()) return
+  const task = response.body().then((body) => {
+    servedAssets.set(url.pathname, {
+      path: url.pathname,
+      sha256: createHash('sha256').update(body).digest('hex'),
+      bytes: body.length,
+    })
+  }).catch(() => {
+    assetCaptureFailures.push(url.pathname)
+  })
+  assetCaptureTasks.push(task)
+})
 
 try {
   const setup = await context.newPage()
@@ -102,7 +145,7 @@ try {
       })
     }
     await page.addInitScript(() => {
-      window.__partyPerf = { newPointer: null, nameFocusMs: null, savePointer: null, searchInput: null }
+      window.__partyPerf = { newPointer: null, nameFocusMs: null, savePointer: null, searchInput: null, searchKeys: [] }
       document.addEventListener('pointerdown', (event) => {
         const element = event.target instanceof Element ? event.target : null
         const link = element?.closest('a')
@@ -117,6 +160,27 @@ try {
       document.addEventListener('input', (event) => {
         if (event.target instanceof HTMLInputElement && event.target.id === 'party-search')
           window.__partyPerf.searchInput = performance.now()
+      }, true)
+      window.__eventTimingSupported = PerformanceObserver.supportedEntryTypes?.includes('event') ?? false
+      window.__typingEventDurations = []
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            const target = entry.target
+            if (target instanceof HTMLInputElement && target.id === 'party-search' && entry.interactionId > 0)
+              window.__typingEventDurations.push({ interactionId: entry.interactionId, duration: entry.duration, name: entry.name })
+          }
+        }).observe({ type: 'event', buffered: true, durationThreshold: 16 })
+      } catch {
+        window.__eventTimingSupported = false
+      }
+      document.addEventListener('keydown', (event) => {
+        if (!(event.target instanceof HTMLInputElement) || event.target.id !== 'party-search') return
+        const eventStart = performance.now()
+        window.__partyPerf.searchKeys.push(eventStart)
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.__partyPerf.lastKeyToNextPaintMs = performance.now() - eventStart
+        }))
       }, true)
     })
     return cdp
@@ -366,6 +430,7 @@ try {
   let nfrF2 = previousStatistics?.NFR_F2 ?? null
   let nfrF3 = previousStatistics?.NFR_F3 ?? null
   let createRuns = null
+  let searchRuns = null
   if (startAt === 'NFR-F2') {
   createRuns = []
   for (let run = 0; run <= 10; run++) {
@@ -409,7 +474,7 @@ try {
 
   // NFR-F3: typed input to the first painted page of search results (300 ms debounce included).
   if (startAt !== 'NFR-F4') {
-  const searchRuns = []
+  searchRuns = []
   for (let run = 0; run <= 10; run++) {
     const page = await context.newPage()
     const cdp = await setupCdp(page, { network: true })
@@ -435,7 +500,7 @@ try {
       })
     })
     const searchResponse = page.waitForResponse((response) => isAgendaResponse(response, { query: 'NeedleBench' }))
-    await search.fill('NeedleBench')
+    await search.pressSequentially('NeedleBench')
     const result = await searchResponse
     if (!result.ok()) throw new Error(`No se pudo buscar en la agenda: HTTP ${result.status()}`)
     await page.waitForFunction(() => window.__partyPerf.searchResultsPaint !== null, null, { timeout: 30000 })
@@ -445,7 +510,31 @@ try {
       : end - window.__partyPerf.searchInput, paintedAt)
     if (elapsed === null) throw new Error('No se observó el último cambio de la búsqueda')
     const rowCount = await page.locator('main ul > li').count()
-    searchRuns.push({ run: run === 0 ? 'warmup' : run, resultRows: rowCount, lastInputToResultsPaintMs: run === 0 ? null : Math.round(elapsed) })
+    const typing = await page.evaluate(() => {
+      const durations = window.__typingEventDurations ?? []
+      const byInteraction = new Map()
+      for (const entry of durations) {
+        byInteraction.set(entry.interactionId, Math.max(byInteraction.get(entry.interactionId) ?? 0, entry.duration))
+      }
+      const interactionDurations = [...byInteraction.values()]
+      return {
+        eventTimingSupported: window.__eventTimingSupported === true,
+        eventTimingInteractionCount: interactionDurations.length,
+        eventTimingInpMs: interactionDurations.length ? Math.max(...interactionDurations) : null,
+        lastKeyToNextPaintMs: window.__partyPerf.lastKeyToNextPaintMs ?? null,
+      }
+    })
+    if (typing.lastKeyToNextPaintMs === null) throw new Error('No se observó la pintura posterior a la última tecla')
+    searchRuns.push({
+      run: run === 0 ? 'warmup' : run,
+      resultRows: rowCount,
+      lastInputToResultsPaintMs: run === 0 ? null : Math.round(elapsed),
+      ...typing,
+      typingInpMs: run === 0 ? null : Math.round(typing.eventTimingInpMs ?? typing.lastKeyToNextPaintMs),
+      typingInpMeasurement: typing.eventTimingInpMs !== null
+        ? 'Event Timing: maximum duration across keyboard interactions targeting #party-search'
+        : 'Fallback: last keydown to the next painted frame; no qualifying Event Timing entry was emitted',
+    })
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     await page.close()
   }
@@ -455,12 +544,17 @@ try {
     lastInputToResultsPaint: summarize(searchMeasured.map((run) => run.lastInputToResultsPaintMs)),
     seededMatchingParties: countMatches,
     rowsPainted: searchMeasured.map((run) => run.resultRows),
+    typingInp: summarize(searchMeasured.map((run) => run.typingInpMs)),
+    typingInpMeasurement: searchMeasured.every((run) => run.eventTimingInpMs !== null)
+      ? 'Event Timing for keyboard interactions targeting #party-search; p75 uses the maximum duration per run'
+      : 'Event Timing where emitted; otherwise last keydown to the next painted frame is reported as an explicit proxy',
+    eventTimingRuns: searchMeasured.filter((run) => run.eventTimingInpMs !== null).length,
+    fallbackProxyRuns: searchMeasured.filter((run) => run.eventTimingInpMs === null).length,
+    typingInpBudgetMs: 200,
     budgetMs: 1000,
   }
   save('search-runs.json', searchRuns)
   save('statistics.json', { NFR_F2: nfrF2, NFR_F3: nfrF3 })
-  if (nfrF3.lastInputToResultsPaint.p75Ms > nfrF3.budgetMs)
-    throw new Error(`Primer incumplimiento; se detiene la medición según T-003-F604: ${JSON.stringify(['NFR-F3 búsqueda', nfrF3.lastInputToResultsPaint.p75Ms, nfrF3.budgetMs])}`)
   }
 
   // NFR-F4: responseEnd to the first page paint, plus a 11th-page interaction after 200 rows.
@@ -557,6 +651,7 @@ try {
   const environment = {
     baseOrigin: new URL(base).origin,
     node: process.version,
+    sourceSha,
     chrome: await browser.version(),
     runner: {
       os: platform(), architecture: arch(), kernel: release(),
@@ -575,17 +670,27 @@ try {
       'No browser trace, protocol log, storage dump, URL query, console output, or session-bearing file is written.',
     ],
   }
-  if (startAt === 'NFR-F2') save('create-runs.json', createRuns)
-  if (startAt !== 'NFR-F4') save('search-runs.json', searchRuns)
+  if (searchRuns) save('search-runs.json', searchRuns)
   save('page-render-runs.json', [pageRenderWarmup, ...renderMeasured])
   save('more-results-runs.json', moreRuns)
   save('statistics.json', stats)
+  await Promise.all(assetCaptureTasks)
+  if (assetCaptureFailures.length)
+    throw new Error(`No se pudieron hashear assets respondidos: ${[...new Set(assetCaptureFailures)].join(', ')}`)
+  if (servedAssets.size === 0)
+    throw new Error('La sesión de navegador no devolvió assets JS/CSS para identificar el build servido')
+  save('served-assets.json', {
+    sourceSha,
+    baseOrigin: new URL(base).origin,
+    assets: [...servedAssets.values()].sort((a, b) => a.path.localeCompare(b.path)),
+  })
   save('environment.json', environment)
   save('seed-summary.json', { seededParties: created.length, searchMatches: countMatches, totalUnfilteredParties: 220, syntheticData: true })
   const failures = [
     ['NFR-F2 touch to name focus', stats.NFR_F2.touchToNameFocus.p75Ms, 1000],
     ['NFR-F2 save to heading', stats.NFR_F2.saveToPartyHeadingPaint.p75Ms, 1000],
     ['NFR-F3 search paint', stats.NFR_F3.lastInputToResultsPaint.p75Ms, 1000],
+    ['NFR-F3 typing INP', stats.NFR_F3.typingInp.p75Ms, 200],
     ['NFR-F4 response to first-page paint', stats.NFR_F4.firstPageResponseToPaint.p75Ms, 100],
     ['NFR-F4 Ver más resultados interaction', stats.NFR_F4.moreResultsInteraction.p75Ms, 200],
   ].filter(([, value, budget]) => value > budget)

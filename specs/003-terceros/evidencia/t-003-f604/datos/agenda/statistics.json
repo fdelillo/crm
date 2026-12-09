@@ -45,23 +45,29 @@
     "warmup": {
       "run": "warmup",
       "resultRows": 20,
-      "lastInputToResultsPaintMs": null
+      "lastInputToResultsPaintMs": null,
+      "eventTimingSupported": true,
+      "eventTimingInteractionCount": 11,
+      "eventTimingInpMs": 32,
+      "lastKeyToNextPaintMs": 22.899999976158142,
+      "typingInpMs": null,
+      "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
     },
     "lastInputToResultsPaint": {
       "samples": [
-        574,
-        593,
-        576,
-        560,
-        592,
-        588,
-        590,
-        578,
-        592,
-        573
+        568,
+        561,
+        569,
+        566,
+        568,
+        566,
+        569,
+        567,
+        563,
+        564
       ],
-      "medianMs": 588,
-      "p75Ms": 592,
+      "medianMs": 567,
+      "p75Ms": 568,
       "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
     },
     "seededMatchingParties": 200,
@@ -77,24 +83,45 @@
       20,
       20
     ],
+    "typingInp": {
+      "samples": [
+        32,
+        32,
+        32,
+        24,
+        24,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "medianMs": 32,
+      "p75Ms": 32,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "typingInpMeasurement": "Event Timing for keyboard interactions targeting #party-search; p75 uses the maximum duration per run",
+    "eventTimingRuns": 10,
+    "fallbackProxyRuns": 0,
+    "typingInpBudgetMs": 200,
     "budgetMs": 1000
   },
   "NFR_F4": {
     "firstPageResponseToPaint": {
       "samples": [
+        235,
+        224,
+        232,
+        235,
         217,
-        216,
-        211,
-        226,
+        218,
+        233,
+        205,
         219,
-        225,
-        209,
-        209,
-        216,
-        216
+        230
       ],
-      "medianMs": 216,
-      "p75Ms": 219,
+      "medianMs": 230,
+      "p75Ms": 233,
       "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
     },
     "firstPageRows": [
@@ -113,10 +140,10 @@
     "tenPagesLoadedBeforeMore": 200,
     "moreResultsInteraction": {
       "samples": [
-        56,
+        48,
         48,
         56,
-        48,
+        56,
         56,
         48,
         48,
@@ -132,62 +159,62 @@
       {
         "run": 1,
         "loadedRows": 220,
-        "interactionEventDurationMs": 56,
-        "clickToPaintMs": 164.19999992847443
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 180.20000004768372
       },
       {
         "run": 2,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 165.5
+        "clickToPaintMs": 195.90000009536743
       },
       {
         "run": 3,
         "loadedRows": 220,
         "interactionEventDurationMs": 56,
-        "clickToPaintMs": 200
+        "clickToPaintMs": 197.30000007152557
       },
       {
         "run": 4,
-        "loadedRows": 220,
-        "interactionEventDurationMs": 48,
-        "clickToPaintMs": 180.5
-      },
-      {
-        "run": 5,
         "loadedRows": 220,
         "interactionEventDurationMs": 56,
         "clickToPaintMs": 181.79999995231628
       },
       {
+        "run": 5,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 56,
+        "clickToPaintMs": 196.39999997615814
+      },
+      {
         "run": 6,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 199.39999997615814
+        "clickToPaintMs": 164.10000002384186
       },
       {
         "run": 7,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 165
+        "clickToPaintMs": 180
       },
       {
         "run": 8,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 163.70000004768372
+        "clickToPaintMs": 181.30000007152557
       },
       {
         "run": 9,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 198.10000002384186
+        "clickToPaintMs": 163.69999992847443
       },
       {
         "run": 10,
         "loadedRows": 220,
         "interactionEventDurationMs": 48,
-        "clickToPaintMs": 164.20000004768372
+        "clickToPaintMs": 197.39999997615814
       }
     ],
     "inpMeasurement": "Event Timing click duration where available; click-to-paint used only for runs without an Event Timing entry",

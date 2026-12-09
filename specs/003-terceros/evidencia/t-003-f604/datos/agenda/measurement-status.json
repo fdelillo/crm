@@ -27,7 +27,7 @@
     "screens": [
       {
         "screen": "S-20 Agenda",
-        "ownChunkGzipBytes": 3617
+        "ownChunkGzipBytes": 3633
       },
       {
         "screen": "S-21 Alta rápida",
@@ -35,7 +35,7 @@
       },
       {
         "screen": "S-22 Ficha",
-        "ownChunkGzipBytes": 5413
+        "ownChunkGzipBytes": 5414
       },
       {
         "screen": "S-23 Editar tercero",
@@ -51,26 +51,37 @@
     "measurementsFile": "statistics.json"
   },
   "NFR_F3": {
-    "state": "results-paint-measured-pass",
+    "state": "measured-pass",
     "resultsPaintBudgetMs": 1000,
-    "lastInputToResultsPaintP75Ms": 592,
+    "lastInputToResultsPaintP75Ms": 568,
     "seededMatchingParties": 200,
     "measurementsFile": "statistics.json",
-    "typingInp": "not separately reported by the collected measurements"
+    "typingInp": "measured",
+    "typingInpBudgetMs": 200,
+    "typingInpP75Ms": 32
   },
   "NFR_F4": {
     "state": "render-risk-accepted-interaction-pass",
     "renderBudgetMs": 100,
-    "firstPageResponseToPaintP75Ms": 219,
+    "firstPageResponseToPaintP75Ms": 233,
     "renderRisk": "Accepted per DD-F23",
     "moreResultsInpBudgetMs": 200,
     "moreResultsInpP75Ms": 56,
-    "measurementsFile": "statistics.json"
+    "measurementsFile": "statistics.json",
+    "memoizedRunP75Ms": [
+      219,
+      233
+    ],
+    "unmemoizedBaselineP75Ms": [
+      231,
+      245
+    ],
+    "variation": "With memo, p75 varied from 219 to 233 ms between runs; the baseline without memo varied from 231 to 245 ms."
   },
   "evidenceValidation": {
     "command": "node web/scripts/validate-performance-evidence.mjs specs/003-terceros/evidencia/t-003-f604/datos",
     "state": "passed",
-    "filesInspected": 12,
+    "filesInspected": 13,
     "scope": "Validated JSON evidence under datos; the retained .cpuprofile is outside this scope because the validator rejects that extension."
   },
   "traceHandling": {

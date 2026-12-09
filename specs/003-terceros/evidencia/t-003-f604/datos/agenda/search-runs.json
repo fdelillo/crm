@@ -2,56 +2,122 @@
   {
     "run": "warmup",
     "resultRows": 20,
-    "lastInputToResultsPaintMs": null
+    "lastInputToResultsPaintMs": null,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 22.899999976158142,
+    "typingInpMs": null,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 1,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 574
+    "lastInputToResultsPaintMs": 568,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 21,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 2,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 593
+    "lastInputToResultsPaintMs": 561,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 27.100000023841858,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 3,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 576
+    "lastInputToResultsPaintMs": 569,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 20.600000023841858,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 4,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 560
+    "lastInputToResultsPaintMs": 566,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 24,
+    "lastKeyToNextPaintMs": 15.899999976158142,
+    "typingInpMs": 24,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 5,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 592
+    "lastInputToResultsPaintMs": 568,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 24,
+    "lastKeyToNextPaintMs": 20.399999976158142,
+    "typingInpMs": 24,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 6,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 588
+    "lastInputToResultsPaintMs": 566,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 17.199999928474426,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 7,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 590
+    "lastInputToResultsPaintMs": 569,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 20.200000047683716,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 8,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 578
+    "lastInputToResultsPaintMs": 567,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 19,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 9,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 592
+    "lastInputToResultsPaintMs": 563,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 13.899999976158142,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   },
   {
     "run": 10,
     "resultRows": 20,
-    "lastInputToResultsPaintMs": 573
+    "lastInputToResultsPaintMs": 564,
+    "eventTimingSupported": true,
+    "eventTimingInteractionCount": 11,
+    "eventTimingInpMs": 32,
+    "lastKeyToNextPaintMs": 16.90000009536743,
+    "typingInpMs": 32,
+    "typingInpMeasurement": "Event Timing: maximum duration across keyboard interactions targeting #party-search"
   }
 ]
