@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { base } from '@/test/company'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
+import { gate } from '@/test/gate'
 import {
   adminPartySession,
   buildParty,
@@ -15,6 +16,25 @@ import {
 const partyId = '0199bada-0000-7000-8000-000000000001'
 const partyPath = `${base}/parties/${partyId}`
 const rolePath = `${partyPath}/roles/:role`
+
+async function waitForGateOrAbort(
+  request: Request,
+  responseGate: ReturnType<typeof gate>,
+) {
+  let handleAbort!: () => void
+  const aborted = new Promise<'aborted'>((resolve) => {
+    handleAbort = () => resolve('aborted')
+    request.signal.addEventListener('abort', handleAbort, { once: true })
+  })
+  try {
+    return await Promise.race([
+      responseGate.opened.then(() => 'released' as const),
+      aborted,
+    ])
+  } finally {
+    request.signal.removeEventListener('abort', handleAbort)
+  }
+}
 
 function serveRoleParty(
   roles: Array<'customer' | 'supplier' | 'employee' | 'partner'>,
@@ -146,10 +166,12 @@ describe('roles en la ficha', () => {
       const initial = serveRoleParty(['customer'])
       let requestCount = 0
       let requestPath = ''
+      let requestBody: unknown
       server.use(
-        http.put(rolePath, ({ request }) => {
+        http.put(rolePath, async ({ request }) => {
           requestCount += 1
           requestPath = new URL(request.url).pathname
+          requestBody = await request.json()
           return HttpResponse.json({
             ...initial,
             roles: [...initial.roles, { role, reference_pay: null }],
@@ -171,6 +193,7 @@ describe('roles en la ficha', () => {
       ).toBeInTheDocument()
       expect(requestCount).toBe(1)
       expect(requestPath).toBe(`/api/v1/parties/${partyId}/roles/${role}`)
+      expect(requestBody).toEqual({})
     },
   )
 
@@ -226,6 +249,11 @@ describe('roles en la ficha', () => {
     expect(
       screen.getByText(/¿Quitarle el rol de proveedor a «Juan Pérez»\?/),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Conserva su historia: si se lo volvés a asignar, la recupera.',
+      ),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Quitar rol' }))
     try {
       expect(
@@ -252,59 +280,107 @@ describe('roles en la ficha', () => {
     }
   })
 
-  it('keeps focus on Roles when an invalid-state refetch removes the trigger', async () => {
-    const initial = serveRoleParty(['customer', 'supplier'])
-    let detailReads = 0
-    server.use(
-      http.get(partyPath, () => {
-        detailReads += 1
-        return HttpResponse.json(
-          detailReads === 1
-            ? initial
-            : {
-                ...initial,
-                roles: [{ role: 'customer', reference_pay: null }],
-              },
+  // T-003-F401 (003/INV-F9): no close, 409, or refetch ordering may leave focus on the removed trigger or body.
+  it.each(['error-before-refetch', 'refetch-before-error'] as const)(
+    'focuses Agregar rol after invalid-state refetch removes the trigger (%s)',
+    async (order) => {
+      const initial = serveRoleParty(['customer', 'supplier'])
+      const deleteGate = gate()
+      const refetchGate = gate()
+      const refetchArrived = gate()
+      let detailReads = 0
+      server.use(
+        http.get(partyPath, async ({ request }) => {
+          detailReads += 1
+          if (detailReads === 1) return HttpResponse.json(initial)
+          if (detailReads === 2) {
+            refetchArrived.open()
+            if ((await waitForGateOrAbort(request, refetchGate)) === 'aborted')
+              return HttpResponse.error()
+          }
+          return HttpResponse.json({
+            ...initial,
+            roles: [{ role: 'customer', reference_pay: null }],
+          })
+        }),
+        http.delete(rolePath, async ({ request }) => {
+          if ((await waitForGateOrAbort(request, deleteGate)) === 'aborted')
+            return HttpResponse.error()
+          return HttpResponse.json(
+            {
+              type: '/problems/invalid-state',
+              status: 409,
+              title: 'Conflict',
+              code: 'invalid_state',
+            },
+            {
+              status: 409,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          )
+        }),
+      )
+      const user = userEvent.setup()
+      const { queryClient } = renderApp([`/parties/${partyId}`])
+      try {
+        await screen.findByRole('heading', { name: 'Juan Pérez' })
+        const removeButton = screen.getByRole('button', {
+          name: 'Quitar rol de Proveedor',
+        })
+        await user.click(removeButton)
+        await user.click(
+          await screen.findByRole('button', { name: 'Quitar rol' }),
         )
-      }),
-      http.delete(rolePath, () =>
-        HttpResponse.json(
-          {
-            type: '/problems/invalid-state',
-            status: 409,
-            title: 'Conflict',
-            code: 'invalid_state',
-          },
-          {
-            status: 409,
-            headers: { 'Content-Type': 'application/problem+json' },
-          },
-        ),
-      ),
-    )
-    const user = userEvent.setup()
-    const { queryClient } = renderApp([`/parties/${partyId}`])
-    await screen.findByRole('heading', { name: 'Juan Pérez' })
-    const removeButton = screen.getByRole('button', {
-      name: 'Quitar rol de Proveedor',
-    })
-    await user.click(removeButton)
-    await user.click(await screen.findByRole('button', { name: 'Quitar rol' }))
-    expect(
-      await screen.findByText('No se puede quitar el único rol.'),
-    ).toBeInTheDocument()
-    expect(
-      await screen.findByText('Para darlo de baja, archivalo.'),
-    ).toBeInTheDocument()
-    await waitFor(() => expect(detailReads).toBeGreaterThan(1))
-    await waitFor(() =>
-      expect(
-        queryClient.isFetching({ queryKey: ['parties', 'detail', partyId] }),
-      ).toBe(0),
-    )
-    expect(removeButton).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Roles' })).toHaveFocus()
-  })
+        await waitFor(() =>
+          expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument(),
+        )
+
+        if (order === 'refetch-before-error') {
+          const manualRefetch = queryClient.invalidateQueries({
+            queryKey: ['parties', 'detail', partyId],
+            exact: true,
+          })
+          await refetchArrived.opened
+          refetchGate.open()
+          await manualRefetch
+          deleteGate.open()
+        } else {
+          deleteGate.open()
+          await refetchArrived.opened
+          refetchGate.open()
+          await screen.findByText('No se puede quitar el único rol.')
+        }
+
+        expect(
+          await screen.findByText('Para darlo de baja, archivalo.'),
+        ).toBeInTheDocument()
+        await waitFor(() =>
+          expect(
+            queryClient.isFetching({
+              queryKey: ['parties', 'detail', partyId],
+            }),
+          ).toBe(0),
+        )
+        expect(removeButton).not.toBeInTheDocument()
+        expect(
+          screen.getByRole('button', { name: 'Agregar rol' }),
+        ).toHaveFocus()
+        expect(document.activeElement).not.toBe(document.body)
+        expect(detailReads).toBeGreaterThan(1)
+      } finally {
+        deleteGate.open()
+        refetchGate.open()
+        await waitFor(() =>
+          expect(
+            queryClient.isFetching({
+              queryKey: ['parties', 'detail', partyId],
+            }),
+          ).toBe(0),
+        )
+        queryClient.clear()
+      }
+    },
+  )
 
   it('shows employee reference pay inside its role row beside other roles', async () => {
     const party = buildParty({
@@ -399,15 +475,91 @@ describe('roles en la ficha', () => {
     ).not.toBeInTheDocument()
   })
 
+  // T-003-F401 (003/INV-F9, INV-F14): after a role 403, apply the reread session and detail before choosing focus.
+  it.each(['assign', 'remove'] as const)(
+    'rereads the party after a %s 403 and chooses a connected role focus target',
+    async (action) => {
+      const initial = serveRoleParty(['customer', 'supplier'])
+      let sessionReads = 0
+      let detailReads = 0
+      server.use(
+        http.get(`${base}/me`, () => {
+          sessionReads += 1
+          return HttpResponse.json(
+            sessionReads === 1 ? adminPartySession() : operatorPartySession(),
+          )
+        }),
+        http.get(partyPath, () => {
+          detailReads += 1
+          if (detailReads === 1) return HttpResponse.json(initial)
+          return HttpResponse.json(initial)
+        }),
+        http.put(rolePath, () =>
+          HttpResponse.json(
+            {
+              type: '/problems/forbidden',
+              status: 403,
+              title: 'Forbidden',
+              code: 'forbidden',
+            },
+            {
+              status: 403,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          ),
+        ),
+        http.delete(rolePath, () =>
+          HttpResponse.json(
+            {
+              type: '/problems/forbidden',
+              status: 403,
+              title: 'Forbidden',
+              code: 'forbidden',
+            },
+            {
+              status: 403,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          ),
+        ),
+      )
+      const user = userEvent.setup()
+      renderApp([`/parties/${partyId}`])
+      await screen.findByRole('heading', { name: 'Juan Pérez' })
+      if (action === 'remove') {
+        await user.click(
+          screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+        )
+        await user.click(
+          await screen.findByRole('button', { name: 'Quitar rol' }),
+        )
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+        await user.click(await screen.findByRole('menuitem', { name: 'Socio' }))
+      }
+      expect(
+        await screen.findByText('No tenés permiso para cambiar ese rol.'),
+      ).toBeInTheDocument()
+      expect(sessionReads).toBeGreaterThan(1)
+      expect(detailReads).toBeGreaterThan(1)
+      if (action === 'remove')
+        expect(
+          screen.getByRole('button', { name: 'Quitar rol de Cliente' }),
+        ).toHaveFocus()
+      else
+        expect(
+          screen.getByRole('button', { name: 'Quitar rol de Cliente' }),
+        ).toHaveFocus()
+    },
+  )
+
   it('keeps pending controls operable only after the DELETE response and restores focus', async () => {
     const initial = serveRoleParty(['customer', 'supplier'])
-    let releaseDelete!: () => void
-    const deleteGate = new Promise<void>((resolve) => {
-      releaseDelete = resolve
-    })
+    const deleteGate = gate()
     server.use(
-      http.delete(rolePath, async () => {
-        await deleteGate
+      http.delete(rolePath, async ({ request }) => {
+        if ((await waitForGateOrAbort(request, deleteGate)) === 'aborted')
+          return HttpResponse.error()
         return new HttpResponse(null, { status: 204 })
       }),
     )
@@ -427,9 +579,21 @@ describe('roles en la ficha', () => {
       expect(
         screen.getByRole('button', { name: 'Agregar rol' }),
       ).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+      expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute(
+        'tabindex',
+        '-1',
+      )
       expect(screen.getByRole('button', { name: 'Quitando…' })).toHaveFocus()
+      await user.click(screen.getByRole('link', { name: 'Editar' }))
+      expect(
+        screen.getByRole('heading', { name: 'Juan Pérez' }),
+      ).toBeInTheDocument()
     } finally {
-      releaseDelete()
+      deleteGate.open()
     }
     expect(
       await screen.findByText(
@@ -475,9 +639,229 @@ describe('roles en la ficha', () => {
         HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
       ),
     )
-    servePartyDetails({ session, parties: [party] })
+    server.use(http.get(partyPath, () => HttpResponse.json(party)))
     renderApp([`/parties/${partyId}`])
     await screen.findByRole('heading', { name: 'Juan Pérez' })
     expect(screen.queryByText(/Empleado|Socio/)).not.toBeInTheDocument()
+  })
+
+  // T-003-F401 (003/INV-F10): the role-control invariant counts only roles visible under the current session.
+  it('does not offer removal of the sole visible role after permissions shrink while a hidden role remains cached', async () => {
+    const party = buildParty({
+      id: partyId,
+      roles: [
+        { role: 'customer', reference_pay: null },
+        { role: 'employee', reference_pay: null },
+      ],
+    })
+    let sessionReads = 0
+    let detailReads = 0
+    server.use(
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json(
+          sessionReads === 1
+            ? adminPartySession()
+            : {
+                ...operatorPartySession(),
+                permissions: ['customers.manage'],
+              },
+        )
+      }),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(party)
+      }),
+      http.delete(rolePath, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Quitar rol de Empleado' }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Quitar rol' }))
+    await waitFor(() => expect(sessionReads).toBeGreaterThan(1))
+    await waitFor(() => expect(detailReads).toBeGreaterThan(1))
+    expect(screen.queryByText('Empleado')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Quitar rol de Cliente' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Cliente')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Agregar rol' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Roles' })).toHaveFocus()
+  })
+
+  // T-003-F401 (003/INV-F9): when the removed last control has no next neighbor, use the previous control.
+  it('focuses the previous removable role after removing the last role in the list', async () => {
+    const initial = serveRoleParty(['customer', 'supplier', 'partner'])
+    let detailReads = 0
+    server.use(
+      http.delete(rolePath, () => new HttpResponse(null, { status: 204 })),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(
+          detailReads === 1
+            ? initial
+            : {
+                ...initial,
+                roles: initial.roles.filter(({ role }) => role !== 'partner'),
+              },
+        )
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Quitar rol de Socio' }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Quitar rol' }))
+    expect(
+      await screen.findByText('Le quitaste el rol de socio a «Juan Pérez».', {
+        exact: false,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+    ).toHaveFocus()
+  })
+
+  // T-003-F401 (003/INV-F14): a 403 detail reread after the session loses customers.manage lands on ForbiddenState.
+  it.each(['assign', 'remove'] as const)(
+    'focuses ForbiddenState after a %s 403 rereads the detail as forbidden',
+    async (action) => {
+      const initial = serveRoleParty(['customer', 'supplier'])
+      const noCustomerAccess = {
+        ...operatorPartySession(),
+        permissions: operatorPartySession().permissions.filter(
+          (permission) => permission !== 'customers.manage',
+        ),
+      }
+      let sessionReads = 0
+      let detailReads = 0
+      const requests: string[] = []
+      const forbidden = {
+        type: '/problems/forbidden',
+        status: 403,
+        title: 'Forbidden',
+        code: 'forbidden',
+      }
+      server.use(
+        http.get(`${base}/me`, () => {
+          sessionReads += 1
+          requests.push('session')
+          return HttpResponse.json(
+            sessionReads === 1 ? adminPartySession() : noCustomerAccess,
+          )
+        }),
+        http.get(partyPath, () => {
+          detailReads += 1
+          requests.push('detail')
+          return detailReads === 1
+            ? HttpResponse.json(initial)
+            : HttpResponse.json(forbidden, {
+                status: 403,
+                headers: { 'Content-Type': 'application/problem+json' },
+              })
+        }),
+        http.put(rolePath, () => {
+          requests.push('mutation')
+          return HttpResponse.json(forbidden, {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          })
+        }),
+        http.delete(rolePath, () => {
+          requests.push('mutation')
+          return HttpResponse.json(forbidden, {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          })
+        }),
+      )
+      const user = userEvent.setup()
+      renderApp([`/parties/${partyId}`])
+      await screen.findByRole('heading', { name: 'Juan Pérez' })
+      if (action === 'assign') {
+        await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+        await user.click(await screen.findByRole('menuitem', { name: 'Socio' }))
+      } else {
+        await user.click(
+          screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+        )
+        await user.click(
+          await screen.findByRole('button', { name: 'Quitar rol' }),
+        )
+      }
+      const forbiddenHeading = await screen.findByRole('heading', {
+        name: 'No tenés acceso a esta sección',
+      })
+      const mutationIndex = requests.indexOf('mutation')
+      expect(requests.slice(mutationIndex, mutationIndex + 3)).toEqual([
+        'mutation',
+        'session',
+        'detail',
+      ])
+      await waitFor(() => expect(sessionReads).toBeGreaterThan(1))
+      await waitFor(() => expect(detailReads).toBeGreaterThan(1))
+      expect(forbiddenHeading).toHaveFocus()
+      expect(
+        screen.queryByRole('heading', { name: 'Juan Pérez' }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  // T-003-F401 (003/INV-F9): focus the next connected removable role before Agregar rol after a removal.
+  it('focuses the next removable role after removing an intermediate role', async () => {
+    const initial = serveRoleParty(['customer', 'supplier', 'partner'])
+    let detailReads = 0
+    server.use(
+      http.delete(rolePath, () => new HttpResponse(null, { status: 204 })),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(
+          detailReads === 1
+            ? initial
+            : {
+                ...initial,
+                roles: initial.roles.filter(({ role }) => role !== 'supplier'),
+              },
+        )
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Quitar rol' }))
+    expect(
+      await screen.findByText(
+        'Le quitaste el rol de proveedor a «Juan Pérez».',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Quitar rol de Socio' }),
+    ).toHaveFocus()
   })
 })

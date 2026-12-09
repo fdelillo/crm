@@ -19,7 +19,30 @@ const detailKey = queryKeys.parties.detail(partyId)
 const partyPath = `${base}/parties/${partyId}`
 const rolePath = `${partyPath}/roles/:role`
 
-function RoleMutationHarness() {
+async function waitForGateOrAbort(
+  request: Request,
+  responseGate: ReturnType<typeof gate>,
+) {
+  let handleAbort!: () => void
+  const aborted = new Promise<'aborted'>((resolve) => {
+    handleAbort = () => resolve('aborted')
+    request.signal.addEventListener('abort', handleAbort, { once: true })
+  })
+  try {
+    return await Promise.race([
+      responseGate.opened.then(() => 'released' as const),
+      aborted,
+    ])
+  } finally {
+    request.signal.removeEventListener('abort', handleAbort)
+  }
+}
+
+function RoleMutationHarness({
+  removeRole = 'supplier',
+}: {
+  removeRole?: 'customer' | 'supplier'
+}) {
   const client = useQueryClient()
   const partyQuery = useParty(partyId)
   const remove = useRemovePartyRole(partyId)
@@ -32,8 +55,8 @@ function RoleMutationHarness() {
   return (
     <section>
       <p aria-label="Roles guardados">{roles}</p>
-      <button onClick={() => remove.mutate({ role: 'supplier' })}>
-        Quitar Proveedor
+      <button onClick={() => remove.mutate({ role: removeRole })}>
+        Quitar {removeRole}
       </button>
       <button
         onClick={() =>
@@ -60,6 +83,7 @@ describe('cola de escrituras de roles', () => {
   it('waits to send PUT until DELETE settles and updates visible roles after each response', async () => {
     const initial = buildParty({
       id: partyId,
+      notes: 'Notas originales',
       roles: [
         { role: 'customer', reference_pay: null },
         { role: 'supplier', reference_pay: null },
@@ -71,17 +95,26 @@ describe('cola de escrituras de roles', () => {
     const putArrived = gate()
     const requests: string[] = []
     const detailRead = gate()
+    const listKey = queryKeys.parties.list({
+      q: '',
+      role: null,
+      includeArchived: false,
+    })
+    const deletedParty = {
+      ...initial,
+      roles: [{ role: 'customer' as const, reference_pay: null }],
+    }
+    const assignedParty = {
+      ...initial,
+      notes: 'Notas originales',
+      roles: [
+        { role: 'customer' as const, reference_pay: null },
+        { role: 'partner' as const, reference_pay: null },
+      ],
+    }
     server.use(
       http.get(`${base}/parties/:partyId`, async ({ request }) => {
-        if (request.signal.aborted) return HttpResponse.error()
-        const result = await Promise.race([
-          detailRead.opened.then(() => 'released' as const),
-          new Promise<'aborted'>((resolve) => {
-            request.signal.addEventListener('abort', () => resolve('aborted'), {
-              once: true,
-            })
-          }),
-        ])
+        const result = await waitForGateOrAbort(request, detailRead)
         if (result === 'aborted' || request.signal.aborted)
           return HttpResponse.error()
         return HttpResponse.json(initial)
@@ -98,11 +131,7 @@ describe('cola de escrituras de roles', () => {
         expect(await request.json()).toEqual({})
         await assigned.opened
         return HttpResponse.json({
-          ...initial,
-          roles: [
-            { role: 'customer', reference_pay: null },
-            { role: 'partner', reference_pay: null },
-          ],
+          ...assignedParty,
         })
       }),
     )
@@ -116,6 +145,11 @@ describe('cola de escrituras de roles', () => {
       },
     })
     client.setQueryData(detailKey, initial)
+    client.setQueryData(listKey, {
+      items: [],
+      has_more: false,
+      hidden_match_count: 0,
+    })
     const user = userEvent.setup()
     render(
       <QueryClientProvider client={client}>
@@ -126,7 +160,7 @@ describe('cola de escrituras de roles', () => {
       'customer, supplier',
     )
     try {
-      await user.click(screen.getByRole('button', { name: 'Quitar Proveedor' }))
+      await user.click(screen.getByRole('button', { name: 'Quitar supplier' }))
       await deleteArrived.opened
       await user.click(screen.getByRole('button', { name: 'Agregar Socio' }))
       expect(requests).toEqual(['DELETE'])
@@ -145,7 +179,16 @@ describe('cola de escrituras de roles', () => {
         'supplier',
       )
       expect(requests).toEqual(['DELETE', 'PUT'])
+      await waitFor(() =>
+        expect(client.getQueryData<Party>(detailKey)).toEqual(deletedParty),
+      )
+      expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
 
+      client.setQueryData(listKey, {
+        items: [],
+        has_more: false,
+        hidden_match_count: 0,
+      })
       assigned.open()
       expect(
         await screen.findByText('Respuesta del PUT aplicada'),
@@ -158,9 +201,8 @@ describe('cola de escrituras de roles', () => {
       expect(screen.getByLabelText('Roles guardados')).not.toHaveTextContent(
         'supplier',
       )
-      expect(
-        client.getQueryData<Party>(detailKey)?.roles.map(({ role }) => role),
-      ).toEqual(['customer', 'partner'])
+      expect(client.getQueryData<Party>(detailKey)).toEqual(assignedParty)
+      expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
     } finally {
       deleted.open()
       assigned.open()
@@ -172,7 +214,7 @@ describe('cola de escrituras de roles', () => {
   it('keeps the last cached role until the forced DELETE refetch returns 404', async () => {
     const initial = buildParty({
       id: partyId,
-      roles: [{ role: 'customer', reference_pay: null }],
+      roles: [{ role: 'supplier', reference_pay: null }],
     })
     let detailReads = 0
     server.use(
@@ -206,9 +248,9 @@ describe('cola de escrituras de roles', () => {
       </QueryClientProvider>,
     )
     expect(screen.getByLabelText('Roles guardados')).toHaveTextContent(
-      'customer',
+      'supplier',
     )
-    await user.click(screen.getByRole('button', { name: 'Quitar Proveedor' }))
+    await user.click(screen.getByRole('button', { name: 'Quitar supplier' }))
     expect(
       await screen.findByText('No encontramos a esta persona o empresa'),
     ).toBeInTheDocument()
@@ -218,5 +260,58 @@ describe('cola de escrituras de roles', () => {
       expect(client.isFetching({ queryKey: detailKey })).toBe(0),
     )
     client.clear()
+  })
+
+  // T-003-F401 (003/INV-F4, DD-F8): deleting the sole cached role must invalidate, not write an empty-role Party.
+  it('does not write the detail cache when DELETE targets its only cached role', async () => {
+    const initial = buildParty({
+      id: partyId,
+      notes: 'Debe conservarse hasta que responda la relectura',
+      roles: [{ role: 'supplier', reference_pay: null }],
+    })
+    const refetched = gate()
+    const readArrived = gate()
+    let detailReads = 0
+    server.use(
+      http.delete(rolePath, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${base}/parties/:partyId`, async ({ request }) => {
+        detailReads += 1
+        readArrived.open()
+        const result = await waitForGateOrAbort(request, refetched)
+        if (result === 'aborted' || request.signal.aborted)
+          return HttpResponse.error()
+        return HttpResponse.json({ ...initial, notes: 'Respuesta nueva' })
+      }),
+    )
+    const client = createTestQueryClient()
+    client.setDefaultOptions({
+      ...client.getDefaultOptions(),
+      queries: { ...client.getDefaultOptions().queries, gcTime: 300_000 },
+    })
+    client.setQueryData(detailKey, initial)
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={client}>
+        <RoleMutationHarness />
+      </QueryClientProvider>,
+    )
+    try {
+      await user.click(screen.getByRole('button', { name: 'Quitar supplier' }))
+      await readArrived.opened
+      expect(client.getQueryData<Party>(detailKey)).toEqual(initial)
+      refetched.open()
+      await waitFor(() =>
+        expect(client.getQueryData<Party>(detailKey)?.notes).toBe(
+          'Respuesta nueva',
+        ),
+      )
+      expect(detailReads).toBeGreaterThan(0)
+    } finally {
+      refetched.open()
+      await waitFor(() =>
+        expect(client.isFetching({ queryKey: detailKey })).toBe(0),
+      )
+      client.clear()
+    }
   })
 })

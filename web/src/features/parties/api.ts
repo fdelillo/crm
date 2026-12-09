@@ -141,6 +141,15 @@ export function useAssignPartyRole(id: string) {
           exact: true,
         })
         void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      } else if (error.code === 'forbidden') {
+        await client.invalidateQueries({
+          queryKey: queryKeys.session,
+          exact: true,
+        })
+        await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
       }
     },
   })
@@ -181,7 +190,16 @@ export function useRemovePartyRole(id: string) {
         })
         void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
       } else if (error.code === 'invalid_state') {
-        void client.invalidateQueries({
+        await client.invalidateQueries({
+          queryKey: queryKeys.parties.detail(id),
+          exact: true,
+        })
+      } else if (error.code === 'forbidden') {
+        await client.invalidateQueries({
+          queryKey: queryKeys.session,
+          exact: true,
+        })
+        await client.invalidateQueries({
           queryKey: queryKeys.parties.detail(id),
           exact: true,
         })

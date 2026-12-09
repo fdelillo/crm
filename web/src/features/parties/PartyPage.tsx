@@ -55,26 +55,39 @@ export function PartyPage() {
     role: PartyRole
     oldRoles: PartyRole[]
   } | null>(null)
+  const focusAfterRoleError = useRef<{
+    role: PartyRole
+    oldRoles: PartyRole[]
+    trigger: HTMLButtonElement
+  } | null>(null)
+  const [focusAfterRoleErrorVersion, setFocusAfterRoleErrorVersion] =
+    useState(0)
   useDocumentTitle(
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
+  // T-003-F401 (003/INV-F9): after the dialog and any error refetch settle, focus the first connected role control.
   useLayoutEffect(() => {
     const focusChange = focusAfterRoleChange.current
     if (!focusChange || !party) return
     if (focusChange.action === 'remove') {
-      const remainingIds = party.roles.map(({ role }) => role)
+      const remainingRemovable = removableRoles(
+        abilities,
+        party.roles
+          .filter(({ role }) => abilities.canSee(role))
+          .map(({ role }) => role),
+      )
       const next = focusTargetAfterRemoval(
         focusChange.oldRoles,
         focusChange.role,
-        remainingIds,
+        remainingRemovable,
       )
-      if (addRoleRef.current?.isConnected) addRoleRef.current.focus()
-      else if (
-        next &&
-        removeRoleRefs.current.get(next as PartyRole)?.isConnected
-      )
-        removeRoleRefs.current.get(next as PartyRole)?.focus()
-      else roleHeadingRef.current?.focus()
+      const nextButton = next
+        ? removeRoleRefs.current.get(next as PartyRole)
+        : null
+      if (nextButton?.isConnected) nextButton.focus()
+      else if (addRoleRef.current?.isConnected) addRoleRef.current.focus()
+      else if (roleHeadingRef.current?.isConnected)
+        roleHeadingRef.current.focus()
     } else if (addRoleRef.current?.isConnected) {
       addRoleRef.current.focus()
     } else if (
@@ -89,6 +102,49 @@ export function PartyPage() {
     }
     focusAfterRoleChange.current = null
   }, [abilities, assignMutation.isSuccess, party, removeMutation.isSuccess])
+  useLayoutEffect(() => {
+    const focusChange = focusAfterRoleError.current
+    if (
+      !focusChange ||
+      roleDialog !== null ||
+      assignMutation.isPending ||
+      removeMutation.isPending ||
+      query.isFetching
+    )
+      return
+    const visibleRoles =
+      party?.roles
+        .filter(({ role }) => abilities.canSee(role))
+        .map(({ role }) => role) ?? []
+    const removable = removableRoles(abilities, visibleRoles)
+    const next = focusChange.oldRoles.includes(focusChange.role)
+      ? focusTargetAfterRemoval(
+          focusChange.oldRoles,
+          focusChange.role,
+          removable,
+        )
+      : removable[0]
+    const nextButton = next
+      ? removeRoleRefs.current.get(next as PartyRole)
+      : null
+    const targets = [
+      focusChange.trigger,
+      nextButton,
+      addRoleRef.current,
+      roleHeadingRef.current,
+    ]
+    const target = targets.find((element) => element?.isConnected)
+    target?.focus()
+    focusAfterRoleError.current = null
+  }, [
+    abilities,
+    assignMutation.isPending,
+    focusAfterRoleErrorVersion,
+    party,
+    query.isFetching,
+    removeMutation.isPending,
+    roleDialog,
+  ])
 
   if (
     query.error &&
@@ -182,10 +238,17 @@ export function PartyPage() {
                 : undefined,
             )
           }
+          if (error.code !== 'not_found') {
+            focusAfterRoleError.current = {
+              role,
+              trigger,
+              oldRoles: party.roles.map(({ role: existing }) => existing),
+            }
+            setFocusAfterRoleErrorVersion((version) => version + 1)
+          }
         },
       },
     )
-    trigger.focus()
   }
   const removeRole = (role: PartyRole, trigger: HTMLButtonElement) => {
     removeMutation.mutate(
@@ -211,8 +274,14 @@ export function PartyPage() {
                 : undefined,
             )
           }
-          if (error.code === 'invalid_state') roleHeadingRef.current?.focus()
-          else trigger.focus()
+          if (error.code !== 'not_found') {
+            focusAfterRoleError.current = {
+              role,
+              trigger,
+              oldRoles: party.roles.map(({ role: existing }) => existing),
+            }
+            setFocusAfterRoleErrorVersion((version) => version + 1)
+          }
         },
       },
     )
@@ -251,11 +320,15 @@ export function PartyPage() {
         canManageEmployee={abilities.canManage('employee')}
         removable={removableRoles(
           abilities,
-          party.roles.map(({ role }) => role),
+          party.roles
+            .filter(({ role }) => abilities.canSee(role))
+            .map(({ role }) => role),
         )}
         addable={addableRoles(
           abilities,
-          party.roles.map(({ role }) => role),
+          party.roles
+            .filter(({ role }) => abilities.canSee(role))
+            .map(({ role }) => role),
         )}
         blocked={writePending}
         roleHeadingRef={roleHeadingRef}
@@ -368,6 +441,11 @@ function PartyDetails({
             <Link
               className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
               to={`/parties/${party.id}/edit`}
+              aria-disabled={blocked || undefined}
+              tabIndex={blocked ? -1 : undefined}
+              onClick={(event) => {
+                if (blocked) event.preventDefault()
+              }}
             >
               Editar
             </Link>
