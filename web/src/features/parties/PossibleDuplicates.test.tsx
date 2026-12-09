@@ -208,6 +208,14 @@ describe('aviso de posibles duplicados', () => {
   it('keeps the previous match while refreshing and ignores an older response that arrives last', async () => {
     const olderGate = gate()
     const newerGate = gate()
+    let olderResponseFinished!: () => void
+    const olderResponseFinishedPromise = new Promise<void>((resolve) => {
+      olderResponseFinished = resolve
+    })
+    let newerResponseFinished!: () => void
+    const newerResponseFinishedPromise = new Promise<void>((resolve) => {
+      newerResponseFinished = resolve
+    })
     const requestsStarted: Array<() => void> = []
     const started = [0, 1, 2].map(
       () =>
@@ -258,14 +266,19 @@ describe('aviso de posibles duplicados', () => {
         const requestStarted = requestsStarted[index]
         if (!requestStarted) throw new Error('Unexpected duplicate request')
         requestStarted()
-        if (index === 1) await olderGate.opened
-        if (index === 2) await newerGate.opened
-        return HttpResponse.json({
-          matches: [
-            index === 1 ? staleMatch : index === 2 ? newMatch : oldMatch,
-          ],
-          hidden_match_count: 0,
-        })
+        try {
+          if (index === 1) await olderGate.opened
+          if (index === 2) await newerGate.opened
+          return HttpResponse.json({
+            matches: [
+              index === 1 ? staleMatch : index === 2 ? newMatch : oldMatch,
+            ],
+            hidden_match_count: 0,
+          })
+        } finally {
+          if (index === 1) olderResponseFinished()
+          if (index === 2) newerResponseFinished()
+        }
       }),
     )
 
@@ -291,13 +304,14 @@ describe('aviso de posibles duplicados', () => {
       fireEvent.change(phone, { target: { value: '11 3333-3333' } })
       await started[2]
       newerGate.open()
+      await newerResponseFinishedPromise
       expect(await screen.findByText('Coincidencia nueva')).toBeInTheDocument()
       await waitFor(() =>
         expect(notice).not.toHaveAttribute('aria-busy', 'true'),
       )
 
       olderGate.open()
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
+      await olderResponseFinishedPromise
       expect(within(notice).getByText('Coincidencia nueva')).toBeInTheDocument()
       expect(within(notice).queryByText('Respuesta obsoleta')).toBeNull()
       expect(notice).not.toHaveAttribute('aria-busy', 'true')
