@@ -71,7 +71,7 @@ empleado solo lo asigna un Administrador). Con valores **inventados**, nunca dat
 
    | Componente | Dónde buscar | Búsqueda |
    |---|---|---|
-   | Servidor de la aplicación | Salida estándar (JSON) o el destino de logs del proceso `crm serve` | `grep -i -c -e 'd1-canary' -e 'd2-canary' -e 'canario' -e '99887766' -e '99887755' -e '9955501007' -e '987654321' <registro>` |
+   | Servidor de la aplicación | Salida estándar (JSON) o el destino de logs del proceso `crm serve` | `grep -i -c -e 'd1-canary' -e 'd2-canary' -e 'canario' -e '99887766' -e '99887755' -e '9955501007' -e '987654321' -e '01007731' -e '01007732' -e '01007735' <registro>` |
    | Proxy inverso o balanceador | Registro de accesos y de errores; si registra cuerpos, la directiva que lo habilita (debe estar apagada) | la misma `grep` sobre cada archivo, más la revisión de su configuración de registro de URI y cuerpo |
    | CDN | Registros de entrega o de *edge* del proveedor | la búsqueda del propio panel, por URI y por cuerpo si el producto lo registra |
    | *Tracing* o APM | Atributos de *spans* y de transacciones (URL completa, cuerpo del request) | búsqueda en la herramienta por cada canario, y revisión de los atributos que captura por defecto |
@@ -87,7 +87,7 @@ empleado solo lo asigna un Administrador). Con valores **inventados**, nunca dat
 El servidor de la aplicación se comprueba en cada `make check` con
 `TestPartyRoutesLeaveNoCanaryInTheServerLog` (`internal/app/party_log_canary_integration_test.go`): usa el
 logger de `crm serve` (JSON, nivel por defecto) y el middleware de producción, envía los cuerpos canario de
-este procedimiento por las cinco rutas del procedimiento (la búsqueda de D-1 y las cuatro con cuerpo de D-2), más un `422` y un `400` con canarios, y comprueba que ninguno
+este procedimiento por las rutas del procedimiento (la búsqueda de D-1, las cuatro con cuerpo de D-2 y el archivo del tercero de prueba), más un `422` y un `400` con canarios, y comprueba que ninguno
 aparece en lo que el servidor registra. Esto cubre solo al servidor: no sustituye la verificación de los
 demás componentes.
 
@@ -95,5 +95,5 @@ demás componentes.
 
 | Fecha | Entorno | Componentes revisados | Resultado |
 |---|---|---|---|
-| 2026-12-08 | Local de pruebas: PostgreSQL 18 en contenedor de prueba (el mismo de los tests de integración), router y servicios reales de `internal/app`, servidor HTTPS de prueba (`apitest`), Go 1.27.4; código de `main` en `bab1e2d` más la rama de este cambio. No se usó la base de desarrollo. | **Servidor de la aplicación**: logger de `crm serve` (JSON, nivel por defecto) y middleware de producción (no local), capturado durante los pedidos de los pasos 1 y 2 y sus dos rechazos (11 líneas: un evento del registro de la empresa de prueba y 10 líneas de request, con un tercero de sondeo cuyo teléfono es el de la consulta de duplicados); los canarios del procedimiento (los de D-1, las tres rutas de cuerpo de D-2 con alta, edición y rol, y dos rechazos) buscados con el test y, por separado, con `grep -i -c` sobre el volcado del log. | **Cero apariciones**: 0 de 0 en cada canario buscado (`d1-canary-20261208`, `555 0100 773`, `5550100773`, `d2-canary`, `20-99887766-5`, `99887766`, `99887755`, `Canario`, `7733`, `7734`, `7736`, `7737`, `987654321`, `rechazado`, `example.test`). Cada línea de ruta de terceros lleva el patrón (`/api/v1/parties/{partyId}`) y no la URL. |
+| 2026-12-08 | Local de pruebas: PostgreSQL 18 en contenedor de prueba (el mismo de los tests de integración), router y servicios reales de `internal/app`, servidor HTTPS de prueba (`apitest`), Go 1.27.4; código de `main` en `bab1e2d` más la rama de este cambio. No se usó la base de desarrollo. | **Servidor de la aplicación**: logger de `crm serve` (JSON, nivel por defecto) y middleware de producción (no local), capturado durante los pedidos de los pasos 1 y 2 y sus dos rechazos (11 líneas: un evento del registro de la empresa de prueba y 10 líneas de request, con un tercero de sondeo cuyo teléfono es el de la consulta de duplicados); los canarios del procedimiento (los de D-1, las cuatro rutas de cuerpo de D-2 con posibles duplicados, alta, edición y rol, y dos rechazos) buscados con el test y, por separado, con `grep -i -c` sobre el volcado del log. | **Cero apariciones**: 0 de 0 en cada canario buscado (`d1-canary-20261208`, `555 0100 773`, `5550100773`, `d2-canary`, `20-99887766-5`, `99887766`, `99887755`, `Canario`, `7733`, `7734`, `7736`, `7737`, `987654321`, `rechazado`, `example.test`). Cada línea de ruta de terceros lleva el patrón (`/api/v1/parties/{partyId}`) y no la URL. |
 | 2026-12-08 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor**: no existen en el repositorio ni hay un entorno desplegado. | **Pendiente**: el procedimiento está escrito; se ejecuta en cuanto exista un entorno con esos componentes, antes de habilitar las rutas de terceros con datos reales. |
