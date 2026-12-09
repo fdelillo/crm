@@ -4,11 +4,13 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/google/uuid"
 )
 
@@ -18,13 +20,27 @@ import (
 // each D-2 route, including requests the server rejects, and none of them may appear in what the server logs.
 func TestPartyRoutesLeaveNoCanaryInTheServerLog(t *testing.T) {
 	var logs bytes.Buffer
-	newClient, _ := newAgendaAPI(t, slog.New(slog.NewJSONHandler(&logs, nil)))
+	newClient, runner := newAgendaAPI(t, slog.New(slog.NewJSONHandler(&logs, nil)))
 	admin := newClient()
-	admin.do("POST", "/api/v1/auth/signup",
-		`{"name":"Ana","email":"`+uuid.NewString()+`@example.com","password":"valid-password","company_name":"Canario SA","base_currency":"ARS","industry_template_code":"generic"}`, 201)
+	signup := decodeInto[map[string]any](t, admin.do("POST", "/api/v1/auth/signup",
+		`{"name":"Ana","email":"`+uuid.NewString()+`@example.com","password":"valid-password","company_name":"Empresa de Prueba SA","base_currency":"ARS","industry_template_code":"generic"}`, 201))
+	tenantID := uuid.MustParse(signup["tenant"].(map[string]any)["id"].(string))
+	// matchKey reads the notice key (match_key) that the database derives from the phone of a stored party: the same
+	// value phoneMatchKey computes in the service (003/INV-12), so the canaries cannot drift from production.
+	matchKey := func(partyID string) string {
+		t.Helper()
+		var key string
+		if err := runner.InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
+			return tx.QueryRow(ctx, `SELECT match_key FROM app.party_phones WHERE tenant_id=$1 AND party_id=$2`, tenantID, partyID).Scan(&key)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
 
 	const (
 		d1       = "d1-canary-20261208"
+		nameA    = "Canario D2 Sonda"
 		phoneA   = "+99 555 0100 7731"
 		emailA   = "d2-canary-20261208@example.test"
 		taxIDA   = "20-99887766-5"
@@ -43,6 +59,10 @@ func TestPartyRoutesLeaveNoCanaryInTheServerLog(t *testing.T) {
 		rejected = "rechazado-canario-d2-7738"
 	)
 
+	// A stored party with the phone of the duplicates probe (and of the rejected request), only to read its derived key.
+	probe := decodeInto[partyBody](t, admin.do("POST", "/api/v1/parties",
+		`{"name":"`+nameA+`","phones":[{"number":"`+phoneA+`"}],"roles":["customer"]}`, 201))
+	keyA := matchKey(probe.ID)
 	// D-1: the search term travels in the query string.
 	admin.do("GET", "/api/v1/parties?q="+d1, "", 200)
 	// D-2: possible duplicates (the query that is not a write).
@@ -51,9 +71,11 @@ func TestPartyRoutesLeaveNoCanaryInTheServerLog(t *testing.T) {
 	// D-2: create a test party with canary values.
 	created := decodeInto[partyBody](t, admin.do("POST", "/api/v1/parties",
 		`{"name":"`+nameB+`","phones":[{"number":"`+phoneB+`"}],"email":"`+emailB+`","tax_id":"`+taxIDB+`","address":"`+addressB+`","notes":"`+notesB+`","roles":["customer"]}`, 201))
+	keyB := matchKey(created.ID)
 	// D-2: update it with new canary values.
 	admin.do("PATCH", "/api/v1/parties/"+created.ID,
 		`{"name":"`+nameC+`","phones":[{"number":"`+phoneC+`"}],"email":"`+emailC+`","address":"`+addressC+`","notes":"`+notesC+`"}`, 200)
+	keyC := matchKey(created.ID)
 	// D-2: assign the employee role with a canary reference pay.
 	admin.do("PUT", "/api/v1/parties/"+created.ID+"/roles/employee",
 		`{"reference_pay":{"amount":{"amount_cents":`+pay+`,"currency":"ARS"},"period":"day"}}`, 200)
@@ -75,14 +97,17 @@ func TestPartyRoutesLeaveNoCanaryInTheServerLog(t *testing.T) {
 		}
 	}
 	for route, want := range map[string]int{"GET /api/v1/parties": 1, "POST /api/v1/parties/possible-duplicates": 2,
-		"POST /api/v1/parties": 2, "PATCH /api/v1/parties/{partyId}": 1,
+		"POST /api/v1/parties": 3, "PATCH /api/v1/parties/{partyId}": 1,
 		"PUT /api/v1/parties/{partyId}/roles/{role}": 1, "POST /api/v1/parties/{partyId}/archive": 1} {
 		if routes[route] != want {
 			t.Errorf("log lines of %s: %d, want %d (all: %v)", route, routes[route], want, routes)
 		}
 	}
 
-	for _, canary := range []string{d1, phoneA, emailA, taxIDA, nameB, phoneB, emailB, taxIDB, addressB, notesB, nameC, phoneC, emailC,
+	if keyA != "01007731" || keyB != "01007732" || keyC != "01007735" {
+		t.Fatalf("derived keys %q %q %q: the premise of the check changed", keyA, keyB, keyC)
+	}
+	for _, canary := range []string{d1, nameA, keyA, keyB, keyC, phoneA, emailA, taxIDA, nameB, phoneB, emailB, taxIDB, addressB, notesB, nameC, phoneC, emailC,
 		addressC, notesC, pay, rejected,
 		// Normalized forms the server computes from them.
 		"995550100773", "99887766", "99887755", "canario", "d2-canary"} {
