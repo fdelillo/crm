@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: CRM - API 004 Proyectos
-  version: 0.1.0
+  version: 0.1.1
   summary: Proyectos, etapas, bitácora, adjuntos y fronteras financieras.
   description: >-
-    Contrato canónico PROPUESTO de 004, pendiente de aprobación de P-1 a P-5. Los tipos del cliente se derivan
+    Contrato canónico PROPUESTO de 004, pendiente de aprobación de P-1 a P-6. Los tipos del cliente se derivan
     de este archivo; handlers manuales y tests libopenapi existentes. No es evidencia de implementación.
 
 
@@ -12,7 +12,17 @@ info:
     registran; sin adaptador financiero instalado sus operaciones reciben 409 invalid_state antes de escribir
     (después de permiso y de validar pertenencia si existe projectId). Falla de un adaptador instalado es 503
     service_unavailable. GET Project solo muestra capabilities y nunca rellena importes ficticios. Aprobar
-    presupuesto es endpoint de 005; registrar cobro/caja/compra/cargo/rechazo es de 006/007/010.
+    presupuesto es endpoint de005 y espera004 fase8 y007: llama a ApplyQuoteApprovalInTx con la misma db.Tx,
+    sin usar el PUT HTTP del plan. Presupuesto, deuda, cuotas y auditorías se confirman o revierten juntos.
+    Registrar cobro/caja/compra/cargo/rechazo es de006/007/010.
+
+
+    x-delivery-phase indica en qué fase de004 se entrega cada operación; el documento describe el destino
+    acumulado, no afirma que operaciones posteriores estén implementadas. GET /projects entrega ya todos
+    sus parámetros y filtros en fase1; fase2 agrega edición/avance/guardas. En fases1–6 no hay finanzas.
+    Fase7 activa resumen/cobros/ajustes/apertura sobre007 (none/ongoing); fase8 activa cuotas y frontera
+    de aprobación, que005 integrará después. Costos/margen esperan fase9. Fuente approved_quote solo existe
+    tras activar la aprobación de005. Disponibilidad por función implementada y proveedor, no solo por007.
 
 
     Base /api/v1, snake_case, cookie __Host-crm_session y CSRF global de 001. JSON: Content-Type
@@ -44,7 +54,7 @@ info:
     Respuestas no-store, salvo bytes/304 autenticados de adjunto private,no-cache con ETag de UUID según
     ADR-011. No se acepta ni retorna URL S3. Error RFC9457 y componentes compartidos de 001 v0.7.0 sin ampliar
     ErrorCode. 409 invalid_state abarca capacidad ausente, revisión vieja, archivo, vínculos que bloquean
-    cambio, etapa no válida, límite de adjuntos, request_id incompatible o precondición financiera. El texto
+    cambio, etapa no válida, request_id incompatible o precondición financiera. El texto
     detail es seguro, sin valores personales; se remite a plan §9 para tabla por operación.
 servers:
   - url: /api/v1
@@ -58,10 +68,33 @@ tags:
       aprobación de esas specs.
 security:
   - sessionCookie: []
+x-integration-contracts:
+  quote_approval:
+    consumer_spec: '005'
+    provider: project.Service
+    method: ApplyQuoteApprovalInTx
+    reference: ../plan.md#47-aprobación-de-005-con-cuotas-de-004-en-una-transacción
+    available_after: 004 fase8 y libro007; aprobación005 se integra después.
+    input: >-
+      context, db.Tx del tenant, principal, project_id y QuoteApprovalInput con expected_revision,
+      approval_operation_id y schedule opcional. schedule presente contiene items con la misma forma
+      que ScheduleReplace.items; omitido conserva el plan anterior. No es un endpoint HTTP.
+    atomicity: >-
+      005 escribe presupuesto/deuda y llama a004 dentro de la misma tx. 004 verifica fuente/operación
+      aprobada del snapshot007 y materializa porcentajes sobre su monto; guarda plan y revisión.
+      Cualquier error de validación, escritura o auditoría revierte presupuesto, deuda y cuotas.
+    replay_and_concurrency: >-
+      005 conserva solicitud, actor y contenido incluido plan; reenvío idéntico no escribe de nuevo,
+      incluso si el plan cambió después. Distinto contenido409; lock de proyecto y revisión impiden
+      dos fuentes base. COMMIT incierto se reconcilia por solicitud de005.
+    verification: >-
+      004 fase8 verifica su frontera; la fase de aprobación005 depende de ella y debe probar integración
+      real de rollback, reenvío y concurrencia de005/004/007. No se declara cumplida con sustitutos.
 paths:
   /projects:
     get:
       operationId: listProjects
+      x-delivery-phase: 1
       summary: Buscar y filtrar proyectos
       description: >-
         Orden number DESC,id DESC. Sin búsqueda por nombres de cliente: usar customer_id del selector de 003.
@@ -151,6 +184,7 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
     post:
       operationId: createProject
+      x-delivery-phase: 1
       summary: Crear un proyecto normal
       description: >-
         Inicial de 002, cliente activo; contador y evento inicial y auditoría atómicos. Reenvío idéntico
@@ -198,6 +232,7 @@ paths:
   /projects/ongoing:
     post:
       operationId: createOngoingProject
+      x-delivery-phase: 7
       summary: Dar de alta un trabajo en curso sin caja
       description: >-
         Proyecto y operación inicial +monto/-cobrado previo (se omite si cero) en la misma tx. Sin presupuesto
@@ -261,6 +296,7 @@ paths:
   /projects/{projectId}:
     get:
       operationId: getProject
+      x-delivery-phase: 1
       summary: Consultar ficha operativa
       description: 'Permiso: projects.manage.'
       tags:
@@ -297,6 +333,7 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
     patch:
       operationId: updateProject
+      x-delivery-phase: 2
       summary: Corregir datos del proyecto
       description: >-
         expected_revision obsoleta 409. Cambiar cliente/moneda exige ausencia de vínculos comprometidos; 005
@@ -366,6 +403,7 @@ paths:
   /projects/{projectId}/stage:
     put:
       operationId: moveProjectStage
+      x-delivery-phase: 2
       summary: Cambiar etapa o reabrir
       description: >-
         Destino activo en pipeline tenant; no-op conserva revisión. Reabrir exige cliente activo. Cierre no
@@ -435,6 +473,7 @@ paths:
   /projects/{projectId}/stage-history:
     get:
       operationId: listProjectStageHistory
+      x-delivery-phase: 2
       summary: Consultar cambios de etapa
       description: |-
         created_at DESC,id DESC. Incluye evento inicial y snapshots de nombres/tipos.
@@ -490,6 +529,7 @@ paths:
   /projects/{projectId}/archive:
     put:
       operationId: archiveProject
+      x-delivery-phase: 5
       summary: Archivar sin modificar dinero
       description: >-
         Permite saldo, costos y proyectos abiertos. Repetición ya archivado es no-op aunque revisión sea
@@ -557,6 +597,7 @@ paths:
                 $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
     delete:
       operationId: restoreProject
+      x-delivery-phase: 5
       summary: Restaurar proyecto
       description: >-
         Cliente activo y rol customer activo; etapa actual sigue activa por guard de 002. Repetición ya activo
@@ -625,6 +666,7 @@ paths:
   /projects/{projectId}/notes:
     get:
       operationId: listProjectNotes
+      x-delivery-phase: 3
       summary: Leer bitácora
       description: |-
         created_at DESC,id DESC. Nota es texto plano; no interpreta HTML.
@@ -679,6 +721,7 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
     post:
       operationId: createProjectNote
+      x-delivery-phase: 3
       summary: Agregar nota inmutable
       description: >-
         No existe endpoint de edición/borrado. Se acepta en cerrado, se rechaza en archivado. request_id
@@ -734,6 +777,7 @@ paths:
   /projects/{projectId}/attachments:
     get:
       operationId: listProjectAttachments
+      x-delivery-phase: 4
       summary: Listar archivos activos
       description: 'Permiso: projects.manage.'
       tags:
@@ -794,12 +838,14 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
     post:
       operationId: uploadProjectAttachment
+      x-delivery-phase: 4
       summary: Subir una imagen o PDF privado
       description: >-
         Una parte file y una parte request_id, sin otras partes. Archivo <=15 MiB, cuerpo <=15 MiB +64 KiB.
         JPEG/PNG por firma y DecodeConfig, PDF por firma; PDF se descarga, no se renderiza en backend. Imagen
-        <=12000 px por lado y <=40M píxeles. 100 activos por proyecto bajo lock; cupo simultáneo 2/proceso
-        (429 si agotado). Put antes de confirmar referencia; COMMIT incierto no permite borrar sin verificar.
+        <=12000 px por lado y <=40M píxeles. Sin cuota de cantidad por proyecto, slots simultáneos ni nuevo
+        plazo fijo de transferencia; cancelación/contexto y límites existentes de servidor/despliegue.
+        Put antes de confirmar referencia; COMMIT incierto no permite borrar sin verificar.
         No guardar filename ni servir clave S3.
 
         Permiso: projects.manage.
@@ -847,8 +893,6 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
         '422':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
-        '429':
-          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/RateLimited
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
@@ -867,6 +911,7 @@ paths:
   /projects/{projectId}/attachments/{attachmentId}:
     delete:
       operationId: removeProjectAttachment
+      x-delivery-phase: 4
       summary: Retirar un archivo y auditar
       description: >-
         Autor o usuario con settings.manage (facultad administrativa de la matriz), además de projects.manage.
@@ -918,6 +963,7 @@ paths:
   /projects/{projectId}/attachments/{attachmentId}/content:
     get:
       operationId: getProjectAttachmentContent
+      x-delivery-phase: 4
       summary: Descargar contenido privado
       description: >-
         Autenticar y autorizar proyecto/adjunto activo antes de evaluar ETag. ETag UUIDv7 del adjunto; 304 sin
@@ -1018,10 +1064,12 @@ paths:
   /projects/{projectId}/finance:
     get:
       operationId: getProjectFinance
+      x-delivery-phase: 7
       summary: Consultar monto, cobrado y saldo
       description: >-
-        Proveedor de libro instalado. Falta deliberada de capacidad da 409 invalid_state; falla transitoria da
-        503; nunca un snapshot vacío artificial.
+        Proveedor de libro instalado y función habilitada desde fase7. Antes de aprobar presupuestos en005,
+        source solo puede ser none u ongoing; approved_quote es futuro hasta005 con004 fase8 (plan§4.7).
+        Falta deliberada de capacidad da409 invalid_state; falla transitoria da503; nunca snapshot ficticio.
 
         Permiso: projects.manage + balances.view.
       tags:
@@ -1076,6 +1124,7 @@ paths:
   /projects/{projectId}/receipts:
     get:
       operationId: listProjectReceipts
+      x-delivery-phase: 7
       summary: Consultar cobros y compensaciones imputados
       description: >-
         effective_date DESC,id DESC. No expone cuenta/saldo de caja; no crea cobros. Cobro sin proyecto no se
@@ -1151,10 +1200,13 @@ paths:
   /projects/{projectId}/adjustments:
     get:
       operationId: listProjectAdjustments
+      x-delivery-phase: 7
       summary: Listar adicionales y bonificaciones
       description: |-
-        effective_date DESC,id DESC; incluye anulados. No se filtra solo en UI.
-        Permiso: projects.manage + financial_operations.manage.
+        effective_date DESC,id DESC; incluye anulados. Bajo P-6 A pendiente, ambos roles leen el detalle
+        comercial completo, incluido concepto, importe, autor y motivo de anulación. El texto se comparte
+        tal como fue escrito; no hay clasificación automática. No se consultan costos, caja o sueldos.
+        Permiso: projects.manage + balances.view. Crear/anular ajustes sigue reservado a Administrador.
       tags:
         - Proyectos - capacidades financieras
       x-dependencies:
@@ -1222,6 +1274,7 @@ paths:
                 $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
     post:
       operationId: createProjectAdjustment
+      x-delivery-phase: 7
       summary: Registrar adicional o bonificación
       description: >-
         Fuente base vigente y proyecto no archivado; ajuste y entrada cliente +/- en una sola tx sin caja.
@@ -1292,6 +1345,7 @@ paths:
   /projects/{projectId}/adjustments/{adjustmentId}/void:
     post:
       operationId: voidProjectAdjustment
+      x-delivery-phase: 7
       summary: Anular un ajuste completo
       description: >-
         Con motivo. Operación ya anulada: devuelve mismo recurso sin nueva auditoría. No altera bytes/importes
@@ -1369,6 +1423,7 @@ paths:
   /projects/{projectId}/payment-schedule:
     get:
       operationId: getProjectPaymentSchedule
+      x-delivery-phase: 8
       summary: Consultar cuotas y proyección
       description: >-
         404 si no existe plan. Cobertura derivada de cobrado neto vigente por due_date,position,id. Estado
@@ -1427,11 +1482,13 @@ paths:
                 $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
     put:
       operationId: replaceProjectPaymentSchedule
+      x-delivery-phase: 8
       summary: Acordar o reemplazar cuotas
       description: >-
         Con monto base vigente >0 y no archivado. Suma puede diferir; difference monto menos suma. Porcentajes
         calculados sobre monto actual y congelados. No crea movimientos; reemplazo completo atómico y sin
-        historia de cobros en items. Cuerpo idéntico y revisión vigente es no-op.
+        historia de cobros en items. Cuerpo idéntico y revisión vigente es no-op. Disponible desde fase8.
+        Este PUT sirve para editar después; aprobación005 usa ApplyQuoteApprovalInTx en su tx, no dos pedidos.
 
         Permiso: projects.manage.
       tags:
@@ -1497,6 +1554,7 @@ paths:
                 $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
     delete:
       operationId: removeProjectPaymentSchedule
+      x-delivery-phase: 8
       summary: Quitar plan sin cambiar deuda
       description: >-
         Ausencia de plan es 204 sin auditoría. Presencia exige revisión vigente y proyecto no archivado;
@@ -1558,6 +1616,7 @@ paths:
   /projects/{projectId}/opening/void:
     post:
       operationId: voidProjectOpening
+      x-delivery-phase: 7
       summary: Anular el alta inicial y archivar proyecto
       description: >-
         Solo origin ongoing, sin operaciones financieras posteriores/aprobación/costos vigentes; anula
@@ -1629,6 +1688,7 @@ paths:
   /projects/{projectId}/costs:
     get:
       operationId: getProjectCosts
+      x-delivery-phase: 9
       summary: Consultar imputaciones por moneda
       description: >-
         Permiso antes de buscar id; Operador siempre 403, aun sin adaptador. Snapshot completo de fuentes para
@@ -1706,6 +1766,7 @@ paths:
   /projects/{projectId}/margin-query:
     post:
       operationId: queryProjectMargin
+      x-delivery-phase: 9
       summary: Consultar margen consolidado sin persistencia
       description: >-
         Consulta POST por sensibilidad; CSRF aplica. No registrar cuerpo ni los importes de referencia en
@@ -1866,9 +1927,14 @@ components:
           type: boolean
     Capabilities:
       type: object
-      description: Disponibilidad efectiva del adaptador y permisos del usuario. false no significa importe cero.
+      description: >-
+        Disponibilidad efectiva por función implementada, proveedor y permisos. false no significa importe
+        cero. financial_summary/adjustment_history/adjustments esperan fase7; payment_schedule fase8;
+        costs fase9. Con P-6 A, Operador puede tener adjustment_history true y adjustments false.
+        Una fuente approved_quote exige aprobación005 activa; no se promete por instalar007.
       required:
         - financial_summary
+        - adjustment_history
         - adjustments
         - payment_schedule
         - costs
@@ -1876,8 +1942,12 @@ components:
       properties:
         financial_summary:
           type: boolean
+        adjustment_history:
+          type: boolean
+          description: Puede consultar detalle comercial de ajustes con balances.view (P-6 A pendiente).
         adjustments:
           type: boolean
+          description: Puede crear ajustes con financial_operations.manage; no concede anulación.
         payment_schedule:
           type: boolean
         costs:
@@ -2364,7 +2434,8 @@ components:
       type: object
       description: >-
         Snapshot de hechos vigentes en una transacción. source none produce ceros reales solo con proveedor
-        instalado. Porcentaje en centésimas, null si amount es cero, puede exceder 10000; sin float.
+        instalado. approved_quote solo al activar aprobación005 con la frontera InTx de004 fase8.
+        Porcentaje en centésimas, null si amount es cero, puede exceder10000; sin float.
       required:
         - project_id
         - currency
@@ -2464,6 +2535,9 @@ components:
           type: boolean
     Adjustment:
       type: object
+      description: >-
+        Detalle comercial visible con balances.view según P-6 A pendiente, incluido void_reason.
+        No contiene costos/caja/sueldos; el texto libre de concepto/motivo se comparte tal como fue escrito.
       required:
         - id
         - project_id

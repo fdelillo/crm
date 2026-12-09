@@ -1,7 +1,7 @@
 # Plan técnico (backend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-09 · **Autor**: backend-architect
-**Estado**: Propuesto, pendiente de aprobación. P-1…P-5 tienen alternativas y recomendación, no respuesta del usuario. No hay implementación en este cambio.
+**Estado**: Propuesto, pendiente de aprobación. P-1…P-6 tienen alternativas y recomendación, no respuesta del usuario. No hay implementación en este cambio.
 
 ## 1. Constitution Check
 
@@ -11,7 +11,7 @@
 | II. Configuración genérica | ✅ | Reusa stages y labels por tenant de 002; no etapas/nombres codificados por rubro. |
 | III. Aislamiento | ✅ | tenant_id y filtros en todas las tablas/queries, FK compuestas, RLS FORCE; barridos DB/HTTP y objetos privados con prefijo autorizado. |
 | IV. Dinero | ✅ | Money de ADR-029, int64/ARS/USD, rangos seguros y operaciones transaccionales con proveedor de 007. No float, no cambio persistido, no saldos duplicados, no movimiento editable. |
-| V. SDD | ⚠️ | **Diseño provisional solicitado**: P-1…P-5 pendientes. Se entrega para evaluar alternativas; ninguna fase puede implementarse ni el diseño considerarse aprobado antes de resolverlas. Las specs dependientes conservan aprobación propia. No se propone excepción al principio para escribir código. |
+| V. SDD | ⚠️ | **Diseño provisional solicitado**: P-1…P-6 pendientes. Se entrega para evaluar alternativas; ninguna fase puede implementarse ni el diseño considerarse aprobado antes de resolverlas. Las specs dependientes conservan aprobación propia. No se propone excepción al principio para escribir código. |
 | VI. Tests primero | ✅ | tasks.md define Red/Green/Refactor antes de cada implementación, con PostgreSQL/S3 reales donde corresponde y contrato canónico. |
 | VII. Mobile-first | ✅ | Filtros, paginación 20 y carga acotada; sin offline. El frontend diseña sus pantallas aparte y usa labels de 002. |
 | Stack y convenciones | ✅ | Go/REST/PostgreSQL/OpenAPI/monolito modular/S3; español en docs, inglés en identificadores, UTC en instantes y date para negocio. |
@@ -160,13 +160,13 @@ sequenceDiagram
     participant D as PostgreSQL
     U->>H: multipart request_id y file
     H->>P: permiso y preflight sin retener conexion
-    H->>H: limite cupo firma dimensiones y digest
+    H->>H: limite firma dimensiones y digest
     P->>O: Put con clave nueva privada
     alt Put falla
         O-->>P: ErrUnavailable
         P-->>U: 503 sin referencia
     else bytes guardados
-        P->>D: BEGIN lock proyecto revalidar cupo y request
+        P->>D: BEGIN lock proyecto revalidar estado y request
         P->>D: INSERT referencia revision audit
         P->>D: COMMIT
         alt confirmacion conocida
@@ -234,7 +234,7 @@ No hay llamada a cuenta de dinero ni conversión automática. Un cobro posterior
 |---|---|---|
 | 002 | Stages actuales/históricas y labels | Métodos de lectura InTx, StageUsage para borrar/cambiar tipo bajo mutex; no leer projects desde settings/store. Diseño nuevo propuesto en P-2. |
 | 003 | Cliente/rol y ficha con proyectos | FK a party_roles; métodos de referencia por lote/InTx; RoleUsage consulta proyectos no archivados. GET /projects?customer_id= alimenta ficha. Mantener archivo permitido y RoleBalances. |
-| 005 | Proyecto/moneda para cotizar; monto aprobado y borradores | Define su aprobación e invoca guard/ref de proyecto y escritor de libro en **una tx**. No se activa aprobación sin 007. Cambiar moneda antes del compromiso recodifica borradores sin convertir precios y advierte. Copia de PDF/WhatsApp son de 005, no 004. |
+| 005 | Proyecto/moneda para cotizar; monto aprobado, cuotas opcionales y borradores | Define su aprobación; usa guard/ref, escritor de libro y ApplyQuoteApprovalInTx de 004 en **una tx** (§4.7). No se activa aprobación sin 007 y fase 8 de 004. Cambiar moneda antes del compromiso recodifica borradores sin convertir precios y advierte. Copia de PDF/WhatsApp son de 005, no 004. |
 | 006 | Gasto directo/cuentas y costos | Provee imputaciones de gasto con moneda original y anulación atómica. No escribir costo desde un pago ni agregar saldo de caja a la ficha de Operador. |
 | 007 | Libro, cobros, ajustes, alta inicial y saldos | Implementa ProjectFinance; locks role → project → operaciones en orden compatible; autoridad de efectos. Diseña sus tablas, errores propios e idempotencia de operaciones. Alta en curso no se suma de nuevo al saldo inicial general. |
 | 008 | Creación desde extracto | Usa comandos de 006/007; nunca modifica projects para simular cobros o costos. |
@@ -242,6 +242,42 @@ No hay llamada a cuenta de dinero ni conversión automática. Un cobro posterior
 | 010 | Cheques y compensaciones | Cobro con cheque reduce saldo al recibirlo; rechazo vuelve a aumentarlo y reduce cobrado neto del proyecto. Proveedor de 007 integra esto sin cambiar cuotas ni volver a sumar caja al depositarlo. |
 
 P-1 propone dos momentos de activación dentro de la misma spec y no fusiona ni reordena silenciosamente el roadmap. Esta tabla define responsabilidades y contratos, **no aprueba los borradores 005–010**. Si una fase dependiente descubre un hueco, vuelve al arquitecto; el desarrollador no decide otra autoridad en código.
+
+### 4.7 Aprobación de 005 con cuotas de 004 en una transacción
+
+Frontera propuesta, no implementación ni aprobación de 005. La aprobación de 005 consume `ApplyQuoteApprovalInTx` de project (firma en §7), incluso cuando no se envía plan. **No llama al PUT HTTP de cuotas ni abre una segunda transacción.** 005 es dueño de la aprobación, sus versiones, su solicitud repetible y la precarga desde condiciones comerciales estructuradas; 004 es dueño de validar, materializar y guardar las cuotas. El texto libre de condiciones de 002 no se interpreta automáticamente.
+
+1. 005 verifica `quotes.manage` y `projects.manage`, la disponibilidad de 007 y de esta frontera de 004, y abre una única `db.Tx` de la empresa. Toma referencias/roles antes de `LockCommercialProjectInTx` y después sus presupuestos/operación, respetando DD-4. Revisa pertenencia, cliente/moneda, estado no archivado, fuente base única y revisión esperada.
+2. Bajo esos locks, 005 reconoce el reenvío de su solicitud antes de volver a escribir. Si es nueva, aprueba el presupuesto, descarta alternativas y pide a 007 la operación cliente por el total. Todos los métodos reciben la misma `db.Tx`; 007 no modifica la revisión de project por su cuenta.
+3. 005 llama siempre a `ApplyQuoteApprovalInTx` con proyecto, revisión esperada, id de la operación recién creada y plan opcional. 004 comprueba que el snapshot de 007 en esa transacción tenga esa fuente `approved_quote` y moneda/monto válidos. Calcula los porcentajes sobre **ese monto ya aprobado**, no sobre un total enviado sin comprobar. Si hay plan, guarda sus cuotas completas, base y advertencia de diferencia usando DD-9. Plan omitido conserva el que exista; no lo borra ni crea uno vacío. La llamada incrementa la revisión de project una sola vez por la aprobación y registra las acciones de proyecto que correspondan; la auditoría de aprobación es de 005 y la financiera de 007, sin duplicarlas.
+4. 005 confirma una sola vez. Error en presupuesto, deuda, cuotas, rango, revisión o cualquier auditoría retorna al mismo runner y revierte **todo**, conservando el plan anterior. No se confirma aprobación sin plan cuando el usuario sí lo envió. Si no está disponible esta frontera, se rechaza la aprobación entera antes de escribir; no se ofrece un segundo guardado reparador.
+5. Un reenvío idéntico devuelve el resultado de aprobación ya confirmado, sin nueva deuda ni nuevo reemplazo de cuotas, aun si luego se editó el plan. La identidad de solicitud, actor y contenido la conserva 005; incluye el plan opcional. Mismo id con distinto plan/cuerpo da conflicto. Dos aprobaciones concurrentes no pueden dejar dos fuentes base ni sumar dos deudas: usan el mismo lock y la revisión. Ante COMMIT incierto, 005 reconcilia por su solicitud/operación, sin repetir automáticamente el comando ni asumir rollback.
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario autorizado
+    participant Q as quote 005
+    participant P as project 004
+    participant F as libro 007
+    participant D as PostgreSQL
+    U->>Q: Aprobar con revision y plan opcional
+    Q->>D: BEGIN tenant y locks de referencias
+    Q->>P: LockCommercialProjectInTx mismo tx
+    Q->>D: Aprobar y descartar alternativas
+    Q->>F: Registrar deuda mismo tx
+    Q->>P: ApplyQuoteApprovalInTx mismo tx
+    P->>F: Snapshot de fuente recien aprobada
+    P->>D: Cuotas revision y auditoria
+    alt falla cualquier escritura o validacion
+        Q->>D: ROLLBACK de todos los modulos
+        Q-->>U: Error sin aprobacion deuda ni cuotas parciales
+    else operacion valida
+        Q->>D: COMMIT unico
+        Q-->>U: Aprobacion y plan guardados juntos
+    end
+```
+
+**Orden sin ciclo de entrega**: 006/007 → fase 7 de 004 (fuente `ongoing` y libro real) → fase 8 de 004 (plan y frontera InTx) → fase de aprobación de 005. Las fases 7/8 se prueban sin requerir una aprobación de 005 implementada: usan el alta en curso real y verifican el proveedor de la frontera en sus pruebas. Al diseñar `tasks.md` de 005 se debe agregar como dependencia bloqueante fase 8 de 004 y el test real de rollback/reenvío/concurrencia de los tres módulos. Ese test final pertenece a la aprobación de 005 y no se declara cumplido con sustitutos. Hasta entonces `approved_quote` es una variante de contrato futura: no hay aprobación habilitada ni monto aprobado ficticio. La preparación/PDF de 005 puede entregarse antes; su aprobación financiera espera esta frontera. No se editan ni implementan documentos/código de 005 en este cambio.
 
 ## 5. Invariantes
 
@@ -272,7 +308,7 @@ P-1 propone dos momentos de activación dentro de la misma spec y no fusiona ni 
 | INV-7 | Edición con revisión vieja no pisa otro comando; locks de referencias preceden project; no lock de tenants/users por project | B201/B202/B601 |
 | INV-8 | Proveedor ausente no devuelve saldo/costo cero ni confirma dinero; proveedor fallando no se degrada a vacío | B105/B701 |
 | INV-9 | Money/SignedMoney en rango, sin float ni suma de monedas, sin cambio persistido | B701/B801 |
-| INV-10 | Libro/monto/ajustes/alta en curso se confirman o revierten juntos; nunca caja en alta inicial/ajustes | B701/B702 |
+| INV-10 | Libro/monto/ajustes/alta en curso se confirman o revierten juntos; nunca caja en alta inicial/ajustes. Aprobar en 005 incluye cuotas opcionales en la misma tx (§4.7) | B701/B702/B803; integración real final de aprobación en 005 |
 | INV-11 | Plan no crea dinero; centavos acordados fijos; cobertura usa cobrado neto vigente y proyección ≤ saldo positivo | B801/B802 |
 | INV-12 | Operador nunca recibe costos/margen/caja/proveedor/empleado por endpoints operativos ni errores | B106/B601/B901 |
 | INV-13 | Referencia activa de adjunto solo se confirma tras Put; error incierto nunca permite borrado ciego | B401/B402 |
@@ -288,7 +324,7 @@ Se alteran deliberadamente dos reglas de casos de uso existentes: 002 ahora cons
 
 P-1 A/ADR-035. Las 26 rutas se registran desde el slice inicial con handlers reales: operativas según fase y financieras con guard unavailable. En desarrollo por fases, pendingOperations puede enumerar temporalmente las operativas aún no construidas; al cerrar núcleo debe quedar vacío. Fases 7–9 se activan después de dependencias aprobadas, no se marcan completas con 409. La UI recibe booleans efectivos y no necesita inferir disponibilidad de números.
 
-### DD-2 — Módulo y puertos pequeños
+La disponibilidad se calcula por función entregada, proveedor y permiso: financial_summary espera fase 7 y balances.view; adjustment_history espera fase 7 y balances.view bajo P-6 A; adjustments significa **crear** ajustes y requiere financial_operations.manage; payment_schedule sigue false hasta fase 8 aunque el libro ya esté instalado; costs sigue false hasta fase 9 y exige project_costs.view. Anular no se concede por esos booleans: requiere movements.void. QuoteApprovalAvailable será true al entregar la frontera en fase 8 con libro disponible, sin requerir que 005 exista todavía. Solo 005 habilita su aprobación cuando integra esa frontera; ninguna ruta de 004 la simula. x-delivery-phase del contrato refleja ese alcance acumulado; el registro temporal de rutas pendientes en desarrollo no es una promesa de disponibilidad antes de su fase.\n\n### DD-2 — Módulo y puertos pequeños
 
 project contiene HTTP/servicio/store, no una capa hexagonal por paquete. Interfaces del lado consumidor reciben context primero y db.Tx explícito. Los DTO no son structs sqlc públicos. Un puerto por frontera con invariantes distintas: referencias, guard de vínculos, finanzas y costos. Métodos opcionales nil están prohibidos: composición valida todos los proveedores, incluido unavailable explícito.
 
@@ -323,7 +359,7 @@ Para cambiar cliente en un proyecto existente: lectura preliminar no bloqueante 
 
 Para consistencia monetaria no basta decir “misma transacción”: el runner actual usa aislamiento por defecto y varias lecturas podrían ver commits diferentes. Toda consulta de resumen, cuotas, costos o margen toma LockProject NO KEY UPDATE y mantiene ese lock durante todas las lecturas de proveedores; estos snapshots no toman luego locks superiores. Todo escritor de 005–007/010 que cambie hechos, imputaciones o anulaciones de ese proyecto debe tomar el mismo lock antes de escribir. Operaciones con varios proyectos los bloquean por UUID ascendente, después de roles necesarios y antes de los hechos. Así el snapshot es consistente sin alterar la política global de aislamiento. Un adaptador que no respete este protocolo no cumple la frontera y no se activa.
 
-No se introduce bloqueo FOR UPDATE en destino de FK. Timeout/context cancel revierte; se reporta recuperable. En escala supuesta la contención breve es preferible a un nuevo advisory lock/hash con riesgo de colisión y reglas diferentes.
+No se introduce bloqueo FOR UPDATE en destino de FK. Timeout/context cancel revierte; se reporta recuperable. Con la muestra inicial la contención breve es preferible a un nuevo advisory lock/hash con riesgo de colisión y reglas diferentes.
 
 ### DD-5 — Identidad y retiro
 
@@ -334,6 +370,8 @@ P-3 A. FK a rol customer conserva relación aun si lo retiran después de archiv
 Contador por tenant y UNIQUE de número y request_id. El request lo genera cliente; identificadores de recursos son UUIDv7 de servidor. Huella SHA-256 de representación tipada normalizada, con actor/tenant/proyecto/contenido; no usar JSON de mapa con orden no determinista ni incluir una marca de tiempo de servidor. Archivo usa digest de bytes/MIME/tamaño. No se registra huella ni se cachea toda la respuesta. La misma solicitud y actor devuelve el recurso ya confirmado aun con revisión actual posterior; otro contenido da 409. Notas y archivos tienen índice propio; ajustes/alta inicial deben delegar la misma identidad al libro de 007. Cambiar la normalización exige versionar la huella o conservar normalización previa para reenvíos de recursos ya creados.
 
 ### DD-7 — Lista y búsqueda
+
+La fase 1 entrega ya la lista completa: limit, offset, q, customer_id, stage_id, status, archived y overdue, combinables, con todos sus errores. No hay filtro declarado que empiece a funcionar recién en fase 2. Esta última agrega edición, cambio de etapa y guardas, y prueba que esas mutaciones actualicen la lista; no duplica su alta inicial.
 
 ADR-032/033. Reusar Fold y EscapeLike de platform/textsearch para nombre/dirección; buscar número exacto permitiendo prefijo P-/ceros. No se buscan teléfonos/documentos en proyectos; selector de cliente usa 003. Orden number DESC,id DESC, limit 1..100 default20, offset; limit+1 y has_more, sin count global. Por etapa es el mismo endpoint con stage_id. Dirección en q puede ser personal: D-1 de despliegue se amplía a /api/v1/projects; no afirmar que el proxy lo cumple sin canario. Filtros UUID inválidos dan400; válido ajeno devuelve lista vacía, nunca datos ni diferencia de error.
 
@@ -353,13 +391,13 @@ Proyección: saldo real positivo es el presupuesto máximo a proyectar. Para cad
 
 ### DD-10 — Límites y acceso de adjuntos
 
-P-5/ADR-011/036. Archivo 15.728.640 bytes; body 15.794.176 (archivo+65.536). Una parte file y otra request_id, ni campos duplicados ni partes extra. MaxBytesReader del body y lectura file con tope+1, sin cargar múltiplos del archivo en memoria ni decodificar píxeles. Dos slots de carga por proceso se adquieren antes de leer bytes; agotamiento429 con Retry-After1. Validar firma JPEG/PNG/PDF, DecodeConfig de imágenes, lados/píxeles seguros. PDF solo firma/límite, **no análisis completo** ni garantía de inocuidad. Imágenes hasta40M píxeles; dimensiones no significan que se rastericen en backend.
+P-5/ADR-011/036. Archivo 15.728.640 bytes; body 15.794.176 (archivo+65.536). Una parte file y otra request_id, ni campos duplicados ni partes extra. MaxBytesReader del body y lectura file con tope+1, sin cargar múltiplos del archivo en memoria ni decodificar píxeles. Validar firma JPEG/PNG/PDF, DecodeConfig de imágenes, lados/píxeles seguros. PDF solo firma/límite, **no análisis completo** ni garantía de inocuidad. Imágenes hasta40M píxeles; dimensiones no significan que se rastericen en backend.
 
-Nombres originales ignorados. Obj key servidor y tipo fijo; PNG/JPEG inline, PDF attachment, nosniff, ETag UUID y private,no-cache. Auth/tenant/activo antes de 304. Autor o permiso settings.manage para retiro administrativo además de projects.manage; se usa la matriz existente para reconocer facultad administrativa, no project_costs.view (que es de finanzas) ni chequeos de rol distribuidos. Ambos roles leen adjuntos operativos y notas: no se usan para guardar costos/comprobantes sensibles. Máximo100 activos bajo lock; no cuota global contractual hasta decisión comercial futura.
+Nombres originales ignorados. Obj key servidor y tipo fijo; PNG/JPEG inline, PDF attachment, nosniff, ETag UUID y private,no-cache. Auth/tenant/activo antes de 304. Autor o permiso settings.manage para retiro administrativo además de projects.manage; se usa la matriz existente para reconocer facultad administrativa, no project_costs.view (que es de finanzas) ni chequeos de rol distribuidos. Ambos roles leen adjuntos operativos y notas: no se usan para guardar costos/comprobantes sensibles. No se fija cuota de cantidad de archivos ni de cargas simultáneas. Se conserva el tope de bytes/tipo/dimensiones para rechazar entradas desmedidas; listado paginado para no descargar todos los metadatos.
 
 ### DD-11 — Resiliencia y confirmación incierta
 
-Preflight de proyecto y permiso en tx breve, después validación/Put sin conexión DB; tx final revalida estado/cupo/request y referencia+audit. Presupuesto transferencia60s y llamadas de reconciliación/limpieza5s independientes de cancelación del request, como patrón de logo. No se asume que el SDK nunca reintente: timeout del contexto acota sus intentos; el caso de uso no reejecuta automáticamente un comando financiero. Get puede reintentarse una vez solo tras NoSuchKey y relectura de referencia (para distinguir retiro); S3 no disponible503, referencia activa con blob ausente503+alerta de integridad. Nunca responder204 de subida si no hay objeto.
+Preflight de proyecto y permiso en tx breve, después validación/Put sin conexión DB; tx final revalida estado/request y referencia+audit. La transferencia usa cancelación del pedido y los límites de tiempo ya configurados en servidor/despliegue; no se impone un nuevo plazo fijo de 60 s. Las llamadas de reconciliación/limpieza mantienen el plazo acotado de 5 s independiente de cancelación del request, como patrón de logo. No se asume que el SDK nunca reintente: timeout del contexto acota sus intentos; el caso de uso no reejecuta automáticamente un comando financiero. Get puede reintentarse una vez solo tras NoSuchKey y relectura de referencia (para distinguir retiro); S3 no disponible503, referencia activa con blob ausente503+alerta de integridad. Nunca responder204 de subida si no hay objeto.
 
 Si COMMIT falla después del callback: relectura bloqueante por proyecto y request dentro de nueva tx espera fin de la transacción previa. Referencia a key propia prueba confirmación; sin fila prueba rollback; fila de otro intento válido permite devolver resultado y compensar key propia no referenciada. No poder comprobar conserva blob y emite evento outcome unknown, con respuesta recuperable. Retiro también reconcilia estado antes de elegir Delete: solo borrar tras probar removed_at confirmado. No se vuelve a publicar referencia porque Delete falló.
 
@@ -369,12 +407,13 @@ Si COMMIT falla después del callback: relectura bloqueante por proyecto y reque
 |---|---|---|
 | Lista/ficha, edición, etapa, archivo, notas/archivos, plan | projects.manage | Sí, sujeto a autoría/archivo/estado |
 | Resumen/cobros/plan calculado | projects.manage + balances.view | Sí, solo datos de cliente/proyecto |
-| Alta en curso, crear/listar ajustes | projects.manage + financial_operations.manage | No |
+| Listar detalle comercial de ajustes | projects.manage + balances.view (P-6 A) | Sí, solo lectura |
+| Alta en curso, crear ajustes | projects.manage + financial_operations.manage | No |
 | Anulación de ajuste/alta | projects.manage + movements.void | No |
 | Costos y margen | projects.manage + project_costs.view | No |
 | Retiro adjunto ajeno | projects.manage + settings.manage | No (solo propio) |
 
-No se agrega permiso/enum ni se modifica matriz de 001. Detalle de cobro no incluye saldo de caja ni finanzas del tercero proveedor. El DTO Project no incluye costos ni saldos; la UI pide subrecursos autorizados. Autoridad para aprobar un quote sigue quotes.manage de 005, no se reemplaza con financial_operations.manage: aprobación no es un ajuste manual. Lectura de ajustes se limita a Administrador en esta propuesta para no revelar motivos financieros; resumen permitido a Operador conserva monto total sin ese detalle sensible.
+No se agrega permiso/enum ni se modifica matriz de 001. Detalle de cobro no incluye saldo de caja ni finanzas del tercero proveedor. El DTO Project no incluye costos ni saldos; la UI pide subrecursos autorizados. Autoridad para aprobar un quote sigue quotes.manage de 005, no se reemplaza con financial_operations.manage: aprobación no es un ajuste manual. La frontera de lectura de ajustes es una decisión de producto pendiente en P-6. Bajo A, balances.view permite el mismo Adjustment comercial completo a ambos roles, incluido void_reason comercial. Crear/anular sigue con financial_operations.manage/movements.void, solo Administrador. Son campos de explicación al cliente: no se añaden datos de costos/sueldos/proveedores ni consultas a sus recursos. Son texto libre: el sistema no puede garantizar que quien escribe no mezcle información sensible; al elegir A, el Administrador sabe que lo escrito se comparte con Operador. B exige restringir GET al Administrador; C exige un DTO reducido sin description/author/void_reason. Elegir una variante actualiza contrato, permisos y pruebas juntos antes de implementar; DD-12 solo traduce esa elección.
 
 ### DD-13 — Contrato y validación
 
@@ -415,6 +454,26 @@ type ProjectCosts interface {
     Available() bool
     SnapshotInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, PageFilter) (CostSnapshot, error)
 }
+// Interfaz que declara el consumidor quote (005); la satisface project.Service.
+// No implica un import project -> quote ni una transacción nueva.
+type ApprovalProjects interface {
+    QuoteApprovalAvailable() bool
+    ApplyQuoteApprovalInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, project.QuoteApprovalInput) (project.QuoteApprovalResult, error)
+}
+// Tipos propiedad de project; ScheduleItemInput sigue los items de ScheduleReplace del OpenAPI.
+type QuoteApprovalInput struct {
+    ExpectedRevision int64
+    ApprovalOperationID uuid.UUID
+    Schedule *ScheduleDraft // nil conserva el plan; presente exige 1..60 items.
+}
+type ScheduleDraft struct {
+    Items []ScheduleItemInput
+}
+type QuoteApprovalResult struct {
+    ProjectRevision int64
+    Schedule *ScheduleView
+    Warnings []WarningCode
+}
 // Declaradas respectivamente en settings y party; implementadas por project.
 type StageUsage interface {
     HasCurrentProjects(context.Context, db.Tx, uuid.UUID, uuid.UUID) (bool, error)
@@ -445,11 +504,11 @@ Base /api/v1; detalle exacto de payload/required/rangos/códigos en [OpenAPI](co
 | DELETE /projects/{id}/attachments/{aid} | Retirar | 204 | Delete posterior no revierte acceso |
 | GET /projects/{id}/attachments/{aid}/content | Bytes | 200/304 | S3 salvo304 |
 | POST /projects/ongoing | Alta inicial sin caja | 201 |007 |
-| GET /projects/{id}/finance | Monto/cobrado/saldo |200 |007 y fuente005 si quote |
+| GET /projects/{id}/finance | Monto/cobrado/saldo |200 |007 en fase 7 para none/ongoing; approved_quote solo tras aprobación de 005 (§4.7) |
 | GET /projects/{id}/receipts | Detalle comercial |200 |007;010 para sus compensaciones |
 | GET/POST /projects/{id}/adjustments | Lista/crear |200/201 |007 |
 | POST /projects/{id}/adjustments/{aid}/void | Anular |200 |007 |
-| GET/PUT/DELETE /projects/{id}/payment-schedule | Consultar/reemplazar/quitar |200/200/204 |007 |
+| GET/PUT/DELETE /projects/{id}/payment-schedule | Consultar/reemplazar/quitar |200/200/204 |007 y fase 8 de 004; 005 usa frontera InTx, no este HTTP |
 | POST /projects/{id}/opening/void | Anular alta inicial |200 |007 |
 | GET /projects/{id}/costs | Costos por moneda |200 |006/007 completas |
 | POST /projects/{id}/margin-query | Consolidado transitorio |200 |006/007 completas |
@@ -470,7 +529,7 @@ JSON≤65.536 bytes, tipado incorrecto/campo desconocido400, media tipo415, exce
 
 ### 8.2 S3 outbound (única red nueva en flujos de 004)
 
-Se usa configuración S3_ENDPOINT/S3_BUCKET/S3_ACCESS_KEY/S3_SECRET_KEY/S3_USE_SSL ya existente, no headers/secretos configurados por usuario. ObjectStorage.Put/Get/Delete delega firma/autenticación a minio-go; no inventar endpoints públicos ni otra librería. Key privada prefijada por tenant/project/id generados, Content-Type validado y size conocido en Put; Get devuelve reader/size/type; caller cierra reader. Delete idempotente. El puerto clasifica NoSuchKey como ErrNotFound; falta de bucket/credenciales/resto como ErrUnavailable. Budgets60s transferencia/5s reconciliación/limpieza; backend cancela con context. Reintento de escritura del caso de uso deshabilitado; compensación solo ante evidencia de no referencia.
+Se usa configuración S3_ENDPOINT/S3_BUCKET/S3_ACCESS_KEY/S3_SECRET_KEY/S3_USE_SSL ya existente, no headers/secretos configurados por usuario. ObjectStorage.Put/Get/Delete delega firma/autenticación a minio-go; no inventar endpoints públicos ni otra librería. Key privada prefijada por tenant/project/id generados, Content-Type validado y size conocido en Put; Get devuelve reader/size/type; caller cierra reader. Delete idempotente. El puerto clasifica NoSuchKey como ErrNotFound; falta de bucket/credenciales/resto como ErrUnavailable. Transferencia cancelable por context y tiempos máximos existentes de servidor/despliegue; reconciliación/limpieza 5 s. Reintento de escritura del caso de uso deshabilitado; compensación solo ante evidencia de no referencia.
 
 ## 9. Modelo de errores
 
@@ -488,8 +547,6 @@ No se amplía ErrorCode de001. El código estable es el contrato; detail solo te
 | Archivado, cambio identidad comprometida, guarda etapa/rol |409 invalid_state | Rechazo de estado sin transición |
 | Capacidad no instalada |409 invalid_state | Rechazo definitivo para ese comando/despliegue, no estado terminal del proyecto; no guardar trabajo pendiente |
 | Plan no existe al consultar |404 not_found | Quitar ausente204; reemplazar requiere monto fuente |
-| >100 adjuntos activos |409 invalid_state | Liberar cupo retirando, sin confirmar nueva referencia |
-| Slots subida agotados |429 rate_limited | Recuperable con Retry-After1, sin leer todo el cuerpo |
 | Tamaño/tipo |413 payload_too_large /415 unsupported_media_type | Rechazo antes de publicar; imagen inválida422 |
 | Bonificación excesiva / alta inicial inválida / monto agregado fuera de rango por comando |422 validation_failed | Operación completa rechazada |
 | Imposible anular apertura con posteriores / monto negativo por anular ajuste |409 invalid_state | Primero corregir operaciones dependientes |
@@ -500,7 +557,7 @@ No se amplía ErrorCode de001. El código estable es el contrato; detail solo te
 
 No hay un estado terminal failed para proyectos/archivos subidos: rechazo nunca avanza entidad. La excepción terminal de negocio es apertura anulada (proyecto archivado y operación anulada, no restaurable). Una anulación de operación es definitiva y no se desanula. Dependencia temporal no se confunde con esa transición.
 
-Errores de frontera propuestos: ErrNotFound, ErrRevisionConflict, ErrInvalidState, ErrCapabilityUnavailable, ErrAttachmentLimit, ErrAttachmentTooLarge, ErrAttachmentUnsupportedType, ErrAttachmentInvalidImage, ErrRequestConflict y FieldErrors. Adaptadores traducen errores de su módulo a esos significados sin importar store; unexpected conserva causa envuelta. El mapeo de error409 en settings/party se hace en sus handlers usando invalid_state compartido, sin agregar código no usado.
+Errores de frontera propuestos: ErrNotFound, ErrRevisionConflict, ErrInvalidState, ErrCapabilityUnavailable, ErrAttachmentTooLarge, ErrAttachmentUnsupportedType, ErrAttachmentInvalidImage, ErrRequestConflict y FieldErrors. Adaptadores traducen errores de su módulo a esos significados sin importar store; unexpected conserva causa envuelta. El mapeo de error409 en settings/party se hace en sus handlers usando invalid_state compartido, sin agregar código no usado.
 
 ## 10. Seguridad
 
@@ -508,7 +565,7 @@ Sesión/cookie __Host y CSRF globales de001; sin CORS público ni enlaces compar
 
 Files tienen metadata personal/EXIF posible, y contenido compartido con ambos roles: la sección operativa no recibe comprobantes de costos/empleados. Si producto pide acceso financiero por archivo, cambia modelo/permisos y P-5 antes de implementar. Secretos existentes del proveedor solo en entorno/hosting, no logs ni YAML de contrato; S3 privado/TLS según despliegue001, no nueva promesa de cifrado del proveedor sin configurar hosting. Datos en backup sujetos a política operativa existente, no borrados por endpoint.
 
-Controles de disponibilidad: JSON/body limit, límite100 archivos, slots2, fechas/longitudes/rangos, cancelación y no decode de píxeles. No se añade una lista OWASP genérica: aplican control de objetos, autorización de campos, carga de archivos y agotamiento de recursos, con tests descritos.
+Controles de disponibilidad: JSON/body limit, tipo/tamaño/dimensiones de archivo, fechas/longitudes/rangos, cancelación y no decode de píxeles. Cuotas por cantidad/cargas simultáneas y tiempos nuevos quedan diferidos hasta evidencia de uso/hosting. No se añade una lista OWASP genérica: aplican control de objetos, autorización de campos, carga de archivos y agotamiento de recursos, con tests descritos.
 
 ## 11. Estructura de paquetes
 
@@ -566,9 +623,13 @@ Este cambio de diseño no altera operación-despliegue.md: su actualización ver
 
 ## 13. Performance y pruebas de carga
 
-NFR propuestos en spec: 10k proyectos/tenant, 100k notas/cambios,20req/s y10usuarios. Lista/ficha/cambio p95≤300ms; snapshot financiero≤500ms; transferencia con sobrecarga backend≤2s sobre S3 local y memoria adicional≤20MiB por carga, dos slots. Targets medidos3corridas con1000requests/operación y datos sintéticos, Docker/CPU/memoria/toolchain/plan SQL registrados. Sin datos personales de producción.
+Una única sesión base de uso habitual con PostgreSQL real y datos sintéticos: una empresa con 100 proyectos abiertos/cerrados/archivados y 1.000 notas/cambios repartidos; lista de 20. Registrar 50 solicitudes en total repartidas entre buscar/listar, consultar ficha y cambiar etapa; al activar finanzas, el recorrido incluye su consulta. Registrar cantidad y latencias por operación, p95 observado, entorno (CPU, memoria, DB/toolchain) y muestra. Objetivos lista/ficha/etapa ≤300 ms y snapshot financiero ≤500 ms cuando exista; se verifica la fase contra esos objetivos en esa sesión, sin convertir la muestra en prueba de capacidad sostenida. Si no se cumplen, medir la consulta lenta, corregir y repetir solo lo afectado. Si el uso esperado supera la muestra, se amplía con ese motivo registrado.
 
-Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenido escanea tenant: si falla compuerta, medir EXPLAIN ANALYZE, luego ajustar consulta/índice, y solo si no alcanza proponer pg_trgm con ADR/impacto en bootstrap y tests. No afirmar que B-tree optimiza LIKE con comodín inicial. Sin caché de saldos ni contadores globales por tablero. Margin agrega por moneda antes de convertir y controla rango, no carga cada comprobante si el proveedor puede agregar en SQL seguro.
+003 usa 10.000 terceros como referencia de búsqueda; no se traslada ese volumen a trabajos sin un uso que lo fundamente. No se exige una batería de tres corridas, 1.000 requests por operación, 20 req/s ni 100.000 notas. La muestra es un supuesto para probar el primer uso, no una cuota del producto ni una garantía para cualquier volumen.
+
+NFR-002 se verifica con una carga válida en el límite y una excedida, cancelación y ausencia de conexión DB durante S3. Se observa consumo de memoria para detectar copias completas innecesarias, sin gate de memoria/slots nuevo. Tipo, bytes y dimensiones siguen siendo controles de seguridad de entrada. **Diferido**: cuotas por proyecto/empresa, número fijo de transferencias simultáneas, nuevo plazo fijo de transferencia y pruebas de carga sostenida. Se reabren ante saturación observada o una restricción concreta del alojamiento; no hay tarea de implementación anticipada.
+
+Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenido escanea tenant: si falla la medición base, medir EXPLAIN ANALYZE, luego ajustar consulta/índice, y solo si no alcanza proponer pg_trgm con ADR/impacto en bootstrap y tests. No afirmar que B-tree optimiza LIKE con comodín inicial. Sin caché de saldos ni contadores globales por tablero. Margin agrega por moneda antes de convertir y controla rango, no carga cada comprobante si el proveedor puede agregar en SQL seguro.
 
 ## 14. Supuestos y preguntas abiertas
 
@@ -579,10 +640,11 @@ Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenid
 | S-3 | P-3 A, archivo único y guard de cliente no archivado | Borrado/FK/seguridad de cambio cliente/moneda |
 | S-4 | P-4 A, cuotas materializadas e iniciales inmutables | Esquemas/reglas de redondeo/proyección/corrección |
 | S-5 | P-5 A, originales privados JPEG/PNG/PDF y notas append-only | Tipos/tamaños/acceso/análisis de contenido |
-| S-6 | Escala/NFR propuestos y una instancia como001 | Cupo distribuido/índices/revisión de capacidad |
+| S-6 | Muestra base representativa propuesta y una instancia como001 | Ampliar medición ante uso/latencia observada; cuotas solo por necesidad concreta |
+| S-8 | P-6 A, detalle comercial de ajustes legible por Operador | Permisos de lectura, DTO y pruebas de ausencia de campos si B/C |
 | S-7 | Adaptadores financieros futuros se aprueban e implementan respetando tx/locks | Bloquea fases dependientes; no se rellena con mocks en producción |
 
-**Preguntas bloqueantes para implementación:** P-1…P-5 están escritas con A/B/C y fundamento en spec, y se reproducen resumidas en el reporte externo solicitado. El diseño avanza bajo las recomendadas por pedido explícito, no porque el silencio sea aprobación. No hay pregunta nueva sobre lenguaje/stack ya decidido.
+**Preguntas bloqueantes para implementación:** P-1…P-6 están escritas con A/B/C y fundamento en spec, y se reproducen completas y textuales en el reporte externo solicitado. El diseño avanza bajo las recomendadas por pedido explícito, no porque el silencio sea aprobación. No hay pregunta nueva sobre lenguaje/stack ya decidido.
 
 ## 15. Riesgos y mitigación
 

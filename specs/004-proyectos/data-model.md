@@ -1,6 +1,6 @@
 # Modelo de datos: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Propuesto, pendiente de P-1…P-5 y aprobación del diseño.
+**Fecha**: 2026-12-09 · **Estado**: Propuesto, pendiente de P-1…P-6 y aprobación del diseño.
 [Spec](spec.md) · [Plan](plan.md) · [Contrato canónico](contracts/openapi.yaml)
 
 DDL **conceptual**, no migración ejecutable. Nombres `app.*`; UUIDv7 públicos generados por servidor; todas las filas con `tenant_id` y FK a empresa. Los tipos e índices se validan con PostgreSQL real durante implementación. No se crea ninguna tabla financiera paralela a 006/007.
@@ -109,7 +109,7 @@ FK `(tenant_id,customer_id,customer_role) → party_roles(tenant_id,party_id,rol
 | (tenant_id,search_name,id) | Cota por tenant y búsqueda normalizada; contenido escanea subconjunto, no promesa de seek por prefijo |
 | (tenant_id,estimated_delivery_date,id) WHERE archived_at IS NULL | Fecha/atraso; abierto se valida contra tipos de etapa obtenidos del proveedor |
 
-No índice por cada filtro: se comparan planes reales en compuerta. `closed` y `overdue` son derivados, no columnas que queden desactualizadas a medianoche.
+No índice por cada filtro: se revisan consultas lentas en la medición base. `closed` y `overdue` son derivados, no columnas que queden desactualizadas a medianoche.
 
 ### 2.3 `app.project_stage_changes`
 
@@ -154,11 +154,11 @@ Append-only según P-5: sin UPDATE/DELETE. La huella cubre project_id, autor y b
 | object_deleted_at | timestamptz NULL; solo tras retiro y Delete confirmado |
 | created_at | timestamptz UTC |
 
-No se guarda nombre/ruta original ni URL S3. Se ofrece nombre generado `attachment-{id}.jpg|png|pdf`. Metadata, bytes, digest y prefijo son sensibles; object_key/sha256 jamás salen en DTO ni logs. La huella de solicitud incluye contenido SHA-256, tamaño, MIME, project_id y autor; dos archivos idénticos con distinta solicitud son dos adjuntos válidos. 100 activos se verifica bajo lock de proyecto (no CHECK de agregados). Índice `(tenant_id,project_id,created_at DESC,id DESC) WHERE removed_at IS NULL`; índice de retirados sin limpieza para operación por tenant. Solo se actualizan campos de retiro/limpieza. La fila no se borra; el blob sí puede retirarse tras COMMIT. Sin estado pending confirmado: Put precede la referencia.
+No se guarda nombre/ruta original ni URL S3. Se ofrece nombre generado `attachment-{id}.jpg|png|pdf`. Metadata, bytes, digest y prefijo son sensibles; object_key/sha256 jamás salen en DTO ni logs. La huella de solicitud incluye contenido SHA-256, tamaño, MIME, project_id y autor; dos archivos idénticos con distinta solicitud son dos adjuntos válidos. No se agrega cuota de cantidad por proyecto en el MVP; el lock protege estado y reenvíos, no un cupo. Índice `(tenant_id,project_id,created_at DESC,id DESC) WHERE removed_at IS NULL`; índice de retirados sin limpieza para operación por tenant. Solo se actualizan campos de retiro/limpieza. La fila no se borra; el blob sí puede retirarse tras COMMIT. Sin estado pending confirmado: Put precede la referencia.
 
 ## 3. Plan de cobros (tablas propias de 004; activación dependiente)
 
-Se crean cuando se implementa la fase monetaria y no como requisito de la primera entrega. Son datos de acuerdo, no movimientos. Datos iniciales de proyecto/bitácora no requieren backfill financiero.
+Se crean en fase 8, antes de activar la aprobación de 005, y no como requisito de la primera entrega. Son datos de acuerdo, no movimientos. Datos iniciales de proyecto/bitácora no requieren backfill financiero.
 
 ### 3.1 `app.project_payment_schedules`
 
@@ -196,11 +196,12 @@ No se fija el DDL de 005–010. Se fija qué debe garantizar su adaptador para 0
 | Fuente base | none/approved_quote/ongoing; id de operación, Money base, Money de referencia nullable en otra moneda | Aprobación de 005 y operación de 007, o alta en curso de 007 |
 | Ajuste | UUID, request_id, project_id, tipo addition/discount, descripción 1..2000, Money positivo, fecha efectiva, autor; voided_at/void_reason | Operación inmutable de 007 coordinada desde proyecto |
 | Alta en curso | project_id, request_id, effective_date, agreed Money >0, collected_before Money 0..agreed misma moneda, reference Money nullable en otra moneda | Operación de 007, sin caja |
+| Cuotas opcionales al aprobar | ApplyQuoteApprovalInTx(ctx,tx,principal,project_id,QuoteApprovalInput) verifica la fuente nueva de 007, materializa el plan y cambia revisión dentro de la tx de aprobación; fallo revierte también presupuesto/deuda; nil conserva plan | 005 coordina; 004 guarda cuotas; 007 conserva deuda (plan §4.7) |
 | Totales | amount Money ≥0; collected SignedMoney; balance SignedMoney; fuente vigente y revisión financiera | Proveedor dentro del db.Tx del llamador |
 | Cobros | id/fecha, received Money, applied SignedMoney en moneda de proyecto, estado/compensaciones | 007; 010 añade rechazos como nuevas operaciones |
 | Costos | id de imputación/origen/categoría, Money en moneda de origen, vigente/anulado | 006/007, devengo; no pagos |
 
-`SignedMoney.amount_cents` rango [-9.007.199.254.740.991,+9.007.199.254.740.991], moneda ARS/USD, ambos obligatorios. El agregado se controla antes de emitir respuesta: el int64 de almacenamiento no autoriza mandar un número inexacto para JavaScript. Un desborde esperado por comando es 422 invalid_value; un agregado preexistente fuera de rango es falla de integridad 500/internal con alerta, nunca truncamiento. `collected` admite compensaciones; la regla concreta de cada operación es de 007/010, y el adaptador no puede contar anulados ni duplicar rechazo y anulación.
+El listado de ajustes exige projects.manage + balances.view bajo P-6 A; el adaptador de007 distingue esa lectura comercial de crear/anular y de leer su libro general. No impone financial_operations.manage para consultar este detalle autorizado. No añade campos de costos/caja/sueldos; los textos comerciales se comparten tal como se escribieron.\n\n`SignedMoney.amount_cents` rango [-9.007.199.254.740.991,+9.007.199.254.740.991], moneda ARS/USD, ambos obligatorios. El agregado se controla antes de emitir respuesta: el int64 de almacenamiento no autoriza mandar un número inexacto para JavaScript. Un desborde esperado por comando es 422 invalid_value; un agregado preexistente fuera de rango es falla de integridad 500/internal con alerta, nunca truncamiento. `collected` admite compensaciones; la regla concreta de cada operación es de 007/010, y el adaptador no puede contar anulados ni duplicar rechazo y anulación.
 
 ## 5. RLS y privilegios
 
@@ -232,6 +233,7 @@ Los barridos de catálogo deben incorporar tablas sin UPDATE, y las dos excepcio
 | project/store | ListProjects | tenant + filtros + number DESC/id; limit+1; sin N+1 |
 | project/store | FindByRequest | Antes de mutar para reenvíos y tras COMMIT incierto bajo lock |
 | project/store | ListNotes/ListAttachments/ListStageChanges | tenant+project y paginación |
+| project (consume quote) | ApplyQuoteApprovalInTx | Misma db.Tx/tenant y LockProject ya tomado; verifica operación approved_quote en snapshot de 007; plan, revisión y auditoría sin COMMIT propio; fase 8 precede aprobación005 |
 | finanzas | snapshot/guards/commands | db.Tx explícito; snapshot bajo LockProject, todos los escritores de hechos/costos usan el mismo lock; sin tx propia ni stores ajenos |
 
 El guard de rol solo necesita projects: no mezcla locks de settings dentro de RemoveRole. Se consulta después de LockPartyRole, junto a RoleBalances y en la misma transacción actual de party; implementa project.Service y lo inyecta app. El chequeo incluye cerrados no archivados (P-3), evitando una dependencia circular con settings. Archivar el proyecto libera este bloqueo de uso, pero nunca el bloqueo de saldo de 007.
@@ -254,7 +256,7 @@ El guard de rol solo necesita projects: no mezcla locks de settings dentro de Re
 | project.adjustment_created / project.adjustment_voided | operación | project_id, kind (sin descripción/importe/motivo) |
 | project.opening_voided | operación | project_id |
 
-El motivo de anulación vive en la operación financiera con permisos adecuados, no en audit.data ni logs. No se duplica una auditoría por cada capa: 004 registra acción del proyecto; 007 registra hecho financiero según catálogo propio sin repetir la misma acción. Los lectores de auditoría financiera siguen protegidos por los permisos del propietario.
+El motivo de anulación vive en la operación financiera, no en audit.data ni logs. Para ajustes de proyecto, P-6 A comparte ese motivo comercial y demás detalle con balances.view; crear/anular requiere los permisos financieros de Administrador. No se consultan datos de costos/sueldos/proveedores para esa respuesta; el texto libre se comparte tal como lo escribió su autor. No se duplica una auditoría por cada capa: 004 registra acción del proyecto; 007 registra hecho financiero según catálogo propio sin repetir la misma acción. Los lectores de auditoría financiera siguen protegidos por los permisos del propietario.
 
 ## 8. Mapeo a Go y migraciones
 

@@ -1,20 +1,20 @@
 # Research: Proyectos (backend)
 
 **Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Fecha**: 2026-12-09
-**Estado**: Propuesto, no aprobado. Las elecciones son hipótesis de diseño bajo P-1…P-5.
+**Estado**: Propuesto, no aprobado. Las elecciones son hipótesis de diseño bajo P-1…P-6.
 
-Criterios: una entrega operativa útil, autoridad única del dinero, aislamiento real, fronteras de ADR-001 y simplicidad para Go intermedio. Se leyó código local, no se evaluaron nuevas versiones por internet ni se proponen dependencias nuevas. Los objetivos de performance son compuertas a medir, no resultados actuales.
+Criterios: una entrega operativa útil, autoridad única del dinero, aislamiento real, fronteras de ADR-001 y simplicidad para Go intermedio. Se leyó código local, no se evaluaron nuevas versiones por internet ni se proponen dependencias nuevas. Los objetivos de performance se verifican en una medición base, no resultados actuales.
 
 ## R-1 Partición de la entrega → P-1, DD-1, ADR-035
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
 | **004 operativo con capacidades financieras explícitas y activación posterior** | Tablero y archivos útiles antes de caja; contratos del proyecto completos sin duplicar el libro | Recomendada; las fases monetarias necesitan volver tras aprobar las specs dependientes; un 409 documentado distingue falta de capacidad de cero |
-| Reordenar 006/007 antes de 004 | Entrega completa en un momento | Posterga valor; requiere diseñar las dependencias ahora |
-| Fusionar 004–007 | Atomicidad visible en un solo diseño | Mucha superficie por revisar y primera entrega grande |
+| Esperar proyectos y finanzas juntos (P-1 B) | Primer uso con toda la información reunida | Posterga tablero y requiere coordinar una revisión/entrega mayor |
+| Dinero primero, luego proyectos conectados (P-1 C) | Prioriza registrar cobros/cuentas | Posterga tablero/bitácora y cambia el orden de construcción |
 | Guardar monto/cobrado locales y sincronizar luego | Parece autónomo | Descartada: dos autoridades, migración y fallas de doble escritura; contradice dominio/constitución |
 
-La propuesta no degrada un fallo del libro a cero ni hace una operación financiera asincrónica. El usuario debe decidir la partición antes de implementar.
+La propuesta no degrada un fallo del libro a cero ni hace una operación financiera asincrónica. El usuario debe decidir qué podrá usar primero; la partición técnica es consecuencia. Orden A sin ciclo:006/007 →004 fase7 →004 fase8 →aprobación005. Preparación/PDF de005 puede ser anterior; aprobar espera libro y guardado de cuotas.
 
 ## R-2 Módulo y fronteras → DD-2
 
@@ -73,8 +73,8 @@ El UUID de solicitud es generado por el cliente y solo identifica un comando; nu
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Fold de nombre/dirección, contenido por empresa, limit/offset** | Reutiliza función ya probada; número también buscable; 20 filas por defecto | Elegida; barrido por tenant a medir con 10.000 proyectos |
-| `pg_trgm` ya | Índice para contenido | Extensión sin evidencia de necesidad; salida si falla la compuerta |
+| **Fold de nombre/dirección, contenido por empresa, limit/offset** | Reutiliza función ya probada; número también buscable; 20 filas por defecto | Elegida; consultas por tenant a medir primero con la muestra representativa de NFR-001;003 sirve de referencia con10.000 terceros |
+| `pg_trgm` ya | Índice para contenido | Extensión sin evidencia de necesidad; reevaluar solo si falla la medición base y consultas/índices no alcanzan |
 | Descargar tablero entero | Una llamada | Respuesta sin tope; evita paginar solo en empresas pequeñas |
 | Snapshot/cursor para tablero | Páginas estables | Más complejidad de interacción; offset puede repetir/saltar con altas y se documenta |
 
@@ -102,11 +102,13 @@ El proveedor financiero retorna monto base y ajustes/cobrado efectivos desde hec
 
 Se usan centésimas de porcentaje (basis points 1–10.000) e intermediarios enteros sin desbordes. Sumar cuotas y agregados está limitado al rango seguro; ninguna suma mezcla monedas. Para reportes se emite una proyección acotada al saldo real, no una suma ciega del plan.
 
+La aprobación con plan no usa dos guardados:005 consume ApplyQuoteApprovalInTx de004 dentro de su db.Tx (plan§4.7). Se descarta aprobar primero y llamar después al PUT por permitir estado parcial; la validación/materialización pertenece a004 y la identidad de solicitud a005. Fase8 de004 prepara la frontera; la prueba real de los tres módulos queda exigida a la fase de aprobación005.
+
 ## R-10 Adjuntos y dependencia S3 → P-5, DD-10, ADR-036
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Reusar ObjectStorage y subida/descarga autenticadas vía backend** | Respeta ADR-011; un solo control tenant/autor | Recomendada; hasta 15 MiB pasan por Go, con cupo de memoria y timeout |
+| **Reusar ObjectStorage y subida/descarga autenticadas vía backend** | Respeta ADR-011; un solo control tenant/autor | Recomendada; hasta15MiB pasan por Go con lectura acotada y cancelación; sin nuevas cuotas de cantidad, slots o plazo fijo |
 | URLs prefirmadas | Descarga/subida sin transferir por Go | Cambia acceso decidido, entrega secretos temporales y requiere cuarentena/CORS; no necesario |
 | `bytea` en PostgreSQL | Transacción única con bytes | Base y backups grandes; contradice elección S3 |
 | Otro bucket/adaptador por módulo | Aislamiento de infraestructura | Más configuración sin requisito; prefijos y referencias autorizadas alcanzan |
@@ -124,14 +126,16 @@ Validar firma, tamaño y encabezado de imagen no vuelve seguro un PDF. Se entreg
 
 `tenant/logo.go` ya resuelve el resultado incierto con relectura bloqueante. Para adjuntos se usa identidad estable por solicitud, no se copia sin adaptar el reemplazo de un único logo.
 
-## R-12 Permisos y datos sensibles → DD-12
+## R-12 Permisos y datos sensibles → P-6, DD-12
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **projects.manage para operativa; balances.view para resumen; financial_operations.manage para altas/ajustes; movements.void para anular; project_costs.view para costos** | Usa la matriz real de 16 permisos, sin otro enum ni chequeos por rol dispersos | Elegida; autoría de adjunto es regla fina adicional |
+| **projects.manage para operativa; balances.view para resumen; financial_operations.manage para altas/crear ajustes; balances.view para leer su detalle comercial (P-6 A); movements.void para anular; project_costs.view para costos** | Usa la matriz real de 16 permisos, sin otro enum ni chequeos por rol dispersos | Elegida; autoría de adjunto es regla fina adicional |
 | Un endpoint de ficha con todo y ocultar en UI | Un pedido | Fuga de costos al Operador en JSON; descartada |
 | Permiso nuevo por cada subrecurso | Máxima granularidad | Roles no configurables en MVP, sin necesidad |
 | Adjuntos operativos con visibilidad financiera seleccionable | Un repositorio documental | Más conceptos y posibilidad de clasificación errónea; comprobantes se guardan en el módulo financiero |
+
+P-6 propone compartir el detalle comercial de adicionales/bonificaciones porque001 ya permite al Operador aprobar, cobrar y ver saldos. Alternativas:solo total (menos detalle, necesita ayuda para explicar diferencias) o importes sin concepto/autor/motivo (reconstruye cuenta sin explicación). Bajo A,GET usa balances.view y conserva el DTO comercial; POST/anulación siguen con permisos administrativos. Son textos libres compartidos, sin clasificación automática: no se agrega acceso a recursos de costos/sueldos/caja. Cuotas de cantidad/slots/tiempo de archivos y carga sostenida quedan diferidas ante evidencia de uso/hosting; no son gates del MVP.
 
 ## R-13 Dependencias y validación → DD-13
 

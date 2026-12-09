@@ -83,19 +83,21 @@ En la interfaz nunca se muestran signos: se usan las leyendas "Te debe" y "Le de
 
 ## Propuesta de términos de 004 (pendiente de aprobación)
 
-Esta sección acompaña el diseño de Proyectos del 2026-12-09. Sus precisiones P-1…P-5 son propuestas; no cambian por sí mismas las decisiones aprobadas de 001–003.
+Esta sección acompaña el diseño de Proyectos del 2026-12-09. Sus precisiones P-1…P-6 son propuestas; no cambian por sí mismas las decisiones aprobadas de 001–003.
 
 | Término (ES) | Código (EN) | Definición propuesta |
 |---|---|---|
 | Número de proyecto | `ProjectNumber` | Correlativo por empresa, mostrado P-0001; independiente del UUID público y sin reutilizar números confirmados. |
 | Revisión de proyecto | `ProjectRevision` | Versión entera del agregado; una edición con versión vieja se rechaza para no sobrescribir otro cambio. |
-| Capacidades del proyecto | `ProjectCapabilities` | Disponibilidad efectiva de resumen, ajustes, cuotas y costos según módulos instalados y permisos; falta de capacidad no equivale a importe cero. |
+| Capacidades del proyecto | `ProjectCapabilities` | Disponibilidad efectiva de resumen, lectura de ajustes (adjustment_history), creación de ajustes (adjustments), cuotas y costos según módulos instalados y permisos; falta de capacidad no equivale a importe cero. |
 | Historial de etapas | `StageChange` | Evento inmutable con etapa de origen/destino, sus nombres/tipos al momento del cambio, autor y fecha. |
 | Proyecto cerrado | `ClosedProject` | Proyecto cuya etapa actual es ganada o perdida; cerrar no anula deuda, cobros ni costos y se puede reabrir según P-2. |
 | Proyecto archivado | `ArchivedProject` | Trabajo retirado de listas habituales, conservando etapa e historia financiera/operativa; independiente de que esté abierto o cerrado. |
 | Atraso de entrega | `DeliveryOverdue` | Fecha estimada anterior al día de la empresa, solo para proyectos abiertos no archivados; derivado al consultar. |
 | Operación inicial de proyecto | `OpeningOperation` | Hecho de 007 coordinado por el alta en curso de 004: aumenta deuda por monto acordado y la reduce por cobrado previo; no mueve caja ni crea presupuesto ficticio. |
 | Resumen financiero del proyecto | `FinanceSnapshot` | Monto, cobrado neto y saldo en la moneda del proyecto, derivados de hechos vigentes en una misma transacción; separado de costos. |
+| Aprobación con cuotas | `QuoteApprovalInput` / `ApplyQuoteApprovalInTx` | Frontera propuesta de004 que consume005 dentro de la misma transacción que presupuesto/deuda; valida fuente, guarda plan opcional y cambia revisión. Requiere fase8 de004 antes de activar aprobación005. |
+| Detalle comercial de ajustes | `Adjustment` | Concepto, importe, fecha, autor, estado y motivo de anulación comercial. Según P-6 A lo lee Operador con balances.view; crear/anular sigue reservado a Administrador. El texto escrito se comparte; no hay clasificación automática de datos sensibles. |
 | Cobertura de cuota | `ScheduleCoverage` | Parte de una cuota cubierta por el cobrado neto del proyecto, aplicada por fecha y posición; se recalcula, no es otro movimiento. |
 | Proyección de cobros | `CollectionProjection` | Distribución temporal del saldo real pendiente usando cuotas, entrega o mes actual; nunca supera ese saldo ni crea deuda. |
 | Centésimas de porcentaje | `BasisPoints` | Porcentaje como entero: 5.000 representa 50 %. Se materializa a centavos al guardar cuotas, sin punto flotante. |
