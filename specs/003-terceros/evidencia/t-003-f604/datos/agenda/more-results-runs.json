@@ -1,0 +1,62 @@
+[
+  {
+    "run": 1,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 180.20000004768372
+  },
+  {
+    "run": 2,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 195.90000009536743
+  },
+  {
+    "run": 3,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 56,
+    "clickToPaintMs": 197.30000007152557
+  },
+  {
+    "run": 4,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 56,
+    "clickToPaintMs": 181.79999995231628
+  },
+  {
+    "run": 5,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 56,
+    "clickToPaintMs": 196.39999997615814
+  },
+  {
+    "run": 6,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 164.10000002384186
+  },
+  {
+    "run": 7,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 180
+  },
+  {
+    "run": 8,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 181.30000007152557
+  },
+  {
+    "run": 9,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 163.69999992847443
+  },
+  {
+    "run": 10,
+    "loadedRows": 220,
+    "interactionEventDurationMs": 48,
+    "clickToPaintMs": 197.39999997615814
+  }
+]

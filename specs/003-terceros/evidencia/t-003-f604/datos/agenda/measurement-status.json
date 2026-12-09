@@ -1,0 +1,92 @@
+{
+  "phase": "T-003-F604",
+  "state": "measured-with-accepted-risk",
+  "measurementConditions": {
+    "binary": "binary built from this branch",
+    "viewport": "412x915",
+    "browser": "Chrome for Testing 156.0.8078.4",
+    "node": "v26.8.1",
+    "cpuThrottleRate": 4,
+    "fast4g": {
+      "latencyMs": 165,
+      "downloadBitsPerSecond": 8100000,
+      "uploadBitsPerSecond": 1350000
+    },
+    "sampleCount": 10,
+    "warmupRunsDiscarded": 1,
+    "percentile": "nearest rank; 8th of 10",
+    "productionOptimization": [
+      "React.memo en PartyListItem",
+      "useMemo en PartiesPage"
+    ]
+  },
+  "NFR_F1": {
+    "state": "measured-pass",
+    "measurementsFile": "../build/screen-chunks.json",
+    "budgetGzipBytes": 40000,
+    "screens": [
+      {
+        "screen": "S-20 Agenda",
+        "ownChunkGzipBytes": 3633
+      },
+      {
+        "screen": "S-21 Alta rápida",
+        "ownChunkGzipBytes": 2502
+      },
+      {
+        "screen": "S-22 Ficha",
+        "ownChunkGzipBytes": 5414
+      },
+      {
+        "screen": "S-23 Editar tercero",
+        "ownChunkGzipBytes": 2518
+      }
+    ]
+  },
+  "NFR_F2": {
+    "state": "measured-pass",
+    "budgetMs": 1000,
+    "touchToNameFocusP75Ms": 146,
+    "saveToPartyHeadingPaintP75Ms": 451,
+    "measurementsFile": "statistics.json"
+  },
+  "NFR_F3": {
+    "state": "measured-pass",
+    "resultsPaintBudgetMs": 1000,
+    "lastInputToResultsPaintP75Ms": 568,
+    "seededMatchingParties": 200,
+    "measurementsFile": "statistics.json",
+    "typingInp": "measured",
+    "typingInpBudgetMs": 200,
+    "typingInpP75Ms": 32
+  },
+  "NFR_F4": {
+    "state": "render-risk-accepted-interaction-pass",
+    "renderBudgetMs": 100,
+    "firstPageResponseToPaintP75Ms": 233,
+    "renderRisk": "Accepted per DD-F23",
+    "moreResultsInpBudgetMs": 200,
+    "moreResultsInpP75Ms": 56,
+    "measurementsFile": "statistics.json",
+    "memoizedRunP75Ms": [
+      219,
+      233
+    ],
+    "unmemoizedBaselineP75Ms": [
+      231,
+      245
+    ],
+    "variation": "With memo, p75 varied from 219 to 233 ms between runs; the baseline without memo varied from 231 to 245 ms."
+  },
+  "evidenceValidation": {
+    "command": "node web/scripts/validate-performance-evidence.mjs specs/003-terceros/evidencia/t-003-f604/datos",
+    "state": "passed",
+    "filesInspected": 13,
+    "scope": "Validated JSON evidence under datos; the retained .cpuprofile is outside this scope because the validator rejects that extension."
+  },
+  "traceHandling": {
+    "retained": "../trazas/nfr-f4-render.cpuprofile",
+    "removed": "Chrome .trace.json files (approximately 1 MB each)",
+    "profileOutsideValidatedData": true
+  }
+}

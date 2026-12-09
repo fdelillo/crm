@@ -1,0 +1,57 @@
+[
+  {
+    "run": "warmup",
+    "rows": 20,
+    "responseToPaintMs": 220
+  },
+  {
+    "run": 1,
+    "rows": 20,
+    "responseToPaintMs": 235
+  },
+  {
+    "run": 2,
+    "rows": 20,
+    "responseToPaintMs": 224
+  },
+  {
+    "run": 3,
+    "rows": 20,
+    "responseToPaintMs": 232
+  },
+  {
+    "run": 4,
+    "rows": 20,
+    "responseToPaintMs": 235
+  },
+  {
+    "run": 5,
+    "rows": 20,
+    "responseToPaintMs": 217
+  },
+  {
+    "run": 6,
+    "rows": 20,
+    "responseToPaintMs": 218
+  },
+  {
+    "run": 7,
+    "rows": 20,
+    "responseToPaintMs": 233
+  },
+  {
+    "run": 8,
+    "rows": 20,
+    "responseToPaintMs": 205
+  },
+  {
+    "run": 9,
+    "rows": 20,
+    "responseToPaintMs": 219
+  },
+  {
+    "run": 10,
+    "rows": 20,
+    "responseToPaintMs": 230
+  }
+]
