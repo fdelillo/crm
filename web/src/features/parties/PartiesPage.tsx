@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import type { PartyListFilters, PartyRole, PartySummary } from '@/api/types'
@@ -14,13 +15,13 @@ import { Button } from '@/components/ui/button'
 import { useCan, useSession } from '@/features/auth/session'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useHistoryStateValue } from '@/lib/useHistoryStateValue'
-import { PartyListItem } from './PartyListItem'
+import { PartyListItem } from './components/PartyListItem'
 import { PartySearchBar } from './PartySearchBar'
 import { RoleFilter } from './RoleFilter'
 import { flattenParties, useParties } from './api'
 import { partyRoleLabels } from './labels'
+import { PARTY_ROLES, usePartyAbilities } from './abilities'
 
-const validRoles: PartyRole[] = ['customer', 'supplier', 'employee', 'partner']
 const phoneSearch = /^[0-9+().\- ]+$/u
 
 function prefillFor(term: string): { name: string } | { phone: string } {
@@ -40,21 +41,25 @@ export function PartiesPage() {
   const navigate = useNavigate()
   const { data: session } = useSession()
   const terminology = useTerminology()
-  const administrator = session?.user.role === 'admin'
   const canRead = useCan('customers.manage')
-  const [searchText, setSearchText] = useHistoryStateValue('partySearch', '')
+  const abilities = usePartyAbilities()
+  const [historySearch, setHistorySearch] = useHistoryStateValue(
+    'partySearch',
+    '',
+  )
+  const [searchText, setSearchText] = useState(historySearch)
   const { value: debouncedSearch } = useDebouncedValue(searchText, 300)
   const settledSearch = debouncedSearch.trim()
+  useEffect(() => {
+    if (debouncedSearch !== historySearch) setHistorySearch(debouncedSearch)
+  }, [debouncedSearch, historySearch, setHistorySearch])
   const params = new URLSearchParams(location.search)
   const requestedRole = params.get('role') as PartyRole | null
-  const role =
+  const requestedRoleIsVisible =
     requestedRole &&
-    validRoles.includes(requestedRole) &&
-    (!session ||
-      administrator ||
-      ['customer', 'supplier'].includes(requestedRole))
-      ? requestedRole
-      : null
+    PARTY_ROLES.includes(requestedRole) &&
+    abilities.canSee(requestedRole)
+  const role = requestedRoleIsVisible ? requestedRole : null
   const includeArchived = params.get('include_archived') === '1'
   const filters = useMemo<PartyListFilters>(
     () => ({ q: settledSearch, role, includeArchived }),
@@ -62,53 +67,76 @@ export function PartiesPage() {
   )
   const query = useParties(filters)
   const parties = flattenParties(query.data?.pages)
-  const headingRef = useRef<HTMLHeadingElement>(null)
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null)
   const loadMoreRef = useRef<HTMLButtonElement>(null)
   const retryMoreRef = useRef<HTMLButtonElement>(null)
-  const firstNewPartyRef = useRef<string | null>(null)
+  const firstNewPartyLinkRef = useRef<HTMLAnchorElement>(null)
+  const pageFocusHandoffPending = useRef(false)
+  const pageRequestPending = useRef(false)
   const previousCount = useRef(0)
+  const lastFilters = useRef({ search: settledSearch, role, includeArchived })
   const [announcement, setAnnouncement] = useState('')
   const countLabel = partyRoleLabels(terminology)
   const roleName = role ? countLabel[role].plural.toLowerCase() : null
-
-  useEffect(() => {
-    if (session) document.title = `Agenda · ${session.tenant.name}`
-  }, [session])
-
-  useEffect(() => {
-    headingRef.current?.focus()
-  }, [])
+  const addLabel = `+ Nuevo ${role ? countLabel[role].lower : countLabel.customer.lower}`
+  const roleFilterOptions = [
+    { value: null, label: 'Todos' },
+    ...abilities.visibleRoleFilters.map((visibleRole) => ({
+      value: visibleRole,
+      label: countLabel[visibleRole].plural,
+    })),
+  ]
+  const roleLabels = Object.fromEntries(
+    PARTY_ROLES.map((partyRole) => [partyRole, countLabel[partyRole].singular]),
+  ) as Record<PartyRole, string>
+  const firstNewPartyId = pageFocusHandoffPending.current
+    ? parties[previousCount.current]?.id
+    : undefined
 
   useEffect(() => {
     if (query.isFetchNextPageError) retryMoreRef.current?.focus()
   }, [query.isFetchNextPageError])
 
   useEffect(() => {
+    const previous = lastFilters.current
     if (
-      session &&
-      (!requestedRole ||
-        !validRoles.includes(requestedRole) ||
-        (!administrator && !['customer', 'supplier'].includes(requestedRole)))
+      previous.search !== settledSearch ||
+      previous.role !== role ||
+      previous.includeArchived !== includeArchived
     ) {
+      pageFocusHandoffPending.current = false
+      pageRequestPending.current = false
+      previousCount.current = 0
+      lastFilters.current = { search: settledSearch, role, includeArchived }
+    }
+  }, [settledSearch, role, includeArchived])
+
+  useEffect(() => {
+    if (session && (!requestedRole || !requestedRoleIsVisible)) {
       if (requestedRole) updateUrl(null, includeArchived)
     }
     // The route correction is intentional when a URL contains a role the current user cannot see.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedRole, administrator])
+  }, [requestedRole, requestedRoleIsVisible, includeArchived])
 
   useEffect(() => {
-    if (!query.isSuccess || query.isPlaceholderData || query.isFetchingNextPage)
+    if (
+      !query.isSuccess ||
+      query.isPlaceholderData ||
+      query.isFetchingNextPage ||
+      query.isFetchNextPageError
+    )
       return
     const items = flattenParties(query.data.pages)
     if (query.isFetching) return
-    if (firstNewPartyRef.current !== null) {
+    if (pageFocusHandoffPending.current) {
       const newParties = items.slice(previousCount.current)
       const hasMore = query.hasNextPage
       if (!hasMore && newParties.length === 0) {
-        headingRef.current?.focus()
+        resultsHeadingRef.current?.focus()
         setAnnouncement(pageAnnouncement(0, false))
       } else if (newParties.length > 0 && !hasMore) {
-        document.getElementById(`party-${newParties[0]!.id}`)?.focus()
+        firstNewPartyLinkRef.current?.focus()
         setAnnouncement(pageAnnouncement(newParties.length, false))
       } else if (newParties.length > 0) {
         loadMoreRef.current?.focus()
@@ -117,7 +145,7 @@ export function PartiesPage() {
         loadMoreRef.current?.focus()
         setAnnouncement(pageAnnouncement(0, true))
       }
-      firstNewPartyRef.current = null
+      pageFocusHandoffPending.current = false
     } else {
       const n = items.length
       setAnnouncement(resultsAnnouncement(n, query.hasNextPage, settledSearch))
@@ -127,6 +155,7 @@ export function PartiesPage() {
     query.hasNextPage,
     query.isFetching,
     query.isFetchingNextPage,
+    query.isFetchNextPageError,
     query.isPlaceholderData,
     query.isSuccess,
     settledSearch,
@@ -147,7 +176,6 @@ export function PartiesPage() {
   }
 
   const addHref = hrefForNewParty(role)
-  const addLabel = `+ Nuevo ${role ? countLabel[role].lower : countLabel.customer.lower}`
   const action = (
     <Button asChild>
       <Link to={addHref}>{addLabel}</Link>
@@ -159,7 +187,7 @@ export function PartiesPage() {
 
   return (
     <>
-      <PageHeader title="Agenda" titleRef={headingRef} actions={action} />
+      <PageHeader title="Agenda" actions={action} />
       <div className="space-y-6">
         <PartySearchBar
           value={searchText}
@@ -172,8 +200,7 @@ export function PartiesPage() {
         <RoleFilter
           value={role}
           onChange={(nextRole) => updateUrl(nextRole)}
-          terminology={terminology}
-          administrator={administrator}
+          options={roleFilterOptions}
         />
         <LiveRegion>{announcement}</LiveRegion>
 
@@ -202,7 +229,11 @@ export function PartiesPage() {
           />
         ) : query.isFetchNextPageError ? (
           <>
-            <PartyList parties={parties} terminology={terminology} />
+            <PartyList
+              parties={parties}
+              roleLabels={roleLabels}
+              firstNewPartyLinkRef={firstNewPartyLinkRef}
+            />
             <FormAlert
               variant="error"
               title="No pudimos cargar más resultados."
@@ -227,7 +258,6 @@ export function PartiesPage() {
                 <Link
                   to={addHref}
                   state={{ prefill: prefillFor(settledSearch) }}
-                  aria-describedby="party-search-help"
                 >
                   Cargar a «{settledSearch}»
                 </Link>
@@ -243,12 +273,9 @@ export function PartiesPage() {
               description={
                 roleName
                   ? undefined
-                  : 'Cargá tus contactos para tenerlos a mano en la obra.'
+                  : `Cargá a tus ${countLabel.customer.plural.toLowerCase()} y proveedores para tenerlos a mano en la obra.`
               }
-              action={{
-                label: `+ Nuevo ${role ? countLabel[role].lower : countLabel.customer.lower}`,
-                to: addHref,
-              }}
+              action={{ label: addLabel, to: addHref }}
             />
           )
         ) : (
@@ -260,7 +287,7 @@ export function PartiesPage() {
             }
           >
             <h2
-              ref={headingRef}
+              ref={resultsHeadingRef}
               tabIndex={-1}
               className="mb-3 text-lg font-semibold"
             >
@@ -268,7 +295,9 @@ export function PartiesPage() {
             </h2>
             <PartyList
               parties={parties}
-              terminology={terminology}
+              roleLabels={roleLabels}
+              firstNewPartyId={firstNewPartyId}
+              firstNewPartyLinkRef={firstNewPartyLinkRef}
               busy={
                 query.isPlaceholderData || (query.isFetching && !!query.data)
               }
@@ -280,9 +309,14 @@ export function PartiesPage() {
                 aria-disabled={query.isFetchingNextPage || undefined}
                 className="mt-4 min-h-11"
                 onClick={() => {
+                  if (query.isFetchingNextPage || pageRequestPending.current)
+                    return
                   previousCount.current = parties.length
-                  firstNewPartyRef.current = parties.at(-1)?.id ?? null
-                  void query.fetchNextPage()
+                  pageFocusHandoffPending.current = true
+                  pageRequestPending.current = true
+                  void query.fetchNextPage().finally(() => {
+                    pageRequestPending.current = false
+                  })
                 }}
               >
                 {query.isFetchingNextPage ? (
@@ -322,11 +356,15 @@ function pageAnnouncement(count: number, hasMore: boolean) {
 
 function PartyList({
   parties,
-  terminology,
+  roleLabels,
+  firstNewPartyId,
+  firstNewPartyLinkRef,
   busy = false,
 }: {
   parties: PartySummary[]
-  terminology: ReturnType<typeof useTerminology>
+  roleLabels: Record<PartyRole, string>
+  firstNewPartyId?: string
+  firstNewPartyLinkRef: RefObject<HTMLAnchorElement | null>
   busy?: boolean
 }) {
   return (
@@ -336,7 +374,14 @@ function PartyList({
       className="space-y-3"
     >
       {parties.map((party) => (
-        <PartyListItem key={party.id} party={party} terminology={terminology} />
+        <PartyListItem
+          key={party.id}
+          party={party}
+          roleLabels={roleLabels}
+          linkRef={
+            party.id === firstNewPartyId ? firstNewPartyLinkRef : undefined
+          }
+        />
       ))}
     </ul>
   )

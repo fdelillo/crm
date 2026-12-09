@@ -977,7 +977,7 @@ barra de direcciones nunca muestra "perez" ni el teléfono.
 
 **T-003-F202 [T] — S-20 Agenda: búsqueda incremental, filtros, "Ver más" y "Agenda" en la barra** ·
 Historia 1.2; FR-004; BR-F1, BR-F2, BR-F10, BR-F14, BR-F15; INV-F1, INV-F3, INV-F8, INV-F9, INV-F11;
-DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10; `ui.md` §14.1, §15.2
+DD-F1, DD-F3, DD-F4, DD-F5, DD-F13; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10; `ui.md` §14.1, §15.2
 - **Red** (`PartiesPage.test.tsx`):
 
   | Caso | Esperado |
@@ -1013,7 +1013,7 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10;
 
 **T-003-F203 [T] — S-21 Alta rápida y S-22 Ficha en lectura** · Historia 1.1, 1.5, 2.1, 2.5, 2.6,
 3.1; FR-001, FR-007; SC-001; BR-F2, BR-F3, BR-F10, BR-F17, BR-F18, BR-F19, BR-F20, BR-F22, BR-F23;
-INV-F6, INV-F9; DD-F10, DD-F11, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1
+INV-F6, INV-F9; DD-F10, DD-F11, DD-F14, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1
 - **Red** (`PartyNewPage.test.tsx`, `PartyPage.test.tsx`):
 
   | Caso | Esperado |
@@ -1346,7 +1346,7 @@ pendiente hasta las pruebas manuales del final, como T-002-F603.
 | INV-F11 / DD-F5 | T-003-F202 |
 | INV-F12 | T-003-F101 |
 | DD-F8 (quitar un rol sin cuerpo) | T-003-F401 |
-| DD-F14 (precarga de S-21) | T-003-F202, T-003-F604 |
+| DD-F14 (precarga de S-21) | T-003-F203, T-003-F604 |
 | NFR-F1 a NFR-F4 | T-003-F604 |
 | NFR-F5, NFR-F6 | T-003-F602 |
 | NFR-F7 | T-003-F101, T-003-F201 |

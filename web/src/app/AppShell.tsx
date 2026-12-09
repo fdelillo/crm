@@ -10,7 +10,11 @@ import {
   BookUser,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
-import { useResendEmailVerification, useSession } from '@/features/auth/session'
+import {
+  useCan,
+  useResendEmailVerification,
+  useSession,
+} from '@/features/auth/session'
 import { AppBrand } from '@/components/AppBrand'
 import { Button } from '@/components/ui/button'
 import { useLogoutRequest } from '@/features/auth/api'
@@ -35,6 +39,7 @@ export function AppShell() {
 }
 function AuthenticatedShell({ session }: { session: SessionInfo }) {
   const { logout, confirming, request, confirm, cancel } = useLogoutRequest()
+  const canManageCustomers = useCan('customers.manage')
   const [logoutStarted, setLogoutStarted] = useState(false)
   // INV-F10: when the prompt closes, focus goes back to the user menu button that led to it.
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -74,7 +79,9 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
         >
           {[
             { to: '/', label: 'Inicio', Icon: Home },
-            { to: '/parties', label: 'Agenda', Icon: BookUser },
+            ...(canManageCustomers
+              ? [{ to: '/parties', label: 'Agenda', Icon: BookUser }]
+              : []),
             { to: '/settings', label: 'Ajustes', Icon: Settings },
           ].map(({ to, label, Icon }) => (
             <NavLink

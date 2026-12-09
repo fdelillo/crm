@@ -22,7 +22,7 @@ export function PartySearchBar({
         <Search aria-hidden="true" className="size-5 text-muted-foreground" />
         <input
           id="party-search"
-          aria-label="Buscar"
+          aria-describedby="party-search-help"
           type="search"
           enterKeyHint="search"
           autoComplete="off"
