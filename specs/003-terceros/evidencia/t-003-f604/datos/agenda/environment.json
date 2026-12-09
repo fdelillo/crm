@@ -1,0 +1,66 @@
+{
+  "baseOrigin": "https://localhost:8443",
+  "node": "v26.8.1",
+  "chrome": "156.0.8078.4",
+  "runner": {
+    "os": "darwin",
+    "architecture": "x64",
+    "kernel": "25.6.0",
+    "cpu": [
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      },
+      {
+        "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+        "speed": 2300
+      }
+    ],
+    "memoryBytes": 17179869184,
+    "freeMemoryBytesAtStart": 961839104
+  },
+  "viewport": {
+    "width": 412,
+    "height": 915
+  },
+  "cpuThrottleRate": 4,
+  "fast4g": {
+    "latencyMs": 165,
+    "downloadBitsPerSecond": 8100000,
+    "uploadBitsPerSecond": 1350000,
+    "connectionType": "cellular4g",
+    "preset": "Puppeteer Fast 4G"
+  },
+  "noTraceOrDevtoolsProtocolLog": true,
+  "notes": [
+    "A single synthetic test account was created through the signup UI; its credentials and session stay in memory only.",
+    "220 synthetic parties were created through POST /api/v1/parties: 200 share the search prefix and 20 extend pagination beyond ten pages.",
+    "NFR-F2 and NFR-F3 use CPU 4x and Fast 4G. NFR-F4 uses CPU 4x and no network throttling to isolate response-to-render and interaction rendering on localhost.",
+    "Each sampled flow has one discarded warmup except the NFR-F4 next-page interaction, which has 10 samples after fresh page loads.",
+    "No browser trace, protocol log, storage dump, URL query, console output, or session-bearing file is written."
+  ]
+}

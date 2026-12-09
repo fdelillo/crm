@@ -1,0 +1,16 @@
+{
+  "clockMapping": "Network.MonotonicTime = Network.requestWillBeSent.timestamp + (wallClockAtPaint - Network.requestWillBeSent.wallTime); CPUProfile timestamps are microseconds on the same monotonic origin.",
+  "responseReceivedMonotonicSeconds": 708100.458771,
+  "responseEndMonotonicSeconds": 708100.397198,
+  "paintMonotonicSeconds": 708100.6129950437,
+  "requestStartMonotonicSeconds": 708100.363665,
+  "requestStartWallTimeSeconds": 1796836159.56267,
+  "paintWallTimeSeconds": 1796836159.812,
+  "responseEndToPaintMs": 215.79704370117187,
+  "profileRangeMs": 977.328,
+  "clippedSamples": 559,
+  "firstSampleOffsetUs": 30,
+  "lastSampleOffsetUs": 117.043701171875,
+  "nominalSamplingIntervalUs": 100,
+  "precision": "Boundary clipping is limited by V8 sampling cadence; wall/monotonic correlation uses Network.requestWillBeSent timestamp/wallTime and renderer performance.timeOrigin, so clock conversion may add sub-millisecond error."
+}

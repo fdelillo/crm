@@ -68,7 +68,11 @@ export function PartiesPage() {
     [settledSearch, role, includeArchived],
   )
   const query = useParties(filters)
-  const parties = flattenParties(query.data?.pages)
+  // T-003-F604 (003/NFR-F4): reuse flattened pages while status and announcement state change.
+  const parties = useMemo(
+    () => flattenParties(query.data?.pages),
+    [query.data?.pages],
+  )
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null)
   const loadMoreRef = useRef<HTMLButtonElement>(null)
   const retryMoreRef = useRef<HTMLButtonElement>(null)
@@ -83,7 +87,7 @@ export function PartiesPage() {
   useEffect(() => {
     void partyNewPageLazy().catch(() => {})
   }, [])
-  const countLabel = partyRoleLabels(terminology)
+  const countLabel = useMemo(() => partyRoleLabels(terminology), [terminology])
   const roleName = role ? countLabel[role].plural.toLowerCase() : null
   const addLabel = `+ Nuevo ${role ? countLabel[role].lower : countLabel.customer.lower}`
   const roleFilterOptions = [
@@ -93,9 +97,16 @@ export function PartiesPage() {
       label: countLabel[visibleRole].plural,
     })),
   ]
-  const roleLabels = Object.fromEntries(
-    PARTY_ROLES.map((partyRole) => [partyRole, countLabel[partyRole].singular]),
-  ) as Record<PartyRole, string>
+  const roleLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        PARTY_ROLES.map((partyRole) => [
+          partyRole,
+          countLabel[partyRole].singular,
+        ]),
+      ) as Record<PartyRole, string>,
+    [countLabel],
+  )
   const firstNewPartyId = pageFocusHandoffPending.current
     ? parties[previousCount.current]?.id
     : undefined
@@ -143,7 +154,7 @@ export function PartiesPage() {
       query.isFetchNextPageError
     )
       return
-    const items = flattenParties(query.data.pages)
+    const items = parties
     if (query.isFetching) return
     if (pageFocusHandoffPending.current) {
       const newParties = items.slice(previousCount.current)
@@ -184,6 +195,7 @@ export function PartiesPage() {
     query.isFetchNextPageError,
     query.isPlaceholderData,
     query.isSuccess,
+    parties,
     settledSearch,
   ])
 

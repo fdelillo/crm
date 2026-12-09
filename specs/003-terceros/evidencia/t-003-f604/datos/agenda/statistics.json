@@ -1,0 +1,196 @@
+{
+  "NFR_F2": {
+    "warmup": {
+      "run": "warmup",
+      "touchToNameFocusMs": null,
+      "saveToPartyHeadingPaintMs": null
+    },
+    "touchToNameFocus": {
+      "samples": [
+        147,
+        134,
+        126,
+        127,
+        133,
+        127,
+        129,
+        128,
+        146,
+        150
+      ],
+      "medianMs": 133,
+      "p75Ms": 146,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "saveToPartyHeadingPaint": {
+      "samples": [
+        435,
+        436,
+        435,
+        453,
+        437,
+        452,
+        451,
+        451,
+        451,
+        438
+      ],
+      "medianMs": 451,
+      "p75Ms": 451,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "budgetMs": 1000
+  },
+  "NFR_F3": {
+    "warmup": {
+      "run": "warmup",
+      "resultRows": 20,
+      "lastInputToResultsPaintMs": null
+    },
+    "lastInputToResultsPaint": {
+      "samples": [
+        574,
+        593,
+        576,
+        560,
+        592,
+        588,
+        590,
+        578,
+        592,
+        573
+      ],
+      "medianMs": 588,
+      "p75Ms": 592,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "seededMatchingParties": 200,
+    "rowsPainted": [
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20
+    ],
+    "budgetMs": 1000
+  },
+  "NFR_F4": {
+    "firstPageResponseToPaint": {
+      "samples": [
+        217,
+        216,
+        211,
+        226,
+        219,
+        225,
+        209,
+        209,
+        216,
+        216
+      ],
+      "medianMs": 216,
+      "p75Ms": 219,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "firstPageRows": [
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20
+    ],
+    "renderBudgetMs": 100,
+    "tenPagesLoadedBeforeMore": 200,
+    "moreResultsInteraction": {
+      "samples": [
+        56,
+        48,
+        56,
+        48,
+        56,
+        48,
+        48,
+        48,
+        48,
+        48
+      ],
+      "medianMs": 48,
+      "p75Ms": 56,
+      "percentileMethod": "nearest rank: ceil(0.75 * 10), observation 8 of 10 sorted samples"
+    },
+    "moreResultsSamples": [
+      {
+        "run": 1,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 56,
+        "clickToPaintMs": 164.19999992847443
+      },
+      {
+        "run": 2,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 165.5
+      },
+      {
+        "run": 3,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 56,
+        "clickToPaintMs": 200
+      },
+      {
+        "run": 4,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 180.5
+      },
+      {
+        "run": 5,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 56,
+        "clickToPaintMs": 181.79999995231628
+      },
+      {
+        "run": 6,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 199.39999997615814
+      },
+      {
+        "run": 7,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 165
+      },
+      {
+        "run": 8,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 163.70000004768372
+      },
+      {
+        "run": 9,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 198.10000002384186
+      },
+      {
+        "run": 10,
+        "loadedRows": 220,
+        "interactionEventDurationMs": 48,
+        "clickToPaintMs": 164.20000004768372
+      }
+    ],
+    "inpMeasurement": "Event Timing click duration where available; click-to-paint used only for runs without an Event Timing entry",
+    "inpBudgetMs": 200
+  }
+}

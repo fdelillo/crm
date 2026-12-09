@@ -1373,6 +1373,12 @@ NFR-F2 (c), S-F4, S-F5, `ui.md` §18; P-F9
   una medición no cumple, se vuelve al arquitecto con los números (como DD-F18 de 002); ningún cambio
   de producción sin una decisión.
 
+**Estado de T-003-F604**: NFR-F1 cumple en S-20 a S-23 (3.617, 2.502, 5.413 y 2.518 B gzip); NFR-F2
+cumple con p75 de 146 y 451 ms frente a 1.000 ms; la pintura de resultados de NFR-F3 da 592 ms p75
+frente a 1.000 ms. NFR-F4: la primera página da 219 ms frente a 100 ms, riesgo aceptado por DD-F23;
+el INP de «Ver más resultados» es 56 ms frente a 200 ms. El INP al tipear de NFR-F3 no tiene una
+métrica separada en los artefactos. Reporte y mediciones: [`evidencia/t-003-f604/`](evidencia/t-003-f604/).
+
 **T-003-F605 — Documentación viva** · `ui.md` §27, ADR-033
 - `docs/glosario.md`: "Agenda" y "Ficha" ya están (aplicados con la aprobación del 2026-12-05);
   revisar que sigan describiendo lo implementado; estado de la

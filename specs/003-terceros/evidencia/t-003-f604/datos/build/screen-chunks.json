@@ -1,0 +1,406 @@
+{
+  "sourceSha": "de7436f4a20f9931da0dc3832c224823800936d7",
+  "vite": "8.3.4",
+  "screens": [
+    {
+      "screen": "S-20 Agenda",
+      "manifestKey": "src/features/parties/PartiesPage.tsx",
+      "ownChunk": "assets/PartiesPage-B8ASaURf.js",
+      "ownGzipBytes": 3617,
+      "importedChunks": [
+        {
+          "file": "assets/abilities-CBvbhH_U.js",
+          "gzipBytes": 2623
+        },
+        {
+          "file": "assets/check-CzKsuGlq.js",
+          "gzipBytes": 159
+        },
+        {
+          "file": "assets/checkbox-D2ZDKa_e.js",
+          "gzipBytes": 2136
+        },
+        {
+          "file": "assets/dist-Aw7U7xVK.js",
+          "gzipBytes": 466
+        },
+        {
+          "file": "assets/dist-CrNs5Vpk.js",
+          "gzipBytes": 3282
+        },
+        {
+          "file": "assets/dist-m5ZdR01L.js",
+          "gzipBytes": 1878
+        },
+        {
+          "file": "assets/dist-O3B7bGys.js",
+          "gzipBytes": 2822
+        },
+        {
+          "file": "assets/EmptyState-BsZBd8Y4.js",
+          "gzipBytes": 353
+        },
+        {
+          "file": "assets/errorMessages-B_ZZE3Uv.js",
+          "gzipBytes": 39225
+        },
+        {
+          "file": "assets/index-DrrFpGlA.js",
+          "gzipBytes": 79977
+        },
+        {
+          "file": "assets/lib-ftGVlLEQ.js",
+          "gzipBytes": 36039
+        },
+        {
+          "file": "assets/PhoneActions-DMpqE5zh.js",
+          "gzipBytes": 560
+        },
+        {
+          "file": "assets/radio-group-Dde4qpu7.js",
+          "gzipBytes": 2597
+        },
+        {
+          "file": "assets/skeleton-BSNGKg64.js",
+          "gzipBytes": 209
+        },
+        {
+          "file": "assets/trimSpace-D6PIt_Wx.js",
+          "gzipBytes": 182
+        },
+        {
+          "file": "assets/useMutationState-D0i3nhw1.js",
+          "gzipBytes": 384
+        }
+      ],
+      "closureGzipBytes": 176509,
+      "budgetBytes": 40000,
+      "ownChunkPass": true
+    },
+    {
+      "screen": "S-21 Alta rápida",
+      "manifestKey": "src/features/parties/PartyNewPage.tsx",
+      "ownChunk": "assets/PartyNewPage-oVRCUGct.js",
+      "ownGzipBytes": 2502,
+      "importedChunks": [
+        {
+          "file": "assets/abilities-CBvbhH_U.js",
+          "gzipBytes": 2623
+        },
+        {
+          "file": "assets/amountFormatMessage-m78hTJRn.js",
+          "gzipBytes": 645
+        },
+        {
+          "file": "assets/check-CzKsuGlq.js",
+          "gzipBytes": 159
+        },
+        {
+          "file": "assets/checkbox-D2ZDKa_e.js",
+          "gzipBytes": 2136
+        },
+        {
+          "file": "assets/ConfirmDialog-CWg5PdXT.js",
+          "gzipBytes": 1615
+        },
+        {
+          "file": "assets/cuit-1cKUMwCJ.js",
+          "gzipBytes": 194
+        },
+        {
+          "file": "assets/dist-Aw7U7xVK.js",
+          "gzipBytes": 466
+        },
+        {
+          "file": "assets/dist-CrNs5Vpk.js",
+          "gzipBytes": 3282
+        },
+        {
+          "file": "assets/dist-m5ZdR01L.js",
+          "gzipBytes": 1878
+        },
+        {
+          "file": "assets/dist-O3B7bGys.js",
+          "gzipBytes": 2822
+        },
+        {
+          "file": "assets/errorMessages-B_ZZE3Uv.js",
+          "gzipBytes": 39225
+        },
+        {
+          "file": "assets/field-DyEOBgDx.js",
+          "gzipBytes": 16954
+        },
+        {
+          "file": "assets/index-DrrFpGlA.js",
+          "gzipBytes": 79977
+        },
+        {
+          "file": "assets/LeaveWithoutSavingDialog-Dz79aHe6.js",
+          "gzipBytes": 361
+        },
+        {
+          "file": "assets/lib-ftGVlLEQ.js",
+          "gzipBytes": 36039
+        },
+        {
+          "file": "assets/radio-group-Dde4qpu7.js",
+          "gzipBytes": 2597
+        },
+        {
+          "file": "assets/schemas-DGztAYBo.js",
+          "gzipBytes": 2800
+        },
+        {
+          "file": "assets/schemas-DWBS2_7A.js",
+          "gzipBytes": 20024
+        },
+        {
+          "file": "assets/SubmitButton-DTNlSDv_.js",
+          "gzipBytes": 343
+        },
+        {
+          "file": "assets/textarea-P5QJZCrJ.js",
+          "gzipBytes": 423
+        },
+        {
+          "file": "assets/trimSpace-D6PIt_Wx.js",
+          "gzipBytes": 182
+        },
+        {
+          "file": "assets/useMutationState-D0i3nhw1.js",
+          "gzipBytes": 384
+        },
+        {
+          "file": "assets/useOpenerFocus-ClE5NSGL.js",
+          "gzipBytes": 9945
+        },
+        {
+          "file": "assets/usePartyDuplicates-oh513lAQ.js",
+          "gzipBytes": 4475
+        }
+      ],
+      "closureGzipBytes": 232051,
+      "budgetBytes": 40000,
+      "ownChunkPass": true
+    },
+    {
+      "screen": "S-22 Ficha",
+      "manifestKey": "src/features/parties/PartyPage.tsx",
+      "ownChunk": "assets/PartyPage-DVsEFPfB.js",
+      "ownGzipBytes": 5413,
+      "importedChunks": [
+        {
+          "file": "assets/abilities-CBvbhH_U.js",
+          "gzipBytes": 2623
+        },
+        {
+          "file": "assets/amountFormatMessage-m78hTJRn.js",
+          "gzipBytes": 645
+        },
+        {
+          "file": "assets/ConfirmDialog-CWg5PdXT.js",
+          "gzipBytes": 1615
+        },
+        {
+          "file": "assets/dist-Aw7U7xVK.js",
+          "gzipBytes": 466
+        },
+        {
+          "file": "assets/dist-CrNs5Vpk.js",
+          "gzipBytes": 3282
+        },
+        {
+          "file": "assets/dist-DdOAkrVJ.js",
+          "gzipBytes": 9881
+        },
+        {
+          "file": "assets/dist-m5ZdR01L.js",
+          "gzipBytes": 1878
+        },
+        {
+          "file": "assets/dist-O3B7bGys.js",
+          "gzipBytes": 2822
+        },
+        {
+          "file": "assets/dropdown-menu-BCJTCIUh.js",
+          "gzipBytes": 4757
+        },
+        {
+          "file": "assets/errorMessages-B_ZZE3Uv.js",
+          "gzipBytes": 39225
+        },
+        {
+          "file": "assets/field-DyEOBgDx.js",
+          "gzipBytes": 16954
+        },
+        {
+          "file": "assets/FormDialog-PWEUuCNy.js",
+          "gzipBytes": 1501
+        },
+        {
+          "file": "assets/index-DrrFpGlA.js",
+          "gzipBytes": 79977
+        },
+        {
+          "file": "assets/lib-ftGVlLEQ.js",
+          "gzipBytes": 36039
+        },
+        {
+          "file": "assets/PhoneActions-DMpqE5zh.js",
+          "gzipBytes": 560
+        },
+        {
+          "file": "assets/radio-group-Dde4qpu7.js",
+          "gzipBytes": 2597
+        },
+        {
+          "file": "assets/removalFocus-CL_1_pb9.js",
+          "gzipBytes": 144
+        },
+        {
+          "file": "assets/schemas-DGztAYBo.js",
+          "gzipBytes": 2800
+        },
+        {
+          "file": "assets/schemas-DWBS2_7A.js",
+          "gzipBytes": 20024
+        },
+        {
+          "file": "assets/skeleton-BSNGKg64.js",
+          "gzipBytes": 209
+        },
+        {
+          "file": "assets/SubmitButton-DTNlSDv_.js",
+          "gzipBytes": 343
+        },
+        {
+          "file": "assets/trimSpace-D6PIt_Wx.js",
+          "gzipBytes": 182
+        },
+        {
+          "file": "assets/useMutationState-D0i3nhw1.js",
+          "gzipBytes": 384
+        },
+        {
+          "file": "assets/useOpenerFocus-ClE5NSGL.js",
+          "gzipBytes": 9945
+        }
+      ],
+      "closureGzipBytes": 244266,
+      "budgetBytes": 40000,
+      "ownChunkPass": true
+    },
+    {
+      "screen": "S-23 Editar tercero",
+      "manifestKey": "src/features/parties/PartyEditPage.tsx",
+      "ownChunk": "assets/PartyEditPage-B0ExDSsG.js",
+      "ownGzipBytes": 2518,
+      "importedChunks": [
+        {
+          "file": "assets/abilities-CBvbhH_U.js",
+          "gzipBytes": 2623
+        },
+        {
+          "file": "assets/amountFormatMessage-m78hTJRn.js",
+          "gzipBytes": 645
+        },
+        {
+          "file": "assets/check-CzKsuGlq.js",
+          "gzipBytes": 159
+        },
+        {
+          "file": "assets/checkbox-D2ZDKa_e.js",
+          "gzipBytes": 2136
+        },
+        {
+          "file": "assets/ConfirmDialog-CWg5PdXT.js",
+          "gzipBytes": 1615
+        },
+        {
+          "file": "assets/cuit-1cKUMwCJ.js",
+          "gzipBytes": 194
+        },
+        {
+          "file": "assets/dist-Aw7U7xVK.js",
+          "gzipBytes": 466
+        },
+        {
+          "file": "assets/dist-CrNs5Vpk.js",
+          "gzipBytes": 3282
+        },
+        {
+          "file": "assets/dist-m5ZdR01L.js",
+          "gzipBytes": 1878
+        },
+        {
+          "file": "assets/dist-O3B7bGys.js",
+          "gzipBytes": 2822
+        },
+        {
+          "file": "assets/errorMessages-B_ZZE3Uv.js",
+          "gzipBytes": 39225
+        },
+        {
+          "file": "assets/field-DyEOBgDx.js",
+          "gzipBytes": 16954
+        },
+        {
+          "file": "assets/index-DrrFpGlA.js",
+          "gzipBytes": 79977
+        },
+        {
+          "file": "assets/LeaveWithoutSavingDialog-Dz79aHe6.js",
+          "gzipBytes": 361
+        },
+        {
+          "file": "assets/lib-ftGVlLEQ.js",
+          "gzipBytes": 36039
+        },
+        {
+          "file": "assets/radio-group-Dde4qpu7.js",
+          "gzipBytes": 2597
+        },
+        {
+          "file": "assets/schemas-DGztAYBo.js",
+          "gzipBytes": 2800
+        },
+        {
+          "file": "assets/schemas-DWBS2_7A.js",
+          "gzipBytes": 20024
+        },
+        {
+          "file": "assets/skeleton-BSNGKg64.js",
+          "gzipBytes": 209
+        },
+        {
+          "file": "assets/SubmitButton-DTNlSDv_.js",
+          "gzipBytes": 343
+        },
+        {
+          "file": "assets/textarea-P5QJZCrJ.js",
+          "gzipBytes": 423
+        },
+        {
+          "file": "assets/trimSpace-D6PIt_Wx.js",
+          "gzipBytes": 182
+        },
+        {
+          "file": "assets/useMutationState-D0i3nhw1.js",
+          "gzipBytes": 384
+        },
+        {
+          "file": "assets/useOpenerFocus-ClE5NSGL.js",
+          "gzipBytes": 9945
+        },
+        {
+          "file": "assets/usePartyDuplicates-oh513lAQ.js",
+          "gzipBytes": 4475
+        }
+      ],
+      "closureGzipBytes": 232276,
+      "budgetBytes": 40000,
+      "ownChunkPass": true
+    }
+  ]
+}

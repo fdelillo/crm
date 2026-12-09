@@ -1,0 +1,57 @@
+[
+  {
+    "run": "warmup",
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": null
+  },
+  {
+    "run": 1,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 574
+  },
+  {
+    "run": 2,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 593
+  },
+  {
+    "run": 3,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 576
+  },
+  {
+    "run": 4,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 560
+  },
+  {
+    "run": 5,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 592
+  },
+  {
+    "run": 6,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 588
+  },
+  {
+    "run": 7,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 590
+  },
+  {
+    "run": 8,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 578
+  },
+  {
+    "run": 9,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 592
+  },
+  {
+    "run": 10,
+    "resultRows": 20,
+    "lastInputToResultsPaintMs": 573
+  }
+]

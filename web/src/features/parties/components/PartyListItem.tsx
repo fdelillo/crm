@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Link } from 'react-router'
 import type { PartySummary } from '@/api/types'
 import type { PartyRole } from '@/api/types'
@@ -5,7 +6,8 @@ import type { Ref } from 'react'
 import { PhoneActions } from './PhoneActions'
 import { RoleBadges } from './RoleBadges'
 
-export function PartyListItem({
+// T-003-F604 (003/NFR-F4): unchanged party and role-label references skip redundant row renders.
+export const PartyListItem = memo(function PartyListItem({
   party,
   roleLabels,
   linkRef,
@@ -44,4 +46,4 @@ export function PartyListItem({
       </div>
     </li>
   )
-}
+})
