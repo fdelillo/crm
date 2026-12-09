@@ -19,10 +19,12 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { hasCuitFormat, isValidCuit } from '@/lib/cuit'
 import { countCodePoints } from '@/lib/textLength'
-import { partyKindLabels, payPeriodLabels } from '../labels'
+import { partyKindLabels } from '../labels'
+import type { Currency } from '@/api/types'
 import type { PartyFormValues } from '../schemas'
 import { PhoneFieldList } from './PhoneFieldList'
 import { useInitialFocus } from '@/lib/initialFocus'
+import { ReferencePayFields } from './ReferencePayFields'
 
 export interface PartyFormProps {
   mode: 'create' | 'edit'
@@ -31,6 +33,7 @@ export interface PartyFormProps {
   form: UseFormReturn<PartyFormValues>
   roleOptions: ReadonlyArray<{ value: PartyRole; label: string }>
   showReferencePay: boolean
+  baseCurrency: Currency
   moreOpen: boolean
   onMoreOpenChange: (open: boolean) => void
   cuitWarning: boolean
@@ -57,6 +60,7 @@ export function PartyForm({
   onMoreOpenChange,
   canEditForWhatsAppHint,
   showReferencePay,
+  baseCurrency,
   cuitWarning,
   duplicates,
   onDuplicateProbeBlur,
@@ -80,7 +84,11 @@ export function PartyForm({
   const selectedRoles = useWatch({ control, name: 'roles' })
   const taxId = useWatch({ control, name: 'tax_id' })
   const notes = useWatch({ control, name: 'notes' })
+  const referencePay = useWatch({ control, name: 'employee_reference_pay' })
   const nameRegistration = register('name')
+  const referenceAmountRegistration = register(
+    'employee_reference_pay.amount.amount_cents',
+  )
   useInitialFocus(
     initialFocus === 'name'
       ? () => document.getElementById('party-name')
@@ -244,66 +252,30 @@ export function PartyForm({
         )}
 
         {showReferencePay && (
-          <FieldSet>
-            <FieldLegend>Dato de referencia (opcional)</FieldLegend>
-            <Field>
-              <FieldLabel htmlFor="party-reference-amount">Importe</FieldLabel>
-              <Input
-                id="party-reference-amount"
-                inputMode="decimal"
-                autoComplete="off"
-                className="h-11"
-                readOnly={pending}
-                {...register('employee_reference_pay.amount.amount_cents')}
-              />
-            </Field>
-            <Controller
-              control={control}
-              name="employee_reference_pay.amount.currency"
-              render={({ field }) => (
-                <RadioGroup
-                  aria-label="Moneda del dato de referencia"
-                  className="grid-cols-2"
-                  disabled={pending}
-                  value={field.value}
-                  onValueChange={field.onChange}
-                >
-                  {(['ARS', 'USD'] as const).map((currency) => (
-                    <label
-                      key={currency}
-                      className="flex min-h-11 items-center gap-2 rounded-md border px-3"
-                    >
-                      <RadioGroupItem value={currency} />
-                      {currency}
-                    </label>
-                  ))}
-                </RadioGroup>
-              )}
-            />
-            <Controller
-              control={control}
-              name="employee_reference_pay.period"
-              render={({ field }) => (
-                <RadioGroup
-                  aria-label="Período del dato de referencia"
-                  className="grid gap-2 sm:grid-cols-2"
-                  disabled={pending}
-                  value={field.value}
-                  onValueChange={field.onChange}
-                >
-                  {Object.entries(payPeriodLabels).map(([period, labels]) => (
-                    <label
-                      key={period}
-                      className="flex min-h-11 items-center gap-2 rounded-md border px-3"
-                    >
-                      <RadioGroupItem value={period} />
-                      {labels.option}
-                    </label>
-                  ))}
-                </RadioGroup>
-              )}
-            />
-          </FieldSet>
+          <ReferencePayFields
+            idPrefix="party-reference"
+            amountRef={referenceAmountRegistration.ref}
+            amount={referencePay.amount.amount_cents}
+            currency={referencePay.amount.currency}
+            period={referencePay.period}
+            baseCurrency={baseCurrency}
+            disabled={pending}
+            onAmountChange={(value) =>
+              setValue('employee_reference_pay.amount.amount_cents', value, {
+                shouldDirty: true,
+              })
+            }
+            onCurrencyChange={(value) =>
+              setValue('employee_reference_pay.amount.currency', value, {
+                shouldDirty: true,
+              })
+            }
+            onPeriodChange={(value) =>
+              setValue('employee_reference_pay.period', value, {
+                shouldDirty: true,
+              })
+            }
+          />
         )}
 
         <div>

@@ -12,13 +12,15 @@ export interface PartyRoleListProps {
   roles: readonly RoleAssignment[]
   labels: Record<PartyRole, string>
   employeeReferencePay: string | null
+  canEditReferencePay: boolean
   removable: readonly PartyRole[]
   addable: readonly PartyRole[]
-  pending: { action: 'add' | 'remove'; role: PartyRole } | null
+  pending: { action: 'add' | 'remove' | 'referencePay'; role: PartyRole } | null
   blocked: boolean
   headingRef: React.RefObject<HTMLHeadingElement | null>
   onRemove: (role: PartyRole, trigger: HTMLButtonElement) => void
   onAdd: (role: PartyRole, trigger: HTMLButtonElement) => void
+  onEditReferencePay: (trigger: HTMLButtonElement) => void
   removeRefs: (role: PartyRole) => React.RefCallback<HTMLButtonElement>
   addRef: React.RefObject<HTMLButtonElement | null>
 }
@@ -28,6 +30,7 @@ export function PartyRoleList({
   roles,
   labels,
   employeeReferencePay,
+  canEditReferencePay,
   removable,
   addable,
   pending,
@@ -35,6 +38,7 @@ export function PartyRoleList({
   headingRef,
   onRemove,
   onAdd,
+  onEditReferencePay,
   removeRefs,
   addRef,
 }: PartyRoleListProps) {
@@ -65,6 +69,26 @@ export function PartyRoleList({
                 <p className="mt-2 text-sm">
                   Dato de referencia: {employeeReferencePay}
                 </p>
+              )}
+              {role === 'employee' &&
+                canEditReferencePay &&
+                !employeeReferencePay && (
+                  <p className="mt-2 text-sm">Sin dato de referencia</p>
+                )}
+              {role === 'employee' && canEditReferencePay && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-2 min-h-11"
+                  aria-disabled={actionBlocked}
+                  onClick={(event) => {
+                    if (!actionBlocked) onEditReferencePay(event.currentTarget)
+                  }}
+                >
+                  {employeeReferencePay
+                    ? 'Cambiar dato de referencia'
+                    : 'Cargar dato de referencia'}
+                </Button>
               )}
             </div>
             {removable.includes(role) && (

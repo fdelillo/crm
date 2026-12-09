@@ -215,12 +215,506 @@ describe('roles en la ficha', () => {
     const addRole = screen.getByRole('button', { name: 'Agregar rol' })
     await user.click(addRole)
     await user.click(await screen.findByRole('menuitem', { name: 'Empleado' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Agregar como empleado' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('El dato de referencia es opcional.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Importe' })).toHaveValue('')
+    expect(
+      screen.getByRole('radiogroup', { name: 'Moneda (base: ARS)' }),
+    ).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole('radiogroup', { name: 'Moneda (base: ARS)' }),
+      ).getByRole('radio', { name: 'ARS (base)' }),
+    ).toBeChecked()
+    expect(
+      screen.getByRole('radiogroup', {
+        name: 'Período del dato de referencia',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', { name: 'Agregar como empleado' }),
+    ).toHaveLength(1)
+    await user.click(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    )
     expect(
       await screen.findByText('«Juan Pérez» ahora también es empleado.'),
     ).toBeInTheDocument()
     expect(requestBody).toEqual({})
     expect(addRole).toHaveFocus()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  // T-003-F402 (003/BR-F9): C-11 assign only adds the employee after explicit submit.
+  it('assigns Empleado with reference pay when C-11 has an amount', async () => {
+    const initial = serveRoleParty(['customer'])
+    let requestBody: unknown
+    server.use(
+      http.put(rolePath, async ({ request }) => {
+        requestBody = await request.json()
+        return HttpResponse.json({
+          ...initial,
+          roles: [
+            ...initial.roles,
+            {
+              role: 'employee',
+              reference_pay: {
+                amount: { amount_cents: 2500000, currency: 'ARS' },
+                period: 'day',
+              },
+            },
+          ],
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Empleado' }))
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Importe' }),
+      '25.000',
+    )
+    await user.click(screen.getByRole('radio', { name: 'Por día' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    )
+    expect(
+      await screen.findByText(/Dato de referencia: ARS\s+25\.000,00 por día/),
+    ).toBeInTheDocument()
+    expect(requestBody).toEqual({
+      reference_pay: {
+        amount: { amount_cents: 2500000, currency: 'ARS' },
+        period: 'day',
+      },
+    })
+  })
+
+  // T-003-F402 (003/INV-F5): C-11 parses decimal text as exact integer cents.
+  it('converts a decimal amount to cents in the C-11 assignment request', async () => {
+    const initial = serveRoleParty(['customer'])
+    let requestBody: unknown
+    server.use(
+      http.put(rolePath, async ({ request }) => {
+        requestBody = await request.json()
+        return HttpResponse.json({
+          ...initial,
+          roles: [
+            ...initial.roles,
+            {
+              role: 'employee',
+              reference_pay: {
+                amount: { amount_cents: 150, currency: 'ARS' },
+                period: 'day',
+              },
+            },
+          ],
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Empleado' }))
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Importe' }),
+      '1.5',
+    )
+    await user.click(screen.getByRole('radio', { name: 'Por día' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    )
+    expect(
+      await screen.findByText(/Dato de referencia: ARS\s+1,50 por día/),
+    ).toBeInTheDocument()
+    expect(requestBody).toEqual({
+      reference_pay: {
+        amount: { amount_cents: 150, currency: 'ARS' },
+        period: 'day',
+      },
+    })
+  })
+
+  // T-003-F402 (003/BR-F9): overlarge reference pay stays on C-11 with a field error.
+  it('shows the amount limit error without sending a role assignment', async () => {
+    serveRoleParty(['customer'])
+    let requests = 0
+    server.use(
+      http.put(rolePath, () => {
+        requests += 1
+        return HttpResponse.json(
+          buildParty({
+            id: partyId,
+            roles: [{ role: 'customer', reference_pay: null }],
+          }),
+        )
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Empleado' }))
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Importe' }),
+      '90.071.992.547.409,92',
+    )
+    await user.click(screen.getByRole('radio', { name: 'Por día' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    )
+    expect(
+      await screen.findByText('El importe es demasiado grande.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(requests).toBe(0)
+  })
+
+  // T-003-F402 (003/BR-F9): server amount validation is attached to the amount field.
+  it('shows a 422 amount error in Importe and keeps C-11 open', async () => {
+    serveRoleParty(['customer'])
+    let requestBody: unknown
+    server.use(
+      http.put(rolePath, async ({ request }) => {
+        requestBody = await request.json()
+        return HttpResponse.json(
+          {
+            type: '/problems/validation-failed',
+            status: 422,
+            title: 'Validation failed',
+            code: 'validation_failed',
+            errors: [
+              {
+                field: 'reference_pay.amount.amount_cents',
+                code: 'invalid_value',
+              },
+            ],
+          },
+          {
+            status: 422,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        )
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Empleado' }))
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Importe' }),
+      '25.000',
+    )
+    await user.click(screen.getByRole('radio', { name: 'Por día' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Agregar como empleado' }),
+    )
+    expect(
+      await screen.findByText('El importe es demasiado grande.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Importe' })).toHaveFocus()
+    expect(requestBody).toEqual({
+      reference_pay: {
+        amount: { amount_cents: 2500000, currency: 'ARS' },
+        period: 'day',
+      },
+    })
+  })
+
+  // T-003-F402 (003/BR-F9): canceling assignment leaves the role unchanged.
+  it.each(['Cancelar', 'Escape'] as const)(
+    'closes C-11 with %s without assigning Empleado',
+    async (dismiss) => {
+      serveRoleParty(['customer'])
+      let requests = 0
+      server.use(
+        http.put(rolePath, () => {
+          requests += 1
+          return HttpResponse.json(
+            buildParty({
+              id: partyId,
+              roles: [{ role: 'customer', reference_pay: null }],
+            }),
+          )
+        }),
+      )
+      const user = userEvent.setup()
+      renderApp([`/parties/${partyId}`])
+      await screen.findByRole('heading', { name: 'Juan Pérez' })
+      await user.click(screen.getByRole('button', { name: 'Agregar rol' }))
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Empleado' }),
+      )
+      if (dismiss === 'Cancelar')
+        await user.click(
+          await screen.findByRole('button', { name: 'Cancelar' }),
+        )
+      else await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByText('Empleado')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Agregar rol' })).toHaveFocus()
+      expect(requests).toBe(0)
+    },
+  )
+
+  // T-003-F402 (003/BR-F9): employees without reference pay can load it through C-11 edit mode.
+  it('shows the empty reference state and opens C-11 without a delete action', async () => {
+    serveRoleParty(['employee'])
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    const roles = screen.getByRole('region', { name: 'Roles' })
+    expect(
+      within(roles).getByText('Sin dato de referencia'),
+    ).toBeInTheDocument()
+    await user.click(
+      within(roles).getByRole('button', { name: 'Cargar dato de referencia' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Cargar dato de referencia' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Borrar dato de referencia' }),
+    ).not.toBeInTheDocument()
+  })
+
+  // T-003-F402 (003/BR-F9): C-11 blocks an amount without a period before sending a request.
+  it('requires a period in C-11 when an amount is entered', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [{ role: 'employee', reference_pay: null }],
+    })
+    let puts = 0
+    servePartyDetails({ session: adminPartySession(), parties: [initial] })
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.put(rolePath, () => {
+        puts += 1
+        return HttpResponse.json(initial)
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Cargar dato de referencia' }),
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Importe' }), '25.000')
+    await user.click(
+      screen.getByRole('button', { name: 'Guardar dato de referencia' }),
+    )
+    expect(await screen.findByText('Elegí el período.')).toBeInTheDocument()
+    expect(puts).toBe(0)
+  })
+
+  // T-003-F402 (003/BR-F9, INV-F9): losing employee permission on a 403 closes C-11 and moves focus to connected role content.
+  it('closes C-11 and hides reference pay when a 403 refresh revokes employee permission', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [
+        { role: 'customer', reference_pay: null },
+        {
+          role: 'employee',
+          reference_pay: {
+            amount: { amount_cents: 2500000, currency: 'ARS' },
+            period: 'day',
+          },
+        },
+      ],
+    })
+    let sessionReads = 0
+    let detailReads = 0
+    servePartyDetails({ session: adminPartySession(), parties: [initial] })
+    server.use(
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json(
+          sessionReads === 1
+            ? adminPartySession()
+            : { ...operatorPartySession(), permissions: ['customers.manage'] },
+        )
+      }),
+      http.get(partyPath, () => {
+        detailReads += 1
+        return HttpResponse.json(initial)
+      }),
+      http.put(rolePath, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Cambiar dato de referencia' }),
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Cambiar dato de referencia',
+      }),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Guardar dato de referencia' }),
+    )
+    expect(
+      await screen.findByText('No tenés permiso para cambiar ese rol.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(sessionReads).toBeGreaterThan(1))
+    await waitFor(() => expect(detailReads).toBeGreaterThan(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({ queryKey: ['parties', 'detail', partyId] }),
+      ).toBe(0),
+    )
+    expect(screen.queryByText(/25\.000,00/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Empleado')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Roles' })).toHaveFocus()
+  })
+
+  // T-003-F402 (003/BR-F9): reference changes are visible from the server response.
+  it('edits and clears reference pay with the role PUT and keeps the visible row current', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [
+        {
+          role: 'employee',
+          reference_pay: {
+            amount: { amount_cents: 2500000, currency: 'ARS' },
+            period: 'day',
+          },
+        },
+      ],
+    })
+    let requestBody: unknown
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+    )
+    servePartyDetails({ session: adminPartySession(), parties: [initial] })
+    server.use(
+      http.put(rolePath, async ({ request }) => {
+        requestBody = await request.json()
+        return HttpResponse.json({
+          ...initial,
+          roles: [{ role: 'employee', reference_pay: null }],
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    await user.click(
+      screen.getByRole('button', { name: 'Cambiar dato de referencia' }),
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Cambiar dato de referencia',
+      }),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Borrar dato de referencia' }),
+    )
+    expect(
+      await screen.findByText('Sin dato de referencia'),
+    ).toBeInTheDocument()
+    expect(requestBody).toEqual({ reference_pay: null })
+  })
+
+  // T-003-F402 (003/BR-F9, INV-F9): changing a pay value updates the visible row and returns focus.
+  it('changes the reference period and returns focus to its trigger', async () => {
+    const initial = buildParty({
+      id: partyId,
+      roles: [
+        {
+          role: 'employee',
+          reference_pay: {
+            amount: { amount_cents: 2500000, currency: 'ARS' },
+            period: 'day',
+          },
+        },
+      ],
+    })
+    let requestBody: unknown
+    const session = adminPartySession()
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(session)),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+    )
+    servePartyDetails({ session, parties: [initial] })
+    server.use(
+      http.put(rolePath, async ({ request }) => {
+        requestBody = await request.json()
+        return HttpResponse.json({
+          ...initial,
+          roles: [
+            {
+              role: 'employee',
+              reference_pay: {
+                amount: { amount_cents: 2500000, currency: 'ARS' },
+                period: 'month',
+              },
+            },
+          ],
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp([`/parties/${partyId}`])
+    await screen.findByRole('heading', { name: 'Juan Pérez' })
+    const trigger = screen.getByRole('button', {
+      name: 'Cambiar dato de referencia',
+    })
+    await user.click(trigger)
+    await user.click(screen.getByRole('radio', { name: 'Por mes' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Guardar dato de referencia' }),
+    )
+    expect(
+      await screen.findByText(/Dato de referencia: ARS\s+25\.000,00 por mes/),
+    ).toBeInTheDocument()
+    expect(requestBody).toEqual({
+      reference_pay: {
+        amount: { amount_cents: 2500000, currency: 'ARS' },
+        period: 'month',
+      },
+    })
+    expect(trigger).toHaveFocus()
   })
 
   it('confirms removing Proveedor, updates the visible card on 204, and focuses Agregar rol before refetch settles', async () => {
@@ -416,6 +910,11 @@ describe('roles en la ficha', () => {
       within(employeeRow).getByText(
         /Dato de referencia: ARS\s+25\.000,00 por día/,
       ),
+    ).toBeInTheDocument()
+    expect(
+      within(employeeRow).getByRole('button', {
+        name: 'Cambiar dato de referencia',
+      }),
     ).toBeInTheDocument()
     expect(
       within(roles).getByRole('listitem', { name: /Cliente/ }),
@@ -624,12 +1123,19 @@ describe('roles en la ficha', () => {
     expect(remove).toHaveFocus()
   })
 
-  it('does not render employee or partner text for the operator even if the API payload contains hidden roles', async () => {
+  // T-003-F402 (003/BR-F9): an operator cannot see employee role data, even when the API payload includes it.
+  it('does not render employee or partner text or reference pay for the operator even if the API payload contains hidden roles', async () => {
     const party = buildParty({
       id: partyId,
       roles: ['customer', 'employee', 'partner'].map((role) => ({
         role: role as 'customer' | 'employee' | 'partner',
-        reference_pay: null,
+        reference_pay:
+          role === 'employee'
+            ? {
+                amount: { amount_cents: 2500000, currency: 'ARS' },
+                period: 'day',
+              }
+            : null,
       })),
     })
     const session = operatorPartySession()
@@ -643,6 +1149,13 @@ describe('roles en la ficha', () => {
     renderApp([`/parties/${partyId}`])
     await screen.findByRole('heading', { name: 'Juan Pérez' })
     expect(screen.queryByText(/Empleado|Socio/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/25\.000,00/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Cambiar dato de referencia' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Cargar dato de referencia' }),
+    ).not.toBeInTheDocument()
   })
 
   // T-003-F401 (003/INV-F10): the role-control invariant counts only roles visible under the current session.

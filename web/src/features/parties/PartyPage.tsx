@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import type { Party, PartyRole } from '@/api/types'
+import type { Party, PartyRole, ReferencePay } from '@/api/types'
 import { isApiError } from '@/api/errors'
-import { messageForError } from '@/api/errorMessages'
+import { fieldErrorMessage, messageForError } from '@/api/errorMessages'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorState } from '@/components/ErrorState'
@@ -27,6 +27,7 @@ import { PhoneActions } from './components/PhoneActions'
 import { FormAlert } from '@/components/FormAlert'
 import { PartyRoleList } from './components/PartyRoleList'
 import { focusTargetAfterRemoval } from '@/lib/removalFocus'
+import { ReferencePayDialog } from './components/ReferencePayDialog'
 
 // T-003-F203 (003/FR-001, FR-007, BR-F10, BR-F23): the card presents saved contact data and safe call actions.
 export function PartyPage() {
@@ -45,6 +46,15 @@ export function PartyPage() {
   const addRoleRef = useRef<HTMLButtonElement>(null)
   const removeRoleRefs = useRef(new Map<PartyRole, HTMLButtonElement>())
   const roleDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const referenceDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const [referenceDialog, setReferenceDialog] = useState<{
+    mode: 'assign' | 'edit'
+    initial: ReferencePay | null
+    trigger: HTMLButtonElement
+  } | null>(null)
+  const [referencePayAmountError, setReferencePayAmountError] = useState<
+    string | null
+  >(null)
   const [roleDialog, setRoleDialog] = useState<
     | { action: 'remove'; role: PartyRole; trigger: HTMLButtonElement }
     | { action: 'addSupplier'; role: PartyRole; trigger: HTMLButtonElement }
@@ -62,6 +72,16 @@ export function PartyPage() {
   } | null>(null)
   const [focusAfterRoleErrorVersion, setFocusAfterRoleErrorVersion] =
     useState(0)
+  // T-003-F402 (003/BR-F9): discard reference pay form state as soon as a refreshed session loses employee access.
+  useEffect(() => {
+    if (!referenceDialog || abilities.canManage('employee')) return
+    referenceDialogReturnFocus.current = roleHeadingRef.current
+    const clearReferenceDialog = window.setTimeout(() => {
+      setReferenceDialog(null)
+      setReferencePayAmountError(null)
+    }, 0)
+    return () => window.clearTimeout(clearReferenceDialog)
+  }, [abilities, referenceDialog])
   useDocumentTitle(
     party && session ? `${party.name} · ${session.tenant.name}` : 'Ficha',
   )
@@ -107,6 +127,7 @@ export function PartyPage() {
     if (
       !focusChange ||
       roleDialog !== null ||
+      referenceDialog !== null ||
       assignMutation.isPending ||
       removeMutation.isPending ||
       query.isFetching
@@ -142,6 +163,7 @@ export function PartyPage() {
     focusAfterRoleErrorVersion,
     party,
     query.isFetching,
+    referenceDialog,
     removeMutation.isPending,
     roleDialog,
   ])
@@ -287,6 +309,12 @@ export function PartyPage() {
     )
   }
   const onAdd = (role: PartyRole, trigger: HTMLButtonElement) => {
+    if (role === 'employee') {
+      setReferencePayAmountError(null)
+      referenceDialogReturnFocus.current = trigger
+      setReferenceDialog({ mode: 'assign', initial: null, trigger })
+      return
+    }
     if (role === 'supplier' && !abilities.canRetire('supplier')) {
       roleDialogReturnFocus.current = trigger
       setRoleDialog({ action: 'addSupplier', role, trigger })
@@ -294,6 +322,12 @@ export function PartyPage() {
     }
     // T-003-F401: C-11 (dato de referencia) llega con T-003-F402
     assignRole(role, trigger)
+  }
+  const onEditReferencePay = (trigger: HTMLButtonElement) => {
+    const initial =
+      party.roles.find(({ role }) => role === 'employee')?.reference_pay ?? null
+    referenceDialogReturnFocus.current = trigger
+    setReferenceDialog({ mode: 'edit', initial, trigger })
   }
   const requestRoleRemoval = (role: PartyRole, trigger: HTMLButtonElement) => {
     roleDialogReturnFocus.current = trigger
@@ -343,6 +377,92 @@ export function PartyPage() {
         }
         onRemoveRole={requestRoleRemoval}
         onAddRole={onAdd}
+        onEditReferencePay={onEditReferencePay}
+      />
+      <ReferencePayDialog
+        open={referenceDialog !== null && abilities.canManage('employee')}
+        mode={referenceDialog?.mode ?? 'edit'}
+        initial={referenceDialog?.initial ?? null}
+        baseCurrency={session?.tenant.base_currency ?? 'ARS'}
+        pending={assignMutation.isPending}
+        generalError={null}
+        amountError={referencePayAmountError}
+        returnFocusRef={referenceDialogReturnFocus}
+        onOpenChange={(open) => {
+          if (!open && !assignMutation.isPending) {
+            setReferenceDialog(null)
+            setReferencePayAmountError(null)
+          }
+        }}
+        onSubmit={(value) => {
+          if (!referenceDialog) return
+          setReferencePayAmountError(null)
+          assignMutation.mutate(
+            {
+              role: 'employee',
+              body:
+                referenceDialog.mode === 'assign'
+                  ? value
+                    ? { reference_pay: value }
+                    : {}
+                  : { reference_pay: value },
+            },
+            {
+              onSuccess: (updated) => {
+                if (referenceDialog.mode === 'assign') {
+                  toast(`«${updated.name}» ahora también es empleado.`)
+                  focusAfterRoleChange.current = {
+                    action: 'add',
+                    role: 'employee',
+                    oldRoles: party.roles.map(({ role }) => role),
+                  }
+                } else {
+                  toast(
+                    value
+                      ? `Actualizaste el dato de referencia de «${updated.name}».`
+                      : `Borraste el dato de referencia de «${updated.name}».`,
+                  )
+                }
+                setReferenceDialog(null)
+              },
+              onError: (error) => {
+                if (error.code === 'validation_failed') {
+                  const amountError = error.fieldErrors.find(
+                    ({ field }) =>
+                      field === 'reference_pay.amount.amount_cents',
+                  )
+                  if (amountError) {
+                    setReferencePayAmountError(
+                      fieldErrorMessage(
+                        amountError.field,
+                        amountError.code,
+                        'referencePay',
+                      ),
+                    )
+                    return
+                  }
+                }
+                if (error.code !== 'not_found') {
+                  const message = messageForError(error, 'partyRole')
+                  toast(
+                    message.title,
+                    message.description
+                      ? { description: message.description }
+                      : undefined,
+                  )
+                }
+                if (error.code !== 'not_found') {
+                  focusAfterRoleError.current = {
+                    role: 'employee',
+                    trigger: referenceDialog.trigger,
+                    oldRoles: party.roles.map(({ role }) => role),
+                  }
+                  setFocusAfterRoleErrorVersion((version) => version + 1)
+                }
+              },
+            },
+          )
+        }}
       />
       <ConfirmDialog
         open={roleDialog !== null}
@@ -400,6 +520,7 @@ function PartyDetails({
   pendingRoleAction,
   onRemoveRole,
   onAddRole,
+  onEditReferencePay,
 }: {
   party: Party
   headingRef: React.RefObject<HTMLHeadingElement | null>
@@ -413,9 +534,13 @@ function PartyDetails({
   roleHeadingRef: React.RefObject<HTMLHeadingElement | null>
   addRoleRef: React.RefObject<HTMLButtonElement | null>
   removeRoleRefs: React.RefObject<Map<PartyRole, HTMLButtonElement>>
-  pendingRoleAction: { action: 'add' | 'remove'; role: PartyRole } | null
+  pendingRoleAction: {
+    action: 'add' | 'remove' | 'referencePay'
+    role: PartyRole
+  } | null
   onRemoveRole: (role: PartyRole, trigger: HTMLButtonElement) => void
   onAddRole: (role: PartyRole, trigger: HTMLButtonElement) => void
+  onEditReferencePay: (trigger: HTMLButtonElement) => void
 }) {
   const visibleRoles = party.roles
     .filter((assignment) => canSee(assignment.role))
@@ -520,6 +645,7 @@ function PartyDetails({
         roles={party.roles.filter((assignment) => canSee(assignment.role))}
         labels={roleLabels as Record<PartyRole, string>}
         employeeReferencePay={employeeReferencePay}
+        canEditReferencePay={canManageEmployee}
         removable={removable}
         addable={addable}
         pending={pendingRoleAction}
@@ -532,6 +658,7 @@ function PartyDetails({
         }}
         onRemove={onRemoveRole}
         onAdd={onAddRole}
+        onEditReferencePay={onEditReferencePay}
       />
     </>
   )

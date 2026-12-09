@@ -106,6 +106,7 @@ export function PartyEditPage() {
 }
 
 function EditPartyForm({ party }: { party: Party }) {
+  const { data: session } = useSession()
   const [baseParty] = useState(party)
   const navigate = useNavigate()
   const update = useUpdateParty(baseParty.id)
@@ -238,6 +239,7 @@ function EditPartyForm({ party }: { party: Party }) {
         form={form}
         roleOptions={[]}
         showReferencePay={false}
+        baseCurrency={session?.tenant.base_currency ?? 'ARS'}
         moreOpen
         onMoreOpenChange={() => undefined}
         cuitWarning={false}
