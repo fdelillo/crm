@@ -358,7 +358,7 @@ function comparableTaxId(raw: string): string | null {
 }
 
 export function duplicateProbe(
-  values: PartyFormValues,
+  values: Pick<PartyFormValues, 'phones' | 'email' | 'tax_id'>,
   base: Party | null,
 ): PossibleDuplicatesQuery | null {
   const prepared = preparePhoneRows(values.phones)
