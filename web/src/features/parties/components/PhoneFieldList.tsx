@@ -15,10 +15,15 @@ import { MAX_PHONES } from '../phones'
 export interface PhoneFieldListProps {
   control: Control<PartyFormValues>
   max: typeof MAX_PHONES
+  onDuplicateProbeBlur: () => void
 }
 
 // T-003-F203 (003/C-07, INV-F9): telephone rows support ordering, removal, and focused recovery.
-export function PhoneFieldList({ control, max }: PhoneFieldListProps) {
+export function PhoneFieldList({
+  control,
+  max,
+  onDuplicateProbeBlur,
+}: PhoneFieldListProps) {
   const form = useFormContext<PartyFormValues>()
   const { fields, append, remove, move } = useFieldArray({
     control,
@@ -48,6 +53,7 @@ export function PhoneFieldList({ control, max }: PhoneFieldListProps) {
             : `Teléfono ${index + 1}`
         const numberRegistration = form.register(numberName, {
           onChange: () => form.clearErrors(numberName),
+          onBlur: onDuplicateProbeBlur,
         })
         return (
           <fieldset

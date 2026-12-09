@@ -17,6 +17,8 @@ import type {
   PartySummary,
   PartyUpdate,
   PartyRole,
+  PossibleDuplicates,
+  PossibleDuplicatesQuery,
   RoleAssign,
 } from '@/api/types'
 
@@ -70,6 +72,7 @@ export function useCreateParty() {
     onSuccess: (party) => {
       client.setQueryData(queryKeys.parties.detail(party.id), party)
       void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      void client.removeQueries({ queryKey: queryKeys.parties.duplicatesAll })
     },
   })
 }
@@ -85,6 +88,26 @@ export function useParty(id: string) {
         }),
       ),
     staleTime: 30_000,
+  })
+}
+
+// T-003-F301 (003/DD-F9): duplicate checks are idempotent server state keyed by normalized criteria.
+export function usePossibleDuplicates(probe: PossibleDuplicatesQuery | null) {
+  return useQuery<PossibleDuplicates, ApiError>({
+    queryKey: probe
+      ? queryKeys.parties.duplicates(probe)
+      : queryKeys.parties.duplicatesAll,
+    queryFn: async ({ signal }) => {
+      if (!probe)
+        throw new Error('Duplicate query requires comparable criteria')
+      return unwrap(
+        await api.POST('/parties/possible-duplicates', { body: probe, signal }),
+      )
+    },
+    enabled: probe !== null,
+    staleTime: 30_000,
+    gcTime: 300_000,
+    placeholderData: (previous) => previous,
   })
 }
 

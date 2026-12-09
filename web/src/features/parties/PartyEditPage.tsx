@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Party } from '@/api/types'
@@ -16,17 +16,21 @@ import { FormAlert } from '@/components/FormAlert'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { useSession } from '@/features/auth/session'
+import { useTerminology } from '@/api/labels'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useParty, usePartyWritePending, useUpdateParty } from './api'
 import { PartyForm } from './components/PartyForm'
+import { PossibleDuplicatesNotice } from './components/PossibleDuplicatesNotice'
+import { partyRoleLabels } from './labels'
 import {
   partyChanges,
   partyFormSchema,
   partyFormValues,
   type PartyFormValues,
 } from './schemas'
+import { usePartyDuplicates } from './usePartyDuplicates'
 
 // T-003-F204 (003/DD-F19, BR-F4, BR-F17, INV-F4, INV-F5): edit a saved party and submit a minimal PATCH.
 export function PartyEditPage() {
@@ -106,7 +110,7 @@ function EditPartyForm({ party }: { party: Party }) {
   const navigate = useNavigate()
   const update = useUpdateParty(baseParty.id)
   const writePending = usePartyWritePending(baseParty.id)
-  const values = useMemo(
+  const initialValues = useMemo(
     () => partyFormValues(baseParty, { role: null, baseCurrency: 'ARS' }),
     [baseParty],
   )
@@ -116,8 +120,15 @@ function EditPartyForm({ party }: { party: Party }) {
     ),
     mode: 'onSubmit',
     reValidateMode: 'onChange',
-    defaultValues: values,
+    defaultValues: initialValues,
   })
+  const values = useWatch({
+    control: form.control,
+    defaultValue: initialValues,
+  }) as PartyFormValues
+  const duplicates = usePartyDuplicates(values, baseParty)
+  const duplicatesHeadingRef = useRef<HTMLHeadingElement>(null)
+  const roleLabels = partyRoleLabels(useTerminology())
   const [generalError, setGeneralError] = useState<UserMessage | null>(null)
   const [saved, setSaved] = useState(false)
   const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
@@ -231,7 +242,19 @@ function EditPartyForm({ party }: { party: Party }) {
         onMoreOpenChange={() => undefined}
         cuitWarning={false}
         canEditForWhatsAppHint
-        duplicates={null}
+        duplicates={
+          <PossibleDuplicatesNotice
+            state={duplicates.state}
+            roleLabels={{
+              customer: roleLabels.customer.singular,
+              supplier: roleLabels.supplier.singular,
+              employee: roleLabels.employee.singular,
+              partner: roleLabels.partner.singular,
+            }}
+            headingRef={duplicatesHeadingRef}
+          />
+        }
+        onDuplicateProbeBlur={duplicates.flush}
         pending={update.isPending}
         generalError={generalError}
         submitLabel="Guardar cambios"

@@ -20,6 +20,7 @@ import { useCreateParty } from './api'
 import { usePartyAbilities } from './abilities'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PartyForm } from './components/PartyForm'
+import { PossibleDuplicatesNotice } from './components/PossibleDuplicatesNotice'
 import { partyRoleLabels } from './labels'
 import {
   partyFormSchema,
@@ -27,6 +28,7 @@ import {
   toPartyCreate,
   type PartyFormValues,
 } from './schemas'
+import { usePartyDuplicates } from './usePartyDuplicates'
 
 const roleSet: readonly PartyRole[] = [
   'customer',
@@ -82,6 +84,12 @@ export function PartyNewPage() {
     defaultValues,
   })
   const selectedRoles = useWatch({ control: form.control, name: 'roles' })
+  const values = useWatch({
+    control: form.control,
+    defaultValue: defaultValues,
+  }) as PartyFormValues
+  const duplicates = usePartyDuplicates(values, null)
+  const duplicatesHeadingRef = useRef<HTMLHeadingElement>(null)
   const [saved, setSaved] = useState(false)
   const [createdParty, setCreatedParty] = useState<Party | null>(null)
   const [generalError, setGeneralError] = useState<UserMessage | null>(null)
@@ -215,7 +223,19 @@ export function PartyNewPage() {
         onMoreOpenChange={setMoreOpen}
         cuitWarning={false}
         canEditForWhatsAppHint
-        duplicates={null}
+        duplicates={
+          <PossibleDuplicatesNotice
+            state={duplicates.state}
+            roleLabels={{
+              customer: terminology.customer.singular,
+              supplier: terminology.supplier.singular,
+              employee: terminology.employee.singular,
+              partner: terminology.partner.singular,
+            }}
+            headingRef={duplicatesHeadingRef}
+          />
+        }
+        onDuplicateProbeBlur={duplicates.flush}
         pending={create.isPending}
         generalError={generalError}
         submitLabel="Guardar"

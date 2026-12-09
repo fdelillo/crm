@@ -3,6 +3,7 @@ import type {
   PartyList,
   PartyRole,
   PartySummary,
+  PossibleDuplicates,
   SessionInfo,
 } from '@/api/types'
 import { http, HttpResponse } from 'msw'
@@ -207,6 +208,41 @@ export function servePartyDetails(options: {
     }),
   )
   return { requests }
+}
+
+/** Test duplicate endpoint at the HTTP boundary using the server's role visibility rules. */
+export function servePossibleDuplicates(options: {
+  session?: SessionInfo
+  response: PossibleDuplicates
+}) {
+  const operator =
+    (options.session ?? adminPartySession()).user.role === 'operator'
+  const response = operator
+    ? {
+        matches: options.response.matches.flatMap((match) => {
+          const roles = match.party.roles.filter(
+            (role) => role === 'customer' || role === 'supplier',
+          )
+          return roles.length > 0
+            ? [{ ...match, party: { ...match.party, roles } }]
+            : []
+        }),
+        hidden_match_count:
+          options.response.hidden_match_count +
+          options.response.matches.filter(
+            (match) =>
+              !match.party.roles.some(
+                (role) => role === 'customer' || role === 'supplier',
+              ),
+          ).length,
+      }
+    : options.response
+  server.use(
+    http.post(`${base}/parties/possible-duplicates`, () =>
+      HttpResponse.json(response),
+    ),
+  )
+  return { response }
 }
 
 /** Test server at the HTTP boundary with the same role visibility as GET /parties. */

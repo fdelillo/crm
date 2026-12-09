@@ -36,6 +36,7 @@ export interface PartyFormProps {
   cuitWarning: boolean
   canEditForWhatsAppHint: boolean
   duplicates: React.ReactNode
+  onDuplicateProbeBlur: () => void
   pending: boolean
   generalError: UserMessage | null
   submitLabel: string
@@ -58,6 +59,7 @@ export function PartyForm({
   showReferencePay,
   cuitWarning,
   duplicates,
+  onDuplicateProbeBlur,
   pending,
   generalError,
   submitLabel,
@@ -165,7 +167,11 @@ export function PartyForm({
           )}
         </Field>
 
-        <PhoneFieldList control={form.control} max={5} />
+        <PhoneFieldList
+          control={form.control}
+          max={5}
+          onDuplicateProbeBlur={onDuplicateProbeBlur}
+        />
         <FieldDescription
           id="party-phone-whatsapp-help"
           hidden={!canEditForWhatsAppHint}
@@ -187,7 +193,7 @@ export function PartyForm({
               emailError,
               !errors.phones ? 'party-contact-help' : undefined,
             )}
-            {...register('email')}
+            {...register('email', { onBlur: onDuplicateProbeBlur })}
           />
           {errors.email && (
             <FieldError id={emailError}>{errors.email.message}</FieldError>
@@ -365,7 +371,10 @@ export function PartyForm({
                       clearErrors('tax_id')
                       setTaxWarningVisible(false)
                     },
-                    onBlur: () => setTaxWarningVisible(true),
+                    onBlur: () => {
+                      setTaxWarningVisible(true)
+                      onDuplicateProbeBlur()
+                    },
                   })}
                 />
                 {errors.tax_id && (
