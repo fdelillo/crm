@@ -1300,7 +1300,7 @@ DD-F20; P-F4; `ui.md` §14.1, §14.3, §14.5, §15.4
   | La misma coincidencia: "Restaurar y abrir" → confirmar → `403` | C-12 se cierra; **ningún toast**; no hay navegación; en esa coincidencia, "Restaurar y abrir" se reemplaza por "No podés restaurar a esta persona o empresa. Pedíselo a un administrador.", con el foco; "Ver ficha" sigue; ningún texto menciona "empleado", "socio" ni "otro rol" (INV-F10); el formulario conserva el nombre, el teléfono, el email y lo cargado en "Más datos", y salir sigue pidiendo confirmación; la sesión se relee (manejador global) |
   | Después del `403`, la consulta de duplicados se repite (cambia otro criterio) y vuelve a traer a "Rosa Medina" | sigue el aviso en lugar de "Restaurar y abrir" (§11.1); "Guardar" funciona |
   | "Restaurar y abrir" con `404` | toast "No encontramos a esta persona o empresa."; la consulta de duplicados se repite; el foco va al `<h2>` "Posibles duplicados" o, si la sección desaparece, a "Guardar"; el formulario intacto |
-- **Green (implementación)**: `ArchivedPartyNotice`, `useArchiveParty` y `useRestoreParty` en la cola
+- **Green (implementación)**: `ArchivedPartyNotice` (implementado como `FormAlert` dentro de `PartyPage` y `PartyEditPage`, ver la nota de C-13 en `ui.md`), `useArchiveParty` y `useRestoreParty` en la cola
   del tercero, la casilla "Incluir archivados" en `RoleFilter`, la acción del estado sin resultados y
   `onRestore` en C-06, con el `403` recordado por coincidencia (`restoreDeniedIds`) mientras el
   formulario está abierto.

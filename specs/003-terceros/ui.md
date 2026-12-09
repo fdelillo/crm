@@ -1327,6 +1327,8 @@ export const matchFieldLabels: Record<MatchField, string>;                      
 export function describeMatch(on: readonly MatchField[]): string;
 ```
 
+> **Implementación de C-13 (T-003-F501):** no se extrajo `ArchivedPartyNotice`. El aviso es un `FormAlert variant="warning" announce={false}` escrito directamente en `PartyPage` (S-22, con "Restaurar" o el motivo de BR-F7) y en `PartyEditPage` (S-23). El texto y el comportamiento son los de BR-F21.
+
 C-12 no es un componente nuevo: son tres usos de `ConfirmDialog` (quitar rol, sumar proveedor sin
 poder retirarlo, restaurar un duplicado), con `returnFocusRef`.
 
