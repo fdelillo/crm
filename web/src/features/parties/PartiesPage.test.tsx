@@ -69,6 +69,11 @@ describe('agenda', () => {
 
   // T-003-F203 (003/DD-F14): agenda mounting calls the same lazy route loader used by navigation.
   it('preloads the S-21 route chunk when the agenda mounts', async () => {
+    const newPartyRoute =
+      appRoutes[0]?.children?.[4]?.children?.[0]?.children?.find(
+        (route) => route.path === 'parties/new',
+      )
+    expect(newPartyRoute?.lazy).toBe(partyRoute.partyNewPageLazy)
     const preload = vi.spyOn(partyRoute, 'partyNewPageLazy')
     serveParties({ parties: [juan()] })
     renderApp(['/parties'])

@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
-import { useFieldArray, type UseFormReturn } from 'react-hook-form'
+import { useLayoutEffect, useRef } from 'react'
+import { useFieldArray, useFormContext, type Control } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldLabel,
   FieldLegend,
@@ -11,26 +10,22 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import type { PartyFormValues } from '../schemas'
+import { MAX_PHONES } from '../phones'
 
-export function PhoneFieldList({
-  form,
-  pending,
-  autoFocusFirst = false,
-}: {
-  form: UseFormReturn<PartyFormValues>
-  pending: boolean
-  autoFocusFirst?: boolean
-}) {
+export interface PhoneFieldListProps {
+  control: Control<PartyFormValues>
+  max: typeof MAX_PHONES
+}
+
+// T-003-F203 (003/C-07, INV-F9): telephone rows support ordering, removal, and focused recovery.
+export function PhoneFieldList({ control, max }: PhoneFieldListProps) {
+  const form = useFormContext<PartyFormValues>()
   const { fields, append, remove, move } = useFieldArray({
-    control: form.control,
+    control,
     name: 'phones',
   })
   const phoneRefs = useRef<Array<HTMLInputElement | null>>([])
   const focusIndex = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (autoFocusFirst) phoneRefs.current[0]?.focus()
-  }, [autoFocusFirst])
 
   useLayoutEffect(() => {
     if (focusIndex.current === null) return
@@ -59,10 +54,17 @@ export function PhoneFieldList({
             key={field.id}
             className="min-w-0 space-y-3 rounded-lg border p-4"
           >
-            <legend className="px-1 font-medium">{phoneLabel}</legend>
+            <legend className="px-1 font-medium">
+              {index === 0 ? 'Principal' : `Teléfono ${index + 1}`}
+            </legend>
             <Field data-invalid={Boolean(numberError)}>
               <FieldLabel htmlFor={`party-phone-${index}`}>
                 {phoneLabel}
+                {index === 0 && (
+                  <span aria-hidden="true" className="ml-2 text-sm font-normal">
+                    Por ejemplo «Celular».
+                  </span>
+                )}
               </FieldLabel>
               <Input
                 id={`party-phone-${index}`}
@@ -71,9 +73,15 @@ export function PhoneFieldList({
                 autoComplete="off"
                 enterKeyHint={index === fields.length - 1 ? 'done' : 'next'}
                 className="h-11"
-                readOnly={pending}
                 aria-invalid={Boolean(numberError)}
-                aria-describedby={numberError ? numberErrorId : undefined}
+                aria-describedby={
+                  [
+                    index === 0 ? 'party-phone-whatsapp-help' : null,
+                    numberError ? numberErrorId : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 {...numberRegistration}
                 ref={(element) => {
                   numberRegistration.ref(element)
@@ -85,12 +93,6 @@ export function PhoneFieldList({
                   {numberError.message}
                 </FieldError>
               )}
-              {index === 0 && (
-                <FieldDescription>
-                  Por ejemplo «Celular». Para WhatsApp, escribilo con el código
-                  de área y sin el 15: 11 4567-8901.
-                </FieldDescription>
-              )}
             </Field>
             <Field data-invalid={Boolean(labelError)}>
               <FieldLabel htmlFor={`party-phone-label-${index}`}>
@@ -100,7 +102,6 @@ export function PhoneFieldList({
                 id={`party-phone-label-${index}`}
                 autoComplete="off"
                 className="h-11"
-                readOnly={pending}
                 aria-invalid={Boolean(labelError)}
                 aria-describedby={
                   labelError ? `party-phone-label-${index}-error` : undefined
@@ -113,25 +114,25 @@ export function PhoneFieldList({
                 </FieldError>
               )}
             </Field>
-            {index > 0 && (
+            {(index > 0 || fields.length > 1) && (
               <div className="flex flex-wrap gap-2">
+                {index > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={() => {
+                      focusIndex.current = 0
+                      move(index, 0)
+                    }}
+                  >
+                    Usar el teléfono {index + 1} como principal
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   className="min-h-11"
-                  disabled={pending}
-                  onClick={() => {
-                    focusIndex.current = 0
-                    move(index, 0)
-                  }}
-                >
-                  Usar el teléfono {index + 1} como principal
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-h-11"
-                  disabled={pending}
                   onClick={() => {
                     focusIndex.current = Math.min(index, fields.length - 2)
                     remove(index)
@@ -147,12 +148,11 @@ export function PhoneFieldList({
       {form.formState.errors.phones?.message && (
         <FieldError>{form.formState.errors.phones.message}</FieldError>
       )}
-      {fields.length < 5 && (
+      {fields.length < max && (
         <Button
           type="button"
           variant="outline"
           className="min-h-11"
-          disabled={pending}
           onClick={() => append({ number: '', label: '' })}
         >
           Agregar otro teléfono

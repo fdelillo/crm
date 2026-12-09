@@ -1,7 +1,7 @@
 import type { Blocker } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 
-// T-002-F402 (002/BR-F13): the prompt of S-16 and S-17 when leaving with changes (the texts of S-11 of 001).
+// T-002-F402 (002/BR-F13), T-003-F203 (003/INV-F9): keep edits when leaving is canceled.
 export function LeaveWithoutSavingDialog({ blocker }: { blocker: Blocker }) {
   return (
     <ConfirmDialog

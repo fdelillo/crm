@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import type { FieldError as ApiFieldError, Party, PartyRole } from '@/api/types'
+import type { Party, PartyRole } from '@/api/types'
 import { useTerminology } from '@/api/labels'
 import { isApiError } from '@/api/errors'
-import { messageForError, type UserMessage } from '@/api/errorMessages'
+import {
+  fieldErrorMessage,
+  messageForError,
+  type UserMessage,
+} from '@/api/errorMessages'
 import { PageHeader } from '@/components/PageHeader'
 import { useCan, useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
@@ -13,11 +18,15 @@ import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useCreateParty } from './api'
 import { usePartyAbilities } from './abilities'
-import { LeavePartyFormDialog } from './components/LeavePartyFormDialog'
+import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PartyForm } from './components/PartyForm'
 import { partyRoleLabels } from './labels'
-import { partyFormValues, toPartyCreate, type PartyFormValues } from './schemas'
-import { queryKeys } from '@/api/queryKeys'
+import {
+  partyFormSchema,
+  partyFormValues,
+  toPartyCreate,
+  type PartyFormValues,
+} from './schemas'
 
 const roleSet: readonly PartyRole[] = [
   'customer',
@@ -50,7 +59,6 @@ export function PartyNewPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const create = useCreateParty()
-  const queryClient = useQueryClient()
   const manageableRoles = abilities.manageableRoles
   const requestedRole = searchParams.get('role') as PartyRole | null
   const role =
@@ -68,40 +76,42 @@ export function PartyNewPage() {
       }),
     [location.state, role, session?.tenant.base_currency],
   )
-  const [dirty, setDirty] = useState(false)
+  const form = useForm<PartyFormValues>({
+    resolver: zodResolver(partyFormSchema({ mode: 'create', manageableRoles })),
+    mode: 'onSubmit',
+    reValidateMode: 'onChange',
+    defaultValues,
+  })
+  const selectedRoles = useWatch({ control: form.control, name: 'roles' })
   const [saved, setSaved] = useState(false)
   const [createdParty, setCreatedParty] = useState<Party | null>(null)
   const [generalError, setGeneralError] = useState<UserMessage | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<ApiFieldError[]>([])
-  const [phoneRows, setPhoneRows] = useState<readonly number[]>([])
+  const [moreOpen, setMoreOpen] = useState(false)
   const lastValues = useRef<PartyFormValues | null>(null)
   const titleText = `Nuevo ${terminology[role].lower}`
   useDocumentTitle(
     session ? `${titleText} · ${session.tenant.name}` : titleText,
   )
-  const blocker = useUnsavedChangesGuard(dirty && !saved)
+  const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
+
+  useEffect(() => {
+    form.setFocus(defaultValues.name ? 'phones.0.number' : 'name')
+  }, [defaultValues.name, form])
 
   useEffect(() => {
     if (!saved || !createdParty) return
     void navigate(`/parties/${createdParty.id}`, {
       replace: true,
-      state: { party: createdParty },
     })
   }, [createdParty, navigate, saved])
 
   async function save(values: PartyFormValues) {
     lastValues.current = values
     setGeneralError(null)
-    setFieldErrors([])
+    form.clearErrors()
     const payload = toPartyCreate(values)
-    setPhoneRows(payload.phoneRows)
     try {
       const party = await create.mutateAsync(payload.body)
-      await queryClient.cancelQueries({
-        queryKey: queryKeys.parties.detail(party.id),
-        exact: true,
-      })
-      queryClient.setQueryData(queryKeys.parties.detail(party.id), party)
       toast(`Guardamos a «${party.name}».`)
       setCreatedParty(party)
       setSaved(true)
@@ -116,7 +126,56 @@ export function PartyNewPage() {
             ) ||
             /^phones\.\d+\.(number|label)$/u.test(entry.field),
         )
-        setFieldErrors(knownFields)
+        for (const entry of knownFields) {
+          const match = /^phones\.(\d+)\.(number|label)$/u.exec(entry.field)
+          const field = match
+            ? `phones.${payload.phoneRows[Number(match[1])]}.${match[2]}`
+            : entry.field === 'phones'
+              ? 'phones.0.number'
+              : entry.field
+          form.setError(field as keyof PartyFormValues, {
+            type: 'server',
+            message: fieldErrorMessage(entry.field, entry.code, 'party'),
+          })
+        }
+        const visibleOrder = [
+          'name',
+          'phones.0.number',
+          'phones.0.label',
+          'phones.1.number',
+          'phones.1.label',
+          'phones.2.number',
+          'phones.2.label',
+          'phones.3.number',
+          'phones.3.label',
+          'phones.4.number',
+          'phones.4.label',
+          'email',
+          'roles',
+          'kind',
+          'tax_id',
+          'address',
+          'notes',
+        ]
+        const fields = knownFields.map((entry) => {
+          if (entry.field === 'phones') return 'phones.0.number'
+          const match = /^phones\.(\d+)\.(number|label)$/u.exec(entry.field)
+          return match
+            ? `phones.${payload.phoneRows[Number(match[1])]}.${match[2]}`
+            : entry.field
+        })
+        const first = visibleOrder.find((field) => fields.includes(field))
+        if (
+          fields.some((field) =>
+            ['kind', 'tax_id', 'address', 'notes'].includes(field),
+          )
+        )
+          setMoreOpen(true)
+        if (first)
+          window.setTimeout(
+            () => form.setFocus(first as keyof PartyFormValues),
+            0,
+          )
         if (
           knownFields.length < error.fieldErrors.length ||
           knownFields.length === 0
@@ -134,21 +193,34 @@ export function PartyNewPage() {
     <>
       <PageHeader
         title={titleText}
+        titleId="party-form-heading"
         back={{ to: '/parties', label: '← Agenda' }}
       />
       <PartyForm
-        defaultValues={defaultValues}
-        manageableRoles={manageableRoles}
-        roleLabels={terminology}
+        mode="create"
+        form={form}
+        roleOptions={manageableRoles.map((value) => ({
+          value,
+          label: terminology[value].singular,
+        }))}
+        showReferencePay={
+          manageableRoles.includes('employee') &&
+          selectedRoles.includes('employee')
+        }
+        moreOpen={moreOpen}
+        onMoreOpenChange={setMoreOpen}
+        cuitWarning={false}
+        canEditForWhatsAppHint
+        duplicates={null}
         pending={create.isPending}
         generalError={generalError}
-        fieldErrors={fieldErrors}
-        phoneRows={phoneRows}
+        submitLabel="Guardar"
+        pendingLabel="Guardando…"
+        submitBlocked={false}
         onSubmit={(values) => void save(values)}
         onRetry={() => lastValues.current && void save(lastValues.current)}
-        onDirtyChange={setDirty}
       />
-      <LeavePartyFormDialog blocker={blocker} />
+      <LeaveWithoutSavingDialog blocker={blocker} />
     </>
   )
 }

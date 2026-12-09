@@ -39,7 +39,6 @@ export function useParties(filters: PartyListFilters) {
       lastPage.has_more ? pages.length * 20 : undefined,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    refetchOnMount: false,
   })
 }
 
@@ -71,8 +70,7 @@ export function useCreateParty() {
   })
 }
 
-export function useParty(id: string, initialParty?: Party, enabled = true) {
-  const client = useQueryClient()
+export function useParty(id: string, enabled = true) {
   return useQuery<Party, ApiError>({
     queryKey: queryKeys.parties.detail(id),
     enabled,
@@ -84,13 +82,5 @@ export function useParty(id: string, initialParty?: Party, enabled = true) {
         }),
       ),
     staleTime: 30_000,
-    initialData: () =>
-      initialParty?.id === id
-        ? initialParty
-        : client.getQueryData<Party>(queryKeys.parties.detail(id)),
-    initialDataUpdatedAt: () =>
-      initialParty?.id === id
-        ? Date.now()
-        : client.getQueryState(queryKeys.parties.detail(id))?.dataUpdatedAt,
   })
 }

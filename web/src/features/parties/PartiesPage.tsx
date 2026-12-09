@@ -80,7 +80,7 @@ export function PartiesPage() {
   const [announcement, setAnnouncement] = useState('')
 
   useEffect(() => {
-    void partyNewPageLazy()
+    void partyNewPageLazy().catch(() => {})
   }, [])
   const countLabel = partyRoleLabels(terminology)
   const roleName = role ? countLabel[role].plural.toLowerCase() : null

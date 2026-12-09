@@ -9,7 +9,7 @@ import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useCreateCatalogItem } from './api'
 import { CatalogItemForm } from './components/CatalogItemForm'
-import { LeaveWithoutSavingDialog } from './components/LeaveWithoutSavingDialog'
+import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { saveFailure } from './rules'
 import {
   catalogItemFormValues,

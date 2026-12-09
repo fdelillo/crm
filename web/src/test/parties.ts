@@ -177,6 +177,38 @@ export interface PartyServerOptions {
   failSearch?: boolean
 }
 
+export function servePartyDetails(options: {
+  session?: SessionInfo
+  parties: Party[]
+}) {
+  const session = options.session ?? adminPartySession()
+  const operator = session.user.role === 'operator'
+  const requests: string[] = []
+  server.use(
+    http.get(`${base}/parties/:partyId`, ({ params }) => {
+      const id = String(params.partyId)
+      requests.push(id)
+      const party = options.parties.find((item) => item.id === id)
+      if (!party) return new HttpResponse(null, { status: 404 })
+      const visibleRoles = operator
+        ? party.roles.filter(
+            ({ role }) => role === 'customer' || role === 'supplier',
+          )
+        : party.roles
+      if (visibleRoles.length === 0)
+        return new HttpResponse(null, { status: 404 })
+      return HttpResponse.json({
+        ...party,
+        roles: visibleRoles.map((assignment) => ({
+          ...assignment,
+          reference_pay: operator ? null : assignment.reference_pay,
+        })),
+      })
+    }),
+  )
+  return { requests }
+}
+
 /** Test server at the HTTP boundary with the same role visibility as GET /parties. */
 export function serveParties(options: PartyServerOptions = {}) {
   const session = options.session ?? adminPartySession()
