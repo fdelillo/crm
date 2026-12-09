@@ -600,14 +600,16 @@ describe('StagesPage', () => {
       const { user, stages } = await renderStages()
       await openCreateDialog(user)
       const name = screen.getByRole('textbox', { name: 'Nombre' })
-      await user.type(name, `${'a'.repeat(60)}😀`)
+      // Lighter under load: this test checks the entered value's character count, not key-by-key typing.
+      await user.click(name)
+      await user.paste(`${'a'.repeat(60)}😀`)
       await user.click(screen.getByRole('button', { name: 'Agregar etapa' }))
       expect(
         await screen.findByText('Es demasiado largo (máximo 60 caracteres).'),
       ).toBeVisible()
       expect(stages.writes).toEqual([])
       await user.clear(name)
-      await user.type(name, `${'a'.repeat(59)}😀`)
+      await user.paste(`${'a'.repeat(59)}😀`)
       await user.click(screen.getByRole('button', { name: 'Agregar etapa' }))
       await waitFor(() => expect(stages.writes).toHaveLength(1))
     })
