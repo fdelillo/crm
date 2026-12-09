@@ -16,7 +16,6 @@ import { useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
-import { useInitialFocus } from '@/lib/initialFocus'
 import { useCreateParty } from './api'
 import { usePartyAbilities } from './abilities'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
@@ -93,12 +92,6 @@ export function PartyNewPage() {
     session ? `${titleText} · ${session.tenant.name}` : titleText,
   )
   const blocker = useUnsavedChangesGuard(form.formState.isDirty && !saved)
-
-  useInitialFocus(() =>
-    document.getElementById(
-      defaultValues.name ? 'party-phone-0' : 'party-name',
-    ),
-  )
 
   useEffect(() => {
     if (!saved || !createdParty) return
@@ -208,7 +201,7 @@ export function PartyNewPage() {
       <PartyForm
         mode="create"
         formLabel={titleText}
-        initialFocus={defaultValues.name ? 'phone' : 'name'}
+        initialFocus={defaultValues.name ? 'firstPhone' : 'name'}
         form={form}
         roleOptions={manageableRoles.map((value) => ({
           value,

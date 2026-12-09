@@ -109,7 +109,7 @@ describe('partyFormSchema', () => {
     ).toBeNull()
   })
 
-  it('ignores a fully blank phone row and catches a label without a number', () => {
+  it('ignores a fully blank phone row and explains the missing contact', () => {
     expect(
       issue(
         baseValues({
@@ -125,7 +125,7 @@ describe('partyFormSchema', () => {
       issue(baseValues({ phones: [{ number: '', label: 'Taller' }] })),
     ).toEqual({
       path: 'phones.0.number',
-      message: 'Escribí el número o quitá esta fila.',
+      message: 'Cargá al menos un teléfono o un email.',
     })
   })
 

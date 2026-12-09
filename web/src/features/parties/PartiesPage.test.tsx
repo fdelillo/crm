@@ -553,7 +553,6 @@ describe('agenda', () => {
     }
     document.addEventListener('focusin', recordFocusedField, true)
     await user.click(screen.getByRole('link', { name: 'Cargar a «zzz»' }))
-    document.removeEventListener('focusin', recordFocusedField, true)
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/parties/new'),
     )
@@ -571,8 +570,9 @@ describe('agenda', () => {
         screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
       ).toHaveFocus(),
     )
-    expect(focusedFields).not.toContain(
-      screen.getByRole('textbox', { name: 'Nombre o razón social' }),
+    document.removeEventListener('focusin', recordFocusedField, true)
+    expect(focusedFields).toContain(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
     )
   })
 

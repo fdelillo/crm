@@ -26,8 +26,8 @@ import { useInitialFocus } from '@/lib/initialFocus'
 
 export interface PartyFormProps {
   mode: 'create' | 'edit'
-  formLabel?: string
-  initialFocus?: 'name' | 'phone'
+  formLabel: string
+  initialFocus?: 'name' | 'firstPhone'
   form: UseFormReturn<PartyFormValues>
   roleOptions: ReadonlyArray<{ value: PartyRole; label: string }>
   showReferencePay: boolean
@@ -47,7 +47,8 @@ export interface PartyFormProps {
 
 // T-003-F203 (003/BR-F20, BR-F22, C-15): a reusable, network-free party form.
 export function PartyForm({
-  formLabel = 'Datos del tercero',
+  mode,
+  formLabel,
   initialFocus,
   form,
   roleOptions,
@@ -81,7 +82,7 @@ export function PartyForm({
   useInitialFocus(
     initialFocus === 'name'
       ? () => document.getElementById('party-name')
-      : initialFocus === 'phone'
+      : initialFocus === 'firstPhone'
         ? () => document.getElementById('party-phone-0')
         : null,
   )
@@ -198,39 +199,43 @@ export function PartyForm({
           )}
         </Field>
 
-        <FieldSet>
-          <FieldLegend>Roles</FieldLegend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {roleOptions.map(({ value: role, label }) => {
-              const checked = selectedRoles.includes(role)
-              return (
-                <label
-                  key={role}
-                  htmlFor={`party-role-${role}`}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2"
-                >
-                  <Checkbox
-                    id={`party-role-${role}`}
-                    checked={checked}
-                    disabled={pending}
-                    onCheckedChange={(value) => {
-                      const next = value
-                        ? [...selectedRoles, role]
-                        : selectedRoles.filter((selected) => selected !== role)
-                      setValue('roles', next, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                      clearErrors('roles')
-                    }}
-                  />
-                  {label}
-                </label>
-              )
-            })}
-          </div>
-          {errors.roles && <FieldError>{errors.roles.message}</FieldError>}
-        </FieldSet>
+        {mode === 'create' && (
+          <FieldSet>
+            <FieldLegend>Roles</FieldLegend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {roleOptions.map(({ value: role, label }) => {
+                const checked = selectedRoles.includes(role)
+                return (
+                  <label
+                    key={role}
+                    htmlFor={`party-role-${role}`}
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2"
+                  >
+                    <Checkbox
+                      id={`party-role-${role}`}
+                      checked={checked}
+                      disabled={pending}
+                      onCheckedChange={(value) => {
+                        const next = value
+                          ? [...selectedRoles, role]
+                          : selectedRoles.filter(
+                              (selected) => selected !== role,
+                            )
+                        setValue('roles', next, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                        clearErrors('roles')
+                      }}
+                    />
+                    {label}
+                  </label>
+                )
+              })}
+            </div>
+            {errors.roles && <FieldError>{errors.roles.message}</FieldError>}
+          </FieldSet>
+        )}
 
         {showReferencePay && (
           <FieldSet>

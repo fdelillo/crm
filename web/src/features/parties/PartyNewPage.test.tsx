@@ -80,6 +80,9 @@ describe('alta rápida', () => {
     })
     expect(heading).toBeInTheDocument()
     expect(
+      screen.getByRole('form', { name: 'Nuevo cliente' }),
+    ).toBeInTheDocument()
+    expect(
       screen.getByRole('textbox', { name: 'Nombre o razón social' }),
     ).toHaveFocus()
     expect(screen.getByRole('checkbox', { name: 'Cliente' })).toBeChecked()

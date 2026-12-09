@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useIsMutating,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
@@ -14,6 +15,7 @@ import type {
   PartyList,
   PartyListFilters,
   PartySummary,
+  PartyUpdate,
 } from '@/api/types'
 
 // T-003-F202 (003/INV-F11, DD-F4): each settled term/filter combination owns its pages in query cache.
@@ -82,4 +84,33 @@ export function useParty(id: string) {
       ),
     staleTime: 30_000,
   })
+}
+
+// T-003-F204 (003/INV-F4, INV-F5): every write for this party shares its serialized queue.
+export function useUpdateParty(id: string) {
+  const client = useQueryClient()
+  return useMutation<Party, ApiError, PartyUpdate>({
+    scope: { id: `party:${id}` },
+    mutationKey: queryKeys.parties.write(id),
+    mutationFn: async (body) =>
+      unwrap(
+        await api.PATCH('/parties/{partyId}', {
+          params: { path: { partyId: id } },
+          body,
+        }),
+      ),
+    onSuccess: async (party) => {
+      await client.cancelQueries({
+        queryKey: queryKeys.parties.detail(id),
+        exact: true,
+      })
+      client.setQueryData(queryKeys.parties.detail(id), party)
+      void client.invalidateQueries({ queryKey: queryKeys.parties.lists })
+      void client.removeQueries({ queryKey: queryKeys.parties.duplicatesAll })
+    },
+  })
+}
+
+export function usePartyWritePending(id: string): boolean {
+  return useIsMutating({ mutationKey: queryKeys.parties.write(id) }) > 0
 }
