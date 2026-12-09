@@ -3,8 +3,26 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { OfflineBanner } from '@/components/OfflineBanner'
 import { queryKeys } from '@/api/queryKeys'
+import { declaredInitialFocusTarget } from '@/lib/initialFocus'
 import { consumeErrorScreenExit } from './errorScreenExit'
 import type { SessionInfo } from '@/api/types'
+
+function focusArrival(
+  heading: HTMLHeadingElement,
+  { allowDeclaration = true, focusHeadingIfUndeclared = true } = {},
+) {
+  if (allowDeclaration) {
+    const declaredTarget = declaredInitialFocusTarget()
+    if (declaredTarget) {
+      declaredTarget.focus()
+      return
+    }
+  }
+  if (!focusHeadingIfUndeclared) return
+  heading.tabIndex = -1
+  heading.focus()
+}
+
 export function RootLayout() {
   const location = useLocation()
   const previousPath = useRef(location.pathname)
@@ -33,8 +51,7 @@ export function RootLayout() {
         // React may reuse the same <h1> node for another route's screen.
         if (pendingFocus.current) {
           pendingFocus.current = false
-          heading.tabIndex = -1
-          heading.focus()
+          focusArrival(heading)
         }
         return
       }
@@ -46,11 +63,17 @@ export function RootLayout() {
         !previous.isConnected &&
         (document.activeElement === null ||
           document.activeElement === document.body)
+      const firstPresentation = previous === null
       lastHeading.current = heading
-      if (pendingFocus.current || focusLost) {
+      if (pendingFocus.current) {
         pendingFocus.current = false
-        heading.tabIndex = -1
-        heading.focus()
+        focusArrival(heading)
+      } else if (focusLost) {
+        focusArrival(heading, { allowDeclaration: false })
+      } else if (firstPresentation) {
+        // A direct document load normally leaves focus alone; an explicit screen declaration
+        // is the exception (the session guard may have delayed the first screen).
+        focusArrival(heading, { focusHeadingIfUndeclared: false })
       }
     }
     update()

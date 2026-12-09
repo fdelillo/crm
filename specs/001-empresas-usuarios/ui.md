@@ -797,7 +797,7 @@ Propiedades que se rompen **sin que falle la compilación**. Cada una tiene un t
 | INV-F07 | `next` solo redirige a rutas internas. | T-F103 |
 | INV-F08 | El token de un enlace de email solo existe en el fragmento al llegar, luego en `history.state` y en el body del `POST`; nunca en query string, logs, `console`, `localStorage` ni en claves de caché persistentes. | T-F401 |
 | INV-F09 | El service worker no intercepta ni cachea `/api/*` ni los assets de la app; su única caché es la página `offline.html`. | T-F703 |
-| INV-F10 | Al cerrar un diálogo o menú, el foco vuelve al control que lo abrió; al cambiar de ruta, el foco va al `<h1>` de la pantalla nueva. | T-F106, T-F503 |
+| INV-F10 | Al cerrar un diálogo o menú, el foco vuelve al control que lo abrió; al cambiar de ruta, el foco va al `<h1>` de la pantalla nueva. *(Ampliada por 003/DD-F21)* Salvo que la pantalla declare otro destino con `useInitialFocus` (`lib/initialFocus.ts`): entonces `RootLayout` enfoca ese destino, también en la carga del documento. Sin declaración, nada cambia. | T-F106, T-F503, T-003-F205 |
 | INV-F11 | Todo campo tiene `<label>` asociado; todo error de campo está enlazado con `aria-describedby`; los errores generales se anuncian (`role="alert"`). | Tests por rol/nombre accesible + axe |
 | INV-F12 | Ningún componente formatea fechas o dinero por su cuenta: usa `lib/format` con la zona horaria de la empresa (ADR-023). Sin sesión no hay empresa: S-02 (hora de reintento, `formatRetryAt`) y la vista previa de una invitación usan la zona del navegador, como dice ADR-023 (enmienda de F1, P-F17). | Revisión + T-F501, T-F101 |
 | INV-F13 | Lo que la UI sube como logo es PNG o JPEG, ≤ 2000 px por lado y ≤ `LOGO_TARGET_MAX_BYTES` (2 097 152 bytes, el límite exacto del archivo en el servidor, DD-31); un JPEG subido nunca lleva metadatos: se vuelve a codificar (DD-F21) y, *(revisión del PR #45, P-F25; DD-F36)* del resultado, se quitan los segmentos que agrega el codificador del navegador. Antes del primer `SOS` quedan solo `APP0` (`JFIF`), `APP2` (`ICC_PROFILE`) y `APP14` (`Adobe`), y ningún `COM`. El cliente usa los mismos límites que el servidor, que igual decide (INV-24 del plan). Se rompe sin que falle la compilación si `encodeBitmap` deja de pasar el JPEG por `withoutJpegMetadata`, si la lista de lo que queda crece sin revisar DD-F36, o si un JPEG que no se puede recorrer sube tal cual en lugar de contar como un paso que no entró | T-F604, T-F706, T-F707 (`jpegMetadata.test.ts`, `canvas.test.ts`) |
@@ -1284,7 +1284,7 @@ Detalles:
 
 Convenciones de todas las pantallas:
 
-- Un solo `<h1>` por pantalla (en `PageHeader`), foco al `<h1>` al llegar (INV-F10) y
+- Un solo `<h1>` por pantalla (en `PageHeader`), foco al `<h1>` al llegar (INV-F10; una pantalla de alta puede declarar otro foco inicial, 003/DD-F21) y
   `document.title` = "{Pantalla} · {Empresa o 'CRM'}": `{Pantalla}` es el texto del `<h1>`, y sin
   sesión en caché va "CRM". La pantalla de error de render (§12.1) usa siempre "· CRM": el
   *boundary* raíz reemplaza a `RootLayout`, así que fija su título y su foco sin leer la caché (P-F18).
@@ -2436,7 +2436,7 @@ export interface LogoUploaderProps {
 
 | Componente | Responsabilidad | Hooks que usa |
 |---|---|---|
-| `RootLayout` | `<Outlet/>`, `<Toaster/>`, `<OfflineBanner/>`, `<ScrollRestoration/>`, foco al `<h1>` al cambiar de ruta | `useLocation` |
+| `RootLayout` | `<Outlet/>`, `<Toaster/>`, `<OfflineBanner/>`, `<ScrollRestoration/>`, foco al `<h1>` al cambiar de ruta (o al destino declarado con `useInitialFocus`, 003/DD-F21) | `useLocation` |
 | `RequireSession`, `PublicOnly`, `RequirePermission` | Guards (§6.4). `RequirePermission` además relee `/me` cuando se entra con el permiso en caché denegado (§6.4.1, DD-F34). `RequireSession` sigue la salida de sesión (§6.4.2, DD-F35) | `useSession`, `useCan`, `usePermissionCheck`, `useSessionLifecycle` |
 | `AppShell` | Encabezado, avisos, navegación inferior/lateral, `<main id="main">`, "Cerrar sesión" del menú con su aviso (§13.8) | `useSession`, `useTenant`, `useCan`, `useResendEmailVerification`, `useLogoutRequest` |
 | `SignupPage`, `LoginPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `VerifyEmailPage`, `AcceptInvitationPage` | Pantallas S-01..S-06 | los de §15.4 |
@@ -2764,7 +2764,7 @@ export function formatRetryAt(retryAfterSeconds: number, now: Date): { time: str
 | Foco visible | Anillo de foco de 2 px con el token `ring` (contraste ≥ 3:1), nunca `outline: none` sin reemplazo | 2.4.7, 2.4.11 |
 | Foco no tapado | La barra inferior fija reserva su alto y `scroll-padding-bottom`; los toasts no tapan controles enfocados | 2.4.11 |
 | Saltar navegación | "Saltar al contenido" al inicio | 2.4.1 |
-| Cambio de ruta | Foco al `<h1>` + `document.title` por pantalla | 2.4.2, 2.4.3 |
+| Cambio de ruta | Foco al `<h1>` (o al destino que declare la pantalla, 003/DD-F21) + `document.title` por pantalla | 2.4.2, 2.4.3 |
 | Formularios | `<label>` visible en cada campo (nunca solo *placeholder*); ayuda persistente con `aria-describedby`; errores de campo junto al campo y enlazados; error general `role="alert"`; requeridos marcados | 1.3.1, 3.3.1, 3.3.2 |
 | Autenticación accesible | Se permite pegar y usar gestores de contraseñas (`autocomplete` correcto); sin CAPTCHA ni pruebas cognitivas | 3.3.8 |
 | Entrada redundante | El email escrito pasa a "Olvidé mi contraseña" (Ingresar y Registro) | 3.3.7 |
