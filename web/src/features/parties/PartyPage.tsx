@@ -150,6 +150,16 @@ function PartyDetails({
         title={party.name}
         titleRef={headingRef}
         back={{ to: '/parties', label: '← Agenda' }}
+        actions={
+          canEditContact ? (
+            <Link
+              className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
+              to={`/parties/${party.id}/edit`}
+            >
+              Editar
+            </Link>
+          ) : undefined
+        }
       />
       <p className="mb-6 text-muted-foreground">
         {partyKindLabels[party.kind]}

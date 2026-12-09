@@ -219,10 +219,11 @@ export function partyFormSchema(ctx: {
         const rowIndex = preparedPhones.phoneRows[phoneIndex]
         if (rowIndex === undefined) return
         if (!number) {
-          add(
-            ['phones', rowIndex, 'number'],
-            fieldErrorMessage('phones.0.number', 'required', 'party'),
-          )
+          if (email || preparedPhones.phones.some((phone) => phone.number))
+            add(
+              ['phones', rowIndex, 'number'],
+              fieldErrorMessage('phones.0.number', 'required', 'party'),
+            )
         } else {
           const problem = phoneNumberProblem(number)
           if (problem)

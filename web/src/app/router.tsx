@@ -90,6 +90,13 @@ export const appRoutes: RouteObject[] = [
               },
               { path: 'parties/new', lazy: partyNewPageLazy },
               {
+                path: 'parties/:partyId/edit',
+                lazy: async () => ({
+                  Component: (await import('@/features/parties/PartyEditPage'))
+                    .PartyEditPage,
+                }),
+              },
+              {
                 path: 'parties/:partyId',
                 lazy: async () => ({
                   Component: (await import('@/features/parties/PartyPage'))
