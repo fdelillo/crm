@@ -17,6 +17,7 @@ import {
   adminPartySession,
   buildParty,
   operatorPartySession,
+  servePossibleDuplicates,
 } from '@/test/parties'
 
 const partyUrl = `${base}/parties`
@@ -33,6 +34,7 @@ function prepareDuplicates(
   } = {},
 ) {
   const probes: PossibleDuplicatesQuery[] = []
+  const finished: PossibleDuplicatesQuery[] = []
   const creates: PartyCreate[] = []
   let created = buildParty()
   server.use(
@@ -52,6 +54,7 @@ function prepareDuplicates(
         typeof options.response === 'function'
           ? options.response(probe)
           : options.response
+      finished.push(probe)
       return HttpResponse.json(
         response ?? { matches: [], hidden_match_count: 0 },
       )
@@ -64,7 +67,7 @@ function prepareDuplicates(
     }),
     http.get(`${base}/parties/:partyId`, () => HttpResponse.json(created)),
   )
-  return { probes, creates }
+  return { probes, finished, creates }
 }
 
 // T-003-F301 (003/BR-F11, BR-F12, INV-F7, INV-F10, DD-F9): exercise C-06 through HTTP and accessible UI.
@@ -111,15 +114,24 @@ describe('aviso de posibles duplicados', () => {
     expect(probes).toEqual([{ phones: ['1145678901'] }])
     expect(screen.getByText('Juan Pérez')).toBeInTheDocument()
     expect(screen.getByText('Cliente · Mismo teléfono')).toBeInTheDocument()
+    expect(screen.getByText('11 4567-8901')).toBeInTheDocument()
+    const notice = screen.getByRole('region', { name: 'Posibles duplicados' })
+    const save = screen.getByRole('button', { name: 'Guardar' })
+    expect(
+      notice.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Ver ficha' })).toHaveAttribute(
       'href',
       '/parties/0199bada-0000-7000-8000-000000000001',
     )
+    const announcement =
+      'Encontramos 1 posible duplicado antes del botón Guardar.'
     expect(
-      screen.getByText(
-        'Encontramos 1 posible duplicado antes del botón Guardar.',
-      ),
-    ).toBeInTheDocument()
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === announcement),
+    ).toBe(true)
+    expect(screen.getAllByText(announcement)).toHaveLength(1)
   })
 
   it('flushes on blur, avoids requests for the same normalized key, and reports hidden matches without revealing details', async () => {
@@ -135,37 +147,220 @@ describe('aviso de posibles duplicados', () => {
     fireEvent.blur(phone)
     await waitFor(() => expect(probes).toHaveLength(1))
     expect(probes).toEqual([{ phones: ['1145678901'] }])
+    const hiddenMatchText =
+      'Además, hay 1 coincidencia con alguien que no ves en tu agenda. Si creés que es la misma persona o empresa, consultá con un administrador.'
+    expect(await screen.findAllByText(hiddenMatchText)).toHaveLength(2)
+    expect(screen.getAllByText(hiddenMatchText)).toHaveLength(2)
     expect(
-      await screen.findAllByText(
-        /Además, hay 1 coincidencia con alguien que no ves en tu agenda/u,
+      screen
+        .getAllByRole('status')
+        .some((region) => region.textContent === hiddenMatchText),
+    ).toBe(true)
+    expect(screen.queryByText(/Empleado|Socio|Juan|Rosa/u)).toBeNull()
+  })
+
+  it('shows visible customer matches to an operator alongside the neutral hidden count', async () => {
+    const response: PossibleDuplicates = {
+      matches: [
+        {
+          party: {
+            id: '0199bada-0000-7000-8000-000000000003',
+            name: 'Cliente visible',
+            kind: 'person',
+            roles: ['customer', 'employee'],
+            primary_phone: {
+              number: '11 4567-8901',
+              label: null,
+              whatsapp_number: null,
+            },
+            email: null,
+            archived: false,
+          },
+          matched_on: ['phone'],
+        },
+      ],
+      hidden_match_count: 1,
+    }
+    prepareDuplicates({
+      operator: true,
+      response,
+    })
+    servePossibleDuplicates({ session: operatorPartySession(), response })
+    renderApp(['/parties/new?role=customer'])
+    fireEvent.change(
+      await screen.findByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      { target: { value: '11 4567-8901' } },
+    )
+    fireEvent.blur(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+    )
+
+    expect(await screen.findByText('Cliente visible')).toBeInTheDocument()
+    expect(screen.getByText('Cliente · Mismo teléfono')).toBeInTheDocument()
+    expect(
+      screen.getAllByText(
+        'Además, hay 1 coincidencia con alguien que no ves en tu agenda. Si creés que es la misma persona o empresa, consultá con un administrador.',
       ),
     ).toHaveLength(2)
-    expect(screen.queryByText(/Empleado|Socio|Juan|Rosa/u)).toBeNull()
+    expect(screen.queryByText(/Empleado|Socio|Oculto/u)).toBeNull()
+  })
+
+  it('keeps the previous match while refreshing and ignores an older response that arrives last', async () => {
+    const olderGate = gate()
+    const newerGate = gate()
+    const requestsStarted: Array<() => void> = []
+    const started = [0, 1, 2].map(
+      () =>
+        new Promise<void>((resolve) => {
+          requestsStarted.push(resolve)
+        }),
+    )
+    let requestIndex = 0
+    const oldMatch: PossibleDuplicate = {
+      party: {
+        id: '0199bada-0000-7000-8000-000000000011',
+        name: 'Coincidencia anterior',
+        kind: 'person',
+        roles: ['customer'],
+        primary_phone: {
+          number: '11 1111-1111',
+          label: null,
+          whatsapp_number: null,
+        },
+        email: null,
+        archived: false,
+      },
+      matched_on: ['phone'],
+    }
+    const newMatch: PossibleDuplicate = {
+      ...oldMatch,
+      party: {
+        ...oldMatch.party,
+        id: '0199bada-0000-7000-8000-000000000012',
+        name: 'Coincidencia nueva',
+      },
+    }
+    const staleMatch: PossibleDuplicate = {
+      ...oldMatch,
+      party: {
+        ...oldMatch.party,
+        id: '0199bada-0000-7000-8000-000000000013',
+        name: 'Respuesta obsoleta',
+      },
+    }
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.post(duplicatesUrl, async () => {
+        const index = requestIndex++
+        const requestStarted = requestsStarted[index]
+        if (!requestStarted) throw new Error('Unexpected duplicate request')
+        requestStarted()
+        if (index === 1) await olderGate.opened
+        if (index === 2) await newerGate.opened
+        return HttpResponse.json({
+          matches: [
+            index === 1 ? staleMatch : index === 2 ? newMatch : oldMatch,
+          ],
+          hidden_match_count: 0,
+        })
+      }),
+    )
+
+    try {
+      renderApp(['/parties/new?role=customer'])
+      const phone = await screen.findByRole('textbox', {
+        name: 'Teléfono 1 · Principal',
+      })
+      fireEvent.change(phone, { target: { value: '11 1111-1111' } })
+      await started[0]
+      expect(
+        await screen.findByText('Coincidencia anterior'),
+      ).toBeInTheDocument()
+
+      fireEvent.change(phone, { target: { value: '11 2222-2222' } })
+      await started[1]
+      const notice = screen.getByRole('region', { name: 'Posibles duplicados' })
+      expect(notice).toHaveAttribute('aria-busy', 'true')
+      expect(
+        within(notice).getByText('Coincidencia anterior'),
+      ).toBeInTheDocument()
+
+      fireEvent.change(phone, { target: { value: '11 3333-3333' } })
+      await started[2]
+      newerGate.open()
+      expect(await screen.findByText('Coincidencia nueva')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(notice).not.toHaveAttribute('aria-busy', 'true'),
+      )
+
+      olderGate.open()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
+      expect(within(notice).getByText('Coincidencia nueva')).toBeInTheDocument()
+      expect(within(notice).queryByText('Respuesta obsoleta')).toBeNull()
+      expect(notice).not.toHaveAttribute('aria-busy', 'true')
+    } finally {
+      olderGate.open()
+      newerGate.open()
+      vi.useRealTimers()
+    }
   })
 
   it('lets save proceed while duplicate lookup is pending and when it fails', async () => {
     const responseGate = gate()
-    const user = userEvent.setup()
-    const { creates } = prepareDuplicates({ duplicateGate: responseGate })
-    renderApp(['/parties/new?role=customer'])
-    await user.type(
-      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
-      'Ana Ruiz',
-    )
-    const phone = screen.getByRole('textbox', {
-      name: 'Teléfono 1 · Principal',
+    let requestStarted!: () => void
+    const requestStartedPromise = new Promise<void>((resolve) => {
+      requestStarted = resolve
     })
-    await user.type(phone, '11 4567-8901')
-    await user.tab()
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled(),
+    let finishResponse!: () => void
+    const responseFinished = new Promise<void>((resolve) => {
+      finishResponse = resolve
+    })
+    const user = userEvent.setup()
+    const { creates, probes } = prepareDuplicates({
+      duplicateGate: responseGate,
+    })
+    server.use(
+      http.post(duplicatesUrl, async ({ request }) => {
+        await request.json()
+        probes.push({ phones: ['1145678901'] })
+        requestStarted()
+        try {
+          await responseGate.opened
+          return HttpResponse.json({ matches: [], hidden_match_count: 0 })
+        } finally {
+          finishResponse()
+        }
+      }),
     )
-    await user.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(creates).toHaveLength(1))
-    expect(
-      await screen.findByRole('heading', { name: 'Ana Ruiz' }),
-    ).toBeInTheDocument()
-    responseGate.open()
+    try {
+      renderApp(['/parties/new?role=customer'])
+      await user.type(
+        await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+        'Ana Ruiz',
+      )
+      const phone = screen.getByRole('textbox', {
+        name: 'Teléfono 1 · Principal',
+      })
+      await user.type(phone, '11 4567-8901')
+      await user.tab()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled(),
+      )
+      await user.click(screen.getByRole('button', { name: 'Guardar' }))
+      await waitFor(() => expect(creates).toHaveLength(1))
+      expect(
+        await screen.findByRole('heading', { name: 'Ana Ruiz' }),
+      ).toBeInTheDocument()
+    } finally {
+      responseGate.open()
+      if (probes.length > 0) {
+        await requestStartedPromise
+        await responseFinished
+      }
+    }
   })
 
   it('shows a retryable neutral error and still allows save', async () => {
@@ -203,23 +398,38 @@ describe('aviso de posibles duplicados', () => {
     await waitFor(() => expect(creates).toHaveLength(1))
   })
 
-  it('does not query short phones or malformed email, then queries a valid email', async () => {
-    const user = userEvent.setup()
-    const { probes } = prepareDuplicates()
+  it('does not query each of five invalid criteria before or after the debounce, then queries valid email', async () => {
+    const { probes, finished } = prepareDuplicates()
     renderApp(['/parties/new?role=customer'])
     const phone = await screen.findByRole('textbox', {
       name: 'Teléfono 1 · Principal',
     })
-    await user.type(phone, '11 45')
-    await user.click(screen.getByRole('button', { name: 'Más datos' }))
+    await act(async () => vi.useFakeTimers())
+    fireEvent.click(screen.getByRole('button', { name: 'Más datos' }))
     const email = screen.getByRole('textbox', { name: 'Email' })
-    await user.type(email, 'ana@')
-    await new Promise((resolve) => setTimeout(resolve, 700))
-    expect(probes).toHaveLength(0)
-    await user.clear(email)
-    await user.type(email, 'ana@example.test')
+    const taxId = screen.getByRole('textbox', { name: 'CUIT o DNI' })
+    const invalidCases = [
+      { field: phone, value: '11 45' },
+      { field: phone, value: '12345' },
+      { field: email, value: 'ana@' },
+      { field: taxId, value: '123456' },
+      { field: taxId, value: '12AB3456' },
+    ]
+    for (const { field, value } of invalidCases) {
+      fireEvent.change(field, { target: { value } })
+      await act(async () => vi.advanceTimersByTime(599))
+      expect(probes).toHaveLength(0)
+      await act(async () => vi.advanceTimersByTime(1))
+      expect(probes).toHaveLength(0)
+      fireEvent.change(field, { target: { value: '' } })
+      await act(async () => vi.advanceTimersByTime(600))
+      expect(probes).toHaveLength(0)
+    }
+    vi.useRealTimers()
+    fireEvent.change(email, { target: { value: 'ana@example.test' } })
     await waitFor(() => expect(probes).toHaveLength(1))
     expect(probes).toEqual([{ email: 'ana@example.test' }])
+    await waitFor(() => expect(finished).toHaveLength(1))
   })
 
   it('describes combined criteria, marks archived matches, and offers only Ver ficha in this phase', async () => {
@@ -391,6 +601,7 @@ describe('aviso de posibles duplicados', () => {
 
   it('probes only changed edit fields and excludes the party being edited', async () => {
     const probes: PossibleDuplicatesQuery[] = []
+    const finished: PossibleDuplicatesQuery[] = []
     const party = buildParty()
     server.use(
       http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
@@ -399,7 +610,9 @@ describe('aviso de posibles duplicados', () => {
       ),
       http.get(`${partyUrl}/${party.id}`, () => HttpResponse.json(party)),
       http.post(duplicatesUrl, async ({ request }) => {
-        probes.push((await request.json()) as PossibleDuplicatesQuery)
+        const probe = (await request.json()) as PossibleDuplicatesQuery
+        probes.push(probe)
+        finished.push(probe)
         return HttpResponse.json({ matches: [], hidden_match_count: 0 })
       }),
     )
@@ -417,5 +630,6 @@ describe('aviso de posibles duplicados', () => {
     expect(probes).toEqual([
       { phones: ['43215678'], exclude_party_id: party.id },
     ])
+    await waitFor(() => expect(finished).toHaveLength(1))
   })
 })
