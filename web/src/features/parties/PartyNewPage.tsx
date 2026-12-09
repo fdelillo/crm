@@ -219,6 +219,7 @@ export function PartyNewPage() {
           manageableRoles.includes('employee') &&
           selectedRoles.includes('employee')
         }
+        baseCurrency={session?.tenant.base_currency ?? 'ARS'}
         moreOpen={moreOpen}
         onMoreOpenChange={setMoreOpen}
         cuitWarning={false}

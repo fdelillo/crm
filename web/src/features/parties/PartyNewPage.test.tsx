@@ -213,8 +213,8 @@ describe('alta rápida', () => {
     expect(sessionReads).toBeGreaterThanOrEqual(2)
   })
 
-  // T-003-F203 (003/BR-F2, BR-F3, INV-F2): the Administrator's abilities expose all four creatable roles.
-  it('preselects employee and exposes all four roles to an administrator', async () => {
+  // T-003-F402 (003/BR-F9): create reference pay defaults to the company currency and no period.
+  it('preselects employee with empty reference fields and exposes the roles to an administrator', async () => {
     server.use(
       http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
       http.get(`${base}/tenant`, () =>
@@ -226,14 +226,99 @@ describe('alta rápida', () => {
       await screen.findByRole('heading', { level: 1, name: 'Nuevo empleado' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Empleado' })).toBeChecked()
-    expect(screen.getByRole('textbox', { name: 'Importe' })).toHaveAttribute(
-      'inputmode',
-      'decimal',
-    )
+    expect(screen.getByRole('textbox', { name: 'Importe' })).toHaveValue('')
+    expect(
+      screen.getByRole('radiogroup', { name: 'Moneda (base: ARS)' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'ARS (base)' })).toBeChecked()
+    expect(
+      screen
+        .getByRole('radiogroup', { name: 'Período del dato de referencia' })
+        .querySelector('[aria-checked="true"]'),
+    ).toBeNull()
     for (const roleName of ['Cliente', 'Proveedor', 'Empleado', 'Socio'])
       expect(
         screen.getByRole('checkbox', { name: roleName }),
       ).toBeInTheDocument()
+  })
+
+  // T-003-F402 (003/BR-F9, INV-F5): reference pay is parsed into cents and sent on create.
+  it('sends employee reference pay in cents when the selected role has an amount and period', async () => {
+    const user = userEvent.setup()
+    const { requests } = createHandler()
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+    )
+    renderApp(['/parties/new?role=employee'])
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+      'Carlos Gómez',
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Importe' }), '25.000')
+    await user.click(screen.getByRole('radio', { name: 'Por día' }))
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    await screen.findByRole('heading', { name: 'Carlos Gómez' })
+    expect(requests[0]).toMatchObject({
+      roles: ['employee'],
+      employee_reference_pay: {
+        amount: { amount_cents: 2500000, currency: 'ARS' },
+        period: 'day',
+      },
+    })
+  })
+
+  // T-003-F402 (003/BR-F9): empty employee reference is null; unchecking employee omits it.
+  it.each([
+    {
+      label: 'keeps the employee with an empty reference',
+      expected: null,
+      uncheck: false,
+    },
+    {
+      label: 'omits the reference after employee is unchecked',
+      expected: undefined,
+      uncheck: true,
+    },
+  ])('$label', async ({ expected, uncheck }) => {
+    const user = userEvent.setup()
+    const { requests } = createHandler()
+    server.use(
+      http.get(`${base}/me`, () => HttpResponse.json(adminPartySession())),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+    )
+    renderApp(['/parties/new?role=employee'])
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+      'Carlos Gómez',
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      '11 4567-8901',
+    )
+    if (uncheck) {
+      await user.type(
+        screen.getByRole('textbox', { name: 'Importe' }),
+        '25.000',
+      )
+      await user.click(screen.getByRole('checkbox', { name: 'Empleado' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Cliente' }))
+    }
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    await screen.findByRole('heading', { name: 'Carlos Gómez' })
+    const request = requests[0]
+    expect(request).toBeDefined()
+    if (!request) throw new Error('Create request was not captured')
+    expect(request.roles).toEqual(uncheck ? ['customer'] : ['employee'])
+    expect(request.employee_reference_pay).toBe(expected)
   })
 
   // T-003-F203 (003/DD-F22, INV-F14): cached permissions do not suppress the server read.
