@@ -13,6 +13,7 @@ import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import {
   adminPartySession,
+  buildParty,
   carlos,
   generatedParties,
   juan,
@@ -21,6 +22,7 @@ import {
   serveParties,
   vidrieria,
 } from '@/test/parties'
+import * as partyRoute from './routeLazy'
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 'Agenda' })
 const list = () => screen.getByRole('list', { name: 'Resultados' })
@@ -66,6 +68,20 @@ describe('agenda', () => {
     vi.useRealTimers()
   })
 
+  // T-003-F203 (003/DD-F14): agenda mounting calls the same lazy route loader used by navigation.
+  it('preloads the S-21 route chunk when the agenda mounts', async () => {
+    const newPartyRoute =
+      appRoutes[0]?.children?.[4]?.children?.[0]?.children?.find(
+        (route) => route.path === 'parties/new',
+      )
+    expect(newPartyRoute?.lazy).toBe(partyRoute.partyNewPageLazy)
+    const preload = vi.spyOn(partyRoute, 'partyNewPageLazy')
+    serveParties({ parties: [juan()] })
+    renderApp(['/parties'])
+    await heading()
+    await waitFor(() => expect(preload).toHaveBeenCalled())
+  })
+
   it('shows the Agenda link in the shell for both roles and marks it active', async () => {
     for (const session of [adminPartySession(), operatorPartySession()]) {
       serveParties({ session, parties: [juan()] })
@@ -107,6 +123,40 @@ describe('agenda', () => {
     expect(h1).toHaveFocus()
   })
 
+  // T-003-F203 (003/DD-F21, INV-F13): the arriving screen declares its field focus for RootLayout.
+  it('focuses the new-party name after navigating from the agenda', async () => {
+    const party = juan()
+    serveParties({ parties: [party] })
+    server.use(
+      http.get(`${base}/parties/${party.id}`, () =>
+        HttpResponse.json(buildParty({ id: party.id, name: party.name })),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp(['/parties'], { strictMode: true })
+    await heading()
+    await user.click(screen.getByRole('link', { name: /Nuevo cliente/u }))
+    const name = await screen.findByRole('textbox', {
+      name: 'Nombre o razón social',
+    })
+    expect(name).toHaveFocus()
+    await waitFor(() => expect(name).toHaveFocus())
+  })
+
+  it('returns focus to Agenda after leaving the new-party form', async () => {
+    serveParties({ parties: [] })
+    const user = userEvent.setup()
+    renderApp(['/parties'], { strictMode: true })
+    await heading()
+    await user.click(screen.getByRole('link', { name: /Nuevo cliente/u }))
+    expect(
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+    ).toHaveFocus()
+    await user.click(screen.getByRole('link', { name: '← Agenda' }))
+    const agendaHeading = await heading()
+    expect(agendaHeading).toHaveFocus()
+  })
+
   it('hides Agenda navigation when the session lacks its permission', async () => {
     const session = adminPartySession()
     session.permissions = []
@@ -118,6 +168,59 @@ describe('agenda', () => {
         screen.getByRole('navigation', { name: 'Navegación principal' }),
       ).queryByRole('link', { name: 'Agenda' }),
     ).not.toBeInTheDocument()
+  })
+
+  // T-003-F203 (003/DD-F22, INV-F14): the server response decides whether the agenda is forbidden.
+  it('shows ForbiddenState after a forbidden agenda request without customers.manage', async () => {
+    const session = { ...adminPartySession(), permissions: [] }
+    let sessionReads = 0
+    let listReads = 0
+    server.use(
+      http.get(`${base}/me`, () => {
+        sessionReads += 1
+        return HttpResponse.json(session)
+      }),
+      http.get(`${base}/tenant`, () =>
+        HttpResponse.json({ name: 'Mi empresa', base_currency: 'ARS' }),
+      ),
+      http.get(`${base}/parties`, () => {
+        listReads += 1
+        return HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            status: 403,
+            title: 'Forbidden',
+            code: 'forbidden',
+          },
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        )
+      }),
+    )
+    renderApp(['/parties'])
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No tenés acceso a esta sección',
+      }),
+    ).toBeInTheDocument()
+    expect(listReads).toBe(1)
+    expect(sessionReads).toBeGreaterThanOrEqual(2)
+  })
+
+  it('shows the agenda when the server returns 200 despite cached permissions', async () => {
+    const session = { ...adminPartySession(), permissions: [] }
+    const { requests } = serveParties({ session, parties: [] })
+    renderApp(['/parties'])
+    expect(await heading()).toBeInTheDocument()
+    expect(await screen.findByText('Tu agenda está vacía.')).toBeVisible()
+    expect(requests).toHaveLength(1)
+    expect(
+      screen.queryByRole('heading', {
+        name: 'No tenés acceso a esta sección',
+      }),
+    ).toBeNull()
   })
 
   it('renders accessible contact actions and role labels in the server order', async () => {
@@ -426,7 +529,7 @@ describe('agenda', () => {
   it('shows empty, filtered, and no-results states with their next actions', async () => {
     serveParties({ parties: [] })
     const user = userEvent.setup()
-    const { router } = renderApp(['/parties'])
+    const { router } = renderApp(['/parties'], { strictMode: true })
     await heading()
     expect(await screen.findByText('Tu agenda está vacía.')).toBeVisible()
     expect(
@@ -443,7 +546,14 @@ describe('agenda', () => {
     expect(
       screen.getByRole('link', { name: 'Cargar a «zzz»' }),
     ).toHaveAttribute('href', '/parties/new?role=supplier')
+    const focusedFields: HTMLElement[] = []
+    const recordFocusedField = (event: FocusEvent) => {
+      if (event.target instanceof HTMLInputElement)
+        focusedFields.push(event.target)
+    }
+    document.addEventListener('focusin', recordFocusedField, true)
     await user.click(screen.getByRole('link', { name: 'Cargar a «zzz»' }))
+    document.removeEventListener('focusin', recordFocusedField, true)
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/parties/new'),
     )
@@ -453,6 +563,17 @@ describe('agenda', () => {
       prefill: { name: 'zzz' },
     })
     expect(router.state.location.search).not.toContain('zzz')
+    expect(
+      await screen.findByRole('textbox', { name: 'Nombre o razón social' }),
+    ).toHaveValue('zzz')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+      ).toHaveFocus(),
+    )
+    expect(focusedFields).not.toContain(
+      screen.getByRole('textbox', { name: 'Nombre o razón social' }),
+    )
   })
 
   it('passes a numeric phone search to the add link as navigation state', async () => {
@@ -478,6 +599,14 @@ describe('agenda', () => {
     expect(
       router.state.location.pathname + router.state.location.search,
     ).not.toContain('8901')
+    expect(
+      await screen.findByRole('textbox', { name: 'Teléfono 1 · Principal' }),
+    ).toHaveValue('8901 2345')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Nombre o razón social' }),
+      ).toHaveFocus(),
+    )
   })
 
   it('filters visible roles for operators and ignores a role they cannot see', async () => {

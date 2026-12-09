@@ -6,6 +6,7 @@ export interface PageHeaderProps {
   back?: { to: string; label: string }
   actions?: ReactNode
   titleRef?: Ref<HTMLHeadingElement>
+  titleId?: string
 }
 export function PageHeader({
   title,
@@ -13,6 +14,7 @@ export function PageHeader({
   back,
   actions,
   titleRef,
+  titleId,
 }: PageHeaderProps) {
   return (
     <header className="mb-6 space-y-2">
@@ -25,7 +27,7 @@ export function PageHeader({
         </Link>
       )}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 ref={titleRef} tabIndex={-1}>
+        <h1 id={titleId} ref={titleRef} tabIndex={-1}>
           {title}
         </h1>
         {actions}

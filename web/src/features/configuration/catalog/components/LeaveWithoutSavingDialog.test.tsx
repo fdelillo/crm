@@ -10,7 +10,7 @@ import {
 } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
-import { LeaveWithoutSavingDialog } from './LeaveWithoutSavingDialog'
+import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 
 function PersistentLayout() {
   const location = useLocation()

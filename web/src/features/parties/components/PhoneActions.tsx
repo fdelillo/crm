@@ -4,11 +4,13 @@ import { telHref, whatsAppHref } from '../phones'
 // T-003-F202 (003/BR-F10): links use the API's validated telephone values.
 export function PhoneActions({
   subject,
+  accessibleName,
   phone,
   showWhatsAppHint,
   showUnavailable = true,
 }: {
   subject: string
+  accessibleName?: string
   phone: Phone
   showWhatsAppHint: boolean
   showUnavailable?: boolean
@@ -22,7 +24,9 @@ export function PhoneActions({
       <a
         className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm"
         href={telHref(phone.number)}
-        aria-label={`Llamar a ${subject}`}
+        aria-label={
+          accessibleName ? `Llamar al ${accessibleName}` : `Llamar a ${subject}`
+        }
       >
         Llamar
       </a>
@@ -32,7 +36,11 @@ export function PhoneActions({
           href={whatsAppHref(phone.whatsapp_number)}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`WhatsApp a ${subject} (se abre en otra pestaña)`}
+          aria-label={
+            accessibleName
+              ? `WhatsApp al ${accessibleName} (se abre en otra pestaña)`
+              : `WhatsApp a ${subject} (se abre en otra pestaña)`
+          }
         >
           WhatsApp
         </a>

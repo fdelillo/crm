@@ -20,7 +20,7 @@ import {
   useUpdateCatalogItem,
 } from './api'
 import { CatalogItemForm } from './components/CatalogItemForm'
-import { LeaveWithoutSavingDialog } from './components/LeaveWithoutSavingDialog'
+import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { saveFailure } from './rules'
 import {
   catalogItemChanges,

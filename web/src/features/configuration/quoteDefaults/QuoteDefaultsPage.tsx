@@ -30,7 +30,7 @@ import { countCodePoints } from '@/lib/textLength'
 import { trimSpace } from '@/lib/trimSpace'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
-import { LeaveWithoutSavingDialog } from '../catalog/components/LeaveWithoutSavingDialog'
+import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { useQuoteDefaults, useReplaceQuoteDefaults } from './api'
 import {
   quoteDefaultsFields,
