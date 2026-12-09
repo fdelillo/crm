@@ -977,7 +977,7 @@ barra de direcciones nunca muestra "perez" ni el teléfono.
 
 **T-003-F202 [T] — S-20 Agenda: búsqueda incremental, filtros, "Ver más" y "Agenda" en la barra** ·
 Historia 1.2; FR-004; BR-F1, BR-F2, BR-F10, BR-F14, BR-F15; INV-F1, INV-F3, INV-F8, INV-F9, INV-F11;
-DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10; `ui.md` §14.1, §15.2
+DD-F1, DD-F3, DD-F4, DD-F5, DD-F13; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10; `ui.md` §14.1, §15.2
 - **Red** (`PartiesPage.test.tsx`):
 
   | Caso | Esperado |
@@ -1003,7 +1003,6 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10;
   | La segunda página repite un id de la primera | una sola fila (INV-F8) |
   | `503` en "Ver más" | las filas siguen; `FormAlert` "No pudimos cargar más resultados." + "Reintentar", con el foco |
   | Ir a una ficha y volver con atrás | el campo dice "per" y la lista sale de la caché, sin *skeleton* |
-  | Montar S-20 | se pide el chunk de S-21 (espía sobre la función `lazy` de la ruta) (DD-F14) |
 - **Green (implementación)**: `PartiesPage`, `PartySearchBar`, `RoleFilter` (sin la casilla de
   archivados, que llega en F5), `PartyListItem`, `RoleBadges`, `PhoneActions`; `useParties` y
   `flattenParties`; la ruta `parties` en `router.tsx`; "Agenda" en `AppShell` con
@@ -1014,7 +1013,7 @@ DD-F1, DD-F3, DD-F4, DD-F5, DD-F13, DD-F14; S-F1, S-F6; P-F1, P-F7, P-F8, P-F10;
 
 **T-003-F203 [T] — S-21 Alta rápida y S-22 Ficha en lectura** · Historia 1.1, 1.5, 2.1, 2.5, 2.6,
 3.1; FR-001, FR-007; SC-001; BR-F2, BR-F3, BR-F10, BR-F17, BR-F18, BR-F19, BR-F20, BR-F22, BR-F23;
-INV-F6, INV-F9; DD-F10, DD-F11, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1
+INV-F6, INV-F9; DD-F10, DD-F11, DD-F14, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, §14.3, §15.1
 - **Red** (`PartyNewPage.test.tsx`, `PartyPage.test.tsx`):
 
   | Caso | Esperado |
@@ -1038,8 +1037,10 @@ INV-F6, INV-F9; DD-F10, DD-F11, DD-F18; NFR-F2 (a); P-F2, P-F5; `ui.md` §14.2, 
   | Roles en la ficha (antes de F4) | los roles visibles en texto, sin "Quitar" ni "Agregar rol" |
   | `404` / error de carga | `<h1>` "No encontramos a esta persona o empresa" + "Volver a la agenda" / `ErrorState` "No pudimos cargar los datos." + "Reintentar" |
   | El Operador abre un proveedor | sus datos, sin `reference_pay` ni roles ocultos (el handler los omite como el servidor) |
+  | Montar S-20 | se pide el chunk de S-21 (espía sobre la función `lazy` de la ruta) (DD-F14). Fila movida desde T-003-F202 (2026-12-08): la ruta `parties/new` y `PartyNewPage` nacen en esta tarea |
 - **Green (implementación)**: `PartyNewPage`, `PartyForm`, `PhoneFieldList`, `PartyPage` (Teléfonos,
   Datos y Roles en texto), `useCreateParty`, `useParty`, rutas `parties/new` y `parties/:partyId`.
+  S-20 suma la precarga del chunk de S-21 al montarse (DD-F14; movida desde F202 el 2026-12-08).
 - **Refactor**: `PartyForm` sin red ni rutas (todo por props); la ficha no conoce el formulario.
 
 **T-003-F204 [T] — S-23 Editar datos** · Historia 1.4; BR-F4, BR-F17, BR-F20; INV-F4 (el `PATCH` en
@@ -1345,7 +1346,7 @@ pendiente hasta las pruebas manuales del final, como T-002-F603.
 | INV-F11 / DD-F5 | T-003-F202 |
 | INV-F12 | T-003-F101 |
 | DD-F8 (quitar un rol sin cuerpo) | T-003-F401 |
-| DD-F14 (precarga de S-21) | T-003-F202, T-003-F604 |
+| DD-F14 (precarga de S-21) | T-003-F203, T-003-F604 |
 | NFR-F1 a NFR-F4 | T-003-F604 |
 | NFR-F5, NFR-F6 | T-003-F602 |
 | NFR-F7 | T-003-F101, T-003-F201 |

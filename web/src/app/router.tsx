@@ -81,6 +81,13 @@ export const appRoutes: RouteObject[] = [
                 }),
               },
               {
+                path: 'parties',
+                lazy: async () => ({
+                  Component: (await import('@/features/parties/PartiesPage'))
+                    .PartiesPage,
+                }),
+              },
+              {
                 path: 'settings',
                 lazy: async () => ({
                   Component: (await import('./SettingsPage')).SettingsPage,
