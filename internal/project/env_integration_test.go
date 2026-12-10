@@ -29,8 +29,9 @@ import (
 func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
 
 type testClock struct {
-	mu sync.Mutex
-	at time.Time
+	mu   sync.Mutex
+	at   time.Time
+	step time.Duration // each reading moves the clock by this much, to prove an operation reads the day once
 }
 
 func newTestClock() *testClock { return &testClock{at: time.Date(2026, 5, 4, 15, 0, 0, 0, time.UTC)} }
@@ -38,7 +39,9 @@ func newTestClock() *testClock { return &testClock{at: time.Date(2026, 5, 4, 15,
 func (c *testClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.at
+	now := c.at
+	c.at = c.at.Add(c.step)
+	return now
 }
 
 func (c *testClock) Set(t time.Time) {

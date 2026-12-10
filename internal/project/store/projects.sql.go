@@ -228,7 +228,6 @@ func (q *Queries) InsertProjectStageChange(ctx context.Context, arg InsertProjec
 
 const listProjects = `-- name: ListProjects :many
 SELECT p.id, p.tenant_id, p.number, p.name, p.search_name, p.customer_id, p.customer_role, p.stage_id, p.currency, p.address, p.search_address, p.estimated_delivery_date, p.description, p.origin, p.revision, p.request_id, p.request_actor_id, p.request_hash, p.archived_at, p.created_at, p.updated_at FROM app.projects p
-JOIN app.stages s ON s.tenant_id = p.tenant_id AND s.id = p.stage_id
 WHERE p.tenant_id = $1
   AND (NOT $2::boolean
        OR p.search_name LIKE $3::text ESCAPE '\'
@@ -236,36 +235,41 @@ WHERE p.tenant_id = $1
        OR ($4::boolean AND p.number = $5::bigint))
   AND (NOT $6::boolean OR p.customer_id = $7::uuid)
   AND (NOT $8::boolean OR p.stage_id = $9::uuid)
-  AND ($10::text = 'all' OR ($10::text = 'open' AND s.type = 'open') OR ($10::text = 'closed' AND s.type <> 'open'))
-  AND ($11::text = 'include'
-       OR ($11::text = 'exclude' AND p.archived_at IS NULL)
-       OR ($11::text = 'only' AND p.archived_at IS NOT NULL))
-  AND (NOT $12::boolean
-       OR (p.estimated_delivery_date < $13::date AND s.type = 'open' AND p.archived_at IS NULL))
+  AND ($10::text = 'all'
+       OR ($10::text = 'open' AND p.stage_id = ANY($11::uuid[]))
+       OR ($10::text = 'closed' AND p.stage_id = ANY($12::uuid[])))
+  AND ($13::text = 'include'
+       OR ($13::text = 'exclude' AND p.archived_at IS NULL)
+       OR ($13::text = 'only' AND p.archived_at IS NOT NULL))
+  AND (NOT $14::boolean
+       OR (p.estimated_delivery_date < $15::date AND p.stage_id = ANY($11::uuid[]) AND p.archived_at IS NULL))
 ORDER BY p.number DESC, p.id DESC
-LIMIT $15 OFFSET $14
+LIMIT $17 OFFSET $16
 `
 
 type ListProjectsParams struct {
-	TenantID    uuid.UUID
-	HasQuery    bool
-	Pattern     string
-	HasNumber   bool
-	Number      int64
-	HasCustomer bool
-	CustomerID  uuid.UUID
-	HasStage    bool
-	StageID     uuid.UUID
-	Status      string
-	Archived    string
-	Overdue     bool
-	Today       pgtype.Date
-	RowOffset   int32
-	RowLimit    int32
+	TenantID       uuid.UUID
+	HasQuery       bool
+	Pattern        string
+	HasNumber      bool
+	Number         int64
+	HasCustomer    bool
+	CustomerID     uuid.UUID
+	HasStage       bool
+	StageID        uuid.UUID
+	Status         string
+	OpenStageIds   []uuid.UUID
+	ClosedStageIds []uuid.UUID
+	Archived       string
+	Overdue        bool
+	Today          pgtype.Date
+	RowOffset      int32
+	RowLimit       int32
 }
 
 // Intersection of every filter; a term matches the folded name or address, or the number exactly. The pattern and the
-// number come from the service (textsearch.Fold and EscapeLike, 004/DD-7). One row more than the page asks for tells whether
+// number come from the service (textsearch.Fold and EscapeLike, 004/DD-7). The stage ids by type come from the one reading of
+// the pipeline the service also builds the answer from, so the filter and the sheets never disagree (004/plan §4.1, §7). One row more than the page asks for tells whether
 // there is another page. overdue is computed against @today, the local day of the company, never stored.
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]AppProject, error) {
 	rows, err := q.db.Query(ctx, listProjects,
@@ -279,6 +283,8 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]A
 		arg.HasStage,
 		arg.StageID,
 		arg.Status,
+		arg.OpenStageIds,
+		arg.ClosedStageIds,
 		arg.Archived,
 		arg.Overdue,
 		arg.Today,

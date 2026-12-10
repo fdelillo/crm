@@ -30,10 +30,10 @@ SELECT * FROM app.projects WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListProjects :many
 -- Intersection of every filter; a term matches the folded name or address, or the number exactly. The pattern and the
--- number come from the service (textsearch.Fold and EscapeLike, 004/DD-7). One row more than the page asks for tells whether
+-- number come from the service (textsearch.Fold and EscapeLike, 004/DD-7). The stage ids by type come from the one reading of
+-- the pipeline the service also builds the answer from, so the filter and the sheets never disagree (004/plan §4.1, §7). One row more than the page asks for tells whether
 -- there is another page. overdue is computed against @today, the local day of the company, never stored.
 SELECT p.* FROM app.projects p
-JOIN app.stages s ON s.tenant_id = p.tenant_id AND s.id = p.stage_id
 WHERE p.tenant_id = @tenant_id
   AND (NOT @has_query::boolean
        OR p.search_name LIKE @pattern::text ESCAPE '\'
@@ -41,11 +41,13 @@ WHERE p.tenant_id = @tenant_id
        OR (@has_number::boolean AND p.number = @number::bigint))
   AND (NOT @has_customer::boolean OR p.customer_id = @customer_id::uuid)
   AND (NOT @has_stage::boolean OR p.stage_id = @stage_id::uuid)
-  AND (@status::text = 'all' OR (@status::text = 'open' AND s.type = 'open') OR (@status::text = 'closed' AND s.type <> 'open'))
+  AND (@status::text = 'all'
+       OR (@status::text = 'open' AND p.stage_id = ANY(@open_stage_ids::uuid[]))
+       OR (@status::text = 'closed' AND p.stage_id = ANY(@closed_stage_ids::uuid[])))
   AND (@archived::text = 'include'
        OR (@archived::text = 'exclude' AND p.archived_at IS NULL)
        OR (@archived::text = 'only' AND p.archived_at IS NOT NULL))
   AND (NOT @overdue::boolean
-       OR (p.estimated_delivery_date < @today::date AND s.type = 'open' AND p.archived_at IS NULL))
+       OR (p.estimated_delivery_date < @today::date AND p.stage_id = ANY(@open_stage_ids::uuid[]) AND p.archived_at IS NULL))
 ORDER BY p.number DESC, p.id DESC
 LIMIT @row_limit OFFSET @row_offset;

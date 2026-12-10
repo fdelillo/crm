@@ -231,8 +231,23 @@ func (s *Service) List(ctx context.Context, p authz.Principal, f ListFilter) (Pa
 		if err != nil {
 			return fmt.Errorf("project: company location: %w", err)
 		}
-		args := store.ListProjectsParams{TenantID: p.TenantID, HasQuery: term.Has, Pattern: term.Pattern, HasNumber: term.HasNumber, Number: term.Number,
-			Status: f.Status, Archived: f.Archived, Overdue: f.Overdue, Today: localDay(s.d.Clock.Now(), loc),
+		catalog, err := s.d.Pipeline.StageCatalogInTx(ctx, tx, p.TenantID)
+		if err != nil {
+			return fmt.Errorf("project: stage catalog: %w", err)
+		}
+		open, closed := []uuid.UUID{}, []uuid.UUID{}
+		stageByID := make(map[uuid.UUID]settings.StageReference, len(catalog))
+		for _, st := range catalog {
+			stageByID[st.ID] = st
+			if st.Type == stageTypeOpen {
+				open = append(open, st.ID)
+			} else {
+				closed = append(closed, st.ID)
+			}
+		}
+		now := s.d.Clock.Now() // the one reading of the clock: the filter and the sheets use the same local day
+		args := store.ListProjectsParams{TenantID: p.TenantID, OpenStageIds: open, ClosedStageIds: closed, HasQuery: term.Has, Pattern: term.Pattern, HasNumber: term.HasNumber, Number: term.Number,
+			Status: f.Status, Archived: f.Archived, Overdue: f.Overdue, Today: localDay(now, loc),
 			RowLimit: int32(f.Limit + 1), RowOffset: int32(f.Offset)}
 		if f.CustomerID != nil {
 			args.HasCustomer, args.CustomerID = true, *f.CustomerID
@@ -247,7 +262,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, f ListFilter) (Pa
 		if len(rows) > f.Limit {
 			page.HasMore, rows = true, rows[:f.Limit]
 		}
-		page.Items, err = s.many(ctx, tx, p, rows, loc)
+		page.Items, err = s.many(ctx, tx, p, rows, now.In(loc).Format(time.DateOnly), stageByID)
 		return err
 	})
 	if err != nil {
@@ -267,39 +282,39 @@ func (s *Service) one(ctx context.Context, tx db.Tx, p authz.Principal, row stor
 	if err != nil {
 		return Project{}, fmt.Errorf("project: company location: %w", err)
 	}
-	items, err := s.many(ctx, tx, p, []store.AppProject{row}, loc)
+	stages, err := s.d.Pipeline.StagesInTx(ctx, tx, p.TenantID, []uuid.UUID{row.StageID})
+	if err != nil {
+		return Project{}, fmt.Errorf("project: stage of the project: %w", err)
+	}
+	stageByID := make(map[uuid.UUID]settings.StageReference, len(stages))
+	for _, st := range stages {
+		stageByID[st.ID] = st
+	}
+	items, err := s.many(ctx, tx, p, []store.AppProject{row}, s.d.Clock.Now().In(loc).Format(time.DateOnly), stageByID)
 	if err != nil {
 		return Project{}, err
 	}
 	return items[0], nil
 }
 
-// many resolves the customers and stages of the rows in one query each and builds the sheets.
-func (s *Service) many(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppProject, loc *time.Location) ([]Project, error) {
+// many resolves the customers of the rows in one query and builds the sheets with the stages and the local day the caller read
+// once, so what the sheets say is what the filters of the same operation used.
+func (s *Service) many(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppProject, day string, stageByID map[uuid.UUID]settings.StageReference) ([]Project, error) {
 	if len(rows) == 0 {
 		return []Project{}, nil
 	}
-	var customerIDs, stageIDs []uuid.UUID
+	var customerIDs []uuid.UUID
 	for _, r := range rows {
-		customerIDs, stageIDs = append(customerIDs, r.CustomerID), append(stageIDs, r.StageID)
+		customerIDs = append(customerIDs, r.CustomerID)
 	}
 	customers, err := s.d.Customers.CustomerSummariesInTx(ctx, tx, p.TenantID, dedupe(customerIDs))
 	if err != nil {
 		return nil, fmt.Errorf("project: customers of the page: %w", err)
 	}
-	stages, err := s.d.Pipeline.StagesInTx(ctx, tx, p.TenantID, dedupe(stageIDs))
-	if err != nil {
-		return nil, fmt.Errorf("project: stages of the page: %w", err)
-	}
 	customerByID := make(map[uuid.UUID]party.CustomerReference, len(customers))
 	for _, c := range customers {
 		customerByID[c.ID] = c
 	}
-	stageByID := make(map[uuid.UUID]settings.StageReference, len(stages))
-	for _, st := range stages {
-		stageByID[st.ID] = st
-	}
-	day := s.d.Clock.Now().In(loc).Format(time.DateOnly)
 	caps := s.capabilities(p)
 	out := make([]Project, len(rows))
 	for i, r := range rows {

@@ -9,7 +9,7 @@
 
 P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 solo la fase 1 de backend está implementada (B101–B106, pendiente de revisión y merge); el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. Este cambio solo diseña: no crea fuente, migración, script, test ejecutable, configuración ni commit.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) ya tiene fuente, migración 00012, tests y configuración en la rama `feat/004-project-create`; las fases 2–9 siguen sin implementar.
 
 ### Convenciones
 

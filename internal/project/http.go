@@ -135,6 +135,16 @@ type createRequest struct {
 	Description           nullable[string] `json:"description"`
 }
 
+// plainCreateRequest has the members of createRequest and none of its methods, so decoding into it does not call
+// UnmarshalJSON again.
+type plainCreateRequest createRequest
+
+// UnmarshalJSON rejects a repeated member (a 400) instead of keeping the last one: the customer or the request id the
+// client meant must be the one the server binds.
+func (b *createRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainCreateRequest)(b))
+}
+
 // toNewProject builds the command; fields is non-nil when a required member is absent or an id is not a UUID. A
 // well-formed body with a bad value is reported by the service, with the same codes.
 func (b createRequest) toNewProject() (NewProject, FieldErrors) {

@@ -175,12 +175,12 @@ type countingPipeline struct {
 	calls *int
 }
 
-func (c countingPipeline) StagesInTx(ctx context.Context, tx db.Tx, id uuid.UUID, ids []uuid.UUID) ([]settings.StageReference, error) {
+func (c countingPipeline) StageCatalogInTx(ctx context.Context, tx db.Tx, id uuid.UUID) ([]settings.StageReference, error) {
 	*c.calls++
-	return c.Pipeline.StagesInTx(ctx, tx, id, ids)
+	return c.Pipeline.StageCatalogInTx(ctx, tx, id)
 }
 
-// T-004-B101 (FR-007, DD-7): the references of a page are resolved by batch: one call each, however many projects and customers.
+// T-004-B101 (FR-007, DD-7): the references of a page are resolved by batch: one read of the customers and one of the stages, however many projects.
 func TestListResolvesReferencesInBatches(t *testing.T) {
 	var customerCalls, stageCalls int
 	w := newListWorld(t, func(d *project.Deps) {
@@ -277,6 +277,62 @@ func TestCapabilitiesAreFalseWithoutProviders(t *testing.T) {
 	for _, kind := range []project.Kind{project.KindFinance, project.KindCosts} {
 		if err := e.svc.CapabilityGuard(kind); !errors.Is(err, project.ErrCapabilityUnavailable) {
 			t.Fatalf("guard(%v) = %v, want ErrCapabilityUnavailable", kind, err)
+		}
+	}
+}
+
+// T-004-B101 (FR-007, DD-3): the day of the company is read once per list, for the filter and for the sheets: a clock that
+// moves past midnight between two readings cannot make the answer contradict the filter.
+func TestListReadsTheLocalDayOnce(t *testing.T) {
+	e := newEnv(t)
+	in := e.input(e.customer("Cliente").ID, "Obra")
+	in.EstimatedDeliveryDate = ptr("2026-05-04")
+	made := e.create(in)
+	e.clk.Set(time.Date(2026, 5, 4, 23, 0, 0, 0, time.UTC))
+	e.clk.step = 2 * time.Hour // the second reading is already the 5th
+	page, err := e.svc.List(context.Background(), e.co.Admin, project.ListFilter{Overdue: true})
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("overdue list = %d items, %v, want none: on the 4th the delivery of the 4th is not late", len(page.Items), err)
+	}
+	e.clk.Set(time.Date(2026, 5, 4, 23, 0, 0, 0, time.UTC))
+	page, err = e.svc.List(context.Background(), e.co.Admin, project.ListFilter{})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != made.ID || page.Items[0].DeliveryOverdue {
+		t.Fatalf("list = %+v, %v, want the project not overdue with the same day as the filter", page.Items, err)
+	}
+}
+
+// flippingPipeline changes the type of every stage to "won" just before each read of the pipeline, as a concurrent edit that
+// commits between the two reads of an operation would. An operation that reads the pipeline once cannot be contradicted.
+type flippingPipeline struct {
+	project.Pipeline
+	flip func() // every call must be harmless to repeat
+}
+
+func (f flippingPipeline) StagesInTx(ctx context.Context, tx db.Tx, id uuid.UUID, ids []uuid.UUID) ([]settings.StageReference, error) {
+	f.flip()
+	return f.Pipeline.StagesInTx(ctx, tx, id, ids)
+}
+
+func (f flippingPipeline) StageCatalogInTx(ctx context.Context, tx db.Tx, id uuid.UUID) ([]settings.StageReference, error) {
+	f.flip()
+	return f.Pipeline.StageCatalogInTx(ctx, tx, id)
+}
+
+// T-004-B101 (FR-007, BR-03): the filter by status and the closed flag of the answer come from one reading of the stages, so
+// a change of stage type that commits during the list never returns a project that contradicts the filter.
+func TestListStatusFilterAndSheetShareOneViewOfTheStages(t *testing.T) {
+	var e *env
+	e = newEnv(t, func(d *project.Deps) {
+		d.Pipeline = flippingPipeline{d.Pipeline, func() { e.exec(`UPDATE app.stages SET type = 'won' WHERE name = 'Presupuesto'`) }}
+	})
+	e.create(e.input(e.customer("Cliente").ID, "Obra"))
+	page, err := e.svc.List(context.Background(), e.co.Admin, project.ListFilter{Status: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range page.Items {
+		if it.Closed {
+			t.Fatalf("project %d listed under status=open but shown as closed", it.Number)
 		}
 	}
 }

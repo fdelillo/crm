@@ -11,6 +11,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
@@ -142,6 +143,8 @@ func TestProjectsHTTPCreateErrors(t *testing.T) {
 		{"null in a required member", `{"request_id":"` + rid + `","name":null,"customer_id":"` + id + `","currency":"ARS"}`, 400, "malformed_request"},
 		{"wrong type", `{"request_id":"` + rid + `","name":5,"customer_id":"` + id + `","currency":"ARS"}`, 400, "malformed_request"},
 		{"not an object", `[]`, 400, "malformed_request"},
+		{"repeated customer_id", `{"request_id":"` + rid + `","name":"x","customer_id":"` + id + `","customer_id":"` + uuid.NewString() + `","currency":"ARS"}`, 400, "malformed_request"},
+		{"repeated request_id", `{"request_id":"` + rid + `","request_id":"` + uuid.NewString() + `","name":"x","customer_id":"` + id + `","currency":"ARS"}`, 400, "malformed_request"},
 		{"absent members", `{}`, 422, "validation_failed:currency/required"},
 		{"empty name", `{"request_id":"` + rid + `","name":"   ","customer_id":"` + id + `","currency":"ARS"}`, 422, "validation_failed:name/required"},
 		{"unknown currency", `{"request_id":"` + rid + `","name":"x","customer_id":"` + id + `","currency":"EUR"}`, 422, "validation_failed:currency/invalid_value"},
@@ -277,6 +280,30 @@ func TestProjectsHTTPPendingOperationsAreNotRegistered(t *testing.T) {
 		a.h.ServeHTTP(rec, req)
 		if rec.Code != 404 && rec.Code != 405 {
 			t.Errorf("%s answers %d, want 404 or 405 while it is pending", key, rec.Code)
+		}
+	}
+}
+
+type installedProvider struct{}
+
+func (installedProvider) Available() bool { return true }
+
+// T-004-B105 (004/FR-012, INV-8): a provider that is installed is not an unavailable one. Until its operations exist the
+// route fails closed with an operational error: never the 409 of "not installed", never a success with an amount of zero.
+func TestProjectsHTTPInstalledProviderIsNeverReportedUnavailableNorZero(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	svc := project.NewService(project.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Pipeline: f.Settings,
+		Customers: f.Parties, Locations: f.Companies, Finance: installedProvider{}, Costs: installedProvider{}})
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, f.Clock, f.Logger),
+		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
+		app.NewCommonMiddleware(f.Logger, true, nil))
+	a := &projectsAPI{&stagesAPI{t: t, f: f, h: root}}
+	customer := createPartyAs(t, f, f.A, "Ana Gómez", "11 4567-8901")
+	own := createProjectAs(t, f, f.A, customer.ID, "Casa")
+	for _, path := range []string{"/finance", "/receipts", "/adjustments", "/payment-schedule", "/costs"} {
+		rec := a.do("admin", "GET", "/api/v1/projects/"+own.ID.String()+path, "", "", 500)
+		if got := problemCode(t, rec); got != "internal" || strings.Contains(rec.Body.String(), "amount") {
+			t.Errorf("%s: code %s body %s, want the operational error and no amount", path, got, rec.Body.String())
 		}
 	}
 }

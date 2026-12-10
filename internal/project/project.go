@@ -44,6 +44,7 @@ type Pipeline interface {
 	LockPipelineInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) error
 	InitialStageInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.StageReference, error)
 	StagesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]settings.StageReference, error)
+	StageCatalogInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) ([]settings.StageReference, error)
 }
 
 // Customers is what the service needs from the customers of 003.
