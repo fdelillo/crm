@@ -31,6 +31,7 @@ export function ProjectStageColumn({
   onLoad,
   onClearFilters,
   onChangeStage,
+  linkState,
 }: {
   stage: BoardStage
   headingRef: Ref<HTMLHeadingElement>
@@ -44,6 +45,7 @@ export function ProjectStageColumn({
   onLoad: () => void
   onClearFilters: () => void
   onChangeStage?: (project: Project, trigger: HTMLButtonElement) => void
+  linkState?: unknown
 }) {
   const headingId = useId()
   const {
@@ -120,7 +122,9 @@ export function ProjectStageColumn({
           <div className="space-y-3">
             <p>No hay trabajos en esta etapa.</p>
             <Button asChild className="min-h-11">
-              <Link to="/projects/new">{labels.newLabel}</Link>
+              <Link to="/projects/new" state={linkState}>
+                {labels.newLabel}
+              </Link>
             </Button>
             {!isInitial && initialStageName && (
               <p className="text-sm text-muted-foreground">
@@ -155,6 +159,7 @@ export function ProjectStageColumn({
                     ? (firstNewRef as Ref<HTMLAnchorElement>)
                     : undefined
                 }
+                linkState={linkState}
                 {...(onChangeStage ? { onChangeStage } : {})}
               />
             ))}

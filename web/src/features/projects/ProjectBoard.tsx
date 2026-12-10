@@ -29,6 +29,8 @@ interface BoardProps {
   onClearFilters: () => void
   // Changing the stage of a card arrives with the dialog (T-004-F203); without it no button shows.
   onChangeStage?: (project: Project, trigger: HTMLButtonElement) => void
+  // Router state of every link to a record or to the form: the way back to this board.
+  linkState?: unknown
   // The dialog that moves a project needs the stable heading of the column the card leaves.
   registerHeading: (stageId: string, element: HTMLHeadingElement | null) => void
 }
@@ -44,6 +46,7 @@ export function ProjectBoard({
   filtered,
   onClearFilters,
   onChangeStage,
+  linkState,
   registerHeading,
 }: BoardProps) {
   const wide = useWideLayout()
@@ -158,6 +161,7 @@ export function ProjectBoard({
               }
               onClearFilters={onClearFilters}
               {...(onChangeStage ? { onChangeStage } : {})}
+              linkState={linkState}
               registerHeading={registerHeading}
             />
           )
@@ -178,6 +182,7 @@ function BoardColumn({
   onLoad,
   onClearFilters,
   onChangeStage,
+  linkState,
   registerHeading,
 }: {
   stage: BoardStage
@@ -190,6 +195,7 @@ function BoardColumn({
   onLoad: () => void
   onClearFilters: () => void
   onChangeStage?: BoardProps['onChangeStage']
+  linkState?: unknown
   registerHeading: BoardProps['registerHeading']
 }) {
   const columnFilters = useMemo<ProjectFilters>(
@@ -256,6 +262,7 @@ function BoardColumn({
       onLoad={onLoad}
       onClearFilters={onClearFilters}
       {...(onChangeStage ? { onChangeStage } : {})}
+      linkState={linkState}
     />
   )
 }

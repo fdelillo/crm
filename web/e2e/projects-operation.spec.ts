@@ -101,7 +101,12 @@ test('move a project between stages, correct its currency and read both historie
   await page.setViewportSize({ width: 320, height: 640 })
   await registerVerifiedAdmin(page)
   const customer = await page.request.post('/api/v1/parties', {
-    data: { name: 'Juan Pérez', kind: 'person', roles: ['customer'] },
+    data: {
+      name: 'Juan Pérez',
+      kind: 'person',
+      phones: [{ number: '11 4567-8901', label: 'Celular' }],
+      roles: ['customer'],
+    },
     headers: { Origin: origin },
   })
   expect(customer.status(), await customer.text()).toBe(201)
@@ -122,6 +127,7 @@ test('move a project between stages, correct its currency and read both historie
     page.getByRole('link', { name: /Cocina integral/u }),
   ).toBeVisible()
   await expectNoHorizontalScroll(page, 320)
+  await expectTargetsAtLeast44(page.getByRole('main').getByRole('link'))
   await page.getByRole('button', { name: /^Cambiar etapa de P-/u }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('radio', { name: /Aprobado/u }).check()

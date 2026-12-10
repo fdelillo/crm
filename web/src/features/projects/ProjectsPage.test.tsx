@@ -447,7 +447,7 @@ describe('projects list', () => {
         projects: generatedProjects(25),
         listAnswer: failFirst(false),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 025/u })
       await user.click(moreButton())
@@ -468,7 +468,7 @@ describe('projects list', () => {
         projects: generatedProjects(21),
         listAnswer: failFirst(true),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 021/u })
       await user.click(moreButton())

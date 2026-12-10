@@ -500,4 +500,23 @@ describe('projects board', () => {
       ).toBeNull()
     })
   })
+
+  // T-004-F201 (004/returnTo, F1 review): a card of the board opens the record with the way back, and the
+  // view and filters of the board survive the return.
+  it('brings the person back to the same board and view after opening a record', async () => {
+    const user = userEvent.setup()
+    const project = inStage(0, 1)[0]!
+    serveProjects({ projects: [project] })
+    const { router } = renderApp(['/projects?status=open'])
+    await user.click(
+      await screen.findByRole('link', {
+        name: new RegExp(project.number, 'u'),
+      }),
+    )
+    await screen.findByRole('heading', { level: 1, name: /Trabajo/u })
+    await user.click(screen.getByRole('link', { name: '← Proyectos' }))
+    await heading()
+    expect(router.state.location.pathname).toBe('/projects')
+    expect(router.state.location.search).toBe('?status=open')
+  })
 })

@@ -321,6 +321,7 @@ export function ProjectsPage() {
               filtered={filtered}
               onClearFilters={clearFilters}
               registerHeading={registerHeading}
+              linkState={returnState}
               onChangeStage={startChange}
             />
           </section>
