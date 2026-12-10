@@ -1,11 +1,10 @@
 import { useId, type ReactNode, type Ref } from 'react'
-import { LoaderCircle } from 'lucide-react'
 import { ErrorState } from '@/components/ErrorState'
 import { FormAlert } from '@/components/FormAlert'
 import { LiveRegion } from '@/components/LiveRegion'
 import type { PageActions, ReadState } from '@/components/listState'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ProjectPagingControls } from './ProjectPagingControls'
 
 export interface HistoryRow {
   id: string
@@ -33,18 +32,7 @@ export function ProjectHistoryList({
 }) {
   const headingId = useId()
   const loading = state.status === 'loading'
-  const {
-    buttonRef,
-    retryRef,
-    firstNewRef,
-    firstNewId,
-    hasMore,
-    pending,
-    error,
-    announcement,
-    onMore,
-    onRetry,
-  } = pages
+  const { firstNewRef, firstNewId, announcement } = pages
   const heading: ReactNode = (
     <h2
       id={headingId}
@@ -108,35 +96,7 @@ export function ProjectHistoryList({
               </li>
             ))}
           </ul>
-          {error && (
-            <FormAlert
-              variant="error"
-              title={error.title}
-              action={{ label: 'Reintentar', onClick: onRetry }}
-              actionRef={retryRef}
-            />
-          )}
-          {hasMore && !error && (
-            <Button
-              ref={buttonRef}
-              type="button"
-              aria-disabled={pending || undefined}
-              className="min-h-11"
-              onClick={onMore}
-            >
-              {pending ? (
-                <>
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="size-4 animate-spin"
-                  />{' '}
-                  Cargando más…
-                </>
-              ) : (
-                'Ver más resultados'
-              )}
-            </Button>
-          )}
+          <ProjectPagingControls pages={pages} />
         </>
       )}
     </section>

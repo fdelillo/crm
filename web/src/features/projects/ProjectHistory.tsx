@@ -1,5 +1,4 @@
-import { useCallback, useMemo, type Ref, type RefObject } from 'react'
-import { messageForError } from '@/api/errorMessages'
+import { useMemo, type RefObject } from 'react'
 import {
   flattenCurrencyChanges,
   flattenStageChanges,
@@ -7,76 +6,13 @@ import {
   useProjectStageHistory,
 } from '@/api/projects'
 import { formatDateTime } from '@/lib/format'
-import { setRef } from '@/lib/setRef'
 import { useListPaging } from '@/lib/useListPaging'
-import type { ReadState } from '@/components/listState'
 import {
   ProjectHistoryList,
   type HistoryRow,
 } from './components/ProjectHistoryList'
 import { stageTypeLabels } from './labels'
-
-interface HistoryQuery {
-  isPending: boolean
-  isError: boolean
-  isSuccess: boolean
-  isFetching: boolean
-  isFetchNextPageError: boolean
-  isRefetchError: boolean
-  error: unknown
-  refetch: () => unknown
-}
-
-function readState(
-  query: HistoryQuery,
-  rows: HistoryRow[],
-): ReadState<readonly HistoryRow[]> {
-  const unavailable = {
-    ...messageForError(query.error, 'project'),
-    title: 'No pudimos cargar esta información.',
-  }
-  if (query.isPending) return { status: 'loading' }
-  if (query.isError && rows.length === 0 && !query.isFetchNextPageError)
-    return {
-      status: 'error',
-      message: unavailable,
-      onRetry: () => void query.refetch(),
-    }
-  if (rows.length === 0 && !query.isFetchNextPageError)
-    return { status: 'empty' }
-  return {
-    status: 'success',
-    value: rows,
-    refreshing: query.isFetching,
-    ...(query.isRefetchError
-      ? {
-          refreshError: {
-            title: 'No pudimos actualizar esta información.',
-            retryable: true,
-          },
-        }
-      : {}),
-  }
-}
-
-// The heading is the focus target of the section choice and of the paging hand-off: one element, two refs.
-function useJoinedHeading(
-  outer: RefObject<HTMLHeadingElement | null>,
-  inner: Ref<HTMLHeadingElement>,
-) {
-  return useCallback(
-    (node: HTMLHeadingElement | null) => {
-      setRef(outer, node)
-      setRef(inner, node)
-    },
-    [outer, inner],
-  )
-}
-
-const moreError = (failed: boolean) =>
-  failed
-    ? { title: 'No pudimos cargar más resultados.', retryable: true }
-    : null
+import { listReadState, moreError, useJoinedHeading } from './listReading'
 
 // T-004-F203 (004/C-22): the stage history of a project. The two histories are separate components
 // with separate queries: they are never merged into one timeline.
@@ -114,7 +50,7 @@ export function ProjectStageHistory({
       loadingLabel="Cargando historial de etapas"
       emptyText="No hay cambios de etapa para mostrar."
       headingRef={useJoinedHeading(headingRef, paging.headingRef)}
-      state={readState(query, rows)}
+      state={listReadState(query, rows)}
       pages={paging}
     />
   )
@@ -152,7 +88,7 @@ export function ProjectCurrencyHistory({
       loadingLabel="Cargando historial de moneda"
       emptyText="La moneda no cambió desde el alta."
       headingRef={useJoinedHeading(headingRef, paging.headingRef)}
-      state={readState(query, rows)}
+      state={listReadState(query, rows)}
       pages={paging}
     />
   )
