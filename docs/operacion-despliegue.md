@@ -162,7 +162,7 @@ usuario, proyecto, archivo ni contenido:
 
 | Métrica | Claves |
 |---|---|
-| `project_operations_total` | `<operationId>/<ok\|rejected\|conflict\|unavailable\|error>` |
+| `project_operations_total` | `<operationId>/<ok\|rejected\|conflict\|unavailable\|error\|client_canceled>` (`client_canceled`: el cliente se fue; la línea de pedido del mismo `request_id` dice `499`) |
 | `project_operation_duration_ms` | `<operationId>/<le_100ms\|le_300ms\|le_500ms\|gt_500ms>` (pedidos por tramo) |
 | `attachment_transfer_total` | `<upload\|download\|delete>/<ok\|missing\|canceled\|failed>` |
 | `attachment_transfer_bytes_total` | `<upload\|download>` |
@@ -183,14 +183,16 @@ La autenticación corre antes, en el middleware común: su tiempo es la diferenc
 **Sin *gauge* de limpieza pendiente** (decisión del 2026-12-10, plan §12.1 y §19): contar los retiros pendientes de todas las
 empresas exigiría una lectura de sistema o un permiso nuevo de `crm_worker` sobre los adjuntos, y el modelo de datos lo excluye
 (§5). La limpieza fallida se observa con `attachment_transfer_total` en `delete/failed`, el evento `attachment_cleanup_failed`
-(con los ids y la hora, que inicia el plazo de 7 días) y la revisión por empresa de abajo. Límite aceptado: si el proceso cae
+(con los ids y la hora, que inicia el plazo de 7 días) y la revisión por empresa de abajo. Límite abierto: si el proceso cae
 entre la confirmación del retiro y el borrado del objeto, no hay evento ni contador; ese pendiente solo se ve en la lista
-administrativa de su empresa (`cleanup_pending: true`). `project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
+administrativa de su proyecto (`cleanup_pending: true`). No hay una lista por empresa ni un evento que indique qué proyecto mirar,
+así que hoy nada garantiza que se limpie dentro de 7 días. Es una brecha con NFR-004, pendiente de decisión (plan §12.2 y §19). `project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
 
 | Señal | Primera revisión / acción |
 |---|---|
 | `409` de finanzas y `capabilities` en `false` | Es lo esperado sin 007/009 instalados; no crear movimientos para rellenar el proyecto |
 | `503` o `unavailable` en `project_operations_total` (los `503` al resolver la sesión están solo en `http_requests_total` y la línea de pedido) | Disponibilidad de PostgreSQL o del almacén y plazos; comprobar el estado por el mismo `request_id` antes de reenviar |
+| `client_canceled` en `project_operations_total` | El cliente cortó antes de recibir la respuesta (línea `499`, `http_client_canceled_total`); no es una falla del servidor ni del almacén. En poca cantidad es normal (igual que en 001). Si crece junto con `gt_500ms`, los clientes se van porque el servidor tarda: ver la fila de duración |
 | `project_commit_uncertain` con `outcome: unknown` | Releer el estado por el mismo pedido; conservar el objeto; nunca borrar por presunción de *rollback* |
 | `attachment_cleanup_failed` (cualquiera) o `delete/failed` crece; más de 10 fallos en 1 h | El procedimiento de abajo, el mismo día, en cada empresa de los eventos; más de 10 en 1 h apunta a credenciales o *bucket* |
 | `project_integrity_failures_total` crece (`attachment_object_missing`) | Incidente de datos: política de borrado o versionado del *bucket*, restaurar desde respaldo; no borrar la referencia |
