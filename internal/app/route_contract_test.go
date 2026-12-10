@@ -11,10 +11,7 @@ import (
 // pendingOperations are the operations of the 004 contract whose phase has not been delivered: the router does not register
 // them, and this list says so one by one (never a placeholder that answers a success). Delivering one removes its line; a
 // route registered while it is still here is a problem, so the list cannot go stale. The value is the phase of 004.
-var pendingOperations = map[string]string{
-	"PUT /api/v1/projects/{projectId}/archive":    "5",
-	"DELETE /api/v1/projects/{projectId}/archive": "5",
-}
+var pendingOperations = map[string]string{}
 
 // contractRouteProblems compares the declared operations with the routes the router implements.
 // implemented holds "METHOD /api/v1/path" keys; pending holds the declared operations that are expected to be missing.
@@ -100,8 +97,8 @@ func TestContractRouteProblems(t *testing.T) {
 	}
 }
 
-// T-004-B104, T-004-B202, T-004-B302, T-004-B402 (004/DD-13): the contract declares 28 operations; the router has 26 of them (13 operational and the 13
-// financial ones, those with an unavailable provider) and the other 2 (archive and restore) are on the explicit list.
+// T-004-B104, T-004-B202, T-004-B302, T-004-B402, T-004-B501 (004/DD-13): the contract declares 28 operations and the router has all of
+// them (15 operational and the 13 financial ones, those with an unavailable provider): none is on the list of the pending.
 func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
@@ -109,7 +106,7 @@ func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			declared++
 		}
 	}
-	if declared != 28 || len(pendingOperations) != 2 {
-		t.Errorf("004 declares %d operations with %d pending, want 28 with 2", declared, len(pendingOperations))
+	if declared != 28 || len(pendingOperations) != 0 {
+		t.Errorf("004 declares %d operations with %d pending, want 28 with 0", declared, len(pendingOperations))
 	}
 }

@@ -69,6 +69,8 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/projects/{projectId}":                                    {401, 200, 200},
 	"PATCH /api/v1/projects/{projectId}":                                  {401, 200, 200},
 	"PUT /api/v1/projects/{projectId}/stage":                              {401, 200, 200},
+	"PUT /api/v1/projects/{projectId}/archive":                            {401, 200, 200},
+	"DELETE /api/v1/projects/{projectId}/archive":                         {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/stage-history":                      {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/currency-history":                   {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/notes":                              {401, 200, 200},
@@ -205,8 +207,14 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		switch strings.SplitN(key, " ", 2)[0] {
 		case "PATCH":
 			body = []byte(`{"expected_revision":1,"name":"Casa corregida"}`)
+		case "DELETE":
+			if strings.HasSuffix(path, "/archive") {
+				body = []byte(`{"expected_revision":1}`) // the project is not archived: restoring it is the same 200 for both roles
+			}
 		case "PUT":
-			if strings.HasSuffix(path, "/stage") {
+			if strings.HasSuffix(path, "/archive") {
+				body = []byte(`{"expected_revision":1}`)
+			} else if strings.HasSuffix(path, "/stage") {
 				// A stage of the company other than the one the project starts in, so the move is a real 200.
 				stages, err := f.Settings.ListStages(context.Background(), f.A.Users["admin"].Principal)
 				if err != nil || len(stages) < 2 {

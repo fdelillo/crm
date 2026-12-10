@@ -59,7 +59,10 @@ func (s *Service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, c
 			}
 			return fmt.Errorf("project: get project: %w", db.MapError(err))
 		}
-		if seen.Revision != ch.ExpectedRevision || seen.ArchivedAt != nil {
+		if err := requireNotArchived(seen); err != nil {
+			return err
+		}
+		if seen.Revision != ch.ExpectedRevision {
 			return ErrInvalidState
 		}
 		changesCustomer := norm.CustomerID != nil && *norm.CustomerID != seen.CustomerID
@@ -75,7 +78,10 @@ func (s *Service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, c
 			}
 			return fmt.Errorf("project: lock project: %w", db.MapError(err))
 		}
-		if row.Revision != seen.Revision || row.CustomerID != seen.CustomerID || row.ArchivedAt != nil {
+		if err := requireNotArchived(row); err != nil {
+			return err
+		}
+		if row.Revision != seen.Revision || row.CustomerID != seen.CustomerID {
 			return ErrInvalidState
 		}
 		next, changed := applyChanges(row, norm)
