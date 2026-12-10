@@ -201,4 +201,3 @@ importes (monto acordado, cobros, ajustes, cuotas, costos y margen) espera a los
 - **Sin importes inventados**: mientras no estén instalados 007 (cuentas corrientes) y los costos, el proyecto no muestra
   monto, saldo ni margen, sus `capabilities` dicen `false` y las rutas financieras responden que la capacidad no está
   disponible. El Operador nunca ve costos ni margen.
-

@@ -1,5 +1,5 @@
 === RUN   TestProjectOperationsBaseline
-2026/12/10 18:44:42 github.com/testcontainers/testcontainers-go - Connected to docker: 
+2026/12/10 18:44:42 github.com/testcontainers/testcontainers-go - Connected to docker:
   Server Version: 29.7.2
   API Version: 1.55
   Operating System: Docker Desktop
