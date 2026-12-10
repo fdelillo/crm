@@ -334,3 +334,511 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Aislamiento/contrato/logs/NFR | FR-012/013; SC-003/004; ADR-005/014 | B101/103/105, B201/203, B401/403, B601–606, B901/903 |
 
 No se agrega sección Frontend en este entregable. El frontend-architect escribirá su diseño y planificación después de aprobar contrato y alcance.
+
+
+---
+
+## Frontend
+
+**Autor**: frontend-architect · **Fecha**: 2026-12-10 · **Estado**: Propuesto, pendiente de aprobación del usuario. Sin implementación.
+**Diseño**: [ui.md](ui.md) · contrato 004 v0.2.0 canónico · ADR-030/033/034/035/036, y arquitectura frontend vigente de 001–003.
+
+La sección Backend anterior se conserva íntegra, incluido su cierre histórico que anunciaba este trabajo posterior. La aprobación del backend no aprueba automáticamente este frontend. P-F1 a P-F4 siguen pendientes; sus opciones A recomendadas son supuestos de diseño. No se cambia spec.md, plan.md, data-model.md, research.md ni OpenAPI.
+
+### Estado, flujo y convenciones
+
+Todas las tareas están **pendientes**. F1–F6 entregan/verifican el núcleo operativo sin 005–010; F7–F9 son dependientes y no se cierran con capacidades false o fixtures. Una invocación de frontend-developer implementa **una fase** en modo completo según .claude/dev-mode. Cada cambio parte de main en rama con nombre de funcionalidad y un PR; merge por usuario. Toda fase pasa por code-reviewer antes de cerrarse. Un hueco de diseño vuelve al arquitecto, sin resolverlo editando spec/contrato o inventando lógica en código.
+
+- Identificadores `T-004-Fnnn`; [T] significa Red antes de código. Cada tarea [T] incluye su implementación mínima Green y Refactor, en la misma rama, como el modelo de 003. Nombres funcionales en archivos/símbolos, ids solo en comentarios de trazabilidad: `// T-004-F201 (004/INV-F3): ...`.
+- Primera entrega F1 es un slice vertical real lista → alta → ficha, con contrato/cliente/ruta/API; no una biblioteca sin uso. F2 completa tablero/edición/etapas/historias y relación con terceros. No se muestran botones de acciones futuras antes de su entrega.
+- Tests de componentes/pantallas preguntan por rol/nombre accesible/texto, nunca clase CSS/estado privado. Pantalla con router real createMemoryRouter y árbol de app; QueryClient nuevo por test, providers y sesión reales. Red interceptada por MSW en borde HTTP con onUnhandledRequest:error. Se sustituyen **solo red y reloj donde corresponda**, no hooks/queryClient/router/RHF/Zod/Radix/formatos/terminología.
+- Fixtures sintéticas tipadas por generated/004 y contratos 001–003; sesiones reales de matriz. Variantes: dos tenants, ambos roles, etiquetas Proyecto→Obra y Cliente→Comitente, etapas con nombres engañosos (nombre Ganado con tipo open), cliente archivado/rol retirado, proyecto abierto/cerrado/archivado, capacidades false/parciales/completas y textos máximos sin espacios. No datos reales ni canarios en artefactos compartidos.
+- Respuestas retenidas con gate() y finally que libera; no delay infinite. Debounce con timers falsos/userEvent advanceTimers; no sleeps reales para “esperar que pase”. Pruebas de race verifican orden observable HTTP y valor final/aviso, no estructura interna de caché como único resultado.
+- Red falla por comportamiento faltante, no setup roto. Green pasa todos los casos y estados de ui.md §14 de esa superficie. Refactor conserva verde y no incorpora dependencias. Toda fase entrega su teclado, foco, carga/vacío/error y 320 px, F6 no los construye desde cero.
+- Archivos previstos: ProjectsPage/ProjectNewPage/ProjectPage/ProjectEditPage.test.tsx, ProjectStage/ProjectHistory/ProjectNotes/ProjectAttachments/ProjectArchive/ProjectSchedule/ProjectCommercial/ProjectCosts.test.tsx, api.test.tsx, schemas/labels.test.ts. E2E projects-operation/projects-accessibility/projects-finance.spec.ts. No nombres por fase, tarea o id de caso.
+- Reutilizar abriendo lo indicado por ui.md §0; extracciones compatibles a api/ para lecturas compartidas, sin importar features hermanas ni copiar queries. Conservar pruebas anteriores 002/003 y prohibiciones de consola/storage/URL.
+
+### Comandos reales y checkpoints
+
+| Comando | Cuándo / alcance |
+|---|---|
+| `npm run gen:api` en web | F1 y cada cambio aprobado de contrato, nunca editar generated a mano |
+| `npm run lint` | ESLint, Prettier y check-generated |
+| `npm run typecheck` | tsc -b |
+| `npm test` | Vitest/Testing Library/MSW/type tests |
+| `npm run build` | Build y reporte gzip |
+| `npm run check` en web | Checkpoint frontend de **cada fase**; incluye anteriores |
+| `make check` desde raíz | Checkpoint obligatorio del flujo, backend real/Docker; no reemplazar por lint |
+| `npm run e2e -- projects-operation.spec.ts` en web | Humo/flujo operativo contra binario HTTPS y servicios reales al entregar slice y ampliar funcionalidades |
+| `npm run e2e -- projects-accessibility.spec.ts` | F6 y regresión de superficies dependientes |
+| `npm run e2e -- projects-finance.spec.ts` | F7–F9 con 006/007 reales y 005/010 solo al estar aprobados/instalados |
+| `npx playwright test --project=webkit` | Verificación previa a liberar; navegador ya disponible, no instalar por reflejo |
+| `git diff --check` | Todos los cambios; no sustituye checks funcionales |
+
+`make web-check`/`make check-all` incluyen npm ci según Makefile. El checkpoint puede expresarse con `make check` + `npm run check` sobre dependencias existentes; ninguna tarea autoriza instalaciones ajenas a su fase. No afirmar éxito si falta Docker/certificados/navegador; registrar impedimento y dejar checkpoint pendiente. Diseño actual solo ejecuta lint/diff por orquestador, sin implementar ni generar tipos.
+
+### Dependencias y momentos de activación
+
+| Fase frontend | Para merge necesita en main | Prueba independiente / limitación |
+|---|---|---|
+| F1 | 001–003 implementados; 004 backend fase 1 y contrato resoluble | Lista/alta/ficha normal real con capacidades financieras false |
+| F2 | F1 y backend fase 2; guardas aprobadas 002/003 integradas | Tablero/edición/etapa/historias/relación cliente sin 005 |
+| F3 | F2 y backend fase 3 | Nota append-only y autor real |
+| F4 | F3 y backend fase 4, S3 privado/límites del entorno | Subida/descarga/retiro reales; sin miniaturas |
+| F5 | F4 y backend fase 5 | Archivo/restauración, reglas de cliente e identidad |
+| F6 | F1–F5 y backend fase 6 cerrado | Verificación operativa, no aceptación financiera |
+| F7 | F6, backend fase 7 y libro de 007 con dependencias 006 aprobadas/implementadas | ongoing real, resumen/cobros/ajustes; approved_quote espera aprobación 005 |
+| F8 | F7 y backend fase 8 | Plan/versiones real sobre ongoing; aprobación 005 no se acredita aquí |
+| F9 | F8 y backend fase 9/fuentes 006–007 completas | Costos/margen/SC-002; 005 y rechazos 010 solo al activar sus integraciones reales |
+
+Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear ni cerrar prueba independiente con rutas inexistentes. Una capacidad global ongoing no existe: H-F4 se confirma con entrega real y manejo de POST 409; no se inventa probe. Casos precisos de H-F1/H-F2 mantienen fallback contractual hasta eventual cambio aprobado.
+
+### Fase F1 — Primer slice operativo: lista, alta y ficha normal
+
+**Objetivo**: ambos roles crean un trabajo numerado y lo encuentran/consultan contra API real, sin finanzas. Integración de contrato y extracciones mínimas se usan inmediatamente. En esta fase la presentación es Lista; Tablero/selector de vistas se agrega en F2, donde aplica el supuesto P-F1. Filtros del contrato ya funcionan en la lista.
+**Prueba independiente**: entrar desde navegación, elegir cliente activo, crear nombre/moneda/entrega, recibir número y ficha, buscar y volver conservando término. Otra empresa no ve ese recurso. No hay dinero ficticio.
+
+- [ ] **T-004-F101 [T] — Contrato y lecturas compartidas dentro del slice.** · US-1.1/1.4/1.6, FR-001/007/008/012/014, ADR-014/018/030/033, ui.md §0/6/10/12, INV-F1/2/7/11.
+
+  **Red**:
+
+  | Interacción / caso | Resultado observable esperado |
+  |---|---|
+  | Tipos 001–004, rutas repetidas y Money/Currency/Problem | paths disjuntos; alias de DTO provienen del canónico; un campo inexistente no compila |
+  | Usar selector desde alta y agenda desde 003 | Misma lectura/claves/deduplicación, sin dos pedidos paralelos por misma combinación |
+  | Compartir lectura stages con 002 | Configuración sigue con su cola/clave/confirmación; projects no importa feature hermana |
+  | Sesión admin/operator y capability false | Núcleo visible; costos/margen no solicitados; aviso Todavía no disponible sin números |
+  | Nombres Obra/Comitente y plural largo | Títulos/nav/estados/labels usan género y nombre configurado; barra cabe a 320 px con objetivos 44×44 y espacio real |
+  | Client/server split | ESLint/fronteras siguen vigentes; componente compartido por props, sin hook de servidor copiado a store |
+
+  **Green**: entrada 004 en generación y check-generated; api/projects.ts/parties.ts/stages.ts extraídos con imports compatibles, sin duplicación; alias/contextos de error/rutas y cuarto destino en shell usados por pantallas de F1. No cambio a políticas Accepted. **Refactor**: extraer solo lecturas realmente compartidas, reexport compatible si hace falta; evitar facades genéricas o un selector para todos los dominios.
+
+- [ ] **T-004-F102 [T] — Lista, filtros, búsquedas y selector de cliente.** · US-1.4/1.5/1.6, FR-007/012/014, SC-003, ADR-033, INV-F1/3/9/11, NFR-F2/6/7/8.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Entrar / primera carga / 200 items | Skeleton y anuncio; lista ordenada con número/nombre/cliente/entrega/etapa/moneda sin importe |
+  | 200 sin items, con/sin filtros | Vacío con Nuevo o Limpiar filtros; archivados opcional sin inventar count |
+  | 500/red inicial, 503 refetch y fallo Ver más | Reintentar propio, datos previos cuando existían, filtros intactos; no vacío falso |
+  | Escribir q y esperar 299/300 ms, Enter/blur y navegar | useDebouncedValue/historial reales; pedido por término asentado; URL SPA jamás q/nombre/dirección |
+  | Respuesta de término viejo llega después del nuevo | Solo combinación nueva se considera vigente; placeholder claramente actualizando, sin acciones de cambio |
+  | Cliente/etapa/status/archived/overdue combinados, inválidos URL | Intersección enviada exacta; inválidos normalizados sin mandar query rota; defaults omitidos |
+  | Ver más, página duplicada por offset, has_more true/false | Deduplicar por id; offset por páginas recibidas; no total inventado |
+  | Ver más sin nuevas filas y sin más / con más; usuario mueve foco mientras carga | h2 Resultados / botón conservado, anuncio correcto; nunca robar foco movido |
+  | Atrás desde ficha / otra pestaña por Link | Búsqueda/filtros/páginas recuperados según caché; enlace nuevo sin texto personal |
+  | Selector de cliente: inicial/loading/empty/error/success/refetch | Solo customer activo no archivado; contacto permitido para distinguir; elegir no usa resultados placeholder |
+  | Más clientes, Cargar en Agenda otra pestaña, volver y actualizar | Formulario de proyecto intacto; sin nombre/email en URL ni import de feature parties |
+  | Teclado búsqueda/filtros/selector/Ver más, 320 px y texto largo | Orden lógico, labels/avisos anunciados, sin scroll horizontal; focus fallback del reintento |
+
+  **Green**: ProjectsPage en Lista y C-17 con la matriz completa, hook de historial/debounce existentes, páginas 20 y selección autorizada. Cliente preseleccionado se relee por id; no texto suelto como referencia. **Refactor**: reusar deduplicación/patrón de lista sin copiar teléfonos/roles privados; aplanado estable si lo justifica perfil, sin memo por reflejo.
+
+- [ ] **T-004-F103 [T] — Alta normal y ficha mínima con respuesta confirmada.** · US-1.1/1.2/1.6, FR-001/008/012/013, SC-003, INV-F5/6/10/15/16, ui.md §14.2/14.3/17.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Nuevo, alta con cliente/moneda/nombre y opcionales | Foco declarado nombre o cliente; etapa informativa no editable; un POST, 201 siembra ficha y replace |
+  | Nombre 0/1/120/121 y whitespace; dirección 300/301; descripción 2.000/2.001 code points | Validación/error accesible, sin contar UTF-16 como caracteres de negocio |
+  | Fecha pasada/hoy/null y moneda base ARS/USD | Permitida fecha pasada, moneda explícita; no importe ni deuda creados por UI |
+  | Referencia archivada/rol retirado/ajena o 422 por campo | Rechazo sin pérdida de borrador; no revela tenant/roles; resumen enlazado si múltiple |
+  | Guardando y doble click/Enter | Solo un request_id/payload congelado; feedback, controles bloqueados |
+  | Respuesta perdida después de confirmación y Reintentar mismo envío | Mismo request/cuerpo, mismo proyecto/número; no nueva alta implícita |
+  | Error inicial de ficha/refetch/404/403 | Estado local correcto, Sin permiso tras /me actual, 404 neutro y salida a lista, último dato marcado en refetch |
+  | 401 durante POST o lectura y respuesta vieja posterior | Salida central sin guard de dirty que la frene; nada de caché/File/borrador visible en otra sesión |
+  | Atrás/cancelar/salir/recargar con dirty | Guard existente, sin storage de borrador; guardar no regresa a formulario enviado |
+  | Capabilities false y Project sin importes | Avisos correctos, cero requests financieros, no ARS 0,00 falso |
+
+  **Green**: S-25 y S-26 Datos completos con nombres/género, fecha/calendario, placeholders nulos y errores §13; useInitialFocus solo declara y RootLayout aplica. Sembrar ProjectResult, invalidar listas; no crear headers/cookies/tokens propios. **Refactor**: separar contenedor y ProjectForm, mantener firma por props y no resetear RHF por refetch.
+
+**Checkpoint F1**: npm run check + make check + git diff --check, prueba independiente con API 004 fase 1 y humo projects-operation real, revisión code-reviewer. Foco/320 px/error no pendientes para F6. No se implementan acciones backend de fase 2 aún ausentes.
+
+### Fase F2 — Tablero, edición, etapas, historias y relación con cliente
+
+**Objetivo**: seguimiento operativo completo por etapas y corrección permitida, con historia de moneda y ficha de cliente enlazada.
+**Prueba independiente**: tablero por etapas, buscar desde Lista, editar entrega/dirección, cambiar/reabrir etapa y consultar historia; cambiar moneda con motivo, consultar evento y volver a S-22 con lista filtrada. Sin 005 no se simulan enviados.
+
+- [ ] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/2/3 pendientes.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Activar Tablero, etapas reales reordenadas/renombradas | Columnas por posición/id, no por nombre; 1 query por etapa solicitada con todos los filtros |
+  | Primeras 3 visibles / resto sin pedir; Cargar etapa | Solo se consultan solicitadas; no carga total ni count=0 de columna idle |
+  | Columna loading/empty/error/success/refetch y fallo siguiente página | Estados independientes, otras columnas usables, mensajes completos y misma deduplicación |
+  | view explícito List/Board, stage_id filtro, status closed/overdue | Mismo filtro y fuente; no agrupación local de una página global |
+  | Todas en escritorio → estrechar → elegir etapa móvil → ensanchar | URL/filtros compartidos intactos; mobileStageId solo presentación, vuelven todas las columnas originales |
+  | Etapa móvil retirada/reordenada al refetch | Fallback a activa válida con anuncio; no manda id retirado por herencia de posición |
+  | Ver dirección por mouse/teclado; texto 300 sin espacios | Disclosure con nombre/estado, no card-botón anidada; nombre completo accesible |
+  | Ver más al final/0 nuevas/error, foco ya movido | INV-F9 por columna y nombre contextual en LiveRegion |
+  | Barra de 4 destinos/labels largos en 320 px, zoom 200 % | Objetivos 44×44 separados 8 px, contenido/foco no ocultos por altura real; sin scroll horizontal |
+
+  **Green**: S-24 con variante de ancho local, tablero sin drag/scroll horizontal obligatorio; Lista se conserva. **Refactor**: no implementar otra máquina de páginas global; query key sin view, con stage_id y filtros completos; no contaminar ancho de 001–003.
+
+- [ ] **T-004-F202 [T] — Edición y corrección de identidad con concurrencia.** · US-1.2/1.9/1.10, FR-001/013/016, ADR-034, INV-F4/5/6/12/16, DD-F7/8/9/10.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Abrir S-27 loading/404/403/refetch/success; modificar/cancelar | H1 de llegada, formulario completo; dirty protegido y no sobrescrito por refetch |
+  | Guardar sin cambios / limpiar dirección/fecha/descripción | Sin PATCH / null solo opcionales modificados; ausente conserva |
+  | Cambiar cliente/moneda con historia incompleta u origin normal | Se ofrece con ayuda; no inferir permiso preventivo; servidor 409 conserva borrador |
+  | Cambio efectivo moneda sin/con motivo, volver a original | Error requerido / confirmación informada y PATCH único; motivo omitido si no cambia |
+  | Cancelar confirmación/confirmar; 422 por motivo | Foco a Moneda o error asociado, texto intacto, no modal anidado |
+  | PATCH 200 warnings draft/sent | Ficha replace, avisos persistentes sin inventar números ni rutas de 005; currency-history invalidada |
+  | 409 genérico, actualizar datos, hay edición remota | Texto neutro, no causa inventada; comparación/descartar explícitos; nunca auto-merge ni retry mutación |
+  | Dos escrituras mismo proyecto con gate y misma revisión; otro proyecto | Segunda no sale hasta primera respuesta; luego conserva revisión obsoleta y puede 409; distinto proyecto no bloqueado globalmente |
+  | GET viejo termina después de PATCH 200 más reciente | Ficha conserva revisión/valor confirmado; no resucita dato anterior |
+  | Timeout sin request_id de PATCH | Releer para conocer estado, no inventar request_id ni reenviar automáticamente |
+
+  **Green**: S-27, ProjectChanges tipado, cola compartida por proyecto, guards de dirty y errores; respuesta completa actualiza caché/invalida exactamente §11.3. **Refactor**: una función de invalidación por efecto, sin mutar revisión capturada; no relajar reglas de money ni crear flags can_change ficticios.
+
+- [ ] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 pendiente.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Abrir diálogo, lista etapas loading/error/no confirmada/success | Solo destinos activos; bloqueo explicado y Reintentar dentro; cancel/Esc funcionan antes de enviar |
+  | Seleccionar etapa actual / distinta / renombrada de tipo open | No-op sin request ni toast falso / PUT con revisión / tipo de API decide cierre |
+  | Cerrar ganado/perdido con saldo conocido positivo/negativo/cero o no disponible | Aviso integrado del supuesto P-F4; no bloquea deuda ni llama anulación/caja; warnings servidor en ficha |
+  | Reabrir con cliente activo/inactivo y 409 genérico | Precondición conocida explica, servidor autoridad; no restaura cliente automáticamente ni etiqueta otra causa |
+  | StageMove junto a PATCH en cola (únicos comandos entregados en F2) | Misma serialización, revisión no remendada; controles bloqueados con foco seguro |
+  | Cambiar etapa desde tarjeta y desaparecer la fila de la columna | Al confirmar, foco al h2 de columna origen; si no existe, h2 Resultados. No depender de que el trigger siga conectado; si el usuario movió foco fuera no se lo roba |
+  | Histórico inicial/etapa renombrada, usuario desactivado, moneda sin eventos y eventos con motivo | Snapshots/autor/fecha preservados; moneda anterior/nueva literal sin conversión |
+  | Historias idle/loading/empty/error/refetch/páginas | Dos listados separados, errores locales, orden/paginación canónicos, Ver más con foco por lista |
+  | S-22 cliente activo/archivado/rol retirado y proyectos 20+ | Mismo GET projects filtrado; sin saldo/costo agregado a Party; alta solo si activo |
+  | Ver todos/Nuevo desde S-22 | UUID en URL, selección releída; ningún nombre en URL ni import entre features |
+
+  **Green**: C-21/C-22, navegación de secciones y S-22 con lecturas compartidas; fallback de foco al quitar disparador de columna o restaurar aviso. **Refactor**: compartir primitives con 002, no StageMove de orden de configuración; historia no mezcla páginas para inventar timeline.
+
+**Checkpoint F2**: npm run check + make check + git diff --check y operación real sobre backend fase 2; regresión automatizada de 002 etapas/003 agenda/ficha/permisos/extracciones; E2E operativo ampliado; code-reviewer. Cliente fijo/cambio moneda con enviados se verifica realmente al integrar 005, no con ausencia del módulo.
+
+### Fase F3 — Notas inmutables y revisión después de respuesta parcial
+
+**Objetivo**: bitácora compartida con autor/fecha sin editar/borrar y recuperación segura de envío.
+**Prueba independiente**: agregar nota a abierto y cerrado, verla como otro rol, volver al proyecto y consultar paginación. Archivado se ensaya con fixture hasta backend fase 5 real, luego regresión F5.
+
+- [ ] **T-004-F301 [T] — Compositor y lectura de notas.** · US-6.1/6.5, FR-006/013, P-5, INV-F4/5/6/8/9/15, ui.md §14.5.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Seleccionar Notas idle/loading/empty/success/error/refetch y Ver más falla | Mensajes/sección independientes, texto de compositor intacto, orden más reciente primero |
+  | Nota 0/1/2.000/2.001 code points, solo blancos, texto HTML | Validación y escape literal; no HTML ni botones Editar/Borrar |
+  | Agregar a proyecto abierto/cerrado/archivado | Permitido en primeros dos; último consulta sin compositor habilitado |
+  | Doble click/Enter, respuesta perdida y mismo envío | Solo un intento activo; request_id/cuerpo iguales al reintentar, una nota confirmada |
+  | NoteResult project_revision sin Project; GET viejo y fallo de sincronización | No inventar Project/revisión parcial; “se guardó pero no pudimos actualizar”, bloquea otra escritura con revisión hasta lectura confirmada |
+  | 409/422/red/401 y cancelar navegación dirty | Borrador conservado o salida central; no retry automático al reconectar; resumen/foco correctos |
+  | Autor desactivado, texto largo, 320 px, teclado/lector | Nombre/fecha preservados, saltos y wrapping; foco al textarea tras éxito y anuncio único |
+  | Nota en cola detrás de etapa/PATCH (archivo se incorpora en F4) | No envía antes del comando previo; después todos invalidan el recurso correcto sin respuesta vieja que pise |
+
+  **Green**: C-23 y hooks reales MSW, integración de revisión parcial y primer evento confirmado sin duplicación. **Refactor**: centralizar estado de intento congelado solo si ya tiene dos consumidores reales; no store ni cola persistente.
+
+**Checkpoint F3**: npm run check + make check + git diff --check; E2E nota/ambos roles contra backend fase 3; code-reviewer. Formato de nota append-only visible, sin pruebas que inspeccionen nombre de useState.
+
+### Fase F4 — Adjuntos privados, descarga y retiro
+
+**Objetivo**: original privado con validación útil, resultado incierto recuperable y retirada sin fuga de acceso.
+**Prueba independiente**: subir JPEG/PNG/PDF desde selector, descargar bytes con sesión, retirar como autor/admin y comprobar que otro Operador no lo retira ni otro tenant lo descarga.
+
+- [ ] **T-004-F401 [T] — Selección/subida/listado y resultado incierto.** · US-6.2/6.3/6.5/6.6, FR-006/012/013, SC-004, ADR-036, INV-F4/5/6/14/15, NFR-F11.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | idle/loading/empty/success/error/refetch/Ver más | Estados locales, metadata sin nombre original/S3/digest; cero descargas automáticas por fila |
+  | Selector nativo JPEG/PNG/PDF, cámara cuando existe | Un archivo por request; no capture forzado que quite galería; ayuda original/ubicación/audiencia visible |
+  | Bytes 0/límite exacto/exceso y tipo declarado; dimensiones rechazadas por backend | Ayuda inmediata por bytes; 413/415/422 apropiados, servidor decide firma/dimensiones |
+  | Archivo permitido y multipart capturado | Solo file/request_id, boundary del navegador; sin canvas/compresión/saneamiento ni campos inventados |
+  | Subiendo / doble click / cancelar / red perdida tras commit | Progreso indeterminado, un intento, cancelación no promete rollback; conserva File/id/payload para mismo envío |
+  | Reintento idéntico vs cambiar archivo en incierto | Mismo resultado sin duplicado; no nuevo comando silencioso con contenido distinto |
+  | Subida/retiro de archivo en cola con PATCH/StageMove/Nota ya entregados | Segundo comando espera la respuesta anterior, sin scope distinto ni revisión inventada; se prueban pares en ambos órdenes |
+  | 201 AttachmentResult y fallo de GET de revisión | Archivo confirmado, aviso de sincronización, no segunda subida para “arreglar” lectura |
+  | 409 archivado y 401 con respuesta tardía | Consulta/aviso coherente, salida central descarta File/blob/estado y no semilla a otra sesión |
+  | Teclado/320 px, mensaje de error y éxito | Labels/ayuda legibles, selector como foco de retorno y anuncio contextual |
+
+  **Green**: C-24 con carga cancelable y hooks reales, sin cuota comercial/timeouts/porcentaje inventados. **Refactor**: aislar intento de File y liberar referencias; no reutilizar pipeline de logo que cambia bytes.
+
+- [ ] **T-004-F402 [T] — Descarga autenticada, retiro y limpieza administrativa.** · US-6.4/6.6, US-7.2, FR-006/012, SC-004, INV-F9/14/15, ui.md §14.6.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Abrir imagen/PDF y verificar bytes en navegador | Lectura explícita misma API autenticada, PDF descarga con nombre generado, imagen abrible; sin iframe ni URL pública |
+  | 401/403/404/503 contenido | Manejo central/aviso local, no abrir Problem como archivo; mantiene ficha usable |
+  | Descarga anterior al retiro vs pedido posterior | Se admite terminar la primera según contrato; siguiente acceso rechazado incluso con ETag coincidente |
+  | can_remove true/false como admin/autor/otro operador | Solo acciones autorizadas; confirmar no revela roles ni cambia autorización real |
+  | DELETE 204, 403, 404; último/primero/medio archivo | Enlace quitado solo confirmado o tras no disponibilidad; foco siguiente/anterior/h2 y aviso sin body accidental |
+  | Autor retira de archivado | Permitido, sin restaurar proyecto para hacerlo |
+  | Mostrar retirados con/sin settings.manage | Solo admin envía include_removed; retirado nunca tiene link a contenido |
+  | Reintentar limpieza 204 con cleanup_pending true después | No mensaje “borrado físico confirmado”; releer metadata y mostrar pendiente; request mismo attachmentId |
+  | Object URL al abrir/cerrar/reemplazar/salir y sesión expirada | Revocación sin romper descarga viva; cero bytes guardados en caché/store/SW; respuesta tardía no publica archivo a otra sesión |
+  | Pestaña bloqueada/descarga en Safari real | Alternativa explícita y resultado manual documentado; no declarar válido por jsdom |
+
+  **Green**: api/projectAttachments.ts normaliza errores antes de generar Blob; controles, confirmación/foco y vista administrativa; E2E real de contenido privado y 304. **Refactor**: un dueño del ciclo de vida de cada Object URL, sin descargar al render ni guardar blobs en QueryCache.
+
+**Checkpoint F4**: npm run check + make check + git diff --check; E2E archivos contra S3 real y backend fase 4, con archivo del límite/excedido y canarios seguros; D-3 backend/hosting aplicado o pendiente explícito, code-reviewer. No instalar visor/SDK/compresor ni introducir thumbs.
+
+### Fase F5 — Archivo/restauración y cierre del comportamiento operativo
+
+**Objetivo**: retirar de listas preservando consulta/historia, restaurar con referencias activas y aplicar solo lectura coherente.
+**Prueba independiente**: archivar abierto y cerrado con notas/archivos, volver a lista, incluir/solo archivados, consultar historia/retirar archivo y restaurar manteniendo número/etapa.
+
+- [ ] **T-004-F501 [T] — Archivo, restauración y guardas operativas.** · US-7.1 a 7.3, US-1.6/1.9/1.10, FR-011/013/016, ADR-034, INV-F4/8/9/16.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Archivar desde menú, cancelar/confirmar y pending | ConfirmDialog correcto; no motivo inventado, no caja/anulación; una escritura en cola |
+  | 200 ProjectResult, abierto/cerrado/con saldo conocido o no disponible | Ficha conserva datos y etapa; aviso archivado recibe foco; sin campos editables ni nuevos contenidos |
+  | Lista exclude/include/only y S-22 | Se invalidan todas las combinaciones, archivo sale/entra donde corresponde; no pérdida de ficha |
+  | Restaurar cliente activo/archivado/rol retirado y etapa actual | DELETE archive **con cuerpo** expected_revision; servidor precondición, no restauración automática del tercero |
+  | 409 genérico/restauración inicial anulada sin flag exacto | Mensaje neutro/releer, no causa inventada ni botón borrar; no reintento automático |
+  | 403 acción/401/404/red incierta | Aviso de acción con foco o salida central; revisar estado antes de enviar otra acción |
+  | Archivar/restaurar repetido/no-op; cola con todas las escrituras | Nada duplicado en interfaz; no enviar control ya alcanzado conocido; mismas claves/scope, segundo pedido espera |
+  | Archivado: editar/etapa/nota/subir/plan/ajuste vs retirar archivo | Prohibidas las primeras, retiro permitido; consulta de historias/versiones no bloqueada |
+  | Cambiar moneda en corrección temprana con errores/warnings; integración sin 005 | Conserva motivo/evento, no conversión ni enviado ficticio; casos con enviados esperan 005 real |
+  | Teclado, trigger desaparece, restaurar devuelve nuevas acciones | Foco a aviso/h1 o botón conectado según resultado, nunca a elemento desmontado |
+
+  **Green**: C-25 y política de solo consulta en todos los módulos operativos, actualización/invalidation de §11.3. **Refactor**: evitar condiciones divergentes por cada botón; compartir predicados derivados sin convertirlos en seguridad; no editar diseño de 003 para copiar sus reglas diferentes sobre archivados.
+
+**Checkpoint F5**: npm run check + make check + git diff --check, E2E archive/restore/retirar desde archivado real, regresión 002 StageUsage/003 RoleUsage en API y UI, code-reviewer. No declarar aprobada 005 por probar ausencia de vínculos.
+
+
+### Fase F6 — Verificación operativa: E2E, accesibilidad, performance y documentación viva
+
+**Objetivo**: demostrar el uso operativo con API/binario/S3 reales y dejar evidencia de límites; no declarar finanzas listas. Accesibilidad/errores ya entregados en fases anteriores se verifican, no se implementan por primera vez aquí.
+**Prueba independiente**: Administrador y Operador completan el recorrido operativo desde celular, con datos/etapas configurados y otro tenant inaccesible; evidencia de SC-001 operativo separada de lo financiero.
+
+- [ ] **T-004-F601 [T] — Recorrido E2E operativo y privacidad de extremo a extremo.** · SC-003/004, SC-001 operativo, FR-001/002/006/007/008/011/012/013/014/016, INV-F1/6/8/14/15, NFR-F8/9.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Binario HTTPS con 001–004, dos tenants y ambos roles | Crear/buscar/editar/mover/nota/archivo/archivar/restaurar completa, sin mocks del API o S3 |
+  | Cliente de 003 → proyecto → ficha → Agenda y atrás | Filtro/búsqueda conservados, relación correcta, ningún dato ajeno |
+  | Buscar nombre/dirección canario, nota/motivo, selección de archivo, entrar/salir/recargar | URL SPA/path/query/hash y consola del navegador sin canarios; historia state según ADR-033 documentada sin volcar valores |
+  | Capturar requests del Operador y datos recibidos | Cero llamadas de costos/margen/caja y cero campos/canarios sensibles en JSON permitido |
+  | Storage/SW, terminar sesión y entrar con otra cuenta, respuesta demorada | Ningún dato de negocio/bytes/token almacenado ni contenido previo resucitado; Object URL revocado |
+  | Sesión expira al guardar/descargar con dirty | Salida central, no confirmación que frene seguridad ni reenvío después del login |
+  | Sin 005–010, Comercial/Cuotas y fila de tarjeta | Todavía no disponible, no saldo cero, no aprobación/cobro simulado |
+
+  **Green**: projects-operation.spec.ts real y captura saneada de consola/URL/requests/descarga. D-1/D-2/D-3 se remiten a evidencia backend/hosting concreto, con componentes no existentes como no aplicable, nunca verificados por suposición. **Refactor**: helpers de preparación entre suites con datos ficticios, sin ampliar E2E de cada variación ya cubierta por MSW; no filtrar canarios al reporte.
+
+- [ ] **T-004-F602 [T] — Axe y navegación por teclado/320 px automatizada.** · NFR-F1/2/7, INV-F9/10/11/12, ui.md §18/19.
+
+  **Red**:
+
+  | Superficie / interacción | Esperado |
+  |---|---|
+  | S-24 a S-27, cada sección remota y C-17/C-21/C-25 | axe sin serious/critical y sin violaciones AA conocidas; headings/landmarks/labels coherentes |
+  | Tablero/lista/selector/confirmación/Ver más/archivar/retirar | Orden completo por teclado, Esc/Cancelar donde corresponde y foco de retorno conectado |
+  | Última página con filas / sin nuevas filas / error de página | Destinos y anuncios exactos de INV-F9, también por columna/historia/archivos |
+  | Cambiar etapa desde tarjeta y desaparecer de columna | Foco a h2 de columna origen; si ya no está, h2 Resultados; no body ni salto si persona ya movió foco |
+  | Todos estados de error/carga/vacío/refetch y 403/404 con trigger retirado | Alertas legibles/acciones accesibles, no foco perdido ni doble anuncio |
+  | 320 px, zoom 200 %, nombre/dirección/nota largos, Obra/Comitente y plural largo | Sin overflow horizontal; barra reserva altura real; objetivos ≥44×44 y separación ≥8 px, input 16 px |
+  | Movimiento reducido, foco cerca de barra inferior y diálogo alto | Sin contenido o foco tapado; animación no obligatoria ni trampa de scroll |
+
+  **Green**: projects-accessibility.spec.ts sobre pantallas/diálogos con estados reales o controlados en borde cuando sea imprescindible provocar fallo; las acciones críticas se verifican además en binario real. Contrastes de pares de tokens usados documentados, no “AA” por pasar axe. **Refactor**: assertions por semántica y rectángulos de objetivos, no clases CSS; reutilizar helper de foco sin ocultar fallos de primitivas.
+
+- [ ] **T-004-F603 [T/manual] — Accesibilidad real y prueba de tarea en celular.** · SC-001 operativo, NFR-F1/2/7/10/12, S-F4/7.
+
+  **Red / protocolo antes de tocar implementación**:
+
+  | Tarea manual | Evidencia que se registra |
+  |---|---|
+  | Primer cliente identifica etapa/entrega de un trabajo desde celular | Tiempo desde entrada al listado hasta respuesta correcta, objetivo ≤10 s; dispositivo/browser/condición y resultado, sin datos reales en reporte |
+  | VoiceOver iOS y teclado completo; TalkBack/NVDA si entorno disponible | Lectura de formulario nombrado, etapa/cierre, búsqueda y Ver más, errores/resumen, notas, archivo/retirada y avisos de capacidad |
+  | Safari real, seleccionar cámara/galería/PDF y descargar, teclado y barra | Permite todas opciones, original preservado, no pérdida de foco por teclado/barra ni promesa de porcentaje |
+  | 320 px/landscape/zoom, etiquetas largas/reduced motion | Lectura/operación sin scroll horizontal o foco oculto |
+  | Atrás/adelante/recargar/duplicar pestaña con término sintético | Qué conserva history.state en cada navegador; no afirmar que una pestaña duplicada siempre empieza vacía |
+
+  **Green**: cada fila verificada con resultado o limitación explícita; faltantes siguen pendientes y no se declara verificación completa. El usuario puede hacer parte manual como 002/003; se conserva tarea abierta hasta evidencia. **Refactor**: corregir solo problema demostrado, repetir la interacción afectada, sin rediseño visual fuera de aprobación.
+
+- [ ] **T-004-F604 [T/perf] — Presupuestos de carga/render y prueba de interacción.** · NFR-F3/4/5/6, ui.md §21, SC-001 operativo.
+
+  **Red / protocolo reproducible**:
+
+  | Medición | Muestra / regla fijada antes de medir |
+  |---|---|
+  | Gzip del build | Reportar chunks públicos/panel previos y suma de incremento operativo 004 (compartidos nuevos una vez): ≤80 KB; chunk exclusivo ≤40 KB; pisos 001 de entrada/panel conservados |
+  | LCP/CLS /projects y /projects/:id | 5 calentamientos excluidos +20 muestras por ruta sobre binario HTTPS, viewport/red/CPU 4× y entorno registrados; p75 por rango cercano posición 15/20. LCP≤2,5 s y CLS≤0,1; no mezclar rutas |
+  | Render lista 20 / columnas iniciales | 5 calentamientos +20 muestras por variante, datos 100/1.000 distribuidos; p75 lista≤150 ms y latencia feedback≤100 ms; columnas registradas por separado, no atribuir latencia API al render |
+  | Teclear, filtrar, abrir diálogo y agregar nota en dispositivo real | INP objetivo≤200 ms; registrar herramienta/trace/entorno y limitación de muestra. Lighthouse solo no demuestra INP |
+  | Ausencia de N+1 y bytes | Un request por query/página asentada/columna solicitada, nunca por tarjeta; cero contenidos de archivos descargados al montar |
+
+  **Green**: números, entorno y protocolo guardados; si falla, diagnosticar/corregir/repetir bloque afectado. Una excepción requiere decisión del usuario; la excepción de 003 no se traslada a 004. No cambiar umbral para aprobar la muestra. **Refactor**: usar profiler para corregir re-render costoso, no virtualización/librería por consejo genérico; no repetir toda batería con cada ajuste si no hay impacto.
+
+- [ ] **T-004-F605 — Cierre documental y trazabilidad del núcleo.** · ui.md §25/27, todas las tareas F1–F6, ADR-030/033/034/035/036.
+
+  Actualizar estado implementado/pendiente de ui/tasks, glosario, lectura de docs/atlas si la convención del proyecto lo exige y reporte de evidencia; registrar aprobaciones P-F y decisiones manuales sin atribuirlas al agente. Confirmar backend fase 6/operación de archivos/logs con referencias de entorno. Mantener F7–F9 pendientes si no existen dependencias, SC-001 financiero/SC-002 separados. No editar spec/ADR Accepted ni agregar aprobado a 005–010. Checklist documental se verifica en diff; esta tarea reversible no necesita tests que copien texto.
+
+**Checkpoint F6**: npm run check + make check + git diff --check, E2E operativo/accesibilidad Chromium y WebKit previo a liberar; F604 con números/protocolo/entorno y metas cumplidas, o excepción explícita del usuario registrada; si falta entorno o la medición no se corrió, el checkpoint sigue pendiente. F603 manual puede quedar pendiente identificada como 003, sin declarar verificación completa; code-reviewer sin hallazgos bloqueantes. El núcleo no se declara completamente verificado mientras falten pruebas manuales requeridas. SC-001 financiero y SC-002 no se cierran aquí.
+
+### Fase F7 — Comercial y alta en curso, con libro real (dependiente)
+
+**Dependencias**: backend fase 7 y 007/006 según tabla; diseño/aprobación propios de esas specs. Nada de esta fase se habilita en F1–F6. approved_quote solo se ensaya cuando aprobación 005 real existe; ongoing permite aceptar el slice sin fabricar presupuesto.
+**Objetivo**: monto/cobrado/saldo reales, detalle comercial autorizado y apertura sin caja; Operador solo lectura de ajustes.
+**Prueba independiente**: Administrador crea ongoing, compara resumen con libro, crea/anula ajuste con motivo; Operador ve concepto/importe/fecha/autor/estado/motivo sin botones ni costos/caja; no movimiento de caja inicial.
+
+- [ ] **T-004-F701 [T] — Resumen/cobros/ajustes y capacidades.** · US-2.1 a 2.9, FR-003/004/015, SC-001 financiero, P-1/P-6 A, ADR-029/035, INV-F7/13, ui.md §9/14.9.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Capabilities false/parciales/true por función | Sin request si false; payment_schedule false aunque finance true; adjustment_history true/adjustments false de Operador |
+  | Finance loading/empty conocido none/error/refetch/success | Sin cero ficticio; none disponible permite cero real, 503 conserva snapshot marcado, 409 relee Project antes de diagnosticar ausencia |
+  | Saldo positivo/cero/negativo; collected firmado, null/>100 % basis_points | Leyendas y moneda exactas, Saldo a favor con magnitud, sin recorte ni float/división decimal, sin barra engañosa |
+  | Recibido/aplicado ARS/USD, anulado/compensación | Ambos importes/monedas originales, orden/páginas; nada de caja ni botón de registro de 007 inventado |
+  | Ajustes 20+, anulados, autor y motivo en Operador | Campos completos P-6 A, lista loading/empty/error/refetch/success; cero recursos de costo/margen/proveedor/empleado |
+  | GET viejo después de ajuste confirmado | No reemplaza nuevo snapshot; invalidación de cuotas/margen, sin calcularlos localmente |
+
+  **Green**: C-26 lecturas y helper firmado exacto, ampliación de presentación sin relajar formatMoney no negativo existente. Pruebas de centavo negativo/MAX_SAFE/magnitudes usan formatter real; sin una segunda autoridad de saldo. **Refactor**: separar lectura comercial de permisos de escritura; no importar helpers financieros de otras features fuera de frontera.
+
+- [ ] **T-004-F702 [T] — Crear/anular ajuste con audiencia y revisión.** · US-2.4/2.8/2.9, FR-015/013, P-6 A, INV-F4/6/13/16.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Admin crea addition/discount; operador intenta por ruta/DOM | Control ausente a operador y API rechaza; admin formulario concepto/importe positivo/fecha con moneda fija |
+  | Concepto vacío/límite, importe 0/exceso/fracción/otra moneda, bonificación excesiva | Errores de campo y autoridad servidor, sin saldo/monto optimista |
+  | Ayuda audiencia y motivo de anulación | Informa compartir texto completo con Operador; no promete filtrar datos automáticamente |
+  | Anular con/sin movements.void, razón vacía/válida, ya anulado | Permiso separado de adjustments; VoidRequest requerido; original preservado, no Editar/Borrar |
+  | Archivado, sin fuente, 409/422/503/timeout/doble envío | Error accionable sin diagnosticar causa genérica; conserva mismo request/cuerpo ante incierto, revisión sin auto-remiendo |
+  | 201/200 AdjustmentResult, refetch de detail falla | Resumen confirmado, invalidaciones, revisión no inventada y aviso de sincronización |
+  | Teclado, error resumen, trigger de modal y 320 px | Foco de retorno seguro y controles mínimos; sin modal anidado |
+
+  **Green**: formularios y comandos en scope común, sin llamadas a caja ni a 007 para duplicar el ajuste coordinado. **Refactor**: no duplicar UI de anulación en dos entidades sin compartir un formulario genuino; motivos nunca logs/URL.
+
+- [ ] **T-004-F703 [T] — Alta en curso y anulación inicial.** · US-4, FR-010/013, ADR-035, INV-F6/8/13, ui.md §14.10, H-F4.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Entrar S-28 con sesión vieja/admin/operador | usePermissionCheck real revalida; operador no accede ni crea; no flag global invented ni probe de POST |
+  | Nombre/cliente/moneda, fecha efectiva hoy/pasada/futura, agreed>0 y collected 0..agreed | Validación exacta, campo de referencia opcional en otra moneda, fecha no futura |
+  | Ayuda sin caja/saldo inicial general, guardar | Un POST ongoing atómico, no POST normal seguido de escritura financiera |
+  | 409 capacidad ausente/estado, 422, 503, resultado incierto | Formulario/solicitud preservados, no proyecto parcial confirmado ni retry automático |
+  | 201 OngoingProjectResult y anulación con motivo | Ficha y finance confirmados; anulación retorna ProjectResult archivado, no restaura automáticamente ni convierte ongoing a normal |
+  | Anular con posteriores o sin permiso, no flag opening_voided | Error contextual genérico; no terminal inventado ni acciones para forzar deuda |
+  | Estado idle/loading/empty no aplicable/error/success, teclado y 320 px | Matriz completa y foco declarado solo de alta, sin estilos que corten campos |
+
+  **Green**: S-28/C-28 con request/revisión/permisos del contrato y menú habilitado solo tras entrega F7; rechazo explícito si despliegue no disponible. **Refactor**: reutilizar campos operativos/money por props, no una “modalidad” de alta normal que pueda disparar dos transacciones.
+
+**Checkpoint F7**: npm run check + make check + E2E projects-finance con ongoing/libro reales, comparar hechos y ausencia de caja, repetir a11y de superficies nuevas; SC-001 financiero tarea≤10 s con usuario o pendiente explícito. code-reviewer y git diff --check. No se cierra con MSW ni por leer ceros de capability false; integración approved_quote queda pendiente de 005.
+
+### Fase F8 — Plan de cobros vigente e historial de versiones (dependiente)
+
+**Dependencias**: F7 y backend fase 8 real. No necesita aprobar presupuestos ficticios: se prueba sobre ongoing. Aprobación con plan en 005 tiene su propia tarea/checkpoint de integración real futura.
+**Objetivo**: acordar/reemplazar/quitar cuotas sin tocar deuda/cobros y consultar originales preservados.
+**Prueba independiente**: guardar dos cuotas por importe/porcentaje, registrar cobro real y ver cobertura; reemplazar/retirar, consultar versiones originales y verificar saldo/libro intactos.
+
+- [ ] **T-004-F801 [T] — Vigente, versiones y editor atómico.** · US-3.1 a 3.7, FR-009, P-4, INV-F4/8/9/13/16, ui.md §14.11/17.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | No capacidad vs GET vigente 404 y historia 200 vacía/no vacía | Tres estados distintos, sin plan vigente no implica perder historia ni saldo cero |
+  | Idle/loading/refetch/error/success en ambas queries | Estados separados, error de historia no derriba vigente; páginas 20 por versión, textos y foco de Ver más |
+  | Vigente paid/partial/pending/overdue, vencida parcialmente cubierta y fecha hoy | Usar covered/remaining/status servidor, moneda explícita; no FIFO local ni promesa de cobro por guardar cuota |
+  | Editor 1/60/61 filas; fecha/concepto; amount 0/positivo/máximo, basis_points 1/10.000/fuera y más 2 decimales | Validación y modos exclusivos, error enlazado a fila; porcentaje por texto sin float, servidor materializa/redondea y puede rechazar cero |
+  | Agregar/quitar fila, empate fechas y envío congelado con error items.N | Orden conservado para empate, foco siguiente/anterior/Agregar, índice se refiere a payload del intento |
+  | Suma menor/igual/mayor/desbordada; ajuste posterior | Mostrar difference del backend y warning, no exigir igualdad ni recalcular centavos de cuotas guardadas |
+  | Guardar completo y 409/422/503; refetch con dirty | Un PUT, no escritura por fila ni auto-replace; plan anterior intacto y borrador conservado |
+  | Reemplazar/quitar y version siguiente luego retiro | Confirmación conserva historia/no deuda, 204 solo elimina vigente; numeración y cuotas históricas del servidor, sin Reactivar ni cobertura histórica |
+  | Archivado/operador y mutación de plan | Ambos leen y pueden acordar si no archivado; no confundir cuotas con financial_operations.manage |
+  | 320 px/zoom/teclado/error resumen 60 filas | Tarjetas/dl legibles, no tabla ancha obligatoria ni foco oculto; no arrastre requerido |
+
+  **Green**: C-27/S-29 completos con tipos generados, scope de proyecto, Money positivo y helper de porcentaje exacto; invalidación detail/plan/history. **Refactor**: separar versión original de vista calculada, no un tipo con covered histórico opcional que filtre datos incorrectos.
+
+- [ ] **T-004-F802 [T/E2E] — Plan real, proyección y frontera con aprobación futura.** · US-3.2/3.3/3.4/3.5/3.7, FR-009, SC-001, ADR-035.
+
+  **Red**:
+
+  | Flujo | Esperado |
+  |---|---|
+  | ongoing real con cobrado previo, cobro/anulación posterior y plan | Cuotas cambian cobertura según backend/libro, no se crean movimientos al reemplazar/quitar |
+  | Proyección con cuotas menores/mayores, sin entrega y cambio de mes local | Mostrar ProjectionItem recibidos/fallback con moneda; total no excede saldo real positivo; no reconstrucción frontend |
+  | Dos editores sobre revisión vieja y fallo de guardado | Uno confirma y otro conflicto, no perdió versión anterior ni deuda |
+  | 005 aún no activa aprobación | Sin endpoint/botón inventado; ningún flujo hace aprobar seguido de PUT del plan |
+  | 005 aprueba cuando su propia fase existe | Requisito de integración: un único comando de 005 con plan opcional y rollback/reenvío reales; marcar pendiente aquí hasta evidencia de su spec |
+
+  **Green**: E2E real sobre ongoing; anotación explícita de qué parte sigue dependiente de 005/010. El rechazo de cheques se ensaya solo al entregar 010 real. **Refactor**: fixtures de acuerdo y libro separados; no escribir algoritmo de cobertura para “validar” una copia idéntica del frontend.
+
+**Checkpoint F8**: npm run check + make check + E2E financiero real de cuotas/versiones y a11y S-29/C-27, code-reviewer y git diff --check. La aprobación con cuotas 005 no se declara integrada por pasar este checkpoint ni con sustitutos de 004.
+
+### Fase F9 — Costos, margen y aceptación financiera completa (dependiente)
+
+**Dependencias**: F8, backend fase 9 y fuentes de costos 006/007 completas y aprobadas. 005/010 se agregan a los escenarios solo cuando estén entregadas realmente.
+**Objetivo**: Administrador consulta costos/margen exactos, Operador no recibe datos, aceptación financiera y documentación final sin resultados ficticios.
+**Prueba independiente**: imputar compra/cargo/gasto, pagar sin costo nuevo, consultar distintas monedas y referencia transitoria; comparar todos los valores con hechos vigentes.
+
+- [ ] **T-004-F901 [T] — Consulta autorizada y margen transitorio.** · US-5, FR-005/012, SC-002/004, INV-F7/13/15, ui.md §14.12.
+
+  **Red**:
+
+  | Interacción / caso | Esperado |
+  |---|---|
+  | Operador visita section=costs y cualquier navegación normal | Cero requests costs/margin-query, Sin permiso local si enlace directo; no datos ocultos descargados |
+  | Admin capability false/true con fuente caída | Aviso ausencia / 503 sin total parcial ni costo cero ficticio |
+  | CostView loading/empty conocido/refetch/error/success y 20+ filas | Totals de servidor de todas las imputaciones por moneda; no sumar página ni pagos duplicados |
+  | Margin null con monedas mixtas, cero monto y valores negativos | Texto de referencia necesaria / porcentaje no aplicable / valor firmado exacto; no proyección inventada en CostView |
+  | ARS/USD referencia positiva, 0/inválido/desbordado; consultar | POST sensible con CSRF, no URL/logs/almacenamiento ni tasa persistida; errores campos conservados |
+  | Referencia cambia mientras hay resultado/pedido viejo | Resultado anterior marcado/no vigente, solo referencia actual se presenta; descartar al salir y no fuga entre proyectos/sesiones |
+  | Pagar/anular costo y refrescar | Fuente de hecho, totales/margen cambian por backend, no nueva fila por pago |
+  | Teclado/320 px/errores/contraste | Mínimos AA y foco seguro, tablas reflow, moneda siempre presente |
+
+  **Green**: C-29 y consulta de margen con estado efímero, mismo cliente/error handler y permisos reales; no preview/conversión local ni enlace source_id de ruta no aprobada. **Refactor**: no copiar agregados a un store ni cachear por referencia monetaria serializada globalmente.
+
+- [ ] **T-004-F902 [T/E2E/manual/perf] — Aceptación financiera y cierre documental.** · SC-001 financiero/SC-002/SC-004, NFR-F3/5/8/12, ui.md §21/27.
+
+  **Red / protocolo**:
+
+  | Verificación | Evidencia requerida |
+  |---|---|
+  | ongoing real, monto/cobrado/saldo, ajuste/anulación, cuotas/versiones y costos de hechos | Comparación exacta con libro/costos; cero caja inicial, saldo firmado correcto, ningún costo en captura Operador |
+  | Primer usuario encuentra cuánto falta cobrar desde celular | Objetivo≤10 s, resultado separado de SC operativo y entorno/dispositivo registrados |
+  | Margen por moneda y referencia, pagos/anulaciones | Coincidencia exacta SC-002; no prueba con proveedor vacío |
+  | approved_quote y cheques | Solo con 005/010 aprobadas/implementadas; si faltan, límite pendiente explícito sin inventar operaciones |
+  | Performance/a11y de nuevas superficies | Repetir solo rutas/métricas afectadas de F604, axe/teclado/320 px y prueba manual de importe/porcentaje/referencia; no repetir operativa intacta |
+  | Privacidad de referencia/motivos y sesión expirada | URL/consola/storage sin canarios; POST y hosting verificados por evidencia de su entorno |
+
+  **Green**: suites reales, mediciones/resultados o tareas manuales pendientes identificadas. Documentación de estado y matriz de mantenimiento al día; no marcar completa 004 si falta requisito de aceptación obligatorio. **Refactor**: simplificar fixtures y reporte sin reducir cobertura ni ocultar limitaciones.
+
+**Checkpoint F9**: npm run check + make check, E2E real/capturas de permisos/SC financiero y evidencia manual/performance afectada, code-reviewer y git diff --check. Se cierra aceptación completa solo con fuentes reales y dependencias declaradas; un endpoint 409 unavailable no cumple la tarea.
+
+### Trazabilidad (frontend)
+
+| Historia / criterio | Requisitos / decisiones | Tareas |
+|---|---|---|
+| US-1.1/1.4/1.5/1.6, SC-003 | FR-001/007/008/012/013, ADR-030/033/034, INV-F1/3 | F101–F103, F201, F601–F604 |
+| US-1.2/1.9/1.10, historial moneda | FR-001/013/016, P-3, DD-F9/10, INV-F4/5/16 | F202/F203/F501; integración real enviados en 005 |
+| US-1.3/1.7, US-2.7 | FR-002, P-2, DD-F14/15, INV-F8/9/12 | F203/F602/F603 |
+| US-1.8, ficha de cliente | FR-014, DD-F6/16, caché compartida | F101/F102/F203/F601 |
+| US-6 notas | FR-006/013, P-5, INV-F4/5/6/8 | F301/F601/F602 |
+| US-6 archivos, SC-004 | FR-006/012, ADR-036, INV-F9/14/15 | F401/F402/F601/F602/F603 |
+| US-7 archivo/restauración | FR-011/013, ADR-034, INV-F8/9 | F501/F601/F602 |
+| US-2 resumen/cobros/ajustes, SC-001 financiero | FR-003/004/015, ADR-035, P-6 A, INV-F7/13 | F701/F702/F902 |
+| US-4 apertura | FR-010/013, P-4, INV-F6/8/13 | F703/F902 |
+| US-3 cuotas/versiones/proyección | FR-009, P-4, INV-F4/8/9/13/16 | F801/F802; aprobación real 005 es propia de su spec |
+| US-5 costos/margen, SC-002 | FR-005/012, ADR-035, INV-F7/13 | F901/F902 |
+| Accesibilidad/320 px/foco | NFR-F1/2/7/10, 003/INV-F9, 004/INV-F9/10 | Cada fase y F602/F603; nuevas superficies F7–F9 |
+| Bundle/render/LCP/CLS/INP | NFR-F3/4/5/6, DD-F1/4/12 | F604, F902 solo lo afectado |
+| Privacidad/sesión/archivo y revisión | FR-012/013, NFR-F8/9/11, ADR-033/036, INV-F1/6/14/15 | F103/F202/F301/F401/F402/F601/F901 |
+| P-F1/P-F2/P-F3/P-F4 pendientes | DD-F4/5/13/14, S-F2 | F201/F203 se ajustan tras decisión del usuario, nunca se marcan aprobadas por recomendación |
+
+Ninguna fila sustituye la evidencia de checkpoints. Los cambios de diseño se aprueban antes de implementar, se registran en ui.md y en las tareas afectadas en el mismo cambio; los ADR Accepted no se editan para acomodar código. El desarrollo mantiene el reporte externo y la documentación de operación de las rutas afectadas según el plan backend, sin atribuir cumplimiento a componentes de infraestructura no inspeccionados.
