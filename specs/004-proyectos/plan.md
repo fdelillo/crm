@@ -1,7 +1,7 @@
 # Plan técnico (backend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-09 · **Autor**: backend-architect
-**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
+**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Aclaraciones del 2026-12-10 (revisión del PR #132) en §19. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
 
 ## 1. Constitution Check
 
@@ -540,7 +540,7 @@ Base /api/v1; detalle exacto de payload/required/rangos/códigos en [OpenAPI](co
 | GET /projects/{id}/costs | Costos por moneda |200 |006/007 completas |
 | POST /projects/{id}/margin-query | Consolidado transitorio |200 |006/007 completas |
 
-GET /projects/{id}/currency-history (fase 2) pagina ProjectCurrencyChange con projects.manage; GET /projects/{id}/payment-schedule/history (fase 8) pagina versiones originales con projects.manage + balances.view. Ambos 200/400/401/403/404/500; historia de plan suma 409 por capacidad ausente y 503 por proveedor instalado que falla.
+GET /projects/{id}/currency-history (fase 2) pagina ProjectCurrencyChange con projects.manage; GET /projects/{id}/payment-schedule/history (fase 8) pagina versiones originales con projects.manage + balances.view. Ambos 200/400/401/403/404/500/503 (el 503, como en toda operación, desde el contrato v0.2.1); historia de plan suma 409 por capacidad ausente.
 
 JSON≤65.536 bytes, tipado incorrecto/campo desconocido 400, media tipo 415, exceso 413, semántica 422 con paths items.0.amount.amount_cents, query 400, ruta UUID 404. Textos en ejemplos usan tipos, no datos personales:
 
@@ -579,7 +579,7 @@ No se amplía ErrorCode de 001. El código estable es el contrato; detail solo t
 | Tamaño/tipo |413 payload_too_large /415 unsupported_media_type | Rechazo antes de publicar; imagen inválida 422 |
 | Bonificación excesiva / alta inicial inválida / monto agregado fuera de rango por comando |422 validation_failed | Operación completa rechazada |
 | Imposible anular apertura con posteriores / monto negativo por anular ajuste |409 invalid_state | Primero corregir operaciones dependientes |
-| S3/proveedor instalado temporalmente inaccesible |503 service_unavailable | Recuperable, conservar estado; limpieza fallida tras retiro no cambia 204 |
+| Base no disponible o cancelación interna (también al resolver la sesión en el middleware común), S3 o proveedor instalado temporalmente inaccesible |503 service_unavailable | Recuperable, conservar estado; limpieza fallida tras retiro no cambia 204. Por eso las 28 operaciones declaran 503 (respuesta ServiceUnavailable, contrato v0.2.1) |
 | COMMIT incierto sin poder comprobar |503 service_unavailable | Resultado desconocido, no borrar; reenviar mismo request_id o recargar revisión |
 | Referencia activa y blob ausente / agregado fuera de rango existente |503 service_unavailable con alerta /500 internal | Invariante rota; no tratar como dato vacío |
 | SQL privilegios/constraint inesperado/fallo de código |500 internal | Rollback/alerta, no detalle SQL al usuario |
@@ -625,7 +625,7 @@ Cambios controlados en settings/party para puertos InTx y guardas; no nuevos paq
 
 Reusar request logging con request_id técnico, route patrón, method/status, duración, tenant/user autorizados. No confundir request_id técnico de observabilidad con command request_id de idempotencia; este último no se etiqueta en métricas. No capturar URL/query/body, Content-Disposition recibido, firma/digest ni errores crudos S3. Nuevos eventos seguros: project_commit_uncertain{outcome=committed|rolled_back|unknown}, attachment_cleanup_failed{phase}, attachment_object_missing, project_finance_invariant_failed{kind}, capability_unavailable{capability}; ids tenant/project/attachment solo en logs operativos restringidos, nunca contenidos/key/importe.
 
-Contadores: project_operations_total{operation,outcome}, attachment_transfer_total{direction,outcome}, attachment_cleanup_pending (gauge muestreada), project_capability_rejections_total{capability}, project_integrity_failures_total{kind}. Histograma/medición duración por operación y bytes agregados sin labels de tenant/UUID. Reusar exposición expvar/ops existente; no instalar OTel ni Prometheus adicional. Trazas lógicas por request en logs: auth→proveedores→db→S3 con resultado y duración seguros, sin SQL/textos. Healthz sigue vida del proceso; readyz sigue dependencias/esquema de 001. No volver inválida toda operativa porque S3 de adjuntos está caído; medición de fallo sirve para alertar la capacidad.
+Contadores: project_operations_total{operation,outcome}, attachment_transfer_total{direction,outcome}, project_capability_rejections_total{capability}, project_integrity_failures_total{kind}. Histograma/medición duración por operación y bytes agregados sin labels de tenant/UUID. Reusar exposición expvar/ops existente; no instalar OTel ni Prometheus adicional. Traza lógica por request **del módulo** en logs (evento project_trace; aclaración del 2026-12-10, §19): pasos db (uno por transacción; las llamadas a proveedores InTx cuentan dentro de su transacción), store_upload/store_download/store_delete y provider_<capacidad>:unavailable cuando la capacidad no está instalada, con resultado y duración seguros, sin SQL/textos. La autenticación ocurre antes, en el middleware común de 001, y no es un paso de la traza: su costo es la diferencia entre duration_ms de la línea de pedido común y la de project_trace, unidas por request_id; un 401/503 al resolver la sesión queda en la línea de pedido y en http_requests_total, no en project_trace ni en project_operations_total. No se instrumenta la autenticación por módulo. **Sin gauge de limpieza pendiente** (aclaración del 2026-12-10, §19): contar los retiros pendientes de todas las empresas exige una lectura de sistema o un grant nuevo a crm_worker sobre project_attachments, que data-model §5 excluye; la limpieza fallida se observa con attachment_transfer_total{delete,failed}, el evento attachment_cleanup_failed (ids restringidos y hora, inicio del plazo de 7 días de NFR-004) y la revisión por empresa de §12.2. Healthz sigue vida del proceso; readyz sigue dependencias/esquema de 001. No volver inválida toda operativa porque S3 de adjuntos está caído; medición de fallo sirve para alertar la capacidad.
 
 ### 12.2 Runbook
 
@@ -634,13 +634,13 @@ Contadores: project_operations_total{operation,outcome}, attachment_transfer_tot
 | 409 de finanzas y capabilities false | Composición/dependencias aprobadas e instaladas; no crear movimientos manuales para rellenar Project |
 | 503 instalado | Disponibilidad DB/S3 y deadlines; comprobar operación por request/revisión antes de reenviar |
 | commit_uncertain unknown | Releer estado autorizado por mismo request; conservar blob; nunca borrar por presunción de rollback |
-| cleanup_pending >0 por >24h / más de 10 fallos en 1h | Revisar credenciales/bucket; reintentar Delete por filas retiradas del tenant y registrar object_deleted_at solo al confirmar; escalar si supera 7d |
+| attachment_cleanup_failed (cualquiera) o delete/failed en attachment_transfer_total; más de 10 fallos en 1h | Revisar credenciales/bucket; el mismo día, en cada tenant de los eventos, reintentar Delete por filas retiradas y registrar object_deleted_at solo al confirmar; el plazo de 7d corre desde el primer evento de cada adjunto; escalar si lo supera |
 | object_missing con referencia activa | Verificar política externa de borrado/versionado y restauración desde respaldo/inventario; no borrar fila para tapar el incidente |
 | lock wait/409 suben | Verificar orden de locks, transacciones largas y ninguna conexión retenida durante S3; revisar planes con volumen del tenant |
 | cuota/proyección no cuadra | Revisar snapshot monto/cobrado neto vigente y compensaciones; comparar orden/fecha local, no editar saldo cacheado |
 | Operador recibe dato sensible | Incidente crítico; bloquear liberación, pruebas de JSON/permisos y revisar DTO/guard del endpoint |
 
-La primera versión limpia por referencias conocidas, sin worker ni privilegio global nuevo. El Administrador consulta GET /projects/{id}/attachments?include_removed=true (settings.manage adicional), revisa cleanup_pending y reenvía DELETE del id retirado para reintentar Delete; 204 mantiene idempotencia y la fila registra object_deleted_at solo al confirmarse. Revisar pendientes cada día y resolver antes de 7 días es un procedimiento de operación verificable. No se pone una limpieza de todos los tenants en un scheduler sin diseñar su inventario/autorización. Los huérfanos de Put sin fila requieren inventario del proveedor fuera de este puerto y no se promete detectarlos automáticamente.
+La primera versión limpia por referencias conocidas, sin worker ni privilegio global nuevo. El Administrador consulta GET /projects/{id}/attachments?include_removed=true (settings.manage adicional), revisa cleanup_pending y reenvía DELETE del id retirado para reintentar Delete; 204 mantiene idempotencia y la fila registra object_deleted_at solo al confirmarse. Revisar pendientes cada día y resolver antes de 7 días es un procedimiento de operación verificable. No se pone una limpieza de todos los tenants en un scheduler sin diseñar su inventario/autorización. Los huérfanos de Put sin fila requieren inventario del proveedor fuera de este puerto y no se promete detectarlos automáticamente. Límite aceptado (2026-12-10): un retiro confirmado cuyo proceso termina antes de intentar Delete (caída abrupta entre COMMIT y Delete) no emite evento ni contador; solo se ve en la lista administrativa de su tenant (cleanup_pending) y tampoco se promete detectarlo solo. Una gauge global muestreada como crm_worker (patrón de los gauges de 001) requeriría grant y policy nuevos sobre project_attachments y cambiar data-model §5; se reabre solo con decisión explícita.
 
 ### 12.3 Requisitos de despliegue propios
 
@@ -712,3 +712,12 @@ Se agregan StageChange, ProjectNumber, ProjectRevision, ProjectCapabilities, Ope
 - No existe StageUsage ni RoleUsage hoy, ni contratos InTx de referencia que aquí se proponen. No confundir firma de diseño con API implementada.
 - Falta de List en ObjectStorage impide prometer barrido completo de huérfanos sin otro diseño de operación.
 - make lint y Redocly se ejecutan por el orquestador con resultados exactos en el reporte externo; este documento no atribuye al diseño tests financieros/S3 aún inexistentes. Ningún test ejecutable, fuente, configuración o dependencia cambió.
+- (2026-12-10) Los contratos de 001–003 tampoco declaran 503 por operación: dependen de la regla global de 001 ("cualquier operación puede responder 503") y de la descripción de ServerError. libopenapi-validator no rechaza un código no declarado (los tests de 001 que reciben 503 en /tenant/logo pasan sin que 001 lo declare), así que la validación por respuesta no detecta esta omisión. Se reporta; no se corrige fuera de 004.
+
+## 19. Registro de cambios posteriores a la aprobación
+
+| Fecha | Origen | Cambio | Naturaleza |
+|---|---|---|---|
+| 2026-12-10 | Revisión 1 de Codex del PR #132, hallazgo P2 | §8.1 y §9: el 503 service_unavailable también cubre base no disponible y cancelación interna, incluida la sesión en el middleware común. Las 28 operaciones lo declaran con components/responses/ServiceUnavailable. Contrato 0.2.0 → 0.2.1 (patch, como 0.4.1 de 001). Cobertura: T-004-B607 | Aclaración: el comportamiento ya existía (httpx.WriteDBError) |
+| 2026-12-10 | Revisión 1 de Codex del PR #132, punto B602 | §12.1: project_trace es la traza del módulo (db, store_*, provider_*:unavailable). La autenticación queda en la línea de pedido común, unida por request_id. No se instrumenta | Acota el diseño a lo implementado; sin código nuevo |
+| 2026-12-10 | Cierre de la fase 6 (PR #132) | §12.1 y §12.2: se retira la gauge attachment_cleanup_pending. Señales: delete/failed, attachment_cleanup_failed y revisión por tenant; límite aceptado de caída entre COMMIT y Delete | Resuelve una contradicción interna a favor de data-model §5 (sin consulta de sistema nueva); NFR-004 sigue cubierto |

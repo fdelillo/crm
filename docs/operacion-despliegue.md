@@ -175,17 +175,24 @@ operación, resultado, duración y pasos `db:<committed|rolled_back|failed>`, `s
 `attachment_object_missing` y `capability_unavailable`. Los ids de empresa, proyecto y archivo aparecen solo en esos eventos
 operativos; nunca contenidos, claves ni importes.
 
-**Pendiente de diseño**: la *gauge* `attachment_cleanup_pending` del plan §12.1 necesita contar retiros pendientes de todas las
-empresas, y el diseño no admite una consulta de sistema ni privilegio global nuevo (§12.2, modelo de datos): no está
-implementada. Mientras tanto, la señal es `attachment_transfer_total` con `delete/failed` y el evento `attachment_cleanup_failed`,
-y la revisión diaria por empresa de abajo. `project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
+`project_trace` cubre lo que pasa dentro del módulo; las llamadas a proveedores dentro de una transacción cuentan en su paso `db`.
+La autenticación corre antes, en el middleware común: su tiempo es la diferencia entre `duration_ms` de la línea de pedido y el de
+`project_trace` (mismo `request_id`). Un `401` o `503` al resolver la sesión aparece en la línea de pedido y en
+`http_requests_total`, no en `project_trace` ni en `project_operations_total` (plan §12.1).
+
+**Sin *gauge* de limpieza pendiente** (decisión del 2026-12-10, plan §12.1 y §19): contar los retiros pendientes de todas las
+empresas exigiría una lectura de sistema o un permiso nuevo de `crm_worker` sobre los adjuntos, y el modelo de datos lo excluye
+(§5). La limpieza fallida se observa con `attachment_transfer_total` en `delete/failed`, el evento `attachment_cleanup_failed`
+(con los ids y la hora, que inicia el plazo de 7 días) y la revisión por empresa de abajo. Límite aceptado: si el proceso cae
+entre la confirmación del retiro y el borrado del objeto, no hay evento ni contador; ese pendiente solo se ve en la lista
+administrativa de su empresa (`cleanup_pending: true`). `project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
 
 | Señal | Primera revisión / acción |
 |---|---|
 | `409` de finanzas y `capabilities` en `false` | Es lo esperado sin 007/009 instalados; no crear movimientos para rellenar el proyecto |
-| `503` o `unavailable` en `project_operations_total` | Disponibilidad de PostgreSQL o del almacén y plazos; comprobar el estado por el mismo `request_id` antes de reenviar |
+| `503` o `unavailable` en `project_operations_total` (los `503` al resolver la sesión están solo en `http_requests_total` y la línea de pedido) | Disponibilidad de PostgreSQL o del almacén y plazos; comprobar el estado por el mismo `request_id` antes de reenviar |
 | `project_commit_uncertain` con `outcome: unknown` | Releer el estado por el mismo pedido; conservar el objeto; nunca borrar por presunción de *rollback* |
-| `delete/failed` crece, `attachment_cleanup_failed` | El procedimiento de abajo, el mismo día |
+| `attachment_cleanup_failed` (cualquiera) o `delete/failed` crece; más de 10 fallos en 1 h | El procedimiento de abajo, el mismo día, en cada empresa de los eventos; más de 10 en 1 h apunta a credenciales o *bucket* |
 | `project_integrity_failures_total` crece (`attachment_object_missing`) | Incidente de datos: política de borrado o versionado del *bucket*, restaurar desde respaldo; no borrar la referencia |
 | Conflictos `409` o duración `gt_500ms` suben | Orden de locks, transacciones largas, pasos `db` lentos en `project_trace`; ninguna conexión retenida durante el almacén |
 | Un operador recibe un dato sensible | Incidente crítico: bloquear la liberación y revisar el DTO y el guard de la ruta |
@@ -193,7 +200,8 @@ y la revisión diaria por empresa de abajo. `project_finance_invariant_failed` s
 ### Retirar y reintentar la limpieza de un archivo por empresa
 
 Se revisa **cada día** en cada empresa con retiros fallidos (señal: `delete/failed` o `attachment_cleanup_failed`), y un pendiente se
-resuelve **antes de 7 días**; si se pasa de ese plazo, se escala (plan §12.2). No hay limpieza automática de todas las empresas.
+resuelve **antes de 7 días**; si se pasa de ese plazo, se escala (plan §12.2). No hay limpieza automática de todas las empresas. El plazo corre desde el primer `attachment_cleanup_failed` de cada archivo; el
+evento trae los ids de empresa, proyecto y archivo para saber dónde mirar.
 
 El retiro de un archivo (`DELETE .../attachments/{attachmentId}`) confirma primero la referencia como retirada y después borra el
 objeto. Si el almacén falla en ese borrado, el archivo queda retirado (no se puede leer) y la limpieza queda pendiente: el servidor lo
@@ -225,4 +233,4 @@ y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO rea
 | 2026-12-10 | Local de pruebas: PostgreSQL 18 y MinIO en contenedores de prueba, router y servicios reales, logger JSON de `crm serve`. | **Servidor de la aplicación** (adjuntos de 004): subida con canario en bytes y nombre, subida rechazada con canario y retiro, buscados en el log y en la auditoría. | **Cero apariciones** del canario, del *digest* y de la clave del objeto, con el log no vacío (prueba de adjuntos, hoy absorbida por `TestProjectRoutesLeaveNoCanaryInTheServerLogNorTheAudit`). |
 | 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor, y límites de cuerpo de 15 MiB + 64 KiB en el proxy**: no existen ni hay un entorno desplegado. | **Pendiente**: se verifica antes de habilitar los adjuntos con datos reales. |
 | 2026-12-10 | Local de pruebas: PostgreSQL 18 y MinIO en contenedores de prueba, router y servicios reales de `internal/app`, logger JSON de `crm serve` y middleware de producción, Go 1.27.4. No se usó la base de desarrollo. | **Servidor de la aplicación** (núcleo de 004, D-1 y D-2): las 28 rutas de proyectos con canarios en la búsqueda, en cada cuerpo JSON (alta, corrección, etapa, notas, archivo, las 13 financieras y `margin-query`) y en los bytes y nombre de un archivo, con reenvíos y rechazos; log y auditoría. Métricas publicadas buscadas aparte por ids y contenido. | **Cero apariciones** en log y auditoría (`TestProjectRoutesLeaveNoCanaryInTheServerLogNorTheAudit`, 104 líneas revisadas, 28 rutas con su patrón) y en `/debug/vars` (`TestProjectMetricsCarryNoIdentifierNorContent`). |
-| 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor** para D-1 y D-2 de proyectos; **alertas** sobre las métricas del módulo; *gauge* `attachment_cleanup_pending`. | **Pendiente**: no existen esos componentes ni un entorno desplegado; el procedimiento está escrito y se ejecuta antes de habilitar proyectos con datos reales. La *gauge* espera decisión de diseño (arriba). |
+| 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor** para D-1 y D-2 de proyectos; **alertas** sobre las métricas del módulo. | **Pendiente**: no existen esos componentes ni un entorno desplegado; el procedimiento está escrito y se ejecuta antes de habilitar proyectos con datos reales. La *gauge* `attachment_cleanup_pending` se retiró del diseño el 2026-12-10 (arriba) y ya no es un pendiente. |

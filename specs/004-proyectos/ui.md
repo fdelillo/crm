@@ -3,7 +3,7 @@
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-10 · **Autor**: frontend-architect
 **Estado**: **Aprobado (2026-12-10).** El usuario aprobó el diseño con la opción A de P-F1 a P-F4 (registro en §24). Sin implementación.
 **Base**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador.
-**Contrato canónico**: [004 v0.2.0](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
+**Contrato canónico**: [004 v0.2.1](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
 
 La spec, el plan y ADR-034 a ADR-036 ya están aprobados. Este documento conserva P-1 a P-6 y diseña su presentación; no aprueba los borradores 005–010. El usuario aprobó P-F1 a P-F4 de §24 con la opción A el 2026-12-10. Ninguna tarea se considera implementada por estar escrita aquí.
 
