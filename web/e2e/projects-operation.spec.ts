@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { extractEmailLink, waitForEmail } from './support'
 import {
@@ -330,4 +332,238 @@ test('add notes to an open and a closed project, read them as the operator and p
   await expect(page.getByRole('button', { name: 'Agregar nota' })).toHaveCount(
     0,
   )
+})
+
+interface AttachmentRow {
+  id: string
+  content_type: string
+  download_name: string
+  can_remove: boolean
+}
+
+async function listFiles(page: Page, projectId: string) {
+  const response = await page.request.get(
+    `/api/v1/projects/${projectId}/attachments`,
+  )
+  expect(response.status()).toBe(200)
+  return ((await response.json()) as { items: AttachmentRow[] }).items
+}
+
+// T-004-F401/F402 (004/US-6.2 to US-6.6, SC-004, NFR-F11, INV-F14, ADR-036): private originals against
+// the real binary and its S3: upload from the picker at 320 px, the exact limit and one byte more, open
+// and download with the session, ETag/304, another operator that cannot retire and another company that
+// cannot read, and the retirement by its author with the administrative view of the retired files.
+test('upload, open, download and retire the private files of a project at 320 px', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300_000)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await registerVerifiedAdmin(page)
+  const customer = await page.request.post('/api/v1/parties', {
+    data: {
+      name: 'Juan Pérez',
+      kind: 'person',
+      phones: [{ number: '11 4567-8901', label: 'Celular' }],
+      roles: ['customer'],
+    },
+    headers: { Origin: origin },
+  })
+  expect(customer.status(), await customer.text()).toBe(201)
+  const created = await page.request.post('/api/v1/projects', {
+    data: {
+      request_id: randomUUID(),
+      name: 'Cocina integral',
+      customer_id: ((await customer.json()) as { id: string }).id,
+      currency: 'ARS',
+    },
+    headers: { Origin: origin },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const projectId = ((await created.json()) as { project: { id: string } })
+    .project.id
+  const contentUrl = (id: string) =>
+    `/api/v1/projects/${projectId}/attachments/${id}/content`
+
+  await page.goto(`/projects/${projectId}?section=files`)
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Archivos' }),
+  ).toBeVisible()
+  await expect(page.getByText('Todavía no hay archivos.')).toBeVisible()
+  await expectNoHorizontalScroll(page, 320)
+  await expectTargetsAtLeast44(page.getByRole('main'))
+
+  const picker = page.getByLabel('Elegir archivo')
+  const add = page.getByRole('button', { name: 'Agregar archivo' })
+  // The original travels as it is, camera data included (P-5).
+  const photoPath = fileURLToPath(
+    new URL('./fixtures/orientation-6-gps.jpg', import.meta.url),
+  )
+  await picker.setInputFiles(photoPath)
+  await add.click()
+  await expect(page.getByText('Agregaste el archivo.')).toBeVisible()
+  await expect(picker).toBeFocused()
+  await picker.setInputFiles(
+    fileURLToPath(new URL('./fixtures/small-800x400.png', import.meta.url)),
+  )
+  await add.click()
+  await expect(
+    page.getByRole('region', { name: 'Archivos' }).getByRole('listitem'),
+  ).toHaveCount(2)
+
+  // One byte more than the limit is refused before sending; the server refuses it too.
+  const beyond = Buffer.alloc(15_728_641, 0x20)
+  beyond.write('%PDF-1.4\n', 0)
+  await picker.setInputFiles({
+    name: 'excedido.pdf',
+    mimeType: 'application/pdf',
+    buffer: beyond,
+  })
+  await expect(
+    page.getByText('El archivo supera 15 MiB. Elegí uno más chico.'),
+  ).toBeVisible()
+  await expect(add).toBeDisabled()
+  const tooLarge = await page.request.post(
+    `/api/v1/projects/${projectId}/attachments`,
+    {
+      multipart: {
+        request_id: randomUUID(),
+        file: { name: 'x.pdf', mimeType: 'application/pdf', buffer: beyond },
+      },
+      headers: { Origin: origin },
+    },
+  )
+  expect(tooLarge.status()).toBe(413)
+
+  // A PDF of exactly 15 MiB is accepted.
+  const limit = Buffer.alloc(15_728_640, 0x20)
+  limit.write('%PDF-1.4\n', 0)
+  await picker.setInputFiles({
+    name: 'plano.pdf',
+    mimeType: 'application/pdf',
+    buffer: limit,
+  })
+  await add.click()
+  await expect(
+    page.getByRole('region', { name: 'Archivos' }).getByRole('listitem'),
+  ).toHaveCount(3, { timeout: 60_000 })
+  await expectNoHorizontalScroll(page, 320)
+
+  const files = await listFiles(page, projectId)
+  const photo = files.find((file) => file.content_type === 'image/jpeg')!
+  const plan = files.find((file) => file.content_type === 'application/pdf')!
+  expect(
+    files.every((file) => file.download_name.startsWith('attachment-')),
+  ).toBe(true)
+
+  // The image opens in a new tab from a local copy read with the session.
+  const popup = page.waitForEvent('popup')
+  await page
+    .getByRole('button', { name: `Abrir ${photo.download_name}` })
+    .click()
+  const tab = await popup
+  expect(tab.url()).toMatch(/^blob:/u)
+  await tab.close()
+
+  // The PDF is downloaded with the generated name, never shown in a viewer.
+  const download = page.waitForEvent('download')
+  await page
+    .getByRole('button', { name: `Descargar ${plan.download_name}` })
+    .click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe(plan.download_name)
+  expect(statSync(await saved.path()).size).toBe(15_728_640)
+
+  // Private bytes, untouched, revalidated by ETag.
+  const content = await page.request.get(contentUrl(photo.id))
+  expect(content.status()).toBe(200)
+  expect(content.headers()['cache-control']).toBe('private, no-cache')
+  expect(content.headers()['x-content-type-options']).toBe('nosniff')
+  expect(Buffer.compare(await content.body(), readFileSync(photoPath))).toBe(0)
+  const etag = content.headers()['etag']!
+  const revalidated = await page.request.get(contentUrl(photo.id), {
+    headers: { 'If-None-Match': etag },
+  })
+  expect(revalidated.status()).toBe(304)
+
+  // Another operator of the company reads the files but cannot retire the administrator's.
+  const operatorEmail = `project-operator-${randomUUID()}@example.test`
+  const invite = await page.request.post('/api/v1/users/invitations', {
+    data: { email: operatorEmail, role: 'operator' },
+    headers: { Origin: origin },
+  })
+  expect(invite.status(), await invite.text()).toBe(201)
+  const operatorContext = await browser.newContext()
+  const operator = await operatorContext.newPage()
+  await operator.setViewportSize({ width: 320, height: 640 })
+  await operator.goto(
+    extractEmailLink(
+      await waitForEmail('Invitación a tu empresa', operatorEmail),
+    ).toString(),
+  )
+  await operator.getByLabel('Tu nombre').fill('Operador de obra')
+  await operator.getByLabel('Contraseña').fill(password)
+  await operator.getByRole('button', { name: 'Aceptar invitación' }).click()
+  await expect(
+    operator.getByRole('heading', { level: 1, name: 'Hola, Operador de obra' }),
+  ).toBeVisible()
+  await operator.goto(`/projects/${projectId}?section=files`)
+  await expect(
+    operator.getByRole('button', { name: `Abrir ${photo.download_name}` }),
+  ).toBeVisible()
+  await expect(operator.getByRole('button', { name: /^Retirar / })).toHaveCount(
+    0,
+  )
+  await expect(
+    operator.getByRole('checkbox', { name: 'Mostrar retirados' }),
+  ).toHaveCount(0)
+  const refused = await operator.request.delete(
+    `/api/v1/projects/${projectId}/attachments/${photo.id}`,
+    { headers: { Origin: origin } },
+  )
+  expect(refused.status()).toBe(403)
+  await operatorContext.close()
+
+  // Another company never reads it, not even with the right ETag.
+  const otherContext = await browser.newContext()
+  const other = await otherContext.newPage()
+  await registerVerifiedAdmin(other)
+  expect((await other.request.get(contentUrl(photo.id))).status()).toBe(404)
+  expect(
+    (
+      await other.request.get(contentUrl(photo.id), {
+        headers: { 'If-None-Match': etag },
+      })
+    ).status(),
+  ).toBe(404)
+  await otherContext.close()
+
+  // The author retires it; the next read is refused even with the same ETag.
+  await page
+    .getByRole('button', { name: `Retirar ${photo.download_name}` })
+    .click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Retirar' })
+    .click()
+  await expect(page.getByText('Retiraste el archivo.')).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Archivos' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  expect(
+    (
+      await page.request.get(contentUrl(photo.id), {
+        headers: { 'If-None-Match': etag },
+      })
+    ).status(),
+  ).toBe(404)
+
+  // The administrator can still see that it was retired, without a link to its content.
+  await page.getByRole('checkbox', { name: 'Mostrar retirados' }).click()
+  const retired = page
+    .getByRole('listitem')
+    .filter({ hasText: photo.download_name })
+  await expect(retired).toContainText('Retirado')
+  await expect(retired.getByRole('button', { name: /^Abrir / })).toHaveCount(0)
+  await expectNoHorizontalScroll(page, 320)
 })
