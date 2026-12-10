@@ -3,9 +3,8 @@ import { byGender, type Terminology } from '@/lib/terminology'
 
 export { stageTypeLabels } from '@/lib/stageTypeLabels'
 
-// TODO(T-004-F203, 004/ui.md C-21, pendiente de definición): los textos finales de los warnings que
-// la ficha muestra tras cerrar una etapa NO están definidos en el diseño. Estos son provisorios (el de
-// financial_unavailable reutiliza el aviso previo al cierre) y viven solo acá para cambiarlos en un lugar.
+// T-004-F203 (004/ui.md C-21): textos de los warnings que la ficha muestra tras un cambio de etapa
+// confirmado, aprobados por el usuario el 2026-12-10 (registro de aprobación de ui.md).
 export const closingWarningTexts = {
   pending_balance: 'Cerrar no cancela el saldo pendiente.',
   financial_unavailable:
