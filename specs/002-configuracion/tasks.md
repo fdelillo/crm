@@ -12,6 +12,10 @@ plan.
 Autor: `backend-architect`. Implementa: `backend-developer`, **una fase por invocación**, en modo
 completo (`.claude/dev-mode`).
 
+### Integración con 004 aprobada (2026-12-09)
+
+Cambio pendiente, separado del cierre histórico de 002: StageUsage para retirar/cambiar tipo, aprobado por 004 P-2 A y ADR-034 Accepted. Se ejecuta en **004 fase 2, T-004-B203 [T] y B204**, sin reabrir ni marcar completas tareas nuevas de 002. Red: uso actual incluso archivado 409, histórico solo permite retiro, nombre/color/orden permitidos, carrera alta/movimiento/retiro bajo mismo mutex; error del proveedor revierte todo. Green: guarda en misma tx con LockTenantSettings NO KEY UPDATE, EXISTS propio de project, sin traslado masivo ni parámetro nuevo. Refactor: preservar regla pipeline, error invalid_state y frontera entre módulos. Checkpoint make check, Redocly y code-reviewer de esa fase.
+
 ### Estado de la implementación (2026-11-20)
 
 Fases 1, 2 y F0 implementadas. **Fase 8: T-002-B801 y T-002-B802 implementadas (2026-11-20), con lo que la

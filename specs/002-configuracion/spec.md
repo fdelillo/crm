@@ -24,7 +24,8 @@ spec 004.
    proyectos lo muestran desde 004).
 2. **Dado** una etapa, **cuando** se la marca como "de cierre" (tipo *ganado* o
    *perdido*), **entonces** los proyectos en esa etapa se consideran cerrados. Cambiar
-   el tipo de una etapa afecta a los proyectos que estén en ella sin modificarlos.
+   el tipo de una etapa en uso actual se rechaza desde 004, incluso si el proyecto está archivado;
+   nombres, colores y orden sí se pueden corregir (clarificación 2026-12-09).
 3. **Dado** una etapa, **cuando** el Administrador la elimina, **entonces** sale del
    pipeline y no se puede recuperar. Si tiene proyectos, el sistema pide moverlos a
    otra etapa antes de eliminarla (se verifica en 004).
@@ -201,6 +202,7 @@ Aprobadas por el usuario con las opciones recomendadas del plan
 - **P-1**: La Historia 5 (cuenta de dinero inicial) se mueve a la 006, que crea "Caja
   efectivo" en la moneda base. No hay configuración de monedas.
 - **P-2**: Cambiar el tipo de una etapa se permite si respeta las reglas del pipeline;
+  desde 004 exige además que no sea etapa actual de ningún proyecto (sesión 2026-12-09);
   "cerrado" se deriva del tipo de la etapa actual. Eliminar una etapa es definitivo;
   mover sus proyectos antes de eliminarla se implementa y se verifica en 004.
 - **P-3**: Los nombres personalizados llevan singular, plural y género. La interfaz
@@ -220,3 +222,7 @@ Aprobadas por el usuario con las opciones recomendadas del plan
   validez de 1 a 365 días.
 - Las condiciones comerciales de 002 quedan como texto libre; las condiciones de pago
   estructuradas (porcentajes) las define la 005.
+
+### Sesión 2026-12-09 — integración aprobada con 004
+
+- **P-2 de 004, opción A**: StageUsage impide retirar o cambiar el tipo de una etapa actual de cualquier proyecto, incluso archivado. Renombrar/recolorear/reordenar se permite; historia sola no bloquea retiro. No hay traslado masivo ni move_to_stage_id: primero se mueven los trabajos con sus comandos. Precisa y reemplaza para etapas en uso el criterio de cambio de tipo de la sesión 2026-10-23. Implementación y regresión pendientes en 004 T-004-B203/B204; no cambia código ni estado de fases ya cerradas de 002.
