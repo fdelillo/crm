@@ -1,7 +1,7 @@
 # Plan técnico (backend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-09 · **Autor**: backend-architect
-**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Sin implementación; checkpoint documental pendiente de resultados del orquestador.
+**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
 
 ## 1. Constitution Check
 
@@ -20,7 +20,7 @@ Las decisiones aprobadas se reflejan conjuntamente en spec, plan, modelo, resear
 
 ## 2. Contexto técnico
 
-**Brownfield** sobre main 5a 7e671 observado por el orquestador, rama de documentación docs/004-projects-design. 001, 002 y 003 tienen código real; no se asume implementación de 005–010 por existir sus borradores. PR #91 / spec 003 es la referencia de estructura, trazabilidad, errores, permisos y contrato separado.
+**Brownfield** sobre main 5a7e671 observado por el orquestador, rama de documentación docs/004-projects-design. 001, 002 y 003 tienen código real; no se asume implementación de 005–010 por existir sus borradores. PR #91 / spec 003 es la referencia de estructura, trazabilidad, errores, permisos y contrato separado.
 
 **Stack detectado** (archivos abiertos): go.mod fija módulo github.com/fdelillo/crm, Go 1.27 y toolchain go1.27.4, chi 5.3.2, pgx 5.11.0, goose 3.28.0 y minio-go 7.3.0; PostgreSQL 18 en README y tests de contenedores. SQL tipado por sqlc; testing nativo. testify solo dependencia indirecta, no framework adoptado. React/TypeScript y SPA embebida existen; este plan no los modifica. Diseño sobre ese stack, sin dependencias nuevas.
 
@@ -190,7 +190,7 @@ sequenceDiagram
     P-->>U: 204
 ```
 
-No se retiene una conexión ni lock DB durante Put/Get/Delete. Una carrera entre dos subidas del mismo request puede crear dos blobs temporales; solo una referencia confirma por índice y lock, y el objeto sobrante se compensa si se prueba que no está referenciado. Nunca sobrescribir una key: cada intento usa UUIDv 7 nuevo, y la referencia de solicitud identifica el resultado definitivo.
+No se retiene una conexión ni lock DB durante Put/Get/Delete. Una carrera entre dos subidas del mismo request puede crear dos blobs temporales; solo una referencia confirma por índice y lock, y el objeto sobrante se compensa si se prueba que no está referenciado. Nunca sobrescribir una key: cada intento usa UUIDv7 nuevo, y la referencia de solicitud identifica el resultado definitivo.
 
 ### 4.5 Alta en curso y cuotas — fase dependiente
 
@@ -378,7 +378,7 @@ Composición sin 005/finanzas declara ausencia de vínculos solo si nunca estuvi
 
 ### DD-6 — Número y solicitudes repetidas
 
-Contador por tenant y UNIQUE de número y request_id. El request lo genera cliente; identificadores de recursos son UUIDv 7 de servidor. Huella SHA-256 de representación tipada normalizada, con actor/tenant/proyecto/contenido; no usar JSON de mapa con orden no determinista ni incluir una marca de tiempo de servidor. Archivo usa digest de bytes/MIME/tamaño. No se registra huella ni se cachea toda la respuesta. La misma solicitud y actor devuelve el recurso ya confirmado aun con revisión actual posterior; otro contenido da 409. Notas y archivos tienen índice propio; ajustes/alta inicial deben delegar la misma identidad al libro de 007. Cambiar la normalización exige versionar la huella o conservar normalización previa para reenvíos de recursos ya creados.
+Contador por tenant y UNIQUE de número y request_id. El request lo genera cliente; identificadores de recursos son UUIDv7 de servidor. Huella SHA-256 de representación tipada normalizada, con actor/tenant/proyecto/contenido; no usar JSON de mapa con orden no determinista ni incluir una marca de tiempo de servidor. Archivo usa digest de bytes/MIME/tamaño. No se registra huella ni se cachea toda la respuesta. La misma solicitud y actor devuelve el recurso ya confirmado aun con revisión actual posterior; otro contenido da 409. Notas y archivos tienen índice propio; ajustes/alta inicial deben delegar la misma identidad al libro de 007. Cambiar la normalización exige versionar la huella o conservar normalización previa para reenvíos de recursos ya creados.
 
 ### DD-7 — Lista y búsqueda
 
@@ -672,7 +672,7 @@ Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenid
 | S-4 | Moneda ajustable preservando P-3 A sin historia de hechos financieros ni versiones de cuotas; sin conversión de historia financiera | Una conversión posterior necesitaría diseño financiero y aprobación propios |
 | S-5 | Adaptadores futuros respetarán tx/locks y su aprobación propia | Bloquea fases dependientes hasta entrega real, sin mocks en producción |
 
-**Preguntas bloqueantes de producto:** ninguna. Spec/plan y ADR-034…036 aprobados el 2026-12-09; checkpoint documental pendiente del orquestador. 005 continúa Borrador con requisito de integración, no se aprueba aquí.
+**Preguntas bloqueantes de producto:** ninguna. Spec/plan y ADR-034…036 aprobados el 2026-12-09; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde. 005 continúa Borrador con requisito de integración, no se aprueba aquí.
 
 ## 15. Riesgos y mitigación
 

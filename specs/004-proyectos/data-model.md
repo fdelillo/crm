@@ -3,7 +3,7 @@
 **Fecha**: 2026-12-09 · **Estado**: Aprobado por el usuario con spec y plan.
 [Spec](spec.md) · [Plan](plan.md) · [Contrato canónico](contracts/openapi.yaml)
 
-DDL **conceptual**, no migración ejecutable. Nombres `app.*`; UUIDv 7 públicos generados por servidor; todas las filas con `tenant_id` y FK a empresa. Los tipos e índices se validan con PostgreSQL real durante implementación. No se crea ninguna tabla financiera paralela a 006/007.
+DDL **conceptual**, no migración ejecutable. Nombres `app.*`; UUIDv7 públicos generados por servidor; todas las filas con `tenant_id` y FK a empresa. Los tipos e índices se validan con PostgreSQL real durante implementación. No se crea ninguna tabla financiera paralela a 006/007.
 
 ## 1. Diagrama ER
 

@@ -12,7 +12,7 @@ info:
     registran; sin adaptador financiero instalado sus operaciones reciben 409 invalid_state antes de escribir
     (después de permiso y de validar pertenencia si existe projectId). Falla de un adaptador instalado es 503
     service_unavailable. GET Project solo muestra capabilities y nunca rellena importes ficticios. Aprobar
-    presupuesto es endpoint de 005 y espera004 fase 8 y 007: llama a ApplyQuoteApprovalInTx con la misma db.Tx,
+    presupuesto es endpoint de 005 y espera 004 fase 8 y 007: llama a ApplyQuoteApprovalInTx con la misma db.Tx,
     sin usar el PUT HTTP del plan. Presupuesto, deuda, cuotas y auditorías se confirman o revierten juntos.
     Registrar cobro/caja/compra/cargo/rechazo es de 006/007/010.
 
@@ -85,7 +85,7 @@ x-integration-contracts:
       Cualquier error de validación, escritura o auditoría revierte presupuesto, deuda y cuotas.
     replay_and_concurrency: >-
       005 conserva solicitud, actor y contenido incluido plan; reenvío idéntico no escribe de nuevo,
-      incluso si el plan cambió después. Distinto contenido409; lock de proyecto y revisión impiden
+      incluso si el plan cambió después. Distinto contenido 409; lock de proyecto y revisión impiden
       dos fuentes base. COMMIT incierto se reconcilia por solicitud de 005.
     verification: >-
       004 fase 8 verifica su frontera; la fase de aprobación 005 depende de ella y debe probar integración
@@ -1146,7 +1146,7 @@ paths:
       description: >-
         Proveedor de libro instalado y función habilitada desde fase 7. Antes de aprobar presupuestos en 005,
         source solo puede ser none u ongoing; approved_quote es futuro hasta 005 con 004 fase 8 (plan§4.7).
-        Falta deliberada de capacidad da409 invalid_state; falla transitoria da503; nunca snapshot ficticio.
+        Falta deliberada de capacidad da 409 invalid_state; falla transitoria da 503; nunca snapshot ficticio.
 
         Permiso: projects.manage + balances.view.
       tags:
@@ -1505,7 +1505,7 @@ paths:
       description: |-
         version DESC. Incluye vigente y versiones reemplazadas/retiradas con cuotas originales,
         autor/fecha de creación y quién/cuándo cerró. Sin cobertura/proyección histórica.
-        Incluye archivados; sin versiones devuelve 200 vacío. Capacidad ausente409.
+        Incluye archivados; sin versiones devuelve 200 vacío. Capacidad ausente 409.
         Permiso: projects.manage + balances.view.
       tags:
         - Proyectos - capacidades financieras

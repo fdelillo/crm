@@ -141,7 +141,7 @@ P-6 A aprueba compartir el detalle comercial de adicionales/bonificaciones porqu
 
 ## R-13 Dependencias y validación → DD-13
 
-Se conservan chi, pgx/sqlc, goose, UUIDv 7, libopenapi, minio-go, `testing` nativo y `textsearch`. `testify` figura indirectamente en go.mod, pero no se adopta como framework. `web/package.json` fija Redocly 2.64.0; su CLI ya instalada puede validar este YAML sin instalar ni regenerar frontend. `make lint` no valida por sí solo un contrato nuevo que todavía no esté en `contract.Documents`: por eso se necesita lint específico hoy y prueba de contrato durante implementación.
+Se conservan chi, pgx/sqlc, goose, UUIDv7, libopenapi, minio-go, `testing` nativo y `textsearch`. `testify` figura indirectamente en go.mod, pero no se adopta como framework. `web/package.json` fija Redocly 2.64.0; su CLI ya instalada puede validar este YAML sin instalar ni regenerar frontend. `make lint` no valida por sí solo un contrato nuevo que todavía no esté en `contract.Documents`: por eso se necesita lint específico hoy y prueba de contrato durante implementación.
 
 ## Evidencia local y discrepancias
 
