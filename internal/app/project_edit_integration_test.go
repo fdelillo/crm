@@ -303,3 +303,24 @@ func TestProjectsHTTPGuardTheStageAndTheCustomerRole(t *testing.T) {
 	a.json("admin", "PATCH", "/api/v1/stages/"+stage, `{"name":"Cotizando","color":"red"}`, 200)
 	a.do("admin", "DELETE", "/api/v1/parties/"+customer.ID.String()+"/roles/supplier", "", "", 204)
 }
+
+// T-004-B202 (004/DD-13): a repeated member is a 400 before any write, in the correction and in the move: the customer, the
+// currency or the stage the client meant must be the one the server binds.
+func TestProjectsHTTPEditRejectsRepeatedMembers(t *testing.T) {
+	a := newProjectsAPI(t)
+	made, customer := newProjectOverHTTP(t, a, "Casa")
+	base := "/api/v1/projects/" + made.Project.ID
+	before := a.f.Snapshot(t, a.f.A.ID)
+	for name, tc := range map[string]struct{ method, path, body string }{
+		"name":     {"PATCH", base, `{"expected_revision":1,"name":"Uno","name":"Dos"}`},
+		"customer": {"PATCH", base, `{"expected_revision":1,"customer_id":"` + customer.ID.String() + `","customer_id":"` + uuid.NewString() + `"}`},
+		"revision": {"PATCH", base, `{"expected_revision":1,"expected_revision":1,"name":"x"}`},
+		"stage":    {"PUT", base + "/stage", `{"expected_revision":1,"stage_id":"` + a.id("Aprobado") + `","stage_id":"` + a.id("Perdido") + `"}`},
+		"move rev": {"PUT", base + "/stage", `{"expected_revision":1,"expected_revision":1,"stage_id":"` + a.id("Aprobado") + `"}`},
+	} {
+		if got := problemCode(t, a.json("admin", tc.method, tc.path, tc.body, 400)); got != "malformed_request" {
+			t.Errorf("%s: code = %s", name, got)
+		}
+	}
+	assertUnchanged(t, a.f, a.f.A.ID, before)
+}

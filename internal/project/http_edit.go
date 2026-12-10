@@ -274,3 +274,16 @@ type currencyChangeListJSON struct {
 	Items   []currencyChangeJSON `json:"items"`
 	HasMore bool                 `json:"has_more"`
 }
+
+type plainUpdateRequest updateRequest
+
+// UnmarshalJSON rejects a repeated member (a 400) instead of keeping the last one, as the creation does.
+func (b *updateRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainUpdateRequest)(b))
+}
+
+type plainStageMoveRequest stageMoveRequest
+
+func (b *stageMoveRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainStageMoveRequest)(b))
+}

@@ -32,6 +32,9 @@ func (noPipeline) LockPipelineInTx(context.Context, db.Tx, uuid.UUID) error { re
 func (noPipeline) InitialStageInTx(context.Context, db.Tx, uuid.UUID) (settings.StageReference, error) {
 	return settings.StageReference{}, nil
 }
+func (noPipeline) StageCatalogInTx(context.Context, db.Tx, uuid.UUID) ([]settings.StageReference, error) {
+	return nil, nil
+}
 func (noPipeline) StagesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]settings.StageReference, error) {
 	return nil, nil
 }
