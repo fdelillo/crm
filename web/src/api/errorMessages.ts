@@ -205,11 +205,11 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
           'Revisá la etapa y el estado actual antes de volver a intentar.',
         retryable: false,
       }
-    // T-004-F301 (004/ui.md §14.5): a refused note says only that the state is to be reviewed.
+    // T-004-F301 (004/ui.md §13.1 "409 nota"): the second sentence names the project, so the screen adds
+    // it from ProjectLabels.noteConflict; this resolver carries no terminology.
     if (context === 'projectNote')
       return {
         title: 'No pudimos agregar la nota.',
-        description: 'Revisá el estado del trabajo antes de volver a intentar.',
         retryable: false,
       }
     if (context === 'project' || context === 'projectCreate')
@@ -505,10 +505,11 @@ const scopeVariants: Record<
   },
   project: {
     name: {
-      required: 'Escribí el nombre del trabajo.',
+      // The words that name the project come from ProjectLabels (004/ui.md §3.1); this is the neutral one.
+      required: nameRequired,
       invalid_value: reviewThis,
     },
-    customer_id: { required: 'Elegí un cliente.', invalid_value: reviewThis },
+    customer_id: { invalid_value: reviewThis },
     currency: {
       required: 'Elegí la moneda.',
       invalid_value: 'Elegí la moneda.',
@@ -641,13 +642,17 @@ export function applyServerFieldErrors<T extends FieldValues>(
   fieldErrors: FieldError[],
   knownFields: ReadonlyArray<Path<T>>,
   scope?: FieldScope,
+  // A screen's own text for a field error (the ones that name a configurable term); falls back to the table.
+  override?: (field: string, code: FieldErrorCode) => string | undefined,
 ): FieldError[] {
   return fieldErrors.filter((error) => {
     const field = knownFields.find((field) => field === error.field)
     if (!field) return true
     setError(field, {
       type: 'server',
-      message: fieldErrorMessage(error.field, error.code, scope),
+      message:
+        override?.(error.field, error.code) ??
+        fieldErrorMessage(error.field, error.code, scope),
     })
     return false
   })

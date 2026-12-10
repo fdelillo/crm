@@ -131,6 +131,24 @@ describe('project record', () => {
     ).toHaveAttribute('href', '/projects')
   })
 
+  // T-004-F301 review (004/ui.md §3.1): the origin concords with the configured project.
+  it('says the origin in the gender of the configured project', async () => {
+    const ongoing = buildProject({ origin: 'ongoing' })
+    serveProjects({ projects: [ongoing] })
+    server.use(
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    renderApp([`/projects/${ongoing.id}`])
+    await h1(title(ongoing))
+    expect(
+      within(screen.getByRole('region', { name: 'Datos' })).getByText(
+        'Cargada en curso',
+      ),
+    ).toBeVisible()
+  })
+
   describe('availability of the money sections (the server says false, not zero)', () => {
     it('tells the administrator, in each section, that it is not available yet, and asks for nothing financial', async () => {
       const user = userEvent.setup()

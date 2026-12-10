@@ -121,7 +121,12 @@ export function ProjectNotes({
         composer.current?.focus()
         return
       }
-      setGeneralError(messageForError(error, 'projectNote'))
+      const refused = messageForError(error, 'projectNote')
+      setGeneralError(
+        error.code === 'invalid_state'
+          ? { ...refused, description: labels.noteConflict }
+          : refused,
+      )
     } finally {
       sending.current = false
     }

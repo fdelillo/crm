@@ -543,7 +543,7 @@ describe('project notes', () => {
       ).toBeVisible()
       expect(
         screen.getByText(
-          'Revisá el estado del trabajo antes de volver a intentar.',
+          'Revisá el estado del proyecto antes de volver a intentar.',
         ),
       ).toBeVisible()
       expect(await composer()).toHaveValue('Conflicto')
@@ -551,6 +551,31 @@ describe('project notes', () => {
         expect(server_.detailRequests.length).toBeGreaterThan(reads),
       )
       expect(server_.noteCreates).toHaveLength(1)
+    })
+
+    it('names the configured project, in its gender, in the refused note', async () => {
+      const user = userEvent.setup()
+      serveProjects({
+        projects: [project],
+        noteAnswer: () => problemResponse('invalid_state', 409),
+      })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp([`/projects/${project.id}`])
+      await openNotes(user)
+      await writeNote(user, 'Conflicto')
+      await user.click(addButton())
+      expect(
+        await screen.findByText('No pudimos agregar la nota.'),
+      ).toBeVisible()
+      expect(
+        screen.getByText(
+          'Revisá el estado de la obra antes de volver a intentar.',
+        ),
+      ).toBeVisible()
     })
 
     it('keeps the draft readable when the project turned out to be archived', async () => {
@@ -778,10 +803,10 @@ describe('project notes', () => {
       await user.click(screen.getByRole('link', { name: 'Editar' }))
       await screen.findByRole('heading', { level: 1, name: 'Editar datos' })
       await user.clear(
-        await screen.findByRole('textbox', { name: 'Nombre del trabajo' }),
+        await screen.findByRole('textbox', { name: 'Nombre del proyecto' }),
       )
       await user.type(
-        screen.getByRole('textbox', { name: 'Nombre del trabajo' }),
+        screen.getByRole('textbox', { name: 'Nombre del proyecto' }),
         'Cocina nueva',
       )
       await user.click(screen.getByRole('button', { name: 'Guardar' }))

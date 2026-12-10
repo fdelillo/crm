@@ -72,8 +72,8 @@ test('create a project, open its record and find it in the list at 320 px', asyn
       posts.push(request.url())
   })
   await page.getByRole('link', { name: '+ Nuevo proyecto' }).click()
-  await expect(page.getByLabel('Nombre del trabajo')).toBeFocused()
-  await page.getByLabel('Nombre del trabajo').fill('Cocina integral')
+  await expect(page.getByLabel('Nombre del proyecto')).toBeFocused()
+  await page.getByLabel('Nombre del proyecto').fill('Cocina integral')
   await page
     .getByRole('group', { name: 'Cliente' })
     .getByRole('button', { name: /Juan Pérez/u })

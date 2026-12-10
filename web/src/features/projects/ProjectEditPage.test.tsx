@@ -28,7 +28,7 @@ const project = buildProject({
 })
 const editPath = (id = project.id) => `/projects/${id}/edit`
 const nameField = () =>
-  screen.findByRole('textbox', { name: 'Nombre del trabajo' })
+  screen.findByRole('textbox', { name: 'Nombre del proyecto' })
 const save = () => screen.getByRole('button', { name: 'Guardar' })
 const reason = () =>
   screen.getByRole('textbox', { name: 'Motivo del cambio de moneda' })
@@ -78,7 +78,7 @@ describe('edit project', () => {
       await heading()
       expect(
         screen.getByText(
-          'Se pueden corregir antes de comprometer el trabajo. Desde el primer presupuesto enviado, el cliente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
+          'Se pueden corregir antes de comprometer el proyecto. Desde el primer presupuesto enviado, el cliente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
         ),
       ).toBeVisible()
     })
@@ -94,7 +94,7 @@ describe('edit project', () => {
       await heading()
       expect(
         screen.getByText(
-          'Se pueden corregir antes de comprometer el trabajo. Desde la primera cotización enviada, el comitente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
+          'Se pueden corregir antes de comprometer la obra. Desde la primera cotización enviada, el comitente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
         ),
       ).toBeVisible()
     })
@@ -143,7 +143,7 @@ describe('edit project', () => {
         await screen.findByText('No pudimos cargar esta información.'),
       ).toBeVisible()
       expect(
-        screen.queryByRole('textbox', { name: 'Nombre del trabajo' }),
+        screen.queryByRole('textbox', { name: 'Nombre del proyecto' }),
       ).toBeNull()
       failing = false
       await user.click(screen.getByRole('button', { name: 'Reintentar' }))
@@ -474,7 +474,7 @@ describe('edit project', () => {
       expect(name).toHaveValue('Mi nombre')
       await user.click(screen.getByRole('button', { name: 'Comparar' }))
       const comparison = screen.getByRole('group', { name: 'Comparación' })
-      expect(within(comparison).getByText('Nombre del trabajo')).toBeVisible()
+      expect(within(comparison).getByText('Nombre del proyecto')).toBeVisible()
       expect(within(comparison).getByText(/Nombre remoto/u)).toBeVisible()
       expect(within(comparison).getByText(/Mi nombre/u)).toBeVisible()
       // Nothing was merged or resent by looking.

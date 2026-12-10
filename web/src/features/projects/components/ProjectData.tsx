@@ -6,8 +6,11 @@ export function ProjectData({
   project,
   timeZone,
   headingRef,
+  originOngoing,
 }: {
   project: Project
+  // "{Cargado/Cargada:proyecto} en curso", with the company's own word.
+  originOngoing: string
   timeZone: string
   headingRef: React.Ref<HTMLHeadingElement>
 }) {
@@ -22,7 +25,7 @@ export function ProjectData({
     ['Descripción', project.description ?? 'Sin descripción'],
     ['Moneda', project.currency],
     ...(project.origin === 'ongoing'
-      ? ([['Origen', 'Cargado en curso']] as Array<[string, string]>)
+      ? ([['Origen', originOngoing]] as Array<[string, string]>)
       : []),
     ['Creado', formatDateTime(project.created_at, timeZone)],
     ['Actualizado', formatDateTime(project.updated_at, timeZone)],

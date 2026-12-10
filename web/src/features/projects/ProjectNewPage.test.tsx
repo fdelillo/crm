@@ -29,7 +29,7 @@ beforeAll(async () => {
 
 const form = () => screen.getByRole('form', { name: 'Nuevo proyecto' })
 const nameField = () =>
-  screen.findByRole('textbox', { name: 'Nombre del trabajo' })
+  screen.findByRole('textbox', { name: 'Nombre del proyecto' })
 const customerGroup = () => screen.getByRole('group', { name: 'Cliente' })
 const save = () => screen.getByRole('button', { name: 'Guardar' })
 
@@ -182,7 +182,7 @@ describe('new project', () => {
         if (value) await user.type(await nameField(), value)
         await user.click(save())
         expect(
-          await screen.findByText('Escribí el nombre del trabajo.'),
+          await screen.findByText('Escribí el nombre del proyecto.'),
         ).toBeVisible()
         expect(await nameField()).toHaveAttribute('aria-invalid', 'true')
         await waitFor(() => expect(nameField()).resolves.toHaveFocus())
@@ -253,6 +253,24 @@ describe('new project', () => {
       expect(server_.creates[0]!.description).toHaveLength(2000)
     })
 
+    // T-004-F301 review (004/ui.md §3.1, INV-F11): the name field and its message speak of the configured project.
+    it('asks for the name of the configured project, in its gender', async () => {
+      const user = userEvent.setup()
+      const server_ = serveProjects({ projects: [] })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp(['/projects/new'])
+      await screen.findByRole('textbox', { name: 'Nombre de la obra' })
+      await user.click(screen.getByRole('button', { name: 'Guardar' }))
+      expect(
+        await screen.findByText('Escribí el nombre de la obra.'),
+      ).toBeVisible()
+      expect(server_.creates).toEqual([])
+    })
+
     it('asks to choose a customer, with the configured name', async () => {
       const user = userEvent.setup()
       const server_ = serveProjects({ projects: [] })
@@ -263,7 +281,7 @@ describe('new project', () => {
       )
       renderApp(['/projects/new'])
       await user.type(
-        await screen.findByRole('textbox', { name: 'Nombre del trabajo' }),
+        await screen.findByRole('textbox', { name: 'Nombre de la obra' }),
         'Casa',
       )
       await user.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -307,6 +325,35 @@ describe('new project', () => {
       expect(screen.getByRole('radio', { name: 'USD' })).toBeChecked()
       expect(within(customerGroup()).getByText('Juan Pérez')).toBeVisible()
       expect(save()).toBeEnabled()
+    })
+
+    it('words a server rejection of the name with the configured project, in its gender', async () => {
+      const user = userEvent.setup()
+      serveProjects({
+        projects: [],
+        createAnswer: () =>
+          problemResponse('validation_failed', 422, {
+            errors: [{ field: 'name', code: 'required' }],
+          }),
+      })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp(['/projects/new'])
+      await user.type(
+        await screen.findByRole('textbox', { name: 'Nombre de la obra' }),
+        'Casa',
+      )
+      const group = await screen.findByRole('group', { name: 'Comitente' })
+      await user.click(
+        await within(group).findByRole('button', { name: /Juan Pérez/u }),
+      )
+      await user.click(save())
+      expect(
+        await screen.findByText('Escribí el nombre de la obra.'),
+      ).toBeVisible()
     })
 
     it('asks to choose the customer again when the server refuses the reference, without saying why', async () => {

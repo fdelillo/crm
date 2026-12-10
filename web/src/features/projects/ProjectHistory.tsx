@@ -1,4 +1,5 @@
 import { useMemo, type RefObject } from 'react'
+import { useTerminology } from '@/api/labels'
 import {
   flattenCurrencyChanges,
   flattenStageChanges,
@@ -11,7 +12,7 @@ import {
   ProjectHistoryList,
   type HistoryRow,
 } from './components/ProjectHistoryList'
-import { stageTypeLabels } from './labels'
+import { projectLabels, stageTypeLabels } from './labels'
 import { listReadState, moreError, useJoinedHeading } from './listReading'
 
 // T-004-F203 (004/C-22): the stage history of a project. The two histories are separate components
@@ -26,17 +27,19 @@ export function ProjectStageHistory({
   headingRef: RefObject<HTMLHeadingElement | null>
 }) {
   const query = useProjectStageHistory(projectId)
+  const terminology = useTerminology()
+  const labels = useMemo(() => projectLabels(terminology), [terminology])
   const rows = useMemo<HistoryRow[]>(
     () =>
       flattenStageChanges(query.data?.pages).map((change) => ({
         id: change.id,
         summary: change.from
           ? `De ${change.from.name} a ${change.to.name}`
-          : `Creado en ${change.to.name}`,
+          : labels.createdIn(change.to.name),
         detail: stageTypeLabels[change.to.type],
         meta: `${change.author.name} · ${formatDateTime(change.created_at, timeZone)}`,
       })),
-    [query.data, timeZone],
+    [query.data, timeZone, labels],
   )
   const paging = useListPaging({
     query,

@@ -31,8 +31,10 @@ describe('project error messages', () => {
   })
 
   it('names the required and invalid fields of the form', () => {
+    // The text that names the project comes from the configured terminology (004/ui.md §3.1): this
+    // one is the neutral fallback of a field the screen has no text for.
     expect(fieldErrorMessage('name', 'required', 'project')).toBe(
-      'Escribí el nombre del trabajo.',
+      'Escribí un nombre.',
     )
     expect(
       fieldErrorMessage('estimated_delivery_date', 'invalid_format', 'project'),
@@ -103,10 +105,10 @@ describe('project error messages', () => {
   })
 
   it('answers a refused note without naming a cause', () => {
+    // The second sentence names the project: the screen takes it from the configured terminology.
     expect(messageForError(error('invalid_state', 409), 'projectNote')).toEqual(
       {
         title: 'No pudimos agregar la nota.',
-        description: 'Revisá el estado del trabajo antes de volver a intentar.',
         retryable: false,
       },
     )

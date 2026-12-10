@@ -166,6 +166,7 @@ function EditProjectForm({
     resolver: zodResolver(
       projectFormSchema({
         customerRequired: labels.chooseCustomer,
+        nameRequired: labels.nameRequired,
         savedCurrency: base.currency,
       }),
     ),
@@ -223,6 +224,7 @@ function EditProjectForm({
           error.fieldErrors,
           formFields,
           'project',
+          labels.fieldText,
         )
         if (error.fieldErrors.some(({ field }) => field === 'customer_id')) {
           setPicked(null)
@@ -351,6 +353,7 @@ function EditProjectForm({
       <ProjectForm
         mode="edit"
         formLabel="Editar datos"
+        nameLabel={labels.nameLabel}
         form={form}
         onFocusCustomer={() =>
           document

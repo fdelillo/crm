@@ -6,6 +6,7 @@ import { queryKeys } from '@/api/queryKeys'
 import type { Project } from '@/api/types'
 import { base, problemResponse } from '@/test/company'
 import { genericStages } from '@/test/configuration'
+import { buildRenamedLabels } from '@/test/fixtures'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { juan } from '@/test/parties'
@@ -382,6 +383,21 @@ describe('change the stage of a project', () => {
   })
 
   describe('reopening', () => {
+    it('says it with the gender of the configured project', async () => {
+      const user = userEvent.setup()
+      serveProjects({ projects: [closed] })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp([`/projects/${closed.id}`])
+      await heading(/Cocina integral/u)
+      const dialog = await openDialog(user)
+      await choose(user, dialog, /En curso/u)
+      expect(within(dialog).getByText('Vuelve a quedar abierta.')).toBeVisible()
+    })
+
     it('says the work becomes open again and sends the move', async () => {
       const user = userEvent.setup()
       const server_ = serveProjects({ projects: [closed] })

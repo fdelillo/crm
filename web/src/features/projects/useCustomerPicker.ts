@@ -67,7 +67,7 @@ export function useCustomerPicker(): CustomerPickerController {
     items: parties,
     settledKey: settled,
     moreError: query.isFetchNextPageError
-      ? { title: 'No pudimos cargar más clientes.', retryable: true }
+      ? { title: 'No pudimos cargar más resultados.', retryable: true }
       : null,
   })
   // A previous term's answer is still shown while the new one is pending: it must not be chosen.

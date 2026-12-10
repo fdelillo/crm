@@ -353,6 +353,7 @@ export function ProjectPage() {
       {section === 'data' ? (
         <ProjectData
           project={project}
+          originOngoing={labels.originOngoing}
           timeZone={timeZone}
           headingRef={sectionHeading}
         />
