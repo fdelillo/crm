@@ -61,6 +61,8 @@ var knownLabels = map[string]bool{
 	// The party search gate (T-003-B801).
 	"ListParties": true, "ListRolesForParties": true, "PrimaryPhonesForParties": true,
 	"FindPartiesByPhoneKeys": true, "FindPartiesByEmail": true, "FindPartiesByDocumentKey": true,
+	// The list of the base session of projects (T-004-B603).
+	"ListProjects": true,
 }
 
 // seedLabels are the four statements of TemplateSeeder.Seed (002/INV-10), in execution order.

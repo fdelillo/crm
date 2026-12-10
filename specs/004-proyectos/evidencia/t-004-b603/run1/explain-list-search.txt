@@ -1,0 +1,17 @@
+Limit  (cost=7.17..7.17 rows=1 width=320) (actual time=0.116..0.119 rows=21.00 loops=1)
+  Buffers: shared hit=5
+  InitPlan 1
+    ->  Result  (cost=0.00..0.03 rows=1 width=16) (actual time=0.030..0.031 rows=1.00 loops=1)
+  ->  Sort  (cost=7.14..7.14 rows=1 width=320) (actual time=0.115..0.116 rows=21.00 loops=1)
+        Sort Key: p.number DESC, p.id DESC
+        Sort Method: quicksort  Memory: 40kB
+        Buffers: shared hit=5
+        ->  Result  (cost=0.00..7.13 rows=1 width=320) (actual time=0.050..0.084 rows=30.00 loops=1)
+              One-Time Filter: ((InitPlan 1).col1 = '01a261ea-83a9-7e40-819b-212e29e06b17'::uuid)
+              Buffers: shared hit=5
+              ->  Seq Scan on projects p  (cost=0.00..7.13 rows=1 width=320) (actual time=0.017..0.047 rows=30.00 loops=1)
+                    Filter: ((archived_at IS NULL) AND (tenant_id = '01a261ea-83a9-7e40-819b-212e29e06b17'::uuid) AND (stage_id = ANY ('{01a261ea-83ce-7190-9351-7d60626f047f,01a261ea-83ce-7dae-ad7a-3593a0214e8d,01a261ea-83ce-7e7e-8edf-5a6f9db2f43b}'::uuid[])) AND ((search_name ~~ '%martin%'::text) OR (search_address ~~ '%martin%'::text)))
+                    Rows Removed by Filter: 70
+                    Buffers: shared hit=5
+Planning Time: 0.273 ms
+Execution Time: 0.166 ms
