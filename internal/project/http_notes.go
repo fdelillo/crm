@@ -1,9 +1,11 @@
 package project
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/httpx"
@@ -69,6 +71,8 @@ func registerNoteRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	})
 }
 
+var errInvalidUTF8 = errors.New("project: request body is not valid UTF-8")
+
 type noteCreateRequest struct {
 	RequestID field[string] `json:"request_id"`
 	Body      field[string] `json:"body"`
@@ -79,6 +83,10 @@ type plainNoteCreateRequest noteCreateRequest
 // UnmarshalJSON rejects a repeated member (a 400) instead of keeping the last one: the text the client meant must be the one
 // the server saves.
 func (b *noteCreateRequest) UnmarshalJSON(data []byte) error {
+	// encoding/json would swap invalid bytes for U+FFFD and the note would be saved altered: it is a malformed body instead.
+	if !utf8.Valid(data) {
+		return errInvalidUTF8
+	}
 	return httpx.DecodeStrict(data, (*plainNoteCreateRequest)(b))
 }
 

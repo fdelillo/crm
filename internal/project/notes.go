@@ -103,7 +103,7 @@ func (s *Service) AddNote(ctx context.Context, p authz.Principal, projectID uuid
 	var out NoteResult
 	err := s.d.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
 		q := store.New(tx)
-		seen, err := s.visibleProject(ctx, q, p.TenantID, projectID)
+		_, err := s.visibleProject(ctx, q, p.TenantID, projectID)
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,13 @@ func (s *Service) AddNote(ctx context.Context, p authz.Principal, projectID uuid
 			if err != nil {
 				return err
 			}
-			out, err = s.noteResult(ctx, q, p, note, seen.Revision)
+			// The original may have committed between the read of the project and this lookup: its note and its revision move in one
+			// transaction, so a read after finding the note never sees the older revision.
+			current, err := s.visibleProject(ctx, q, p.TenantID, projectID)
+			if err != nil {
+				return err
+			}
+			out, err = s.noteResult(ctx, q, p, note, current.Revision)
 			return err
 		}
 		row, err := q.LockProject(ctx, store.LockProjectParams{TenantID: p.TenantID, ID: projectID})

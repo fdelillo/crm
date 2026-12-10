@@ -196,6 +196,14 @@ func TestProjectsHTTPNoteErrors(t *testing.T) {
 			assertUnchanged(t, a.f, a.f.A.ID, before)
 		})
 	}
+	// Bytes that are not UTF-8 would be swapped for U+FFFD by the JSON decoder: the body is refused and nothing is saved.
+	invalidBefore := a.f.Snapshot(t, a.f.A.ID)
+	for _, raw := range []string{"a\xffb", "\xc3\x28", "\xed\xa0\x80"} {
+		if got := problemCode(t, a.json("admin", "POST", base, `{"request_id":"`+uuid.NewString()+`","body":"`+raw+`"}`, 400)); got != "malformed_request" {
+			t.Fatalf("invalid UTF-8: code = %s", got)
+		}
+	}
+	assertUnchanged(t, a.f, a.f.A.ID, invalidBefore)
 	// The same request id from another user is a conflict that does not say whose note it is.
 	if got := problemCode(t, a.json("operator", "POST", base, `{"request_id":"`+taken+`","body":"Ya existe"}`, 409)); got != "invalid_state" {
 		t.Fatalf("code = %s", got)

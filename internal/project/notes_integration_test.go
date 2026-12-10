@@ -13,6 +13,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // addNote adds a note as the administrator.
@@ -423,5 +424,51 @@ func TestNotesWithTheSameInstantHaveAStableOrder(t *testing.T) {
 	}
 	if !slices.Equal(got, ids) {
 		t.Fatalf("pages = %v, want %v", got, ids)
+	}
+}
+
+// hookRunner runs a function once, just before the first statement that reads the notes of a transaction, from another
+// connection: it forces the interleaving in which a command commits between two reads of another.
+type hookRunner struct {
+	db.TxRunner
+	once sync.Once
+	hook func()
+}
+
+func (r *hookRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error { return fn(ctx, hookTx{tx, r}) })
+}
+
+type hookTx struct {
+	db.Tx
+	r *hookRunner
+}
+
+func (t hookTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "app.project_notes") {
+		t.r.once.Do(t.r.hook)
+	}
+	return t.Tx.QueryRow(ctx, sql, args...)
+}
+
+// T-004-B301 (004/DD-6, INV-6): a replay that starts while the original is still in flight answers the revision the project has
+// once the original committed, never the one it read before.
+func TestAddNoteReplayAnswersTheCurrentRevisionWhenTheOriginalCommitsInBetween(t *testing.T) {
+	e := newEnv(t)
+	p, _ := e.base("Casa")
+	in := project.NewNote{RequestID: uuid.New(), Body: "En vuelo"}
+	racing := &hookRunner{TxRunner: testRunner(t)}
+	racing.hook = func() {
+		if _, err := e.svc.AddNote(context.Background(), e.co.Admin, p.ID, in, e.meta); err != nil {
+			t.Errorf("original: %v", err)
+		}
+	}
+	replayer := e.withDeps(func(d *project.Deps) { d.Runner = racing })
+	got, err := replayer.svc.AddNote(context.Background(), e.co.Admin, p.ID, in, e.meta)
+	if err != nil || got.ProjectRevision != 2 {
+		t.Fatalf("replay = %+v, %v; want revision 2", got, err)
+	}
+	if e.count("project_notes") != 1 || e.revisionOf(p.ID) != 2 {
+		t.Fatalf("%d notes, revision %d", e.count("project_notes"), e.revisionOf(p.ID))
 	}
 }
