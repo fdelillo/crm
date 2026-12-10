@@ -32,7 +32,7 @@ func newPartiesAPIWithLogger(t *testing.T, logger *slog.Logger) *partiesAPI {
 	if logger == nil {
 		logger = f.Logger
 	}
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))
 	return &partiesAPI{&stagesAPI{t: t, f: f, h: root}}

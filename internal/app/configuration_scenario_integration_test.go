@@ -111,7 +111,7 @@ func TestConfigureACompanyOfAnotherIndustryThroughTheAPI(t *testing.T) {
 		identity.WithAuthentication(hasher, recorder, []byte("0123456789abcdef0123456789abcdef"), logger))
 	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger)
 	configuration := settings.NewService(runner, recorder, c, logger)
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, nil, c, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, nil, nil, c, logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))
 	newClient := func() configurationClient {

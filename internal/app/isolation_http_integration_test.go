@@ -50,7 +50,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 		t.Fatal(err)
 	}
 	ops := contract.Default(t).Operations()
-	for _, problem := range contractRouteProblems(ops, seen) {
+	for _, problem := range contractRouteProblems(ops, seen, pendingOperations) {
 		t.Error(problem)
 	}
 	for key := range isolationCases {
@@ -64,61 +64,77 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 
 // T-B801: every route of the API router has a declared isolation case and matches the OpenAPI paths.
 func TestIsolationRouteCoverage(t *testing.T) {
-	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
 }
 
 // Expectations are declared independently of both the router and the contract.
 var isolationCases = map[string]string{
-	"GET /api/v1/industry-templates":                     "catalog",
-	"POST /api/v1/auth/signup":                           "duplicate_signup",
-	"POST /api/v1/auth/login":                            "login",
-	"POST /api/v1/auth/logout":                           "logout",
-	"POST /api/v1/auth/password-reset":                   "reset_request",
-	"POST /api/v1/auth/password-reset/confirm":           "reset_confirm",
-	"POST /api/v1/auth/email-verification/confirm":       "verification_confirm",
-	"POST /api/v1/auth/email-verification/resend":        "verification_resend",
-	"POST /api/v1/auth/invitations/preview":              "invitation_preview",
-	"POST /api/v1/auth/invitations/accept":               "invitation_accept",
-	"GET /api/v1/me":                                     "read",
-	"GET /api/v1/tenant":                                 "read",
-	"PATCH /api/v1/tenant":                               "patch",
-	"GET /api/v1/tenant/logo":                            "logo_read",
-	"PUT /api/v1/tenant/logo":                            "logo_put",
-	"DELETE /api/v1/tenant/logo":                         "logo_delete",
-	"GET /api/v1/users":                                  "read",
-	"POST /api/v1/users/invitations":                     "invite",
-	"PUT /api/v1/users/{userId}/role":                    "foreign_id",
-	"POST /api/v1/users/{userId}/deactivate":             "foreign_id",
-	"POST /api/v1/users/{userId}/reactivate":             "foreign_id",
-	"GET /api/v1/stages":                                 "read",
-	"POST /api/v1/stages":                                "stage_create",
-	"PATCH /api/v1/stages/{stageId}":                     "foreign_stage_id",
-	"DELETE /api/v1/stages/{stageId}":                    "foreign_stage_id",
-	"POST /api/v1/stages/{stageId}/move":                 "foreign_stage_id",
-	"GET /api/v1/categories":                             "read",
-	"POST /api/v1/categories":                            "category_create",
-	"PATCH /api/v1/categories/{categoryId}":              "foreign_category_id",
-	"POST /api/v1/categories/{categoryId}/archive":       "foreign_category_id",
-	"POST /api/v1/categories/{categoryId}/restore":       "foreign_category_id",
-	"GET /api/v1/catalog-items":                          "catalog_item_list",
-	"POST /api/v1/catalog-items":                         "catalog_item_create",
-	"GET /api/v1/catalog-items/{catalogItemId}":          "foreign_catalog_item_id",
-	"PATCH /api/v1/catalog-items/{catalogItemId}":        "foreign_catalog_item_id",
-	"POST /api/v1/catalog-items/{catalogItemId}/archive": "foreign_catalog_item_id",
-	"POST /api/v1/catalog-items/{catalogItemId}/restore": "foreign_catalog_item_id",
-	"GET /api/v1/settings/labels":                        "labels_read",
-	"PUT /api/v1/settings/labels":                        "labels_replace",
-	"GET /api/v1/settings/quote-defaults":                "quote_defaults_read",
-	"PUT /api/v1/settings/quote-defaults":                "quote_defaults_replace",
-	"GET /api/v1/parties":                                "party_list",
-	"POST /api/v1/parties":                               "party_create",
-	"POST /api/v1/parties/possible-duplicates":           "party_duplicates",
-	"GET /api/v1/parties/{partyId}":                      "foreign_party_id",
-	"PATCH /api/v1/parties/{partyId}":                    "foreign_party_id",
-	"POST /api/v1/parties/{partyId}/archive":             "foreign_party_id",
-	"POST /api/v1/parties/{partyId}/restore":             "foreign_party_id",
-	"PUT /api/v1/parties/{partyId}/roles/{role}":         "foreign_party_id",
-	"DELETE /api/v1/parties/{partyId}/roles/{role}":      "foreign_party_id",
+	"GET /api/v1/industry-templates":                                    "catalog",
+	"POST /api/v1/auth/signup":                                          "duplicate_signup",
+	"POST /api/v1/auth/login":                                           "login",
+	"POST /api/v1/auth/logout":                                          "logout",
+	"POST /api/v1/auth/password-reset":                                  "reset_request",
+	"POST /api/v1/auth/password-reset/confirm":                          "reset_confirm",
+	"POST /api/v1/auth/email-verification/confirm":                      "verification_confirm",
+	"POST /api/v1/auth/email-verification/resend":                       "verification_resend",
+	"POST /api/v1/auth/invitations/preview":                             "invitation_preview",
+	"POST /api/v1/auth/invitations/accept":                              "invitation_accept",
+	"GET /api/v1/me":                                                    "read",
+	"GET /api/v1/tenant":                                                "read",
+	"PATCH /api/v1/tenant":                                              "patch",
+	"GET /api/v1/tenant/logo":                                           "logo_read",
+	"PUT /api/v1/tenant/logo":                                           "logo_put",
+	"DELETE /api/v1/tenant/logo":                                        "logo_delete",
+	"GET /api/v1/users":                                                 "read",
+	"POST /api/v1/users/invitations":                                    "invite",
+	"PUT /api/v1/users/{userId}/role":                                   "foreign_id",
+	"POST /api/v1/users/{userId}/deactivate":                            "foreign_id",
+	"POST /api/v1/users/{userId}/reactivate":                            "foreign_id",
+	"GET /api/v1/stages":                                                "read",
+	"POST /api/v1/stages":                                               "stage_create",
+	"PATCH /api/v1/stages/{stageId}":                                    "foreign_stage_id",
+	"DELETE /api/v1/stages/{stageId}":                                   "foreign_stage_id",
+	"POST /api/v1/stages/{stageId}/move":                                "foreign_stage_id",
+	"GET /api/v1/categories":                                            "read",
+	"POST /api/v1/categories":                                           "category_create",
+	"PATCH /api/v1/categories/{categoryId}":                             "foreign_category_id",
+	"POST /api/v1/categories/{categoryId}/archive":                      "foreign_category_id",
+	"POST /api/v1/categories/{categoryId}/restore":                      "foreign_category_id",
+	"GET /api/v1/catalog-items":                                         "catalog_item_list",
+	"POST /api/v1/catalog-items":                                        "catalog_item_create",
+	"GET /api/v1/catalog-items/{catalogItemId}":                         "foreign_catalog_item_id",
+	"PATCH /api/v1/catalog-items/{catalogItemId}":                       "foreign_catalog_item_id",
+	"POST /api/v1/catalog-items/{catalogItemId}/archive":                "foreign_catalog_item_id",
+	"POST /api/v1/catalog-items/{catalogItemId}/restore":                "foreign_catalog_item_id",
+	"GET /api/v1/settings/labels":                                       "labels_read",
+	"PUT /api/v1/settings/labels":                                       "labels_replace",
+	"GET /api/v1/settings/quote-defaults":                               "quote_defaults_read",
+	"PUT /api/v1/settings/quote-defaults":                               "quote_defaults_replace",
+	"GET /api/v1/projects":                                              "project_list",
+	"POST /api/v1/projects":                                             "project_create",
+	"POST /api/v1/projects/ongoing":                                     "project_unavailable",
+	"GET /api/v1/projects/{projectId}":                                  "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/finance":                          "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/receipts":                         "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/adjustments":                      "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/adjustments":                     "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/adjustments/{adjustmentId}/void": "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/payment-schedule/history":         "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/payment-schedule":                 "foreign_project_id",
+	"PUT /api/v1/projects/{projectId}/payment-schedule":                 "foreign_project_id",
+	"DELETE /api/v1/projects/{projectId}/payment-schedule":              "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/opening/void":                    "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/costs":                            "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/margin-query":                    "foreign_project_id",
+	"GET /api/v1/parties":                                               "party_list",
+	"POST /api/v1/parties":                                              "party_create",
+	"POST /api/v1/parties/possible-duplicates":                          "party_duplicates",
+	"GET /api/v1/parties/{partyId}":                                     "foreign_party_id",
+	"PATCH /api/v1/parties/{partyId}":                                   "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/archive":                            "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/restore":                            "foreign_party_id",
+	"PUT /api/v1/parties/{partyId}/roles/{role}":                        "foreign_party_id",
+	"DELETE /api/v1/parties/{partyId}/roles/{role}":                     "foreign_party_id",
 }
 
 func isolationRoot(t *testing.T, f *e2e.Scenario, api chi.Router) *apitest.Server {
@@ -447,7 +463,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			t.Error("sentinel_checks and state_checks must both be positive")
 		}
 	})
-	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	keys := make([]string, 0, len(isolationCases))
 	for k := range isolationCases {
 		keys = append(keys, k)
@@ -456,7 +472,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
 			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, f.Logger)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger)
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
 			method, path := parts[0], parts[1]
@@ -629,6 +645,71 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{catalogItemId}", item.ID.String()), ct, payload, "", 404, checkResponse)
 						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign catalog item 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
 						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign catalog item 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
+						assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					}
+				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+			case "project_list":
+				// T-004-B104 (004/INV-4): B has a project that matches every term A searches for.
+				ownCustomer, foreignCustomer := createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901"), createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8902")
+				own := createProjectAs(t, f, f.A, ownCustomer.ID, "Casa propia")
+				foreign := createProjectAs(t, f, f.B, foreignCustomer.ID, "Casa ajena")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				for _, query := range []string{"", "?q=casa", "?q=P-0001", "?status=open&archived=include", "?customer_id=" + foreignCustomer.ID.String(), "?stage_id=" + foreign.Stage.ID.String()} {
+					rec := call(path+query, "", nil, "", 200)
+					if query == "" || query == "?q=casa" || query == "?q=P-0001" {
+						counts.verifySentinel(t, bytes.Contains(rec.Body.Bytes(), []byte(own.ID.String())), "own project missing from %q", query)
+					}
+					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(foreign.ID.String())) && !bytes.Contains(rec.Body.Bytes(), []byte("ajena")) &&
+						!bytes.Contains(rec.Body.Bytes(), []byte(foreignCustomer.ID.String())), "project of B listed for %q: %s", query, rec.Body.String())
+				}
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "project_create":
+				// T-004-B104 (004/INV-3, INV-4): the project is created in A; a customer of B is a 404 that writes nothing.
+				ownCustomer, foreignCustomer := createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901"), createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8902")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				call(path, "application/json", []byte(`{"request_id":"`+uuid.NewString()+`","name":"Casa","customer_id":"`+foreignCustomer.ID.String()+`","currency":"ARS"}`), "", 404)
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				rec := call(path, "application/json", []byte(`{"request_id":"`+uuid.NewString()+`","name":"Casa","customer_id":"`+ownCustomer.ID.String()+`","currency":"ARS"}`), "", 201)
+				var created struct{ Project struct{ ID uuid.UUID } }
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+					t.Fatal(err)
+				}
+				own, err := f.Projects.Get(context.Background(), f.A.Users["admin"].Principal, created.Project.ID)
+				if err != nil || own.Name != "Casa" || own.Number != 1 {
+					t.Fatalf("project not created in company A: %+v %v", own, err)
+				}
+				assertChanged(t, f, f.A.ID, aBefore, "projects", "project_counters", "project_stage_changes", "audit_log")
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "project_unavailable":
+				// T-004-B106 (004/FR-012): a financial route with no provider answers 409 and writes nothing in either company.
+				call(path, "application/json", []byte(`{}`), "", 409)
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "foreign_project_id":
+				if !strings.Contains(path, "{projectId}") {
+					t.Fatalf("%s: project-id isolation case requires {projectId}", key)
+				}
+				path = strings.ReplaceAll(path, "{adjustmentId}", uuid.NewString())
+				foreignCustomer := createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8902")
+				foreign := createProjectAs(t, f, f.B, foreignCustomer.ID, "Casa ajena")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				var payload []byte
+				ct := ""
+				if method == "POST" || method == "PUT" {
+					payload, ct = []byte(`{}`), "application/json"
+				}
+				// Same request context for every call: the 404 of another company's project must match, byte for byte, the one
+				// of an id that does not exist, and a malformed id is the same 404. Permission came first (admin has it).
+				withIP := httpx.ClientIP(nil, f.Logger)(api)
+				httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					missing := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", uuid.NewString()), ct, payload, "", 404, checkResponse)
+					for _, id := range []string{foreign.ID.String(), "no-uuid"} {
+						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", id), ct, payload, "", 404, checkResponse)
+						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign project 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
+						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign project 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
 						assertUnchanged(t, f, f.B.ID, bBefore, counts)
 					}
 				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
@@ -900,7 +981,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range operatorReads {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Clock, f.Logger)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger)
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]
 			if strings.Contains(path, "{catalogItemId}") {
@@ -913,6 +994,10 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			if strings.Contains(path, "{partyId}") {
 				own := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
 				path = strings.ReplaceAll(path, "{partyId}", own.ID.String())
+			}
+			if strings.Contains(path, "{projectId}") {
+				customer := createPartyAs(t, f, f.A, "Juan Pérez", "11 4567-8901")
+				path = strings.ReplaceAll(path, "{projectId}", createProjectAs(t, f, f.A, customer.ID, "Casa propia").ID.String())
 			}
 			beforeA, beforeB := f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 			etag := ""
