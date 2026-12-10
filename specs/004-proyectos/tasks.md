@@ -1,15 +1,15 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fase 1 (B101–B106) hecha en la rama `feat/004-project-create`, pendiente de revisión independiente y merge; fases 2–9 pendientes.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fase 1 (B101–B106) en main (#121) y fase 2 (B201–B204) en el PR #123; fases 3–9 pendientes.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 solo la fase 1 de backend está implementada (B101–B106, pendiente de revisión y merge); el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
+P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106, en main) y 2 (B201–B204, PR #123) de backend; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) ya tiene fuente, migración 00012, tests y configuración en la rama `feat/004-project-create`; las fases 2–9 siguen sin implementar.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013; las fases 3–9 siguen sin implementar.
 
 ### Convenciones
 
@@ -79,7 +79,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: agregar edición concurrente, cambios de etapa, consulta del historial y control de etapas/clientes usados. La lista completa y el filtro de ficha 003 ya se entregaron en fase 1; aquí solo se verifica su actualización tras estas mutaciones.
 **Prueba independiente**: buscar con acento/número/dirección, mover/reabrir, corregir datos y verificar que 002/003 no pueden invalidar referencias.
 
-- [ ] **T-004-B201 [T]** — Red para US-1.2–1.8, FR-002/007/013/014, P-2/P-3, DD-3/4/5/7, ADR-034.
+- [x] **T-004-B201 [T]** — Red para US-1.2–1.8, FR-002/007/013/014, P-2/P-3, DD-3/4/5/7, ADR-034.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -96,8 +96,8 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Entrega ayer/hoy/null en zona de empresa y cierre/archivo |Solo open no archivado con fecha<hoy se destaca |
 
 **Green**: semántica exacta sin estado closed/overdue persistido. **Refactor**: reglas puras de filtro/normalización, traducción de errores única.
-- [ ] **T-004-B202** — Implementar edición/etapa/historial snapshots y su consulta, expected_revision y actualización de búsqueda/referencias al mutar; tabla append-only project_currency_changes y GET currency-history; guardas diferenciadas de cliente/moneda y coordinación InTx de 005 (si ausente, solo ausencia de vínculos demostrada por composición) (mismas referencias).
-- [ ] **T-004-B203 [T]** — Red de guardas 003/002 y concurrencia, FR-002/012, EXIST-3/4/5, INV-4/7.
+- [x] **T-004-B202** — Implementar edición/etapa/historial snapshots y su consulta, expected_revision y actualización de búsqueda/referencias al mutar; tabla append-only project_currency_changes y GET currency-history; guardas diferenciadas de cliente/moneda y coordinación InTx de 005 (si ausente, solo ausencia de vínculos demostrada por composición) (mismas referencias).
+- [x] **T-004-B203 [T]** — Red de guardas 003/002 y concurrencia, FR-002/012, EXIST-3/4/5, INV-4/7.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -111,7 +111,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Barrido de locks SQL / imports |NO KEY UPDATE, sin store ajeno ni lock de tenants/users por project |
 
 **Green**: guards dentro de tx ajena y mismo mutex existente; sin transacción anidada. **Refactor**: interfaces pequeñas proveedor/consumidor, no leer projects desde stores ajenos.
-- [ ] **T-004-B204** — Agregar StageUsage/RoleUsage y sus implementaciones; preservar archivo de Party/RoleBalances/matriz, tests de regresión 002/003, locks del plan y changelog de integración de docs (mismas referencias).
+- [x] **T-004-B204** — Agregar StageUsage/RoleUsage y sus implementaciones; preservar archivo de Party/RoleBalances/matriz, tests de regresión 002/003, locks del plan y changelog de integración de docs (mismas referencias).
 
 **Checkpoint**: make check, Redocly y concurrencia focalizada pasan; búsquedas con volumen básico y todos filtros; code-reviewer revisa guardas y orden de locks. StageUsage de 002 y RoleUsage de 003 están aprobadas como parte de P-2/P-3 (2026-12-09); B203/B204 implementan el cambio y su regresión.
 
