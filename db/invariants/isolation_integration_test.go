@@ -28,8 +28,8 @@ func companyTables(t *testing.T) []string {
 // Tables where the company role has no UPDATE at all (not even on a column) and none where it can DELETE.
 // Declared so that a table skipped by the sweep is a visible decision, not a silent one.
 var (
-	// T-003-B102, plan §5.1: replaceable contacts have no UPDATE. T-004-B101, data-model §5: the stage history is append-only; so is the currency history (T-004-B202).
-	tablesWithoutCompanyUpdate = []string{"audit_log", "party_phones", "project_currency_changes", "project_stage_changes"}
+	// T-003-B102, plan §5.1: replaceable contacts have no UPDATE. T-004-B101, data-model §5: the stage history is append-only; so is the currency history (T-004-B202) and the notes (T-004-B301).
+	tablesWithoutCompanyUpdate = []string{"audit_log", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes"}
 	tablesWithCompanyDelete    = []string{"party_phones"} // T-003-B102, plan §5.1: replaceable contacts may be deleted.
 )
 

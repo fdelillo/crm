@@ -120,7 +120,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: bitácora append-only paginada con autores históricos, sin archivos todavía.
 **Prueba independiente**: agregar nota, releer orden y reenviar; desactivar autor no pierde historia.
 
-- [ ] **T-004-B301 [T]** — Red: US-6.1, FR-006/012/013, P-5, INV-5/6/15/16.
+- [x] **T-004-B301 [T]** — Red: US-6.1, FR-006/012/013, P-5, INV-5/6/15/16.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -135,7 +135,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | SQL directo UPDATE/DELETE note/history |Denegado por privilegios |
 
 **Green**: GET/POST notas y regresión de GET history ya disponible desde fase 2; no editar/borrar notas. **Refactor**: reducir helpers de paginación comunes sin plataforma genérica nueva prematura.
-- [ ] **T-004-B302** — Implementar tabla/query/servicio/rutas/DTO y auditoría; probar contra contrato y loader (mismas referencias).
+- [x] **T-004-B302** — Implementar tabla/query/servicio/rutas/DTO y auditoría; probar contra contrato y loader (mismas referencias).
 
 **Checkpoint**: make check/Redocly y matriz común pasan; captura canario no encuentra texto en audit/log; code-reviewer.
 

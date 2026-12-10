@@ -70,6 +70,8 @@ var isolationPermissions = map[string][3]int{
 	"PUT /api/v1/projects/{projectId}/stage":                            {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/stage-history":                    {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/currency-history":                 {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/notes":                            {401, 200, 200},
+	"POST /api/v1/projects/{projectId}/notes":                           {401, 201, 201},
 	"GET /api/v1/projects/{projectId}/finance":                          {401, 409, 409},
 	"GET /api/v1/projects/{projectId}/receipts":                         {401, 409, 409},
 	"GET /api/v1/projects/{projectId}/adjustments":                      {401, 409, 409},
@@ -206,7 +208,11 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 				body = []byte(`{}`)
 			}
 		case "POST":
-			body = []byte(`{}`)
+			if strings.HasSuffix(path, "/notes") {
+				body = []byte(`{"request_id":"` + uuid.NewString() + `","body":"Una nota"}`)
+			} else {
+				body = []byte(`{}`)
+			}
 		}
 	case "foreign_id":
 		target := f.A.Users["operator"].ID
