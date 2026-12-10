@@ -340,10 +340,10 @@ No se agrega sección Frontend en este entregable. El frontend-architect escribi
 
 ## Frontend
 
-**Autor**: frontend-architect · **Fecha**: 2026-12-10 · **Estado**: Propuesto, pendiente de aprobación del usuario. Sin implementación.
+**Autor**: frontend-architect · **Fecha**: 2026-12-10 · **Estado**: Aprobado por el usuario el 2026-12-10 (P-F1 a P-F4, opción A). Sin implementación.
 **Diseño**: [ui.md](ui.md) · contrato 004 v0.2.0 canónico · ADR-030/033/034/035/036, y arquitectura frontend vigente de 001–003.
 
-La sección Backend anterior se conserva íntegra, incluido su cierre histórico que anunciaba este trabajo posterior. La aprobación del backend no aprueba automáticamente este frontend. P-F1 a P-F4 siguen pendientes; sus opciones A recomendadas son supuestos de diseño. No se cambia spec.md, plan.md, data-model.md, research.md ni OpenAPI.
+La sección Backend anterior se conserva íntegra, incluido su cierre histórico que anunciaba este trabajo posterior. El usuario aprobó este frontend y P-F1 a P-F4, opción A, el 2026-12-10; el registro está en ui.md §24. No se cambia spec.md, plan.md, data-model.md, research.md ni OpenAPI.
 
 ### Estado, flujo y convenciones
 
@@ -395,7 +395,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
 ### Fase F1 — Primer slice operativo: lista, alta y ficha normal
 
-**Objetivo**: ambos roles crean un trabajo numerado y lo encuentran/consultan contra API real, sin finanzas. Integración de contrato y extracciones mínimas se usan inmediatamente. En esta fase la presentación es Lista; Tablero/selector de vistas se agrega en F2, donde aplica el supuesto P-F1. Filtros del contrato ya funcionan en la lista.
+**Objetivo**: ambos roles crean un trabajo numerado y lo encuentran/consultan contra API real, sin finanzas. Integración de contrato y extracciones mínimas se usan inmediatamente. En esta fase la presentación es Lista; Tablero/selector de vistas se agrega en F2, donde aplica la decisión P-F1 A aprobada. Filtros del contrato ya funcionan en la lista.
 **Prueba independiente**: entrar desde navegación, elegir cliente activo, crear nombre/moneda/entrega, recibir número y ficha, buscar y volver conservando término. Otra empresa no ve ese recurso. No hay dinero ficticio.
 
 - [ ] **T-004-F101 [T] — Contrato y lecturas compartidas dentro del slice.** · US-1.1/1.4/1.6, FR-001/007/008/012/014, ADR-014/018/030/033, ui.md §0/6/10/12, INV-F1/2/7/11.
@@ -460,7 +460,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: seguimiento operativo completo por etapas y corrección permitida, con historia de moneda y ficha de cliente enlazada.
 **Prueba independiente**: tablero por etapas, buscar desde Lista, editar entrega/dirección, cambiar/reabrir etapa y consultar historia; cambiar moneda con motivo, consultar evento y volver a S-22 con lista filtrada. Sin 005 no se simulan enviados.
 
-- [ ] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/2/3 pendientes.
+- [ ] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/P-F2/P-F3 A aprobadas el 2026-12-10.
 
   **Red**:
 
@@ -497,7 +497,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: S-27, ProjectChanges tipado, cola compartida por proyecto, guards de dirty y errores; respuesta completa actualiza caché/invalida exactamente §11.3. **Refactor**: una función de invalidación por efecto, sin mutar revisión capturada; no relajar reglas de money ni crear flags can_change ficticios.
 
-- [ ] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 pendiente.
+- [ ] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 A aprobada el 2026-12-10.
 
   **Red**:
 
@@ -505,7 +505,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
   |---|---|
   | Abrir diálogo, lista etapas loading/error/no confirmada/success | Solo destinos activos; bloqueo explicado y Reintentar dentro; cancel/Esc funcionan antes de enviar |
   | Seleccionar etapa actual / distinta / renombrada de tipo open | No-op sin request ni toast falso / PUT con revisión / tipo de API decide cierre |
-  | Cerrar ganado/perdido con saldo conocido positivo/negativo/cero o no disponible | Aviso integrado del supuesto P-F4; no bloquea deuda ni llama anulación/caja; warnings servidor en ficha |
+  | Cerrar ganado/perdido con saldo conocido positivo/negativo/cero o no disponible | Aviso dentro de “Cambiar etapa”, antes de guardar, según P-F4 A aprobada; no bloquea deuda ni llama anulación/caja; warnings servidor en ficha |
   | Reabrir con cliente activo/inactivo y 409 genérico | Precondición conocida explica, servidor autoridad; no restaura cliente automáticamente ni etiqueta otra causa |
   | StageMove junto a PATCH en cola (únicos comandos entregados en F2) | Misma serialización, revisión no remendada; controles bloqueados con foco seguro |
   | Cambiar etapa desde tarjeta y desaparecer la fila de la columna | Al confirmar, foco al h2 de columna origen; si no existe, h2 Resultados. No depender de que el trigger siga conectado; si el usuario movió foco fuera no se lo roba |
@@ -839,6 +839,6 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 | Accesibilidad/320 px/foco | NFR-F1/2/7/10, 003/INV-F9, 004/INV-F9/10 | Cada fase y F602/F603; nuevas superficies F7–F9 |
 | Bundle/render/LCP/CLS/INP | NFR-F3/4/5/6, DD-F1/4/12 | F604, F902 solo lo afectado |
 | Privacidad/sesión/archivo y revisión | FR-012/013, NFR-F8/9/11, ADR-033/036, INV-F1/6/14/15 | F103/F202/F301/F401/F402/F601/F901 |
-| P-F1/P-F2/P-F3/P-F4 pendientes | DD-F4/5/13/14, S-F2 | F201/F203 se ajustan tras decisión del usuario, nunca se marcan aprobadas por recomendación |
+| P-F1/P-F2/P-F3/P-F4 A aprobadas el 2026-12-10 | DD-F4/5/13/14, S-F2 y ui.md §24 | F201/F203 implementan las decisiones aprobadas; las tareas siguen pendientes hasta su entrega y checkpoint |
 
 Ninguna fila sustituye la evidencia de checkpoints. Los cambios de diseño se aprueban antes de implementar, se registran en ui.md y en las tareas afectadas en el mismo cambio; los ADR Accepted no se editan para acomodar código. El desarrollo mantiene el reporte externo y la documentación de operación de las rutas afectadas según el plan backend, sin atribuir cumplimiento a componentes de infraestructura no inspeccionados.

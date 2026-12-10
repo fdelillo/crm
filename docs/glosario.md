@@ -109,16 +109,16 @@ Términos aprobados con spec y plan de Proyectos el 2026-12-09 (P-1…P-6 A y pr
 En 004, `PaymentSchedule` es un acuerdo informativo versionado y con historia de cuotas original, no cuenta corriente; `ProjectAdjustment` y `OpeningOperation` son operaciones financieras inmutables del libro de 007, coordinadas sin crear un segundo saldo en `Project`. Los adjuntos operativos son compartidos con ambos roles; los comprobantes financieros conservan la protección del módulo propietario.
 
 
-## Términos de UI de 004 (propuestos)
+## Términos de UI de 004
 
-Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), 2026-12-10, pendiente de aprobación. No cambia los términos de dominio aprobados ni decide P-F1 a P-F4; las recomendaciones se usan como supuestos. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030).
+Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por el usuario el 2026-12-10 con P-F1 a P-F4 en la opción A. No cambia los términos de dominio aprobados. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030).
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
 | Tablero de proyectos | `ProjectBoard` (S-24, `/projects`) | Vista de los trabajos por etapas configuradas, con páginas independientes y sin arrastre obligatorio. No es otro estado del proyecto ni un listado completo descargado de la empresa. |
 | Lista de proyectos | `ProjectsPage` (S-24, `view=list`) | Vista única de los mismos trabajos/filtros con búsqueda y paginación. El término personal de búsqueda vive en history.state, fuera de la URL SPA (ADR-033). |
-| Tarjeta de proyecto | `ProjectCard` | Resumen operativo con número, nombre, cliente, etapa y entrega; sin monto/costos, que el contrato de lista no incluye. La forma de mostrar dirección queda en P-F3. |
-| Etapa del tablero en celular | `mobileStageId` | Selección de presentación para recorrer una etapa por vez (supuesto P-F2); distinta del filtro compartible stage_id. No cambia URL ni filtros al adaptar el ancho. |
+| Tarjeta de proyecto | `ProjectCard` | Resumen operativo con número, nombre, cliente, etapa y entrega; sin monto/costos, que el contrato de lista no incluye. La dirección se despliega al tocar “Ver dirección” (P-F3 A aprobada). |
+| Etapa del tablero en celular | `mobileStageId` | Selección de presentación para recorrer una etapa por vez (P-F2 A aprobada); distinta del filtro compartible stage_id. No cambia URL ni filtros al adaptar el ancho. |
 | Trabajos cargados | `LoadedProjects` | Cantidad de tarjetas distintas recibidas en las páginas visibles de una lista/etapa. No es el total de proyectos; has_more indica si pueden pedirse otros. |
 | Ficha de proyecto | `ProjectPage` (S-26, `/projects/{projectId}`) | Datos, etapa, historias, notas y archivos de un trabajo. Las secciones financieras solo se consultan con capacidades/permisos y dependencias reales. |
 | Selector de cliente | `CustomerPicker` | Elección en el formulario de un tercero con rol cliente activo y no archivado; usa consultas de 003 y validación final del servidor, sin duplicar su alta. |

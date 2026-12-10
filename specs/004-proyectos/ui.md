@@ -1,11 +1,11 @@
 # UI (frontend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-10 · **Autor**: frontend-architect
-**Estado**: Propuesto para revisión y aprobación del usuario. Sin implementación.
+**Estado**: **Aprobado (2026-12-10).** El usuario aprobó el diseño con la opción A de P-F1 a P-F4 (registro en §24). Sin implementación.
 **Base**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador.
 **Contrato canónico**: [004 v0.2.0](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
 
-La spec, el plan y ADR-034 a ADR-036 ya están aprobados. Este documento conserva P-1 a P-6 y diseña su presentación; no aprueba los borradores 005–010. Las recomendaciones P-F1 a P-F4 de §24 son **supuestos pendientes**, no decisiones del usuario. Ninguna tarea se considera implementada por estar escrita aquí.
+La spec, el plan y ADR-034 a ADR-036 ya están aprobados. Este documento conserva P-1 a P-6 y diseña su presentación; no aprueba los borradores 005–010. El usuario aprobó P-F1 a P-F4 de §24 con la opción A el 2026-12-10. Ninguna tarea se considera implementada por estar escrita aquí.
 
 **Convención**: `DD-F`, `INV-F`, `BR-F`, `NFR-F`, `S-F`, `P-F` y `H-F` pertenecen a 004; citar `004/INV-F9` en comentarios futuros. Se conserva la numeración de producto: 003 terminó en S-23 y C-16; 004 agrega S-24 a S-29 y C-17 a C-29. Las historias/FR/SC remiten a spec.md, sin reescribirlos. El orden de desarrollo vive en [tasks.md §Frontend](tasks.md#frontend).
 
@@ -15,9 +15,21 @@ La spec, el plan y ADR-034 a ADR-036 ya están aprobados. Este documento conserv
 | `tasks.md` §Frontend | Fases TDD, dependencias y evidencia necesaria para cerrar cada entrega |
 | `plan.md`, `data-model.md` y `contracts/openapi.yaml` | Diseño backend aprobado; no se modifican |
 | UI de [001](../001-empresas-usuarios/ui.md), [002](../002-configuracion/ui.md) y [003](../003-terceros/ui.md) | Sesión, navegación, datos, terminología, componentes y reglas vigentes |
-| [Glosario](../../docs/glosario.md#términos-de-ui-de-004-propuestos) | Nombres de las superficies nuevas; términos aún propuestos |
+| [Glosario](../../docs/glosario.md#términos-de-ui-de-004) | Nombres aprobados de las superficies nuevas |
 
 Las alternativas de frontend están en §22, siguiendo 003. No se abre una sección en research.md ni otro ADR: no se elige una librería ni se cambia una decisión estructural. El research de backend aprobado queda intacto.
+
+### Registro de aprobación
+
+| Fecha | Qué se aprobó |
+|---|---|
+| 2026-12-10 | El diseño completo de frontend, con P-F1 a P-F4 en la opción A (§24): tablero por etapas en computadora (P-F1); una etapa por vez en celular (P-F2); dirección al tocar “Ver dirección” (P-F3); aviso de deuda dentro de “Cambiar etapa”, antes de guardar (P-F4). La sección Frontend de tasks.md y los términos nuevos del glosario quedan alineados. Las tareas siguen pendientes de implementación |
+
+**Cambio de la revisión antes de la aprobación**:
+
+| Fecha | Origen | Cambio |
+|---|---|---|
+| 2026-12-10 | Revisión 1 de Codex del diseño frontend de 004, corrección autorizada por el usuario | H-F6 distingue las integraciones de 005 del alta en curso: S-28/F703 depende de la fase 7 backend y de 006/007 según ADR-035, sin depender de 005 |
 
 ## 0. Contexto y validación del stack
 
@@ -61,11 +73,11 @@ La entrega operativa funciona sin 005–010. Las secciones financieras muestran 
 | II. Configurable | Proyecto/Cliente/Presupuesto por useTerminology/byGender. Etapas por id/tipo/posición de 002; jamás por su nombre |
 | III. Aislamiento | Servidor autoriza cada recurso; clear de caché al salir, cancelación de pedidos y retiro de blobs locales. Nada personal en URL SPA ni storage |
 | IV. Dinero | Operativa no fabrica montos; capacidad false ≠ cero. Centavos seguros/moneda; sin cálculos de saldo, FIFO o margen en cliente |
-| V. SDD | Spec/backend aprobados intactos; este diseño pendiente de aprobación; dependencias y supuestos explícitos |
+| V. SDD | Spec/backend aprobados intactos; este diseño aprobado por el usuario el 2026-12-10; dependencias y supuestos explícitos |
 | VI. Tests primero | Fases TDD por comportamiento visible y frontera HTTP real en tests; E2E real para dinero y archivos |
 | VII. Mobile-first | Base 360×640, mínimo 320 CSS px; 44×44 px y separación 8 px; sin offline ni cola persistente |
 
-Preserva las invariantes de 001/002/003. Solo amplía las superficies que las ejercen; la adaptación responsive de navegación no reduce sus mínimos. La aprobación futura de este documento no certifica resultados de performance ni accesibilidad medidos.
+Preserva las invariantes de 001/002/003. Solo amplía las superficies que las ejercen; la adaptación responsive de navegación no reduce sus mínimos. La aprobación de este documento no certifica resultados de performance ni accesibilidad medidos.
 
 ## 3. Usuarios, contexto y lenguaje
 
@@ -193,7 +205,7 @@ Token de sesión: cookie `__Host-crm_session` HttpOnly/Secure de 001; ningún co
 | BR-F6 | Lista anterior conservada durante búsqueda se marca actualizando, sin acciones de cambio sobre datos de otro filtro | 003/INV-F11 |
 | BR-F7 | Selector ofrece solo customer activo no archivado de 003; no crea tercero desde otro módulo ni deduce permiso de rol oculto | BR-04, ADR-034 |
 | BR-F8 | Proyecto archivado es consulta; no editar/etapa/notas/subir/ajustes/plan. Retirar adjunto permitido por can_remove; anulación de apertura es excepción dependiente | US-7, P-5 |
-| BR-F9 | Cierre no anula deuda. Aviso financiero antes de confirmar según supuesto P-F4 y warnings al confirmar; ausencia no se representa como cero | US-2.7, P-2 |
+| BR-F9 | Cierre no anula deuda. Aviso financiero dentro de “Cambiar etapa”, antes de guardar, según P-F4 A aprobada y warnings al confirmar; ausencia no se representa como cero | US-2.7, P-2 |
 | BR-F10 | Reabrir/restaurar exige cliente activo. Con referencia ya inactiva se explica y enlaza su ficha sin restaurarlo automáticamente | P-3 |
 | BR-F11 | Cliente/moneda se ofrecen con ayuda de corrección temprana; no hay flag que autorice ocultarlos según vínculos. Servidor decide al guardar | H-F2 |
 | BR-F12 | Cambio efectivo de moneda pide motivo 1–2.000 y confirmación informada; volver al valor inicial elimina el motivo del payload. No conversión ni reemisión de 005 desde 004 | FR-016, P-3 |
@@ -335,7 +347,7 @@ Defaults existentes: staleTime 30 s, queries hasta 2 reintentos solo recuperable
 
 Lista e historias usan useInfiniteQuery con 20 por página y offset de páginas recibidas × 20, **no cantidad deduplicada**. Mantener orden del servidor y primera aparición por id; offset bajo inserciones puede saltar/repetir filas, por lo que se ofrece “Actualizar resultados” que reinicia la consulta. No se promete una instantánea ni count exacto. Ver más conserva páginas previas al fallar. Con nuevos filtros, placeholder se marca actualizando y no habilita cambiar etapas desde resultados de otra combinación.
 
-Tablero: cada etapa es una lista semántica con su query propia y encabezado por nombre actual, orden por position. En escritorio las tres primeras etapas visibles cargan su primera página; las demás empiezan con “Cargar etapa” y se consultan al activarlo. Esto **no limita** cantidad de etapas ni trabajos. Después se puede cargar cualquier columna; no se agregan slots de backend. Celular carga la etapa elegida (supuesto P-F2); al elegir otra conserva su caché pero no le atribuye resultados de la anterior. Si el usuario filtra por stage_id, solo existe esa columna. Status/overdue se aplican por API incluso si vacían una columna. Sin filtro, se incluyen etapas de cierre, sin convertir Ganado/Perdido en una segunda clasificación.
+Tablero: cada etapa es una lista semántica con su query propia y encabezado por nombre actual, orden por position. En escritorio las tres primeras etapas visibles cargan su primera página; las demás empiezan con “Cargar etapa” y se consultan al activarlo. Esto **no limita** cantidad de etapas ni trabajos. Después se puede cargar cualquier columna; no se agregan slots de backend. Celular carga la etapa elegida (P-F2 A aprobada); al elegir otra conserva su caché pero no le atribuye resultados de la anterior. Si el usuario filtra por stage_id, solo existe esa columna. Status/overdue se aplican por API incluso si vacían una columna. Sin filtro, se incluyen etapas de cierre, sin convertir Ganado/Perdido en una segunda clasificación.
 
 ### 11.3 Claves de caché e invalidación
 
@@ -503,7 +515,7 @@ Orden: PageHeader con título configurable y Nuevo; búsqueda; selector Tablero/
 
 Filtros: Cliente (C-17), Etapa (Todas + etapas activas), Estado (Todos/Abiertos/Cerrados), Archivo (Sin archivados/Incluir archivados/Solo archivados) y casilla Solo entregas atrasadas. Valores por defecto: all/exclude/overdue false; no se cambia a solo abiertos silenciosamente. “Limpiar filtros” limpia filtros y búsqueda y reinicia páginas. Filtros se despliegan con botón aria-expanded en celular; cantidad de filtros activos es dato local, no número de proyectos. Una etapa con tipo cierre y overdue puede dar vacío válido; no se elimina el filtro sin explicación.
 
-Supuestos P-F1/P-F2: escritorio tablero, celular una etapa por vez; Lista disponible siempre. Cambio de viewport adapta presentación sin modificar URL/filtros ni perder búsqueda. Si view=list fue elegido explícitamente no se cambia por ancho. La elección “Etapa del tablero” en celular es presentación local (mobileStageId), distinta del filtro compartible stage_id. Con stage_id explícito muestra esa única etapa; sin él elige inicialmente la primera activa y permite recorrer las demás sin modificar URL ni filtros. Al ensanchar vuelve al tablero de todas las etapas del mismo filtro. Se anuncia la etapa mostrada y se ofrece Lista para ver todos los resultados de los filtros; no se deduce “abierta” a partir de etiquetas.
+Decisiones P-F1/P-F2 A aprobadas: escritorio tablero, celular una etapa por vez; Lista disponible siempre. Cambio de viewport adapta presentación sin modificar URL/filtros ni perder búsqueda. Si view=list fue elegido explícitamente no se cambia por ancho. La elección “Etapa del tablero” en celular es presentación local (mobileStageId), distinta del filtro compartible stage_id. Con stage_id explícito muestra esa única etapa; sin él elige inicialmente la primera activa y permite recorrer las demás sin modificar URL ni filtros. Al ensanchar vuelve al tablero de todas las etapas del mismo filtro. Se anuncia la etapa mostrada y se ofrece Lista para ver todos los resultados de los filtros; no se deduce “abierta” a partir de etiquetas.
 
 ```text
 Celular 320–639 px                       Escritorio (estructura, no aspecto final)
@@ -520,7 +532,7 @@ Celular 320–639 px                       Escritorio (estructura, no aspecto fi
 [ Inicio | Agenda | Proyectos | Ajustes ]
 ```
 
-La tarjeta (C-19) tiene un Link claro en número/nombre, cliente en texto, entrega/Sin fecha, etiqueta de etapa/tipo, atrasado/archivado si corresponden, moneda sin importe. Supuesto P-F3: dirección bajo “Ver dirección” si existe, expandible por tarjeta, sin navegar; no truncar el nombre del cliente para inventar una segunda línea secreta. No hacer toda la tarjeta un botón que contenga otros botones. El enlace de nombre permite abrir en otra pestaña con comportamiento nativo.
+La tarjeta (C-19) tiene un Link claro en número/nombre, cliente en texto, entrega/Sin fecha, etiqueta de etapa/tipo, atrasado/archivado si corresponden, moneda sin importe. P-F3 A aprobada: dirección bajo “Ver dirección” si existe, expandible por tarjeta, sin navegar; no truncar el nombre del cliente para inventar una segunda línea secreta. No hacer toda la tarjeta un botón que contenga otros botones. El enlace de nombre permite abrir en otra pestaña con comportamiento nativo.
 
 Tablero por etapas: encabezados h2, listas ul/li; ningún role=application/grid de kanban ni requisito de arrastrar. C-21 se abre desde ficha; en F2 una acción secundaria “Cambiar etapa de {número}” puede estar en menú de tarjeta, con retorno de foco explícito. No se habilita durante placeholder o query invalidada. El número de cargados se refiere a filas deduplicadas visibles, **nunca** total de la empresa. Columnas sin consulta dicen “Cargar etapa”, no “0”. Un fallo en una columna no convierte el tablero completo en error ni vacía otras.
 
@@ -602,7 +614,7 @@ La navegación de secciones es una lista de enlaces con aria-current, que envuel
 
 **C-21 Cambiar etapa**: FormDialog con todas las etapas activas, nombre/tipo textual, actual marcada, un destino seleccionado; cancelar/Esc antes de enviar. Etapa actual seleccionada no envía pedido, cierra sin éxito ficticio. Destino abierto permite corrección libre; si proyecto cerrado, explica “Vuelve a quedar abierto” y cliente debe estar activo. Si cliente inactivo conocido no se ofrece guardar reapertura; enlace resolver en Agenda, nunca restauración automática.
 
-Al elegir cierre, supuesto P-F4: aviso integrado antes del único botón confirmar. Con resumen vigente conocido: saldo positivo “Cerrar no cancela el saldo pendiente de {importe}”; saldo cero conocido “Cerrar no modifica los cobros ni la deuda”; saldo negativo “Hay saldo a favor de {importe}; el cierre no lo modifica”. Sin resumen disponible/actualizado: “Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.” El cierre sigue permitido; no hacer una consulta de costos. Pasar a perdido explica conservar deuda, sin enlazar una ruta de corrección de 007 aún no diseñada. Tras 200, warnings pending_balance/financial_unavailable se muestran en ficha, incluso si no hubo aviso previo.
+Al elegir cierre, P-F4 A aprobada: aviso integrado dentro de “Cambiar etapa”, antes de guardar con el único botón confirmar. Con resumen vigente conocido: saldo positivo “Cerrar no cancela el saldo pendiente de {importe}”; saldo cero conocido “Cerrar no modifica los cobros ni la deuda”; saldo negativo “Hay saldo a favor de {importe}; el cierre no lo modifica”. Sin resumen disponible/actualizado: “Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.” El cierre sigue permitido; no hacer una consulta de costos. Pasar a perdido explica conservar deuda, sin enlazar una ruta de corrección de 007 aún no diseñada. Tras 200, warnings pending_balance/financial_unavailable se muestran en ficha, incluso si no hubo aviso previo.
 
 Lista de etapas no confirmada por isListUnconfirmed: mantener selector visible pero submit bloqueado con explicación/Reintentar; no usar su posición vieja como destino. Al desaparecer el aviso con foco en Reintentar, pasarlo al selector/Guardar. Un 409 no prueba si falló revisión, etapa, cliente o capacidad: mantener diálogo y elección, actualizar ambas lecturas para revisar; reenvío requiere nueva acción explícita. Pending no cierra con Esc; 401 sale centralmente igual.
 
@@ -1266,8 +1278,8 @@ Sin offline: SW no intercepta API/adjuntos según 001. La reconexión permite re
 | DD-F1 | Ampliar SPA y librerías existentes; feature projects colocada, sin ADR nuevo | Otra SPA/store/librería de tablero no aporta requisito; se acepta código de presentación propio |
 | DD-F2 | Núcleo autónomo y secciones financieras por capability/permisos | Importes cero o esperar todo el libro contradicen P-1/ADR-035 |
 | DD-F3 | q en history.state con hook real y 300 ms; filtros seguros en URL | q en URL SPA contradice ADR-033; búsqueda no compartible y posible persistencia local aceptada previamente |
-| DD-F4 | Tablero por queries stage_id y listas paginadas; recomendado P-F1, pendiente | Agrupar solo una página global pierde trabajos de etapas; se aceptan varias lecturas explícitas |
-| DD-F5 | Mobile etapa única y listado vertical, recomendado P-F2, pendiente | Scroll horizontal kanban/drag dificulta taller/320 px; elegir etapa agrega un toque |
+| DD-F4 | Tablero por queries stage_id y listas paginadas; P-F1 A aprobada el 2026-12-10 | Agrupar solo una página global pierde trabajos de etapas; se aceptan varias lecturas explícitas |
+| DD-F5 | Mobile etapa única y listado vertical; P-F2 A aprobada el 2026-12-10 | Scroll horizontal kanban/drag dificulta taller/320 px; elegir etapa agrega un toque |
 | DD-F6 | Selector in situ con primitives/lista accesible; extraer lecturas 002/003 a api | Importar otra feature viola lint; copiar queries diverge caché; combobox nuevo cuesta a11y |
 | DD-F7 | Cola de mutaciones por proyecto y expected_revision capturada | Sin cola respuestas se pisan; actualizar revisión en vuelo oculta conflicto; se acepta bloqueo temporal de controles |
 | DD-F8 | Sin optimismo en hechos/historias/dinero; respuesta parcial requiere lectura confirmada | Inventar revisión o historia hace falsa confirmación; se acepta una lectura adicional en notas/archivos |
@@ -1275,8 +1287,8 @@ Sin offline: SW no intercepta API/adjuntos según 001. La reconexión permite re
 | DD-F10 | Moneda motivo + confirmación; warnings e historia del backend | Cambio silencioso perdería comprensión de invalidación de 005; un paso explícito extra solo para moneda |
 | DD-F11 | Archivo original sin preview masivo; API bytes controlada y PDF descarga | URL pública/miniaturas/canvas/visor PDF cambian P-5; lectura Blob explícita consume hasta 15 MiB en memoria |
 | DD-F12 | Variante de ancho solo S-24 y navegación con altura real | Ampliar todas las pantallas cambia diseño 001–003; se acepta cambio mínimo de shell por cuarto destino |
-| DD-F13 | Dirección desplegable en tarjeta, recomendado P-F3, pendiente | Texto siempre largo reduce escaneo; omitir dirección obliga abrir ficha; disclosure agrega toque |
-| DD-F14 | Aviso de cierre integrado antes de confirmar, recomendado P-F4, pendiente | Segundo modal agrega paso; solo después puede sorprender. No bloquea por deuda ni fuerza consulta disponible |
+| DD-F13 | Dirección desplegable en tarjeta al tocar “Ver dirección”; P-F3 A aprobada el 2026-12-10 | Texto siempre largo reduce escaneo; omitir dirección obliga abrir ficha; disclosure agrega toque |
+| DD-F14 | Aviso de deuda dentro de “Cambiar etapa”, antes de guardar; P-F4 A aprobada el 2026-12-10 | Segundo modal agrega paso; solo después puede sorprender. No bloquea por deuda ni fuerza consulta disponible |
 | DD-F15 | Historia separada de etapas/moneda/notas y versiones originales | Mezclar páginas en cronología total local inventa orden/completitud; cuesta cambiar de sección |
 | DD-F16 | S-22 lee mismo recurso desde api/projects, no campos nuevos en Party | Segundo endpoint/lista duplicaría contrato/invalidación; se acepta una lectura de sección |
 | DD-F17 | No alta embebida de cliente en 004; Agenda en otra pestaña | Duplicar formulario de 003 rompe permisos/duplicados; costo es volver y actualizar selector |
@@ -1289,7 +1301,7 @@ Estas son decisiones locales a 004; no cambian ADR Accepted ni marcan Accepted a
 | ID | Supuesto / estado | Impacto si cambia |
 |---|---|---|
 | S-F1 | P-1…P-6 A y backend aprobado son autoridad; no se reabren | Cambiar reglas requiere aprobación de producto y backend, no resolver en UI |
-| S-F2 | Recomendaciones P-F1…P-F4 usadas provisionalmente para diseñar; **pendientes** | Cambiar vista por defecto/densidad/aviso ajusta pantallas y tests antes de implementar |
+| S-F2 | Resuelto: el usuario aprobó P-F1 a P-F4, opción A, el 2026-12-10; registro en §24 | Cambiar estas decisiones requiere nueva aprobación y alinear pantallas y tests esperados |
 | S-F3 | Hay al menos un cliente activo de 003 para el primer slice; si falta, flujo Agenda independiente | No requiere endpoint nuevo; nuevo cliente puede cargarse en otra pestaña |
 | S-F4 | Browser puede perder File/intento al recargar y copiar history.state al duplicar pestaña | Advertencia/guard y verificación manual; no prometer recuperación segura de request_id |
 | S-F5 | 100 trabajos/1.000 notas-cambios y 20 por página sirven como muestra inicial, no cuota | Ampliar solo con uso/evidencia; no virtualización anticipada |
@@ -1297,41 +1309,16 @@ Estas son decisiones locales a 004; no cambian ADR Accepted ni marcan Accepted a
 | S-F7 | La navegación admite cuarto destino conservando labels configurables/44 px | F101/F602 deben ajustar reflow/altura real; no aceptar overflow del shell actual |
 | S-F8 | Originales JPEG/PNG/PDF y textos compartidos conservan riesgos aceptados P-5/P-6 | No prometer antivirus/saneamiento; otra clasificación sería cambio de producto |
 
-## 24. Preguntas abiertas para el usuario (P-F)
+## 24. Decisiones del usuario (P-F)
 
-**Cuatro preguntas, ordenadas por impacto.** No cambian las decisiones backend P-1 a P-6. Se avanza con la opción recomendada como **supuesto pendiente de aprobación**. Ninguna bloquea terminar este diseño; la aprobación del diseño sí es requisito para implementar sus fases. El texto siguiente se reproduce literalmente en el reporte externo.
+**Aprobadas por el usuario el 2026-12-10**, todas con la opción A (la recomendada). Ya están incorporadas al cuerpo del documento. No cambian las decisiones backend P-1 a P-6.
 
-### P-F1 — ¿Cómo preferís ver los trabajos al entrar desde una computadora?
-
-- **A — Tablero por etapas (recomendada).** Cada etapa tiene sus trabajos y su botón para ver más; también podés pasar a Lista. Facilita ver dónde se acumula trabajo, pero ocupa más espacio.
-- **B — Lista primero.** Ves una lista única con etapa y entrega; el tablero queda a un botón. Facilita buscar y comparar trabajos, pero el avance por etapas se ve menos de un vistazo.
-- **C — Solo lista en la primera entrega.** Se mantienen todos los filtros y el cambio de etapa desde la ficha. Reduce la interfaz inicial, pero posterga la vista de conjunto del taller.
-
-Recomendación: **A**, porque P-1 prioriza el seguimiento operativo y el contrato ya permite consultar cada etapa por separado. No presupone arrastrar tarjetas.
-
-### P-F2 — En el celular, ¿cómo querés recorrer las etapas?
-
-- **A — Una etapa por vez (recomendada).** Elegís la etapa arriba y recorrés sus trabajos hacia abajo; Lista sigue disponible. Se lee bien con una mano y no exige mover la pantalla hacia los costados, pero cambiar de etapa lleva un toque.
-- **B — Lista de todos los trabajos primero.** La etapa se usa como filtro cuando la necesitás. Encontrás un trabajo rápido, pero la vista del proceso queda en segundo plano.
-- **C — Etapas como grupos desplegables.** Abrís los grupos que querés ver, uno debajo de otro. Podés comparar varias etapas, pero la pantalla puede volverse larga.
-
-Recomendación: **A**, por el uso en obra o taller y el ancho mínimo de 320 px. No cambia etapas ni reglas del trabajo.
-
-### P-F3 — ¿Cuánta dirección querés ver en cada tarjeta del tablero?
-
-- **A — Mostrarla al tocar “Ver dirección” (recomendada).** Número, nombre, cliente y entrega quedan siempre visibles; la dirección se despliega en el lugar. Mantiene las tarjetas cortas, pero agrega un toque para leerla.
-- **B — Dirección siempre visible.** Ayuda a reconocer enseguida la obra o el lugar de entrega, pero las tarjetas con direcciones largas ocupan más espacio.
-- **C — Dirección solo en la ficha.** Las tarjetas quedan más compactas, pero necesitás abrir el trabajo para consultar dónde es.
-
-Recomendación: **A**, porque conserva la dirección a mano sin desplazar los datos de etapa y entrega. Los importes no se agregan a las tarjetas: el contrato operativo no los incluye.
-
-### P-F4 — ¿Cómo querés avisar que cerrar un trabajo no cancela lo que se debe?
-
-- **A — Aviso dentro de “Cambiar etapa”, antes de guardar (recomendada).** Al elegir una etapa de cierre se explica el saldo conocido o que todavía no se puede verificar; confirmás con el mismo botón. Informa sin agregar otro paso.
-- **B — Una confirmación adicional al cerrar.** Después de elegir la etapa, se pide confirmar expresamente que la deuda sigue igual. Es más difícil pasarlo por alto, pero suma un paso en cada cierre.
-- **C — Aviso después del cambio.** El cierre se guarda y la ficha muestra la advertencia que corresponda. Es más rápido, pero la explicación llega después de cerrar.
-
-Recomendación: **A**, porque hace visible la consecuencia antes de la acción y conserva el cambio de etapa simple. En las tres opciones el cierre sigue permitido y no modifica deuda ni cobros.
+| ID | Pregunta | Decisión aprobada | Descartado / costo aceptado | Dónde se aplica |
+|---|---|---|---|---|
+| **P-F1** | ¿Cómo preferís ver los trabajos al entrar desde una computadora? | **A**: Tablero por etapas, con trabajos y “Ver más” por etapa; Lista sigue disponible. Prioriza el seguimiento operativo sin arrastrar tarjetas | B: Lista primero; C: solo Lista en la primera entrega. El tablero ocupa más espacio | DD-F4, S-24, F201 |
+| **P-F2** | En el celular, ¿cómo querés recorrer las etapas? | **A**: Una etapa por vez, elegida arriba, con recorrido vertical; Lista sigue disponible. Permite lectura con una mano desde 320 px | B: Lista de todos los trabajos primero; C: grupos de etapas desplegables. Cambiar de etapa agrega un toque | DD-F5, S-24, F201 |
+| **P-F3** | ¿Cuánta dirección querés ver en cada tarjeta del tablero? | **A**: Dirección al tocar “Ver dirección”, desplegada en el lugar. Número, nombre, cliente y entrega quedan siempre visibles; no se agregan importes | B: dirección siempre visible; C: dirección solo en la ficha. Consultarla agrega un toque | DD-F13, S-24/C-19, F201 |
+| **P-F4** | ¿Cómo querés avisar que cerrar un trabajo no cancela lo que se debe? | **A**: Aviso dentro de “Cambiar etapa”, antes de guardar, con saldo conocido o indicación de que no se puede verificar; se confirma con el mismo botón. El cierre sigue permitido y no modifica deuda ni cobros | B: confirmación adicional; C: aviso después del cambio. Se acepta el aviso integrado sin otro paso | DD-F14, cambio de etapa, F203 |
 
 ## 25. Hallazgos y preguntas para backend
 
@@ -1344,7 +1331,7 @@ No se modifica el contrato para resolver estos puntos. Se distinguen preguntas d
 | H-F3 | ProjectList no tiene count ni totales por etapa. ¿Se conserva paginación items/has_more? | “n cargados” y Hay más, columnas no solicitadas Cargar etapa. No sumatoria total | No bloquea; total exacto no se ofrece |
 | H-F4 | Capabilities vive en cada Project, sin disponibilidad global ongoing. ¿La habilitación de acceso a S-28 se hará por entrega y permiso, validando ausencia con POST 409? | F7 depende de despliegue real; no probe de alta/id ficticio ni bandera inventada | No bloquea núcleo. Antes de activar S-28 debe confirmarse despliegue; con 409 no hay escritura |
 | H-F5 | No hay lectura por command request_id para alta/nota/subida. ¿Se mantiene recuperación por reenvío idéntico en memoria? | Conservar id/payload/File; tras recarga revisar ficha/lista sin afirmar rollback o éxito por igualdad de texto | No bloquea; recuperación garantizada tras recarga queda fuera del contrato |
-| H-F6 | Fronteras de 005 están declaradas, sus rutas y UI todavía no están aprobadas | No enlazar Cancelar/Anular/Reemitir a destinos inventados; texto y advertencias explican qué hacer en módulo dueño | Bloquea integración real de cambio moneda con enviados y aprobación con cuotas hasta 005; no alta operativa sin 005 |
+| H-F6 | Fronteras de 005 están declaradas, sus rutas y UI todavía no están aprobadas | No enlazar Cancelar/Anular/Reemitir a destinos inventados; texto y advertencias explican qué hacer en módulo dueño | 005 bloquea la integración real del cambio de moneda con presupuestos enviados y de la aprobación con cuotas. El alta en curso de S-28/F703 depende de la fase 7 backend y de 006/007 según ADR-035; no depende de 005 |
 | H-F7 | README describe estado inicial; código abierto ya tiene 002/003 y patrones completos | Reportado, no usado como verdad de implementación | No bloquea diseño ni autoriza editar README fuera de alcance |
 
 No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjustment que obligue a ocultarlo para cumplir permisos. Eso no certifica implementaciones futuras: F701/F901 prueban JSON y ausencia de requests y backend mantiene su barrido. Los canarios de despliegue de /projects, JSON, multipart y margen son obligaciones aprobadas del plan, no huecos a resolver con un cambio frontend.
@@ -1353,7 +1340,7 @@ No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjus
 
 | Riesgo | Mitigación / estado |
 |---|---|
-| Aprobar supuestos visuales como si fueran decisiones ya tomadas | P-F pendientes, copia literal en reporte, ninguna tarea implementada |
+| Perder trazabilidad entre aprobación visual e implementación | P-F1 a P-F4 A aprobadas el 2026-12-10 y registradas en §24/reporte; ninguna tarea implementada |
 | Contadores parciales interpretados como total | Texto cargados/Hay más y columnas no consultadas explícitas |
 | Listas desactualizadas por offset/concurrencia | Deduplicar, refrescar, mantener páginas por filtro; no prometer snapshot |
 | Espera de sincronización tras nota/archivo pierde revisión | Aviso de guardado confirmado con lectura fallida; bloquear comandos de revisión hasta releer |
