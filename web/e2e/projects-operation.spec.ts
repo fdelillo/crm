@@ -127,13 +127,15 @@ test('move a project between stages, correct its currency and read both historie
     page.getByRole('link', { name: /Cocina integral/u }),
   ).toBeVisible()
   await expectNoHorizontalScroll(page, 320)
-  await expectTargetsAtLeast44(page.getByRole('main').getByRole('link'))
+  await expectTargetsAtLeast44(page.getByRole('main'))
   await page.getByRole('button', { name: /^Cambiar etapa de P-/u }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('radio', { name: /Aprobado/u }).check()
   await dialog.getByRole('button', { name: 'Guardar' }).click()
   await expect(page.getByText('Cambiaste la etapa a «Aprobado».')).toBeVisible()
 
+  // On a phone the board shows one stage: the project now lives in the next one.
+  await page.getByLabel('Etapa del tablero').selectOption({ label: 'Aprobado' })
   await page.getByRole('link', { name: /Cocina integral/u }).click()
   await page.getByRole('link', { name: 'Editar' }).click()
   await page.getByRole('radio', { name: 'USD' }).check()
