@@ -78,6 +78,85 @@ func (q *Queries) ListActiveStages(ctx context.Context, tenantID uuid.UUID) ([]A
 	return items, nil
 }
 
+const listAllStages = `-- name: ListAllStages :many
+SELECT id, tenant_id, name, type, color, position, deleted_at, created_at, updated_at FROM app.stages
+WHERE tenant_id = $1
+ORDER BY position, id
+`
+
+// Every stage of the company, active or retired, in position order.
+func (q *Queries) ListAllStages(ctx context.Context, tenantID uuid.UUID) ([]AppStage, error) {
+	rows, err := q.db.Query(ctx, listAllStages, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppStage
+	for rows.Next() {
+		var i AppStage
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.Type,
+			&i.Color,
+			&i.Position,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStagesByIDs = `-- name: ListStagesByIDs :many
+SELECT id, tenant_id, name, type, color, position, deleted_at, created_at, updated_at FROM app.stages
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+ORDER BY position, id
+`
+
+type ListStagesByIDsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+// Stages with the given ids, active or retired (004/DD-3: a project may point at a retired one), in position order.
+func (q *Queries) ListStagesByIDs(ctx context.Context, arg ListStagesByIDsParams) ([]AppStage, error) {
+	rows, err := q.db.Query(ctx, listStagesByIDs, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppStage
+	for rows.Next() {
+		var i AppStage
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.Type,
+			&i.Color,
+			&i.Position,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setStagePositions = `-- name: SetStagePositions :exec
 UPDATE app.stages AS s SET position = v.position::integer, updated_at = $1::timestamptz
 FROM unnest($3::uuid[]) WITH ORDINALITY AS v (id, position)

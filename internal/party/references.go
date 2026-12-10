@@ -1,0 +1,64 @@
+package party
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/fdelillo/crm/internal/party/store"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/google/uuid"
+)
+
+// CustomerReference is the customer of a project as the project shows it: who it is and whether it can still be given
+// to new work. It has no contact data, no other role and nothing financial (004/spec, CustomerReference).
+type CustomerReference struct {
+	ID         uuid.UUID
+	Name       string
+	Archived   bool // the party is archived
+	RoleActive bool // the customer role has not been removed
+}
+
+// ErrCustomerUnavailable means the party exists in the company and is or was a customer, but it is archived or its
+// customer role was removed: it cannot be given to new work. It maps to 409 invalid_state (004/plan §9).
+var ErrCustomerUnavailable = errors.New("party: customer archived or without an active customer role")
+
+// RequireActiveCustomerInTx locks the party and then its customer role (NO KEY UPDATE, in the order of 004/DD-4) in the
+// caller's transaction and checks that the party is a customer that can be given to new work. A party that does not
+// exist, belongs to another company or never had the customer role is ErrNotFound; an archived party or a removed role is
+// ErrCustomerUnavailable. The locks hold until the caller ends the transaction, so the customer cannot be archived or
+// lose the role before the project that names it commits.
+// T-004-B102 (004/US-1.6, BR-04, DD-4, INV-3)
+func (s *Service) RequireActiveCustomerInTx(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID) error {
+	q := store.New(tx)
+	row, err := q.LockParty(ctx, store.LockPartyParams{TenantID: tenantID, ID: partyID})
+	if err != nil {
+		return partyReadError("lock", err)
+	}
+	role, err := q.LockPartyRole(ctx, store.LockPartyRoleParams{TenantID: tenantID, PartyID: partyID, Role: string(RoleCustomer)})
+	if err != nil {
+		return partyReadError("lock customer role of", err)
+	}
+	if row.ArchivedAt != nil || role.RemovedAt != nil {
+		return ErrCustomerUnavailable
+	}
+	return nil
+}
+
+// CustomerSummariesInTx reads the customers with the given ids, archived or with a removed role, in one query and ordered
+// by name and id. An id that is not a customer of the company is not in the result.
+// T-004-B102 (004/FR-007, DD-7: references by batch)
+func (s *Service) CustomerSummariesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]CustomerReference, error) {
+	if len(ids) == 0 {
+		return []CustomerReference{}, nil
+	}
+	rows, err := store.New(tx).ListCustomerReferences(ctx, store.ListCustomerReferencesParams{TenantID: tenantID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("party: list customer references: %w", db.MapError(err))
+	}
+	out := make([]CustomerReference, len(rows))
+	for i, r := range rows {
+		out[i] = CustomerReference{ID: r.ID, Name: r.Name, Archived: r.Archived, RoleActive: r.RoleActive}
+	}
+	return out, nil
+}

@@ -1,0 +1,85 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings/store"
+	"github.com/google/uuid"
+)
+
+// StageReference is a pipeline stage as another module reads it: a snapshot of its current values, whether it is
+// still in the pipeline (Active) or was retired logically. It carries no store type.
+type StageReference struct {
+	ID       uuid.UUID
+	Name     string
+	Type     StageType
+	Color    Color
+	Position int // among the active stages; the last position a retired stage had
+	Active   bool
+}
+
+// errNoActiveStage means the company has no active stage: the pipeline invariant of 002 (INV-2) is broken. It is
+// not a client error, so it is nobody's 4xx.
+var errNoActiveStage = errors.New("settings: the pipeline has no active stage")
+
+func referenceOf(r store.AppStage) StageReference {
+	return StageReference{ID: r.ID, Name: r.Name, Type: StageType(r.Type), Color: Color(r.Color), Position: int(r.Position), Active: r.DeletedAt == nil}
+}
+
+func referencesOf(rows []store.AppStage) []StageReference {
+	out := make([]StageReference, len(rows))
+	for i, r := range rows {
+		out[i] = referenceOf(r)
+	}
+	return out
+}
+
+// LockPipelineInTx takes the lock that serializes the writes of the pipeline of the company (002/DD-5), in the
+// caller's transaction. A module that is about to give a stage to something calls it first, so a stage cannot be
+// retired or changed under it (004/DD-4: it comes before every other lock).
+// T-004-B102 (004/DD-4, EXIST-3)
+func (s *Service) LockPipelineInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) error {
+	return lockTenantSettings(ctx, store.New(tx), tenantID)
+}
+
+// StagesInTx reads the stages with the given ids, active or retired, ordered by position and id. An id that is not a
+// stage of the company is not in the result: the caller decides what that means.
+// T-004-B102 (004/FR-007, DD-7)
+func (s *Service) StagesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]StageReference, error) {
+	if len(ids) == 0 {
+		return []StageReference{}, nil
+	}
+	rows, err := store.New(tx).ListStagesByIDs(ctx, store.ListStagesByIDsParams{TenantID: tenantID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("settings: list stages by id: %w", db.MapError(err))
+	}
+	return referencesOf(rows), nil
+}
+
+// StageCatalogInTx reads every stage of the company, retired ones included, ordered by position and id. The list of
+// projects uses it to know which stages are open and which are closed.
+// T-004-B102 (004/DD-7)
+func (s *Service) StageCatalogInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) ([]StageReference, error) {
+	rows, err := store.New(tx).ListAllStages(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("settings: list all stages: %w", db.MapError(err))
+	}
+	return referencesOf(rows), nil
+}
+
+// InitialStageInTx is the first active stage of the pipeline, where a new project starts (002/INV-2: it is open).
+// T-004-B102 (004/BR-03, US-1.1)
+func (s *Service) InitialStageInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (StageReference, error) {
+	stages, err := listActiveStages(ctx, store.New(tx), tenantID)
+	if err != nil {
+		return StageReference{}, err
+	}
+	if len(stages) == 0 {
+		return StageReference{}, errNoActiveStage
+	}
+	first := stages[0]
+	return StageReference{ID: first.ID, Name: first.Name, Type: first.Type, Color: first.Color, Position: first.Position, Active: true}, nil
+}
