@@ -66,6 +66,10 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/projects":                                             {401, 201, 201},
 	"POST /api/v1/projects/ongoing":                                     {401, 403, 409},
 	"GET /api/v1/projects/{projectId}":                                  {401, 200, 200},
+	"PATCH /api/v1/projects/{projectId}":                                {401, 200, 200},
+	"PUT /api/v1/projects/{projectId}/stage":                            {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/stage-history":                    {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/currency-history":                 {401, 200, 200},
 	"GET /api/v1/projects/{projectId}/finance":                          {401, 409, 409},
 	"GET /api/v1/projects/{projectId}/receipts":                         {401, 409, 409},
 	"GET /api/v1/projects/{projectId}/adjustments":                      {401, 409, 409},
@@ -187,7 +191,21 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		customer := createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901")
 		own := createProjectAs(t, f, f.A, customer.ID, "Casa propia")
 		path = strings.ReplaceAll(strings.ReplaceAll(path, "{projectId}", own.ID.String()), "{adjustmentId}", uuid.NewString())
-		if method := strings.SplitN(key, " ", 2)[0]; method == "POST" || method == "PUT" {
+		switch strings.SplitN(key, " ", 2)[0] {
+		case "PATCH":
+			body = []byte(`{"expected_revision":1,"name":"Casa corregida"}`)
+		case "PUT":
+			if strings.HasSuffix(path, "/stage") {
+				// A stage of the company other than the one the project starts in, so the move is a real 200.
+				stages, err := f.Settings.ListStages(context.Background(), f.A.Users["admin"].Principal)
+				if err != nil || len(stages) < 2 {
+					t.Fatalf("stages: %v %v", stages, err)
+				}
+				body = []byte(`{"expected_revision":1,"stage_id":"` + stages[1].ID.String() + `"}`)
+			} else {
+				body = []byte(`{}`)
+			}
+		case "POST":
 			body = []byte(`{}`)
 		}
 	case "foreign_id":

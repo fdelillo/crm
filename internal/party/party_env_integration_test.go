@@ -58,6 +58,14 @@ type company struct {
 	Operator authz.Principal
 }
 
+// noRoleUsagePort is a customer with no projects: party never imports project, not even in tests. The guard of 004 is tested
+// in role_usage_integration_test.go with a stand-in that says yes.
+type noRoleUsagePort struct{}
+
+func (noRoleUsagePort) HasUnarchivedProjects(context.Context, db.Tx, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func testRunner(t *testing.T) db.TxRunner {
 	t.Helper()
 	return db.NewTxRunner(pgtest.AppPool(t))
@@ -70,7 +78,7 @@ func newService(t *testing.T, clk *testClock) *party.Service {
 
 func newServiceWith(t *testing.T, clk *testClock, recorder audit.Recorder, balances party.RoleBalances) *party.Service {
 	t.Helper()
-	return party.NewService(testRunner(t), recorder, balances, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return party.NewService(testRunner(t), recorder, balances, noRoleUsagePort{}, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func newCompany(t *testing.T) company {

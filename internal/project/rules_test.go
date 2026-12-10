@@ -126,3 +126,74 @@ func TestCommandHash(t *testing.T) {
 		t.Error("an empty text and an absent one hash the same")
 	}
 }
+
+// T-004-B201 (004/FR-001, FR-014): the fields of a correction follow the rules of the creation, absent stays absent, and a
+// blank or null optional is a clear, not an error.
+func TestNormalizeChanges(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("a", n) }
+	set := func(v *string) Patch[*string] { return Patch[*string]{Set: true, Value: v} }
+	got, fields := normalizeChanges(ProjectChanges{ExpectedRevision: 1, Name: ptr("  Casa  "), Currency: ptr("USD"), CurrencyChangeReason: ptr("  porque sí "),
+		Address: set(ptr("  Calle 1 ")), EstimatedDeliveryDate: set(nil), Description: set(ptr("   "))})
+	if fields != nil {
+		t.Fatalf("fields = %v", fields)
+	}
+	if *got.Name != "Casa" || *got.Currency != "USD" || *got.Reason != "porque sí" || !got.Address.Set || *got.Address.Value != "Calle 1" ||
+		!got.EstimatedDeliveryDate.Set || got.EstimatedDeliveryDate.Value != nil || !got.Description.Set || got.Description.Value != nil {
+		t.Fatalf("normalized = %+v", got)
+	}
+	for _, tc := range []struct {
+		name string
+		ch   ProjectChanges
+		want FieldErrors
+	}{
+		{"blank name", ProjectChanges{Name: ptr(" \t ")}, FieldErrors{"name": "required"}},
+		{"name at the limit", ProjectChanges{Name: ptr(long(120))}, nil},
+		{"name over the limit", ProjectChanges{Name: ptr(long(121))}, FieldErrors{"name": "too_long"}},
+		{"name with a NUL", ProjectChanges{Name: ptr("a\x00b")}, FieldErrors{"name": "invalid_value"}},
+		{"unknown currency", ProjectChanges{Currency: ptr("EUR")}, FieldErrors{"currency": "invalid_value"}},
+		{"lower case currency", ProjectChanges{Currency: ptr("ars")}, FieldErrors{"currency": "invalid_value"}},
+		{"nil customer", ProjectChanges{CustomerID: ptr(uuid.Nil)}, FieldErrors{"customer_id": "invalid_value"}},
+		{"address over the limit", ProjectChanges{Address: set(ptr(long(301)))}, FieldErrors{"address": "too_long"}},
+		{"description over the limit", ProjectChanges{Description: set(ptr(long(2001)))}, FieldErrors{"description": "too_long"}},
+		{"impossible date", ProjectChanges{EstimatedDeliveryDate: set(ptr("2026-02-30"))}, FieldErrors{"estimated_delivery_date": "invalid_format"}},
+		{"date with a time", ProjectChanges{EstimatedDeliveryDate: set(ptr("2026-02-01T10:00:00Z"))}, FieldErrors{"estimated_delivery_date": "invalid_format"}},
+		{"blank reason", ProjectChanges{CurrencyChangeReason: ptr("   ")}, FieldErrors{"currency_change_reason": "required"}},
+		{"reason at the limit", ProjectChanges{CurrencyChangeReason: ptr(long(2000))}, nil},
+		{"reason over the limit", ProjectChanges{CurrencyChangeReason: ptr(long(2001))}, FieldErrors{"currency_change_reason": "too_long"}},
+		{"revision below one", ProjectChanges{ExpectedRevision: -1, Name: ptr("x")}, FieldErrors{"expected_revision": "invalid_value"}},
+		{"revision past the safe integer", ProjectChanges{ExpectedRevision: maxProjectNumber + 1, Name: ptr("x")}, FieldErrors{"expected_revision": "invalid_value"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.ch.ExpectedRevision == 0 {
+				tc.ch.ExpectedRevision = 1
+			}
+			_, got := normalizeChanges(tc.ch)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("fields = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// T-004-B201 (004/FR-001): a correction needs something to correct besides the revision; a reason alone counts, so that it
+// is answered as the 422 it is.
+func TestChangesHaveAnEditableField(t *testing.T) {
+	set := Patch[*string]{Set: true}
+	for name, tc := range map[string]struct {
+		ch   ProjectChanges
+		want bool
+	}{
+		"only the revision":   {ProjectChanges{ExpectedRevision: 1}, false},
+		"name":                {ProjectChanges{Name: ptr("x")}, true},
+		"customer":            {ProjectChanges{CustomerID: ptr(uuid.New())}, true},
+		"currency":            {ProjectChanges{Currency: ptr("ARS")}, true},
+		"reason alone":        {ProjectChanges{CurrencyChangeReason: ptr("x")}, true},
+		"address cleared":     {ProjectChanges{Address: set}, true},
+		"date cleared":        {ProjectChanges{EstimatedDeliveryDate: set}, true},
+		"description cleared": {ProjectChanges{Description: set}, true},
+	} {
+		if got := tc.ch.hasEditableField(); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

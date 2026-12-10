@@ -85,10 +85,12 @@ func runServe(ctx context.Context, args []string, e env) error {
 	if err != nil {
 		return err
 	}
-	configuration := settings.NewService(runner, recorder, c, logger)
-	parties := party.NewService(runner, recorder, party.NoLedgers{}, c, logger)
+	// project.Usage reads the projects of the company for the guards of the pipeline and of the customer role; it holds no state, so it
+	// exists before the services that ask it (004/DD-3, DD-5).
+	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
+	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
-		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}})
+		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger)...)
 
 	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger)

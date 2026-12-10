@@ -922,7 +922,7 @@ func writeSettingsError(w http.ResponseWriter, req *http.Request, err error, log
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
 	case errors.Is(err, ErrNameTaken):
 		httpx.WriteProblem(w, req, httpx.CodeNameTaken)
-	case errors.Is(err, ErrPipelineRule), errors.Is(err, ErrSystemCategory):
+	case errors.Is(err, ErrPipelineRule), errors.Is(err, ErrSystemCategory), errors.Is(err, ErrStageInUse):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	case errors.Is(err, ErrTenantSettingsMissing):
 		// The company lost its tenant_settings row (002/INV-1, DD-19): a bug to investigate, never a 404.

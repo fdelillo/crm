@@ -25,7 +25,8 @@ const (
 
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permission is decided before the body is read or the project is looked up (001/INV-12).
-// T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the financial routes are in registerFinancialRoutes.
+// T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the edit and history routes are in registerEditRoutes and
+// the financial ones in registerFinancialRoutes.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.ProjectsManage))
@@ -83,6 +84,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			writeJSON(w, http.StatusOK, resultJSON{Project: projectJSONOf(found), Warnings: []string{}})
 		})
 	})
+	registerEditRoutes(r, service, logger)
 	registerFinancialRoutes(r, service, logger)
 }
 
@@ -189,20 +191,11 @@ func listFilterFrom(w http.ResponseWriter, req *http.Request) (ListFilter, bool)
 			return fail() // a repeated parameter has no single meaning
 		}
 	}
-	if v, ok := single(query, "limit"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxListLimit {
-			return fail()
-		}
-		f.Limit = n
+	paging, ok := parsePaging(query)
+	if !ok {
+		return fail()
 	}
-	if v, ok := single(query, "offset"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 || n > maxListOffset {
-			return fail()
-		}
-		f.Offset = n
-	}
+	f.Limit, f.Offset = paging.Limit, paging.Offset
 	if v, ok := single(query, "q"); ok {
 		if utf8.RuneCountInString(v) > maxSearchTerm || !utf8.ValidString(v) {
 			return fail()
@@ -240,6 +233,26 @@ func listFilterFrom(w http.ResponseWriter, req *http.Request) (ListFilter, bool)
 		}
 	}
 	return f, true
+}
+
+// parsePaging reads limit (1..100, default 20) and offset (0..1000000, default 0), the same for the list and the histories.
+func parsePaging(query url.Values) (Paging, bool) {
+	paging := Paging{Limit: defaultListLimit}
+	if v, ok := single(query, "limit"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxListLimit {
+			return Paging{}, false
+		}
+		paging.Limit = n
+	}
+	if v, ok := single(query, "offset"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > maxListOffset {
+			return Paging{}, false
+		}
+		paging.Offset = n
+	}
+	return paging, true
 }
 
 func single(q url.Values, name string) (string, bool) {
@@ -347,6 +360,8 @@ func writeError(w http.ResponseWriter, req *http.Request, err error, logger *slo
 		httpx.WriteProblem(w, req, httpx.CodeForbidden)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
+	case errors.Is(err, ErrMalformedChanges):
+		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
 	case errors.Is(err, ErrInvalidState), errors.Is(err, ErrRequestConflict), errors.Is(err, ErrCapabilityUnavailable):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	default:

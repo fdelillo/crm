@@ -39,6 +39,14 @@ type RoleBalances interface {
 	NonZeroBalances(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role Role) ([]Balance, error)
 }
 
+// RoleUsage is the port to the projects (004): whether a customer still has projects that are not archived, closed ones
+// included. It is asked for the customer role only, inside RemoveRole's transaction after LockPartyRole and next to
+// RoleBalances, and takes no lock of its own. It never replaces RoleBalances: both must allow the removal. Party declares it
+// and project implements it, so party never imports project (004/DD-5, EXIST-4).
+type RoleUsage interface {
+	HasUnarchivedProjects(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID) (bool, error)
+}
+
 // NoLedgers is the 003 implementation, before spec 007 provides account balances; internal/app
 // replaces it with 007's implementation.
 type NoLedgers struct{}
@@ -140,6 +148,16 @@ func (s *Service) RemoveRole(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 		if len(balances) > 0 {
 			return false, &RoleHasBalanceError{Role: role, Balances: balances}
+		}
+		if role == RoleCustomer {
+			// After the ledger and never instead of it: both must allow the removal (004/DD-5, EXIST-4).
+			inUse, err := s.usage.HasUnarchivedProjects(ctx, w.tx, p.TenantID, id)
+			if err != nil {
+				return false, fmt.Errorf("party: role usage: %w", err)
+			}
+			if inUse {
+				return false, ErrRoleInUse
+			}
 		}
 		if err := w.q.RemovePartyRole(ctx, store.RemovePartyRoleParams{TenantID: p.TenantID, PartyID: id, Role: string(role), Now: w.now}); err != nil {
 			return false, fmt.Errorf("party: remove party role: %w", db.MapError(err))

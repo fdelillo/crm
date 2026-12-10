@@ -212,9 +212,8 @@ func TestReferencesSurviveRetiredCustomerAndStage(t *testing.T) {
 	e := newEnv(t)
 	cust := e.customer("Cliente", party.RoleCustomer, party.RoleSupplier)
 	made := e.create(e.input(cust.ID, "Obra"))
-	if err := e.parties.RemoveRole(context.Background(), e.co.Admin, cust.ID, party.RoleCustomer, e.partyMet); err != nil {
-		t.Fatal(err)
-	}
+	// The role is retired with SQL: RemoveRole refuses it while the customer has a project that is not archived (T-004-B204).
+	e.exec(`UPDATE app.party_roles SET removed_at = now() WHERE party_id = $1 AND role = 'customer'`, cust.ID)
 	if _, err := e.parties.Archive(context.Background(), e.co.Admin, cust.ID, e.partyMet); err != nil {
 		t.Fatal(err)
 	}

@@ -84,14 +84,8 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewProject, 
 		if err := s.d.Pipeline.LockPipelineInTx(ctx, tx, p.TenantID); err != nil {
 			return fmt.Errorf("project: lock pipeline: %w", err)
 		}
-		if err := s.d.Customers.RequireActiveCustomerInTx(ctx, tx, p.TenantID, norm.CustomerID); err != nil {
-			switch {
-			case errors.Is(err, party.ErrNotFound):
-				return ErrNotFound
-			case errors.Is(err, party.ErrCustomerUnavailable):
-				return ErrInvalidState
-			}
-			return fmt.Errorf("project: require customer: %w", err)
+		if err := s.requireCustomer(ctx, tx, p.TenantID, norm.CustomerID); err != nil {
+			return err
 		}
 		if err := q.EnsureProjectCounter(ctx, p.TenantID); err != nil {
 			return fmt.Errorf("project: ensure counter: %w", db.MapError(err))

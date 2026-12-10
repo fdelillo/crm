@@ -18,7 +18,7 @@ import (
 // to fixture.CompanyInserters): a table nobody declared makes this test fail (data-model.md §6).
 var expectedTables = []string{
 	"audit_log", "catalog_items", "categories", "login_throttles", "outbox_messages", "parties", "party_phones",
-	"party_roles", "project_counters", "project_stage_changes", "projects", "sessions", "stages", "tenant_settings", "tenants",
+	"party_roles", "project_counters", "project_currency_changes", "project_stage_changes", "projects", "sessions", "stages", "tenant_settings", "tenants",
 	"user_tokens", "users",
 }
 

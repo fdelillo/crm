@@ -12,10 +12,6 @@ import (
 // them, and this list says so one by one (never a placeholder that answers a success). Delivering one removes its line; a
 // route registered while it is still here is a problem, so the list cannot go stale. The value is the phase of 004.
 var pendingOperations = map[string]string{
-	"PATCH /api/v1/projects/{projectId}":                                  "2",
-	"PUT /api/v1/projects/{projectId}/stage":                              "2",
-	"GET /api/v1/projects/{projectId}/stage-history":                      "2",
-	"GET /api/v1/projects/{projectId}/currency-history":                   "2",
 	"PUT /api/v1/projects/{projectId}/archive":                            "5",
 	"DELETE /api/v1/projects/{projectId}/archive":                         "5",
 	"GET /api/v1/projects/{projectId}/notes":                              "3",
@@ -110,8 +106,8 @@ func TestContractRouteProblems(t *testing.T) {
 	}
 }
 
-// T-004-B104 (004/DD-13): the contract declares 28 operations; the router has 16 of them (3 operational and the 13 financial ones,
-// those with an unavailable provider) and the other 12 are on the explicit list.
+// T-004-B104, T-004-B202 (004/DD-13): the contract declares 28 operations; the router has 20 of them (7 operational and the 13
+// financial ones, those with an unavailable provider) and the other 8 are on the explicit list.
 func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
@@ -119,7 +115,7 @@ func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			declared++
 		}
 	}
-	if declared != 28 || len(pendingOperations) != 12 {
-		t.Errorf("004 declares %d operations with %d pending, want 28 with 12", declared, len(pendingOperations))
+	if declared != 28 || len(pendingOperations) != 8 {
+		t.Errorf("004 declares %d operations with %d pending, want 28 with 8", declared, len(pendingOperations))
 	}
 }

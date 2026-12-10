@@ -20,6 +20,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/outbox"
 	"github.com/fdelillo/crm/internal/platform/password"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/fdelillo/crm/internal/testsupport/apitest"
@@ -110,7 +111,7 @@ func TestConfigureACompanyOfAnotherIndustryThroughTheAPI(t *testing.T) {
 	users := identity.NewService(runner, outbox.NewEnqueuer(c), c, 24*time.Hour, 7*24*time.Hour,
 		identity.WithAuthentication(hasher, recorder, []byte("0123456789abcdef0123456789abcdef"), logger))
 	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger)
-	configuration := settings.NewService(runner, recorder, c, logger)
+	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
 	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, nil, nil, c, logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))

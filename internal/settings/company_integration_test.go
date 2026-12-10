@@ -62,7 +62,7 @@ func testRunner(t *testing.T) db.TxRunner {
 
 func newService(t *testing.T, clk *testClock) *settings.Service {
 	t.Helper()
-	return settings.NewService(testRunner(t), audit.NewRecorder(), clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return settings.NewService(testRunner(t), audit.NewRecorder(), noStageUsage{}, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 // newCompany does what the registration does (role, tenant, first admin, seeding) with the real

@@ -36,6 +36,7 @@ func TestCatalog_PoliciesAreExactlyTheDocumentedOnes(t *testing.T) {
 		"party_phones|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
 		"party_roles|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
 		"project_counters|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
+		"project_currency_changes|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
 		"project_stage_changes|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
 		"projects|tenant_isolation|PERMISSIVE|{public}|ALL|" + tenantIsolationTenant + "|" + tenantIsolationTenant,
 		"sessions|auth_lookup|PERMISSIVE|{crm_auth}|SELECT|true|<none>",

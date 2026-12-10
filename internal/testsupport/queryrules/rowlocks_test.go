@@ -233,3 +233,44 @@ func TestStoreQueriesUseAllowedRowLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// T-004-B203 (004/DD-4, INV-7): the SQL of projects only ever locks the project and its counter, never a row of the settings, the
+// parties, the tenants or the users it points at (those locks belong to their modules, taken before the project), and the
+// two queries that settings and party ask for their guards read with no lock at all: they only consult.
+func TestProjectStoreLocksOnlyItsOwnRows(t *testing.T) {
+	files, err := filepath.Glob("../../project/store/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("project store SQL files: %v %v", files, err)
+	}
+	lock := regexp.MustCompile(`(?i)\bFOR\s+(?:NO\s+KEY\s+UPDATE|KEY\s+SHARE|UPDATE|SHARE)\b`)
+	tables := regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(?:app\.)?([a-z_][a-z0-9_]*)`)
+	own := map[string]bool{"projects": true, "project_counters": true}
+	consultOnly := map[string]bool{"StageHasProjects": true, "CustomerHasUnarchivedProjects": true}
+	seen := map[string]bool{}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range splitQueries(string(data)) {
+			seen[q.name] = true
+			locks := lock.MatchString(q.sql)
+			if consultOnly[q.name] && locks {
+				t.Errorf("%s: a guard query must not lock", q.name)
+			}
+			if !locks {
+				continue
+			}
+			for _, m := range tables.FindAllStringSubmatch(q.sql, -1) {
+				if !own[strings.ToLower(m[1])] {
+					t.Errorf("%s locks a statement that reads %s: a project query may only lock projects and project_counters", q.name, m[1])
+				}
+			}
+		}
+	}
+	for name := range consultOnly {
+		if !seen[name] {
+			t.Errorf("guard query %s does not exist in the project store", name)
+		}
+	}
+}
