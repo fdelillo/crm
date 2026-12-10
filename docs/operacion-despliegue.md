@@ -224,7 +224,9 @@ registra como `attachment_cleanup_failed` (con ids, nunca la clave) y la lista a
 Comprobado automáticamente en cada `make check`: `TestRemoveAttachmentWhenTheDeleteFails`, `TestRemoveAttachmentRepeatedRetriesOnlyThePendingCleanup`
 y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO real),
 `TestProjectOperationsAndTransfersAreCounted` (los contadores de transferencias y operaciones, `internal/app`) y
-`TestProjectRoutesLeaveNoCanaryInTheServerLogNorTheAudit` (`internal/app`).
+`TestProjectRoutesLeaveNoCanaryInTheServerLogNorTheAudit` (`internal/app`); y, para el cliente que se va,
+`TestProjectRoutesDoNotAnswerUnavailableWhenTheClientLeaves` y `TestProjectAttachmentDownloadCutAfterTheHeadersIsClientCanceled`
+(`internal/app`: `client_canceled` en el contador, la traza y la línea 499 con el mismo `request_id`).
 
 ### Registro de verificaciones
 

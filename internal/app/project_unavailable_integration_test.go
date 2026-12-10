@@ -23,6 +23,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/password"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/testsupport/contract"
+	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
@@ -248,8 +249,52 @@ func TestProjectRoutesAnswerUnavailableWhenTheDatabaseFailsInsideTheModule(t *te
 	}
 }
 
-// T-004-B607 (004/plan §9; rule of httpx.WriteDBError): a client that leaves while the database works is not a 503: nothing is
-// answered, the request line says client_canceled, and the operation is not counted as unavailable.
+// requireClientCanceled checks that a request whose client left is classified as such everywhere it is counted: the operation
+// counts as client_canceled and never as ok or unavailable, and its project_trace and its request line (499) say the same, joined by
+// request_id, with nothing at ERROR. before are the counters read before the request.
+func (a *unavailableAPI) requireClientCanceled(operation, id string, before map[string]int64) {
+	a.t.Helper()
+	for outcome, want := range map[string]int64{"client_canceled": 1, "ok": 0, "unavailable": 0} {
+		key := operation + "/" + outcome
+		if got := expvarCount(a.t, "project_operations_total", key) - before[outcome]; got != want {
+			a.t.Errorf("project_operations_total[%s] grew by %d for a client that left, want %d", key, got, want)
+		}
+	}
+	if id == "" {
+		a.t.Fatal("the answer has no X-Request-Id")
+	}
+	var traced, requestLine bool
+	for _, e := range a.events() {
+		if e["level"] == "ERROR" {
+			a.t.Errorf("a client that left logged an ERROR: %v", e)
+		}
+		if e["request_id"] != id {
+			continue
+		}
+		traced = traced || (e["event"] == "project_trace" && e["outcome"] == "client_canceled")
+		requestLine = requestLine || (e["msg"] == "request" && e["status"] == float64(499) && e["event"] == "client_canceled")
+	}
+	if !traced {
+		a.t.Errorf("no project_trace with outcome client_canceled for request %s", id)
+	}
+	if !requestLine {
+		a.t.Errorf("no request line with status 499 and event client_canceled for request %s", id)
+	}
+}
+
+// counters reads the three outcomes of an operation that a client that left must not mix up.
+func (a *unavailableAPI) counters(operation string) map[string]int64 {
+	a.t.Helper()
+	out := map[string]int64{}
+	for _, outcome := range []string{"client_canceled", "ok", "unavailable"} {
+		out[outcome] = expvarCount(a.t, "project_operations_total", operation+"/"+outcome)
+	}
+	return out
+}
+
+// T-004-B607, T-004-B608 (004/plan §9, §12.1, §19; rule of httpx.WriteDBError): a client that leaves while the database works is
+// not a 503: nothing is answered, the operation counts as client_canceled (not ok, not unavailable), and its project_trace and its
+// request line (499, client_canceled) say the same under one request_id.
 func TestProjectRoutesDoNotAnswerUnavailableWhenTheClientLeaves(t *testing.T) {
 	a := newUnavailableAPI(t)
 	for _, route := range moduleRoutes() {
@@ -258,22 +303,78 @@ func TestProjectRoutesDoNotAnswerUnavailableWhenTheClientLeaves(t *testing.T) {
 			defer cancel()
 			a.module.arm(db.ErrCanceled, cancel)
 			t.Cleanup(func() { a.module.arm(nil, nil) })
-			key := route.operation + "/unavailable"
-			before := expvarCount(t, "project_operations_total", key)
+			before := a.counters(route.operation)
 			_, rec := a.serve(ctx, route.method, route.path, route.body)
 			if rec.Code == http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "service_unavailable") {
 				t.Fatalf("the client left and still got an answer: %d %s", rec.Code, rec.Body.String())
 			}
-			if got := expvarCount(t, "project_operations_total", key) - before; got != 0 {
-				t.Errorf("project_operations_total[%s] grew by %d for a client that left, want 0", key, got)
-			}
-			canceled := false
-			for _, e := range a.events() {
-				canceled = canceled || (e["msg"] == "request" && e["event"] == "client_canceled")
-			}
-			if !canceled {
-				t.Error("no request line with event client_canceled")
-			}
+			a.requireClientCanceled(route.operation, rec.Header().Get("X-Request-Id"), before)
 		})
+	}
+}
+
+// cancelingWriter is a client that leaves while the body goes out: the first write cancels the request and fails.
+type cancelingWriter struct {
+	http.ResponseWriter
+	cancel context.CancelFunc
+}
+
+func (w cancelingWriter) Write([]byte) (int, error) {
+	w.cancel()
+	return 0, context.Canceled
+}
+
+// T-004-B608 (004/plan §12.1, §19; 001 plan §9.2): a download cut after the 200 went out is still a client that left: with the
+// middleware of production, the operation counts as client_canceled (not ok), and the trace and the 499 line agree by request_id.
+func TestProjectAttachmentDownloadCutAfterTheHeadersIsClientCanceled(t *testing.T) {
+	setup := newProjectsAPI(t)
+	made, _ := newProjectOverHTTP(t, setup, "Casa Pérez")
+	added := decodeInto[attachmentResultBody](t, setup.upload("operator", made.Project.ID, filefixture.PDF(), 201).Body.Bytes())
+
+	f := setup.f
+	a := &unavailableAPI{t: t, f: f, logs: &bytes.Buffer{}}
+	logger := slog.New(slog.NewJSONHandler(a.logs, nil))
+	h := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, logger),
+		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
+		app.NewCommonMiddleware(logger, true, nil))
+
+	const operation = "getProjectAttachmentContent"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/projects/"+made.Project.ID+"/attachments/"+added.Attachment.ID+"/content", nil)
+	req.AddCookie(f.A.Users["operator"].Cookie)
+	rec := httptest.NewRecorder()
+	before := a.counters(operation)
+	h.ServeHTTP(cancelingWriter{ResponseWriter: rec, cancel: cancel}, req)
+	a.requireClientCanceled(operation, rec.Header().Get("X-Request-Id"), before)
+}
+
+// T-004-B608 (004/plan §12.1, §19): a client that leaves still counts in the duration of its operation (the slowness may be why it
+// left), and an internal cancellation with the client alive stays unavailable. TestObserveOperationsClassifiesAClientThatLeft
+// (internal/project) holds both rules; here they are read on a real route.
+func TestProjectClientCanceledCountsItsDurationAndInternalCancellationStaysUnavailable(t *testing.T) {
+	a := newUnavailableAPI(t)
+	route := moduleRoutes()[0]
+	durations := func() int64 { return expvarSum(t, "project_operation_duration_ms", route.operation+"/") }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.module.arm(db.ErrCanceled, cancel)
+	before := durations()
+	a.serve(ctx, route.method, route.path, route.body)
+	if got := durations() - before; got != 1 {
+		t.Errorf("the duration buckets of %s grew by %d for a client that left, want 1", route.operation, got)
+	}
+
+	a.module.arm(db.ErrCanceled, nil)
+	t.Cleanup(func() { a.module.arm(nil, nil) })
+	counted := a.counters(route.operation)
+	req, rec := a.serve(context.Background(), route.method, route.path, route.body)
+	a.requireUnavailable(req, rec)
+	if got := expvarCount(t, "project_operations_total", route.operation+"/unavailable") - counted["unavailable"]; got != 1 {
+		t.Errorf("an internal cancellation counted %d times as unavailable, want 1", got)
+	}
+	if got := expvarCount(t, "project_operations_total", route.operation+"/client_canceled") - counted["client_canceled"]; got != 0 {
+		t.Errorf("an internal cancellation counted %d times as client_canceled, want 0", got)
 	}
 }

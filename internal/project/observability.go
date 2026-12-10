@@ -71,7 +71,8 @@ func OperationName(method, pattern string) (string, bool) {
 }
 
 // operationOutcome is the class of an answer: ok, a request refused before or by the rules (rejected), a refusal of state
-// (conflict), a dependency that is down (unavailable) or a failure of the server (error).
+// (conflict), a dependency that is down (unavailable) or a failure of the server (error). client_canceled, a client that left,
+// is not a status: classifyOperation decides it before this.
 func operationOutcome(status int) string {
 	switch {
 	case status >= 200 && status < 300, status == http.StatusNotModified:
@@ -84,6 +85,20 @@ func operationOutcome(status int) string {
 		return "rejected"
 	default:
 		return "error"
+	}
+}
+
+// classifyOperation is the outcome class of a request with the precedence of the request line (httpx.Logging): a client that left
+// first, then a panic, then the status. canceled comes from httpx.ClientCanceled: the module does not repeat the rule of
+// WriteDBError (T-004-B608, 004/plan §12.1).
+func classifyOperation(canceled, completed bool, status int) string {
+	switch {
+	case canceled:
+		return "client_canceled"
+	case !completed:
+		return "error"
+	default:
+		return operationOutcome(status)
 	}
 }
 
@@ -127,7 +142,8 @@ func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 
 // observeOperations counts each request of the module by operation and outcome, places its duration in a bucket and logs its
 // trace. It runs inside authentication, so a request without a session is in the request log and http_requests_total, not here.
-// A handler that panics is counted as an error, which is what Recover answers.
+// A handler that panics is counted as an error, which is what Recover answers, and a client that left is client_canceled, the
+// class of the 499 line of the same request; it is counted in its duration bucket too, since the slowness may be why it left.
 func observeOperations(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -144,11 +160,8 @@ func observeOperations(logger *slog.Logger) func(http.Handler) http.Handler {
 				if status == 0 {
 					status = http.StatusOK
 				}
-				if !completed {
-					status = http.StatusInternalServerError
-				}
 				elapsed := time.Since(started)
-				outcome := operationOutcome(status)
+				outcome := classifyOperation(httpx.ClientCanceled(req), completed, status)
 				operationsTotal.Add(name+"/"+outcome, 1)
 				operationDurations.Add(name+"/"+durationBucket(elapsed), 1)
 				if logger != nil {

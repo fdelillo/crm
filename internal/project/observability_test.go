@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"expvar"
 	"io"
 	"log/slog"
 	"net/http"
@@ -34,6 +35,91 @@ func TestOperationOutcomeOfStatus(t *testing.T) {
 			t.Errorf("operationOutcome(%d) = %q, want %q", status, got, want)
 		}
 	}
+}
+
+// T-004-B608 (004/plan §12.1, §19): the class of an operation has the precedence of the request line: a client that left wins over
+// a panic and over any status, a panic is an error, and otherwise the status decides.
+func TestClassifyOperation(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		canceled, completed bool
+		status              int
+		want                string
+	}{
+		{"canceled with 200", true, true, 200, "client_canceled"},
+		{"canceled with 503", true, true, 503, "client_canceled"},
+		{"canceled with 499", true, true, 499, "client_canceled"},
+		{"canceled with 400", true, true, 400, "client_canceled"},
+		{"canceled and panicked", true, false, 500, "client_canceled"},
+		{"panicked", false, false, 200, "error"},
+		{"200", false, true, 200, "ok"}, {"304", false, true, 304, "ok"},
+		{"409", false, true, 409, "conflict"}, {"503", false, true, 503, "unavailable"},
+		{"400", false, true, 400, "rejected"}, {"403", false, true, 403, "rejected"}, {"404", false, true, 404, "rejected"},
+		{"413", false, true, 413, "rejected"}, {"415", false, true, 415, "rejected"}, {"422", false, true, 422, "rejected"},
+		{"500", false, true, 500, "error"},
+	} {
+		if got := classifyOperation(tc.canceled, tc.completed, tc.status); got != tc.want {
+			t.Errorf("%s: classifyOperation(%v, %v, %d) = %q, want %q", tc.name, tc.canceled, tc.completed, tc.status, got, tc.want)
+		}
+	}
+}
+
+// T-004-B608 (004/plan §12.1, §19): behind Logging, a request whose client left counts and traces as client_canceled and not as ok,
+// and still counts in its duration bucket; a database cancellation with the client alive stays unavailable (503).
+func TestObserveOperationsClassifiesAClientThatLeft(t *testing.T) {
+	const op = "listProjects"
+	for _, tc := range []struct {
+		name         string
+		clientLeaves bool
+		wantOutcome  string
+	}{{"client leaves", true, "client_canceled"}, {"internal cancellation", false, "unavailable"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			r := chi.NewRouter()
+			r.Use(observeOperations(logger))
+			r.Get("/api/v1/projects", func(w http.ResponseWriter, req *http.Request) {
+				httpx.WriteDBError(w, req, db.ErrCanceled, logger)
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.clientLeaves {
+				cancel()
+			}
+			h := httpx.RequestID(httpx.Logging(logger)(r))
+			total := func(key string) int64 { return counterValue(operationsTotal, key) }
+			durations := func() int64 {
+				var n int64
+				for _, b := range []string{"le_100ms", "le_300ms", "le_500ms", "gt_500ms"} {
+					n += counterValue(operationDurations, op+"/"+b)
+				}
+				return n
+			}
+			before, beforeOK, beforeDur := total(op+"/"+tc.wantOutcome), total(op+"/ok"), durations()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/projects", nil))
+			if got := total(op+"/"+tc.wantOutcome) - before; got != 1 {
+				t.Errorf("%s/%s grew by %d, want 1", op, tc.wantOutcome, got)
+			}
+			if got := total(op+"/ok") - beforeOK; got != 0 {
+				t.Errorf("%s/ok grew by %d, want 0", op, got)
+			}
+			if got := durations() - beforeDur; got != 1 {
+				t.Errorf("the duration buckets grew by %d, want 1: the request still counts", got)
+			}
+			if !strings.Contains(logs.String(), `"event":"project_trace"`) || !strings.Contains(logs.String(), `"outcome":"`+tc.wantOutcome+`"`) {
+				t.Errorf("no project_trace with outcome %s: %s", tc.wantOutcome, logs.String())
+			}
+		})
+	}
+}
+
+// counterValue reads one key of an expvar map of counters; an absent key is zero.
+func counterValue(m *expvar.Map, key string) int64 {
+	v, ok := m.Get(key).(*expvar.Int)
+	if !ok {
+		return 0
+	}
+	return v.Value()
 }
 
 // T-004-B602 (004/plan §12.1, §13, NFR-001): the duration of an operation falls in a bucket whose limits are the targets of the
