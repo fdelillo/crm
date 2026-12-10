@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type Ref } from 'react'
+import { setRef } from '@/lib/setRef'
+import { useId, useMemo, useState } from 'react'
 import { flattenProjects, useProjects } from '@/api/projects'
 import type { Project, ProjectFilters, Stage } from '@/api/types'
 import { ErrorState } from '@/components/ErrorState'
@@ -17,11 +18,6 @@ import type { ProjectLabels } from './labels'
 const AUTO_LOADED_COLUMNS = 3
 const selectClass =
   'min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50'
-
-function setRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') ref(value)
-  else if (ref) (ref as { current: T | null }).current = value
-}
 
 interface BoardProps {
   // The settled search and URL filters; each column adds its own stage_id.

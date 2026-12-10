@@ -12,7 +12,12 @@ import {
   projectUuid,
   serveProjects,
 } from '@/test/projects'
-import { useProjectWritePending, useUpdateProject } from './api'
+import {
+  useMoveProjectStage,
+  useProjectWritePending,
+  useUpdateProject,
+} from './api'
+import { genericStages } from '@/test/configuration'
 
 const first = buildProject({ id: projectUuid(1), name: 'Primero' })
 const second = buildProject({
@@ -24,6 +29,7 @@ const second = buildProject({
 function Harness({ id, label }: { id: string; label: string }) {
   const detail = useProject(id)
   const update = useUpdateProject(id)
+  const move = useMoveProjectStage(id)
   const pending = useProjectWritePending(id)
   const [outcome, setOutcome] = useState('sin resultado')
   return (
@@ -35,6 +41,17 @@ function Harness({ id, label }: { id: string; label: string }) {
       </p>
       <p>{pending ? 'Escritura en curso' : 'Sin escritura'}</p>
       <p>{outcome}</p>
+      <button
+        type="button"
+        onClick={() =>
+          move.mutate(
+            { expected_revision: 1, stage_id: genericStages()[1]!.id },
+            { onSuccess: () => setOutcome('movido') },
+          )
+        }
+      >
+        Mover {label}
+      </button>
       <button
         type="button"
         onClick={() =>
@@ -151,5 +168,28 @@ describe('project writes', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.getByText('Nuevo A r2')).toBeVisible()
     expect(screen.queryByText('Primero r1')).toBeNull()
+  })
+
+  // T-004-F203 (004/INV-F4): a stage move and an edit of the same project share one queue.
+  it('does not send a stage move beside a pending edit of the same project', async () => {
+    const user = userEvent.setup()
+    const held = gate()
+    const server_ = serveProjects({
+      projects: [first],
+      holdWrite: async (kind) => {
+        if (kind === 'update') await held.opened
+      },
+    })
+    renderHarness([[first.id, 'A']])
+    await screen.findByText('Primero r1')
+    await user.click(screen.getByRole('button', { name: 'Guardar A' }))
+    await waitFor(() => expect(server_.updates).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Mover A' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(server_.moves).toEqual([])
+    held.open()
+    await waitFor(() => expect(server_.moves).toHaveLength(1))
+    // The move was queued with the revision it had; the server judged it, not the client.
+    expect(server_.moves[0]?.body.expected_revision).toBe(1)
   })
 })

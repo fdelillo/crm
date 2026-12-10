@@ -7,7 +7,12 @@ import {
 import { api } from '@/api/client'
 import { unwrap, type ApiError } from '@/api/errors'
 import { queryKeys } from '@/api/queryKeys'
-import type { ProjectCreate, ProjectResult, ProjectUpdate } from '@/api/types'
+import type {
+  ProjectCreate,
+  ProjectResult,
+  ProjectUpdate,
+  StageMove,
+} from '@/api/types'
 
 // T-004-F103 (004/INV-F5, §11.3): a confirmed create seeds the record, so its screen opens without a
 // second request, and every list is marked for rereading. The request is never retried by the library.
@@ -92,4 +97,29 @@ export function useUpdateProject(id: string) {
 
 export function useProjectWritePending(id: string): boolean {
   return useIsMutating({ mutationKey: queryKeys.projects.write(id) }) > 0
+}
+
+// T-004-F203 (004/INV-F4, INV-F8): a stage move shares the queue of the project's other writes. It
+// never touches debt or cash: it replaces the record and marks the lists and the stage history stale.
+export function useMoveProjectStage(id: string) {
+  const client = useQueryClient()
+  return useMutation<ProjectResult, ApiError, StageMove>({
+    scope: { id: `project:${id}` },
+    mutationKey: queryKeys.projects.write(id),
+    meta: { suppressForbiddenToast: true },
+    mutationFn: async (body) =>
+      unwrap(
+        await api.PUT('/projects/{projectId}/stage', {
+          params: { path: { projectId: id } },
+          body,
+        }),
+      ),
+    onSuccess: async (result) => {
+      await applyConfirmedProject(client, result)
+      void client.invalidateQueries({
+        queryKey: queryKeys.projects.stageHistory(id),
+      })
+    },
+    onError: (error) => reconcileFailedWrite(client, id, error),
+  })
 }

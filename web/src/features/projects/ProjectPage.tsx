@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/errors'
 import { messageForError } from '@/api/errorMessages'
@@ -11,14 +11,24 @@ import { ForbiddenState } from '@/components/ForbiddenState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
+import { Button } from '@/components/ui/button'
 import { ProjectData } from './components/ProjectData'
 import { ProjectSummary } from './components/ProjectSummary'
 import { returnLocation } from './returnContext'
-import { projectLabels, type ProjectLabels } from './labels'
+import { ProjectCurrencyHistory, ProjectStageHistory } from './ProjectHistory'
+import { ProjectStageChanger } from './ProjectStageChanger'
+import {
+  closingWarningTexts,
+  projectLabels,
+  type ProjectLabels,
+} from './labels'
 
-type SectionId = 'data' | 'commercial' | 'schedule' | 'costs'
+type SectionId =
+  'data' | 'stages' | 'currency' | 'commercial' | 'schedule' | 'costs'
 const sectionTitles: Record<SectionId, string> = {
   data: 'Datos',
+  stages: 'Etapas',
+  currency: 'Moneda',
   commercial: 'Comercial',
   schedule: 'Cuotas',
   costs: 'Costos',
@@ -34,6 +44,8 @@ function warningText(
   if (code === 'draft_quotes_currency_changed')
     return 'Se actualizó la moneda de los borradores. Revisá sus precios.'
   if (code === 'sent_quotes_invalidated') return labels.sentQuotesInvalidated
+  if (code === 'pending_balance' || code === 'financial_unavailable')
+    return closingWarningTexts[code]
   return null
 }
 
@@ -52,7 +64,11 @@ export function ProjectPage() {
   const query = useProject(projectId)
   const sectionHeading = useRef<HTMLHeadingElement>(null)
   const focusSection = useRef(false)
+  const [stageOpen, setStageOpen] = useState(false)
+  const stageTrigger = useRef<HTMLButtonElement>(null)
   const requested: SectionId | null =
+    searchParams.get('section') === 'stages' ||
+    searchParams.get('section') === 'currency' ||
     searchParams.get('section') === 'commercial' ||
     searchParams.get('section') === 'schedule' ||
     searchParams.get('section') === 'costs'
@@ -134,11 +150,14 @@ export function ProjectPage() {
   if (!query.data) return null
 
   const { project, warnings } = query.data
+  const timeZone = session?.tenant.timezone ?? 'America/Argentina/Buenos_Aires'
   const { capabilities } = project
   // A section is offered only while it has something to say: "not available yet" for a capability
   // that is false. When it is true, the section arrives with its own screen.
   const sections: SectionId[] = [
     'data',
+    'stages',
+    'currency',
     ...(canViewBalances && !capabilities.financial_summary
       ? (['commercial'] as const)
       : []),
@@ -153,6 +172,8 @@ export function ProjectPage() {
   })
   const allowed: Record<SectionId, boolean> = {
     data: true,
+    stages: true,
+    currency: true,
     commercial: canViewBalances,
     schedule: canViewBalances,
     costs: canViewCosts,
@@ -174,13 +195,24 @@ export function ProjectPage() {
         }}
         actions={
           project.archived ? undefined : (
-            <Link
-              className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
-              to={`/projects/${project.id}/edit`}
-              state={back.carry}
-            >
-              Editar
-            </Link>
+            <>
+              <Button
+                ref={stageTrigger}
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setStageOpen(true)}
+              >
+                Cambiar etapa
+              </Button>
+              <Link
+                className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
+                to={`/projects/${project.id}/edit`}
+                state={back.carry}
+              >
+                Editar
+              </Link>
+            </>
           )
         }
       />
@@ -236,9 +268,19 @@ export function ProjectPage() {
       {section === 'data' ? (
         <ProjectData
           project={project}
-          timeZone={
-            session?.tenant.timezone ?? 'America/Argentina/Buenos_Aires'
-          }
+          timeZone={timeZone}
+          headingRef={sectionHeading}
+        />
+      ) : section === 'stages' ? (
+        <ProjectStageHistory
+          projectId={project.id}
+          timeZone={timeZone}
+          headingRef={sectionHeading}
+        />
+      ) : section === 'currency' ? (
+        <ProjectCurrencyHistory
+          projectId={project.id}
+          timeZone={timeZone}
           headingRef={sectionHeading}
         />
       ) : (
@@ -256,6 +298,14 @@ export function ProjectPage() {
           </h2>
           <p>{allowed[section] ? unavailable : 'Sin permiso.'}</p>
         </section>
+      )}
+      {!project.archived && (
+        <ProjectStageChanger
+          project={project}
+          open={stageOpen}
+          onOpenChange={setStageOpen}
+          returnFocusRef={stageTrigger}
+        />
       )}
     </>
   )

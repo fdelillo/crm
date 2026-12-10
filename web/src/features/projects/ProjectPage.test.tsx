@@ -145,7 +145,7 @@ describe('project record', () => {
         within(sections)
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Comercial', 'Cuotas', 'Costos'])
+      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Comercial', 'Cuotas', 'Costos'])
       expect(
         within(sections).getByRole('link', { name: 'Datos' }),
       ).toHaveAttribute('aria-current', 'page')
@@ -184,7 +184,7 @@ describe('project record', () => {
         within(sections)
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Comercial', 'Cuotas'])
+      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Comercial', 'Cuotas'])
       // Reached by the URL, the region only says there is no permission.
       expect(
         screen.getByRole('heading', { level: 2, name: 'Costos' }),
@@ -207,7 +207,11 @@ describe('project record', () => {
       const server_ = serveProjects({ projects: [live] })
       renderApp([`/projects/${live.id}`])
       await h1(title(live))
-      expect(screen.queryByRole('navigation', { name: 'Secciones' })).toBeNull()
+      expect(
+        within(screen.getByRole('navigation', { name: 'Secciones' }))
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['Datos', 'Etapas', 'Moneda'])
       expect(server_.forbiddenRequests).toEqual([])
     })
   })

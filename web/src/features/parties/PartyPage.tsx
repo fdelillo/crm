@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorState } from '@/components/ErrorState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSession } from '@/features/auth/session'
+import { useCan, useSession } from '@/features/auth/session'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { formatTaxId } from './taxId'
@@ -32,6 +32,7 @@ import { addableRoles, canEditContact, removableRoles } from './abilities'
 import { PhoneActions } from './components/PhoneActions'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/button'
+import { PartyProjects } from './components/PartyProjects'
 import { PartyRoleList } from './components/PartyRoleList'
 import { focusTargetAfterRemoval } from '@/lib/removalFocus'
 import { ReferencePayDialog } from './components/ReferencePayDialog'
@@ -44,6 +45,7 @@ export function PartyPage() {
   const query = useParty(partyId)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const abilities = usePartyAbilities()
+  const canSeeProjects = useCan('projects.manage')
   const roleLabels = partyRoleLabels(terminology)
   const party = query.data
   const assignMutation = useAssignPartyRole(partyId)
@@ -462,6 +464,9 @@ export function PartyPage() {
         onRestore={() => runArchiveAction('restore')}
         onEditReferencePay={onEditReferencePay}
       />
+      {canSeeProjects && visibleRoles.includes('customer') && (
+        <PartyProjects partyId={party.id} canCreate={!party.archived} />
+      )}
       <ReferencePayDialog
         open={referenceDialog !== null && abilities.canManage('employee')}
         mode={referenceDialog?.mode ?? 'edit'}

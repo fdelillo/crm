@@ -388,8 +388,7 @@ function EditProjectForm({
         currencyNotice={labels.currencyChangeNotice}
         {...(writePending && !update.isPending
           ? {
-              blockedReason:
-                'Hay otro cambio de este proyecto en curso. Esperá a que termine.',
+              blockedReason: labels.writeInProgress,
             }
           : {})}
         pending={update.isPending}

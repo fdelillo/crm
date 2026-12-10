@@ -497,7 +497,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: S-27, ProjectChanges tipado, cola compartida por proyecto, guards de dirty y errores; respuesta completa actualiza caché/invalida exactamente §11.3. **Refactor**: una función de invalidación por efecto, sin mutar revisión capturada; no relajar reglas de money ni crear flags can_change ficticios.
 
-- [ ] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 A aprobada el 2026-12-10.
+- [x] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 A aprobada el 2026-12-10.
 
   **Red**:
 
