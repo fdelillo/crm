@@ -17,7 +17,7 @@ de aluminio; el diseño es genérico y se adapta a otros rubros mediante configu
 | [Visión](docs/vision.md) | Problema, usuarios, alcance del MVP y orden de construcción |
 | [Modelo de dominio](docs/modelo-dominio.md) | Entidades, efectos de cada operación, multimoneda |
 | [Glosario](docs/glosario.md) | Términos del negocio y su nombre en el código |
-| [Operación del despliegue](docs/operacion-despliegue.md) | Requisitos de despliegue y su verificación (datos personales fuera de los registros, spec 003) |
+| [Operación del despliegue](docs/operacion-despliegue.md) | Requisitos de despliegue y su verificación (datos personales y contenidos fuera de los registros, specs 003 y 004; adjuntos privados; señales y runbook de proyectos) |
 | [Atlas de desarrollo](docs/diagramas/index.html) | Arquitectura, seguridad, datos, desarrollo, operación y negocio previsto; recorridos interactivos |
 
 Los diagramas son HTML autocontenidos: abrir `docs/diagramas/index.html` en un navegador o
