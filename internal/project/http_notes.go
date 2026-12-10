@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -73,6 +74,42 @@ func registerNoteRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 
 var errInvalidUTF8 = errors.New("project: request body is not valid UTF-8")
 
+// hasLoneSurrogateEscape tells whether a JSON text has a \uD800-\uDFFF escape that is not half of a valid pair (a high one followed
+// by a low one): the decoder would swap it for U+FFFD. An escaped backslash is skipped as a pair, so "\\ud800" is the literal text.
+func hasLoneSurrogateEscape(data []byte) bool {
+	for i := 0; i < len(data); {
+		if data[i] != '\\' {
+			i++
+			continue
+		}
+		code, ok := unicodeEscapeAt(data, i)
+		switch {
+		case !ok:
+			i += 2 // any other escape, the escaped backslash included
+		case code >= 0xDC00 && code <= 0xDFFF:
+			return true
+		case code >= 0xD800 && code <= 0xDBFF:
+			low, ok := unicodeEscapeAt(data, i+6)
+			if !ok || low < 0xDC00 || low > 0xDFFF {
+				return true
+			}
+			i += 12
+		default:
+			i += 6
+		}
+	}
+	return false
+}
+
+// unicodeEscapeAt reads the value of a \uXXXX escape that starts at i.
+func unicodeEscapeAt(data []byte, i int) (int, bool) {
+	if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+	return int(v), err == nil
+}
+
 type noteCreateRequest struct {
 	RequestID field[string] `json:"request_id"`
 	Body      field[string] `json:"body"`
@@ -84,7 +121,7 @@ type plainNoteCreateRequest noteCreateRequest
 // the server saves.
 func (b *noteCreateRequest) UnmarshalJSON(data []byte) error {
 	// encoding/json would swap invalid bytes for U+FFFD and the note would be saved altered: it is a malformed body instead.
-	if !utf8.Valid(data) {
+	if !utf8.Valid(data) || hasLoneSurrogateEscape(data) {
 		return errInvalidUTF8
 	}
 	return httpx.DecodeStrict(data, (*plainNoteCreateRequest)(b))

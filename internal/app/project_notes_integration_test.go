@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -203,7 +204,20 @@ func TestProjectsHTTPNoteErrors(t *testing.T) {
 			t.Fatalf("invalid UTF-8: code = %s", got)
 		}
 	}
+	// The same goes for a surrogate escaped in the JSON that is not half of a pair.
+	for _, escaped := range []string{`\ud800`, `\udc00`, `\ud800x`, `\ud800\u0041`, `a\uDFFFb`} {
+		if got := problemCode(t, a.json("admin", "POST", base, `{"request_id":"`+uuid.NewString()+`","body":"`+escaped+`"}`, 400)); got != "malformed_request" {
+			t.Fatalf("lone surrogate %s: code = %s", escaped, got)
+		}
+	}
 	assertUnchanged(t, a.f, a.f.A.ID, invalidBefore)
+	// A valid pair, the literal text of an escaped backslash and U+FFFD are text like any other.
+	for escaped, want := range map[string]string{`\ud83d\ude00`: "\U0001F600", `\\ud800`: `\ud800`, `\ufffd`: "\uFFFD", "\uFFFD": "\uFFFD"} {
+		res := decodeInto[noteResultBody](t, a.json("admin", "POST", base, `{"request_id":"`+uuid.NewString()+`","body":"`+escaped+`"}`, 201).Body.Bytes())
+		if res.Note.Body != want {
+			t.Fatalf("body %s was saved as %q, want %q", escaped, res.Note.Body, want)
+		}
+	}
 	// The same request id from another user is a conflict that does not say whose note it is.
 	if got := problemCode(t, a.json("operator", "POST", base, `{"request_id":"`+taken+`","body":"Ya existe"}`, 409)); got != "invalid_state" {
 		t.Fatalf("code = %s", got)
@@ -228,7 +242,8 @@ func TestProjectsHTTPNoteErrors(t *testing.T) {
 	assertUnchanged(t, a.f, a.f.B.ID, beforeB)
 
 	// Closed: allowed. Archived: 409 and still readable.
-	a.json("admin", "PUT", "/api/v1/projects/"+id+"/stage", `{"expected_revision":3,"stage_id":"`+a.id("Finalizado")+`"}`, 200)
+	current := decodeProject(t, a.do("admin", "GET", "/api/v1/projects/"+id, "", "", 200)).Project.Revision
+	a.json("admin", "PUT", "/api/v1/projects/"+id+"/stage", `{"expected_revision":`+strconv.FormatInt(current, 10)+`,"stage_id":"`+a.id("Finalizado")+`"}`, 200)
 	closedNote := decodeInto[noteResultBody](t, a.json("admin", "POST", base, noteRequest("Entregada"), 201).Body.Bytes())
 	archiveProjectBySQL(t, a, id)
 	before = a.f.Snapshot(t, a.f.A.ID)
@@ -237,7 +252,7 @@ func TestProjectsHTTPNoteErrors(t *testing.T) {
 	}
 	assertUnchanged(t, a.f, a.f.A.ID, before)
 	var page noteListBody
-	if err := json.Unmarshal(a.do("operator", "GET", base, "", "", 200).Body.Bytes(), &page); err != nil || len(page.Items) != 3 || page.Items[0].ID != closedNote.Note.ID {
+	if err := json.Unmarshal(a.do("operator", "GET", base, "", "", 200).Body.Bytes(), &page); err != nil || len(page.Items) != 7 || page.Items[0].ID != closedNote.Note.ID {
 		t.Fatalf("the log of an archived project = %+v, %v", page, err)
 	}
 	// A replay of a note confirmed before the project was archived is the same 201.

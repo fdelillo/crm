@@ -75,3 +75,28 @@ func TestNoteHashIdentifiesTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// T-004-B302 (004/FR-014): an escaped surrogate that is not half of a valid pair is found; pairs, the literal text of an escaped
+// backslash and U+FFFD, written or escaped, are not.
+func TestHasLoneSurrogateEscape(t *testing.T) {
+	for text, want := range map[string]bool{
+		`{"body":"\ud800"}`:                true,
+		`{"body":"\uDC00"}`:                true,
+		`{"body":"\ud800x"}`:               true,
+		`{"body":"\ud800\u0041"}`:          true,
+		`{"body":"\ud800\ud800"}`:          true,
+		`{"body":"\udc00\ud800"}`:          true,
+		`{"body":"ok \\\ud800"}`:           true,
+		`{"body":"\ud83d\ude00"}`:          false,
+		`{"body":"\uD83D\uDE00 y \u00f1"}`: false,
+		`{"body":"\\ud800"}`:               false,
+		`{"body":"\\\\ud800"}`:             false,
+		`{"body":"\ufffd \uFFFD \u00e9"}`:  false,
+		"{\"body\":\"\ufffd\"}":            false,
+		`{"body":"\n\t\"x"}`:               false,
+	} {
+		if got := hasLoneSurrogateEscape([]byte(text)); got != want {
+			t.Errorf("hasLoneSurrogateEscape(%s) = %v, want %v", text, got, want)
+		}
+	}
+}
