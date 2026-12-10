@@ -17,7 +17,10 @@ const PAGE_SIZE = 20
 
 // T-004-F101 (004/INV-F3, ui.md §11.2): each settled filter combination owns its pages; defaults are
 // not sent, so the request is the exact intersection the person chose.
-export function useProjects(filters: ProjectFilters) {
+export function useProjects(
+  filters: ProjectFilters,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useInfiniteQuery<ProjectList, ApiError>({
     queryKey: queryKeys.projects.list(filters),
     queryFn: async ({ pageParam, signal }) =>
@@ -47,6 +50,7 @@ export function useProjects(filters: ProjectFilters) {
     getNextPageParam: (lastPage, pages) =>
       lastPage.has_more ? pages.length * PAGE_SIZE : undefined,
     placeholderData: keepPreviousData,
+    enabled,
     staleTime: 30_000,
   })
 }

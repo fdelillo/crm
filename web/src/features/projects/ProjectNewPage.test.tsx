@@ -100,7 +100,7 @@ describe('new project', () => {
       const server_ = serveProjects({ session: session(), projects: [] })
       // The test client forgets a query that nobody observes at once; the app keeps it five minutes,
       // which is what lets the seeded record wait for its screen to load.
-      const { router } = renderApp(['/projects'], {
+      const { router } = renderApp(['/projects?view=list'], {
         configureQueryClient: (client) =>
           client.setDefaultOptions({
             ...client.getDefaultOptions(),

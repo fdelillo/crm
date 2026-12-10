@@ -87,6 +87,15 @@ export type ProjectCapabilities = S4['Capabilities']
 export type ProjectWarning = S4['WarningCode']
 export type StageReference = S4['StageReference']
 export type CustomerReference = S4['CustomerReference']
+// T-004-F202/F203 (004/ui.md §12.1): identity corrections, stage moves, their histories and the balance.
+export type ProjectUpdate = S4['ProjectUpdate']
+export type StageMove = S4['StageMove']
+export type StageChange = S4['StageChange']
+export type StageChangeList = S4['StageChangeList']
+export type CurrencyChange = S4['CurrencyChange']
+export type CurrencyChangeList = S4['CurrencyChangeList']
+export type FinanceSummary = S4['FinanceSummary']
+export type SignedMoney = S4['SignedMoney']
 export interface ProjectFilters {
   q: string
   customer_id: string | null

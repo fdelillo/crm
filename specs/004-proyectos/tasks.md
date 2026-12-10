@@ -460,7 +460,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: seguimiento operativo completo por etapas y corrección permitida, con historia de moneda y ficha de cliente enlazada.
 **Prueba independiente**: tablero por etapas, buscar desde Lista, editar entrega/dirección, cambiar/reabrir etapa y consultar historia; cambiar moneda con motivo, consultar evento y volver a S-22 con lista filtrada. Sin 005 no se simulan enviados.
 
-- [ ] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/P-F2/P-F3 A aprobadas el 2026-12-10.
+- [x] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/P-F2/P-F3 A aprobadas el 2026-12-10.
 
   **Red**:
 
