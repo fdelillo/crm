@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { fieldErrorMessage, fieldMaximum } from '@/api/errorMessages'
-import type { Currency, ProjectCreate } from '@/api/types'
+import type {
+  Currency,
+  Project,
+  ProjectCreate,
+  ProjectUpdate,
+} from '@/api/types'
+import { formatCalendarDate } from '@/lib/format'
 import { countCodePoints } from '@/lib/textLength'
 import { trimSpace } from '@/lib/trimSpace'
 
@@ -30,6 +36,19 @@ export function projectFormValues(baseCurrency: Currency): ProjectFormValues {
   }
 }
 
+/** The saved values of a project, as the edit form shows them. */
+export function projectFormValuesFrom(project: Project): ProjectFormValues {
+  return {
+    name: project.name,
+    customer_id: project.customer.id,
+    currency: project.currency,
+    address: project.address ?? '',
+    estimated_delivery_date: project.estimated_delivery_date ?? '',
+    description: project.description ?? '',
+    currency_change_reason: '',
+  }
+}
+
 const tooLong = (field: string) =>
   fieldErrorMessage(field, 'too_long', 'project')
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/u
@@ -52,7 +71,11 @@ function isCalendarDay(value: string): boolean {
 }
 
 export function projectFormSchema(
-  messages: { customerRequired?: string } = {},
+  messages: {
+    customerRequired?: string
+    // Editing: the currency the project has today. Another one needs a reason (004/BR-F12).
+    savedCurrency?: Currency
+  } = {},
 ): z.ZodType<ProjectFormValues, ProjectFormValues> {
   return z
     .object({
@@ -94,8 +117,29 @@ export function projectFormSchema(
             'project',
           ),
         )
+      if (
+        messages.savedCurrency &&
+        values.currency !== messages.savedCurrency
+      ) {
+        const reason = trimSpace(values.currency_change_reason)
+        if (!reason)
+          add(
+            'currency_change_reason',
+            fieldErrorMessage('currency_change_reason', 'required', 'project'),
+          )
+        else if (
+          countCodePoints(reason) >
+          (fieldMaximum('project', 'currency_change_reason') ?? Infinity)
+        )
+          add('currency_change_reason', tooLong('currency_change_reason'))
+      }
       // The server rejects a NUL byte in any text; saying so here saves the round trip.
-      for (const field of ['name', 'address', 'description'] as const)
+      for (const field of [
+        'name',
+        'address',
+        'description',
+        'currency_change_reason',
+      ] as const)
         if (values[field].includes('\0'))
           add(field, fieldErrorMessage(field, 'invalid_value', 'project'))
     }) satisfies z.ZodType<ProjectFormValues, ProjectFormValues>
@@ -116,4 +160,99 @@ export function toProjectCreate(
     estimated_delivery_date: values.estimated_delivery_date || null,
     description: optionalText(values.description),
   }
+}
+
+/**
+ * T-004-F202 (004/§17, BR-F12): the PATCH carries only what differs from the saved project. Absent
+ * keeps, `null` clears an optional field, and the reason travels only with an effective currency change.
+ */
+export function projectChanges(
+  base: Project,
+  values: ProjectFormValues,
+): Omit<ProjectUpdate, 'expected_revision'> {
+  const name = trimSpace(values.name)
+  const address = optionalText(values.address)
+  const description = optionalText(values.description)
+  const delivery = values.estimated_delivery_date || null
+  const currencyChanged = values.currency !== base.currency
+  return {
+    ...(name !== base.name ? { name } : {}),
+    ...(values.customer_id !== base.customer.id
+      ? { customer_id: values.customer_id }
+      : {}),
+    ...(currencyChanged
+      ? {
+          currency: values.currency,
+          currency_change_reason: trimSpace(values.currency_change_reason),
+        }
+      : {}),
+    ...(address !== base.address ? { address } : {}),
+    ...(delivery !== base.estimated_delivery_date
+      ? { estimated_delivery_date: delivery }
+      : {}),
+    ...(description !== base.description ? { description } : {}),
+  }
+}
+
+export interface FieldComparison {
+  field:
+    'name' | 'customer' | 'currency' | 'address' | 'delivery' | 'description'
+  label: string
+  saved: string
+  mine: string
+}
+
+/** The fields where the draft differs from the record as it is saved now, in words, for review. */
+export function compareWithSaved(
+  saved: Project,
+  values: ProjectFormValues,
+  customerName: string,
+  labels: { customer: string },
+): FieldComparison[] {
+  const rows: FieldComparison[] = [
+    {
+      field: 'name',
+      label: 'Nombre del trabajo',
+      saved: saved.name,
+      mine: trimSpace(values.name),
+    },
+    {
+      field: 'customer',
+      label: labels.customer,
+      saved: saved.customer.name,
+      mine:
+        values.customer_id === saved.customer.id
+          ? saved.customer.name
+          : customerName,
+    },
+    {
+      field: 'currency',
+      label: 'Moneda',
+      saved: saved.currency,
+      mine: values.currency,
+    },
+    {
+      field: 'delivery',
+      label: 'Entrega estimada',
+      saved: saved.estimated_delivery_date
+        ? formatCalendarDate(saved.estimated_delivery_date)
+        : 'Sin fecha de entrega',
+      mine: values.estimated_delivery_date
+        ? formatCalendarDate(values.estimated_delivery_date)
+        : 'Sin fecha de entrega',
+    },
+    {
+      field: 'address',
+      label: 'Dirección',
+      saved: saved.address ?? 'Sin dirección',
+      mine: optionalText(values.address) ?? 'Sin dirección',
+    },
+    {
+      field: 'description',
+      label: 'Descripción',
+      saved: saved.description ?? 'Sin descripción',
+      mine: optionalText(values.description) ?? 'Sin descripción',
+    },
+  ]
+  return rows.filter((row) => row.saved !== row.mine)
 }

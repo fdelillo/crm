@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from '@tanstack/react-query'
 import { api } from './client'
 import { unwrap, type ApiError } from './errors'
@@ -71,16 +72,26 @@ export function flattenProjects(
   return items
 }
 
+// T-004-F202 (004/INV-F5): a read that started before a confirmed write and ends after it must not
+// bring the older revision back; the newer record already in the cache wins.
 export function useProject(id: string) {
+  const client = useQueryClient()
   return useQuery<ProjectResult, ApiError>({
     queryKey: queryKeys.projects.detail(id),
-    queryFn: async ({ signal }) =>
-      unwrap(
+    queryFn: async ({ signal }) => {
+      const read = unwrap(
         await api.GET('/projects/{projectId}', {
           params: { path: { projectId: id } },
           signal,
         }),
-      ),
+      )
+      const cached = client.getQueryData<ProjectResult>(
+        queryKeys.projects.detail(id),
+      )
+      return cached && cached.project.revision > read.project.revision
+        ? cached
+        : read
+    },
     staleTime: 30_000,
   })
 }

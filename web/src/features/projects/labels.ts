@@ -35,6 +35,8 @@ export interface ProjectLabels {
   archiveOnly: string
   searchAlsoArchived: string
   sentQuotesInvalidated: string
+  identityHelp: string
+  currencyChangeNotice: string
 }
 
 export function projectLabels(t: Terminology): ProjectLabels {
@@ -42,7 +44,17 @@ export function projectLabels(t: Terminology): ProjectLabels {
   const customerGender = customer.gender
   const quoteEnding = byGender(quote.gender, { masculine: 'o', feminine: 'a' })
   const quoteThe = `${quote.article.theP.charAt(0).toUpperCase()}${quote.article.theP.slice(1)}`
+  const firstQuote = byGender(quote.gender, {
+    masculine: 'el primer',
+    feminine: 'la primera',
+  })
+  const fixed = byGender(customer.gender, {
+    masculine: 'fijo',
+    feminine: 'fija',
+  })
   return {
+    identityHelp: `Se pueden corregir antes de comprometer el trabajo. Desde ${firstQuote} ${quote.lower.singular} enviad${quoteEnding}, ${customer.article.the} ${customer.lower.singular} queda ${fixed}. Los importes y planes guardados pueden impedir ambas correcciones.`,
+    currencyChangeNotice: `No convierte precios ni movimientos. Los borradores deben revisarse; ${quote.article.theP} ${quote.lower.plural} enviad${quoteEnding}s anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no los rehabilita. Si necesitás cotizar de nuevo, emití ${byGender(quote.gender, { masculine: 'otro', feminine: 'otra' })} ${quote.lower.singular} con fechas nuevas.`,
     sentQuotesInvalidated: `${quoteThe} ${quote.lower.plural} enviad${quoteEnding}s anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití ${byGender(quote.gender, { masculine: 'uno nuevo', feminine: 'una nueva' })} con sus propias fechas.`,
     singular: project.singular,
     plural: project.plural,

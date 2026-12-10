@@ -1,12 +1,17 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  CurrencyChange,
+  FinanceSummary,
   Party,
   Project,
   ProjectCreate,
   ProjectResult,
+  ProjectUpdate,
   ProjectWarning,
   SessionInfo,
   Stage,
+  StageChange,
+  StageMove,
   StageReference,
 } from '@/api/types'
 import { base, problemResponse } from '@/test/company'
@@ -105,6 +110,57 @@ export function operatorProjectSession(
   })
 }
 
+export function buildFinance(
+  project: Project,
+  balanceCents: number,
+): FinanceSummary {
+  return {
+    project_id: project.id,
+    currency: project.currency,
+    source: 'ongoing',
+    source_operation_id: null,
+    amount: { amount_cents: 100_000, currency: project.currency },
+    collected: {
+      amount_cents: 100_000 - balanceCents,
+      currency: project.currency,
+    },
+    balance: { amount_cents: balanceCents, currency: project.currency },
+    collected_basis_points: 5_000,
+    reference_amount: null,
+    as_of: timestamp,
+  }
+}
+
+export function buildStageChange(
+  overrides: Partial<StageChange> = {},
+): StageChange {
+  const first = genericStages()[0] ?? buildStage()
+  return {
+    id: projectUuid(900),
+    from: null,
+    to: { id: first.id, name: first.name, type: first.type },
+    author: { id: '0199bada-0000-7000-8000-000000000a01', name: 'Ana Gómez' },
+    created_at: timestamp,
+    ...overrides,
+  }
+}
+
+export function buildCurrencyChange(
+  overrides: Partial<CurrencyChange> = {},
+): CurrencyChange {
+  return {
+    id: projectUuid(950),
+    project_id: projectUuid(1),
+    project_revision: 2,
+    from_currency: 'ARS',
+    to_currency: 'USD',
+    reason: 'El cliente paga en dólares',
+    author: { id: '0199bada-0000-7000-8000-000000000a01', name: 'Ana Gómez' },
+    created_at: timestamp,
+    ...overrides,
+  }
+}
+
 export interface ProjectServerOptions {
   session?: SessionInfo
   projects?: Project[]
@@ -127,6 +183,32 @@ export interface ProjectServerOptions {
     url: URL,
   ) => Response | Promise<Response | undefined> | undefined
   warnings?: ProjectWarning[]
+  /** Warnings that a confirmed PATCH / stage move answers with. */
+  updateWarnings?: ProjectWarning[]
+  moveWarnings?: ProjectWarning[]
+  /** Holds PATCH and PUT stage (the request already counted) until it resolves. */
+  holdWrite?: (kind: 'update' | 'move', id: string) => Promise<void> | void
+  /** Replaces the answer of PATCH /projects/:id / PUT /projects/:id/stage. */
+  updateAnswer?: (
+    id: string,
+    body: ProjectUpdate,
+    attempt: number,
+  ) => Response | Promise<Response | undefined> | undefined
+  moveAnswer?: (
+    id: string,
+    body: StageMove,
+    attempt: number,
+  ) => Response | Promise<Response | undefined> | undefined
+  /** Histories by project id, newest first, as the server returns them. */
+  stageChanges?: Record<string, StageChange[]>
+  currencyChanges?: Record<string, CurrencyChange[]>
+  holdHistory?: (kind: 'stage' | 'currency', url: URL) => Promise<void> | void
+  historyAnswer?: (
+    kind: 'stage' | 'currency',
+    url: URL,
+  ) => Response | Promise<Response | undefined> | undefined
+  /** The balance of a project, in cents (GET /finance); without it the route is not served. */
+  balanceCents?: (project: Project) => number | Response
 }
 
 export interface ProjectServer {
@@ -134,6 +216,12 @@ export interface ProjectServer {
   listRequests: URL[]
   detailRequests: string[]
   creates: ProjectCreate[]
+  updates: Array<{ id: string; body: ProjectUpdate }>
+  moves: Array<{ id: string; body: StageMove }>
+  historyRequests: string[]
+  financeRequests: string[]
+  stageChanges: Record<string, StageChange[]>
+  currencyChanges: Record<string, CurrencyChange[]>
   /** Every request that is not about the operative core (finance, costs, receipts...). */
   forbiddenRequests: string[]
 }
@@ -171,6 +259,12 @@ export function serveProjects(
     listRequests: [],
     detailRequests: [],
     creates: [],
+    updates: [],
+    moves: [],
+    historyRequests: [],
+    financeRequests: [],
+    stageChanges: { ...options.stageChanges },
+    currencyChanges: { ...options.currencyChanges },
     forbiddenRequests: [],
   }
   const customers = options.customers ?? [juan(), laura()]
@@ -242,6 +336,161 @@ export function serveProjects(
       state.projects.push(created)
       return HttpResponse.json(projectResult(created), { status: 201 })
     }),
+    http.patch(`${base}/projects/:projectId`, async ({ params, request }) => {
+      const id = String(params.projectId)
+      const body = (await request.json()) as ProjectUpdate
+      state.updates.push({ id, body })
+      await options.holdWrite?.('update', id)
+      const answer = await options.updateAnswer?.(
+        id,
+        body,
+        state.updates.length,
+      )
+      if (answer) return answer
+      const index = state.projects.findIndex((item) => item.id === id)
+      const current = state.projects[index]
+      if (!current) return problemResponse('not_found', 404)
+      if (body.expected_revision !== current.revision)
+        return problemResponse('invalid_state', 409)
+      const currencyChanges =
+        body.currency && body.currency !== current.currency
+      if (currencyChanges && !body.currency_change_reason)
+        return problemResponse('validation_failed', 422, {
+          errors: [{ field: 'currency_change_reason', code: 'required' }],
+        })
+      if (body.currency_change_reason && !currencyChanges)
+        return problemResponse('validation_failed', 422, {
+          errors: [{ field: 'currency_change_reason', code: 'invalid_value' }],
+        })
+      const customer = body.customer_id
+        ? customers.find((party) => party.id === body.customer_id)
+        : undefined
+      const next: Project = {
+        ...current,
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.currency !== undefined ? { currency: body.currency } : {}),
+        ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.estimated_delivery_date !== undefined
+          ? { estimated_delivery_date: body.estimated_delivery_date }
+          : {}),
+        ...(body.description !== undefined
+          ? { description: body.description }
+          : {}),
+        ...(body.customer_id
+          ? {
+              customer: {
+                id: body.customer_id,
+                name: customer?.name ?? 'Cliente',
+                archived: false,
+                role_active: true,
+              },
+            }
+          : {}),
+        revision: current.revision + 1,
+        updated_at: '2026-11-03T12:00:00Z',
+      }
+      if (currencyChanges && body.currency_change_reason)
+        state.currencyChanges[id] = [
+          buildCurrencyChange({
+            id: projectUuid(960 + state.updates.length),
+            project_id: id,
+            project_revision: next.revision,
+            from_currency: current.currency,
+            to_currency: next.currency,
+            reason: body.currency_change_reason,
+          }),
+          ...(state.currencyChanges[id] ?? []),
+        ]
+      state.projects[index] = next
+      return HttpResponse.json(
+        projectResult(next, options.updateWarnings ?? []),
+      )
+    }),
+    http.put(
+      `${base}/projects/:projectId/stage`,
+      async ({ params, request }) => {
+        const id = String(params.projectId)
+        const body = (await request.json()) as StageMove
+        state.moves.push({ id, body })
+        await options.holdWrite?.('move', id)
+        const answer = await options.moveAnswer?.(id, body, state.moves.length)
+        if (answer) return answer
+        const index = state.projects.findIndex((item) => item.id === id)
+        const current = state.projects[index]
+        if (!current) return problemResponse('not_found', 404)
+        const target = stages.find((stage) => stage.id === body.stage_id)
+        if (body.expected_revision !== current.revision || !target)
+          return problemResponse('invalid_state', 409)
+        if (target.id === current.stage.id)
+          return HttpResponse.json(projectResult(current))
+        if (
+          current.closed &&
+          target.type === 'open' &&
+          (current.customer.archived || !current.customer.role_active)
+        )
+          return problemResponse('invalid_state', 409)
+        const next: Project = {
+          ...current,
+          stage: stageReference(target),
+          closed: target.type !== 'open',
+          revision: current.revision + 1,
+          updated_at: '2026-11-03T12:00:00Z',
+        }
+        state.stageChanges[id] = [
+          buildStageChange({
+            id: projectUuid(980 + state.moves.length),
+            from: {
+              id: current.stage.id,
+              name: current.stage.name,
+              type: current.stage.type,
+            },
+            to: { id: target.id, name: target.name, type: target.type },
+          }),
+          ...(state.stageChanges[id] ?? []),
+        ]
+        state.projects[index] = next
+        return HttpResponse.json(
+          projectResult(next, options.moveWarnings ?? []),
+        )
+      },
+    ),
+    ...(['stage', 'currency'] as const).map((kind) =>
+      http.get(
+        `${base}/projects/:projectId/${kind}-history`,
+        async ({ params, request }) => {
+          const url = new URL(request.url)
+          state.historyRequests.push(`${kind} ${url.search}`)
+          await options.holdHistory?.(kind, url)
+          const answer = await options.historyAnswer?.(kind, url)
+          if (answer) return answer
+          const id = String(params.projectId)
+          const rows: unknown[] =
+            (kind === 'stage'
+              ? state.stageChanges[id]
+              : state.currencyChanges[id]) ?? []
+          const limit = Number(url.searchParams.get('limit') ?? 20)
+          const offset = Number(url.searchParams.get('offset') ?? 0)
+          return HttpResponse.json({
+            items: rows.slice(offset, offset + limit),
+            has_more: rows.length > offset + limit,
+          })
+        },
+      ),
+    ),
+    ...(options.balanceCents
+      ? [
+          http.get(`${base}/projects/:projectId/finance`, ({ params }) => {
+            const id = String(params.projectId)
+            state.financeRequests.push(id)
+            const project = state.projects.find((item) => item.id === id)
+            if (!project) return problemResponse('not_found', 404)
+            const balance = options.balanceCents!(project)
+            return balance instanceof Response
+              ? balance
+              : HttpResponse.json(buildFinance(project, balance))
+          }),
+        ]
+      : []),
     // Anything beyond the operative core must never be asked in this phase.
     http.all(
       new RegExp(

@@ -478,7 +478,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: S-24 con variante de ancho local, tablero sin drag/scroll horizontal obligatorio; Lista se conserva. **Refactor**: no implementar otra máquina de páginas global; query key sin view, con stage_id y filtros completos; no contaminar ancho de 001–003.
 
-- [ ] **T-004-F202 [T] — Edición y corrección de identidad con concurrencia.** · US-1.2/1.9/1.10, FR-001/013/016, ADR-034, INV-F4/5/6/12/16, DD-F7/8/9/10.
+- [x] **T-004-F202 [T] — Edición y corrección de identidad con concurrencia.** · US-1.2/1.9/1.10, FR-001/013/016, ADR-034, INV-F4/5/6/12/16, DD-F7/8/9/10.
 
   **Red**:
 

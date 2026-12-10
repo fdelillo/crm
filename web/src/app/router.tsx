@@ -122,6 +122,14 @@ export const appRoutes: RouteObject[] = [
                 }),
               },
               {
+                path: 'projects/:projectId/edit',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/projects/ProjectEditPage')
+                  ).ProjectEditPage,
+                }),
+              },
+              {
                 path: 'settings',
                 lazy: async () => ({
                   Component: (await import('./SettingsPage')).SettingsPage,

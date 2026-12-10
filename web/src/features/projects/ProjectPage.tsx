@@ -172,6 +172,17 @@ export function ProjectPage() {
           label: `← ${labels.plural}`,
           state: back.state,
         }}
+        actions={
+          project.archived ? undefined : (
+            <Link
+              className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
+              to={`/projects/${project.id}/edit`}
+              state={back.carry}
+            >
+              Editar
+            </Link>
+          )
+        }
       />
       {query.isRefetchError && (
         <div className="mb-4">
