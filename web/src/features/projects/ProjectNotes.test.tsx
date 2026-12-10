@@ -604,6 +604,49 @@ describe('project notes', () => {
       expect(await composer()).toHaveFocus()
     })
 
+    // T-004-F301 (004/ui.md §13.1 red/503, §11.4): the notice offers to read the record again without
+    // resolving the attempt; a similar note in the list is not a confirmation.
+    it('reads the record and the notes again from the uncertain notice without losing the attempt', async () => {
+      const user = userEvent.setup()
+      const server_ = serveProjects({
+        projects: [project],
+        noteAnswerAfterStoring: (_id, _body, attempt) =>
+          attempt === 1 ? HttpResponse.error() : undefined,
+      })
+      renderApp([`/projects/${project.id}`])
+      await openNotes(user)
+      await screen.findByText('Todavía no hay notas.')
+      await writeNote(user, 'Respuesta perdida')
+      await user.click(addButton())
+      await screen.findByText('No pudimos confirmar si se guardó.')
+      const detailReads = server_.detailRequests.length
+      const noteReads = server_.noteListRequests.length
+      await user.click(screen.getByRole('button', { name: 'Revisar ficha' }))
+      // The note the server did store shows up in the list, with nothing sent again.
+      await waitFor(async () => expect(await noteItems()).toHaveLength(1))
+      expect(server_.detailRequests.length).toBeGreaterThan(detailReads)
+      expect(server_.noteListRequests.length).toBeGreaterThan(noteReads)
+      expect(server_.noteCreates).toHaveLength(1)
+      // The notice, the frozen text and the attempt are still there: a lookalike is no confirmation.
+      expect(
+        screen.getByText('No pudimos confirmar si se guardó.'),
+      ).toBeVisible()
+      expect(screen.queryByText('Agregaste la nota.')).toBeNull()
+      expect(await composer()).toHaveValue('Respuesta perdida')
+      expect(await composer()).toHaveAttribute('readonly')
+      expect(
+        screen.getByRole('button', { name: 'Editar este envío' }),
+      ).toBeVisible()
+      // Resending still sends the very same request, which the server answers as the one it stored.
+      await user.click(
+        screen.getByRole('button', { name: 'Reintentar el mismo envío' }),
+      )
+      expect(await screen.findByText('Agregaste la nota.')).toBeVisible()
+      expect(server_.noteCreates).toHaveLength(2)
+      expect(server_.noteCreates[1]).toEqual(server_.noteCreates[0])
+      expect(server_.notes[project.id]).toHaveLength(1)
+    })
+
     it('treats a server failure like a lost answer', async () => {
       const user = userEvent.setup()
       const server_ = serveProjects({

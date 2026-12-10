@@ -7,7 +7,7 @@ import {
 } from '@/api/errorMessages'
 import { isApiError, type ApiError } from '@/api/errors'
 import { useTerminology } from '@/api/labels'
-import { flattenNotes, useProjectNotes } from '@/api/projects'
+import { flattenNotes, useProject, useProjectNotes } from '@/api/projects'
 import type { NoteCreate, Project } from '@/api/types'
 import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { useListPaging } from '@/lib/useListPaging'
@@ -43,6 +43,7 @@ export function ProjectNotes({
 }) {
   const labels = projectLabels(useTerminology())
   const query = useProjectNotes(project.id)
+  const record = useProject(project.id)
   const create = useCreateProjectNote(project.id)
   const writeBusy = useProjectWritePending(project.id)
   const [body, setBody] = useState('')
@@ -173,6 +174,9 @@ export function ProjectNotes({
           composer.current?.focus()
         }}
         onRetryRefresh={() => void query.refetch()}
+        // Only reads: the notice, the frozen text and the request_id stay, and a note that looks like
+        // the attempt in the list is not taken as its confirmation (004/ui.md §11.4).
+        onReview={() => void Promise.all([record.refetch(), query.refetch()])}
         composerRef={composer}
         retrySameRef={retrySame}
         timeZone={timeZone}

@@ -40,6 +40,8 @@ export interface ProjectNotesProps {
   onRetrySame: () => void
   onEditAttempt: () => void
   onRetryRefresh: () => void
+  // "Revisar ficha": reads the record and the notes again; the attempt stays as it is.
+  onReview: () => void
   composerRef: Ref<HTMLTextAreaElement>
   // "Reintentar el mismo envío": the focus lands there when the answer is uncertain.
   retrySameRef: Ref<HTMLButtonElement>
@@ -66,6 +68,7 @@ export function ProjectNotes({
   onRetrySame,
   onEditAttempt,
   onRetryRefresh,
+  onReview,
   composerRef,
   retrySameRef,
   timeZone,
@@ -78,6 +81,7 @@ export function ProjectNotes({
   const reasonId = `${id}-reason`
   const loading = state.status === 'loading'
   const { firstNewRef, firstNewId } = pages
+  const reviewAction = { label: 'Revisar ficha', onClick: onReview }
   return (
     <section
       {...(loading
@@ -149,12 +153,13 @@ export function ProjectNotes({
               }}
               actionRef={retrySameRef}
               {...(readOnly
-                ? {}
+                ? { secondaryAction: reviewAction }
                 : {
                     secondaryAction: {
                       label: 'Editar este envío',
                       onClick: onEditAttempt,
                     },
+                    moreActions: [reviewAction],
                   })}
             />
           ) : readOnly ? null : (
