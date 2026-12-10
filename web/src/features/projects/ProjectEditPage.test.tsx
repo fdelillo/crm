@@ -614,4 +614,85 @@ describe('edit project', () => {
     expect(server_.updates).toHaveLength(1)
     expect(juan().name).toBe('Juan Pérez')
   })
+
+  // T-004-F202 (004/returnTo, review of PR 124): the way back to the filtered list survives editing,
+  // whether the person cancels, goes back or saves. The term lives only in history state.
+  describe('the way back to the list', () => {
+    const listSearch = () =>
+      screen.getByRole('searchbox', {
+        name: 'Buscar por nombre, número o dirección',
+      })
+    async function openEditFromFilteredList(
+      user: ReturnType<typeof userEvent.setup>,
+    ) {
+      const cocina = buildProject({ name: 'Cocina integral' })
+      serveProjects({ projects: [cocina] })
+      const view = renderApp(['/projects?view=list&status=open'])
+      await screen.findByRole('link', { name: /Cocina integral/u })
+      await user.type(listSearch(), 'coc{Enter}')
+      await user.click(
+        await screen.findByRole('link', { name: /Cocina integral/u }),
+      )
+      await screen.findByRole('heading', { level: 1, name: /Cocina integral/u })
+      await user.click(screen.getByRole('link', { name: 'Editar' }))
+      await heading()
+      return view
+    }
+    async function expectFilteredList(
+      user: ReturnType<typeof userEvent.setup>,
+      router: Awaited<ReturnType<typeof openEditFromFilteredList>>['router'],
+    ) {
+      await screen.findByRole('heading', { level: 1, name: /Cocina integral/u })
+      await user.click(screen.getByRole('link', { name: '← Proyectos' }))
+      await screen.findByRole('heading', { level: 1, name: 'Proyectos' })
+      expect(router.state.location.search).toBe('?view=list&status=open')
+      expect(router.state.location.state).toEqual({ projectSearch: 'coc' })
+      expect(listSearch()).toHaveValue('coc')
+    }
+
+    it.each([
+      ['Cancelar', 'link', 'Cancelar'],
+      ['← Ficha', 'link', '← Ficha'],
+    ] as const)(
+      'keeps filters and term after %s',
+      async (_label, role, name) => {
+        const user = userEvent.setup()
+        const { router } = await openEditFromFilteredList(user)
+        await user.click(screen.getByRole(role, { name }))
+        await expectFilteredList(user, router)
+      },
+    )
+
+    it('keeps filters and term after saving', async () => {
+      const user = userEvent.setup()
+      const { router } = await openEditFromFilteredList(user)
+      const name = await nameField()
+      await user.clear(name)
+      await user.type(name, 'Cocina nueva')
+      await user.click(save())
+      await screen.findByRole('heading', { level: 1, name: /Cocina nueva/u })
+      await user.click(screen.getByRole('link', { name: '← Proyectos' }))
+      await screen.findByRole('heading', { level: 1, name: 'Proyectos' })
+      expect(router.state.location.search).toBe('?view=list&status=open')
+      expect(router.state.location.state).toEqual({ projectSearch: 'coc' })
+    })
+
+    it('drops an unsafe query from the state and keeps the term out of the URL', async () => {
+      const user = userEvent.setup()
+      serveProjects({ projects: [project] })
+      const { router } = renderApp([
+        {
+          pathname: editPath(),
+          state: { returnTo: { search: '?x=<script>', projectSearch: 'coc' } },
+        },
+      ])
+      await heading()
+      await user.click(screen.getByRole('link', { name: 'Cancelar' }))
+      await screen.findByRole('heading', { level: 1, name: /Cocina integral/u })
+      await user.click(screen.getByRole('link', { name: '← Proyectos' }))
+      await screen.findByRole('heading', { level: 1, name: 'Proyectos' })
+      expect(router.state.location.search).toBe('')
+      expect(router.state.location.state).toEqual({ projectSearch: 'coc' })
+    })
+  })
 })

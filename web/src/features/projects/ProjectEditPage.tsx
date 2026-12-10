@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import {
   applyServerFieldErrors,
@@ -35,6 +35,7 @@ import {
   projectFormValuesFrom,
   type ProjectFormValues,
 } from './schemas'
+import { returnLocation } from './returnContext'
 import { useCustomerPicker } from './useCustomerPicker'
 
 const formFields = [
@@ -61,10 +62,14 @@ export function ProjectEditPage() {
   const { data: session } = useSession()
   const labels = projectLabels(useTerminology())
   const query = useProject(projectId)
+  // The state of the link that brought the person here is not trusted: only a safe query and a
+  // bounded term come through, and they are handed back to the record and to the list.
+  const way = returnLocation(useLocation().state)
   const back = (
     <Link
       className="inline-flex min-h-11 items-center text-primary underline"
-      to="/projects"
+      to={way.to}
+      state={way.state}
     >
       {labels.backToList}
     </Link>
@@ -125,6 +130,7 @@ export function ProjectEditPage() {
         <Link
           className="mt-4 inline-flex min-h-11 items-center text-primary underline"
           to={`/projects/${query.data.project.id}`}
+          state={way.carry}
         >
           Ir a ficha
         </Link>
@@ -148,6 +154,7 @@ function EditProjectForm({
 }) {
   const client = useQueryClient()
   const navigate = useNavigate()
+  const way = returnLocation(useLocation().state)
   const labels = projectLabels(useTerminology())
   const picker = useCustomerPicker()
   // The base of this edit: the revision that every change is measured against and sent with.
@@ -187,8 +194,9 @@ function EditProjectForm({
   const currencyChanged = values.currency !== base.currency
 
   useEffect(() => {
-    if (saved) void navigate(`/projects/${base.id}`, { replace: true })
-  }, [base.id, navigate, saved])
+    if (saved)
+      void navigate(`/projects/${base.id}`, { replace: true, state: way.carry })
+  }, [base.id, navigate, saved, way.carry])
 
   async function send(body: ProjectUpdate) {
     setGeneralError(null)
@@ -294,7 +302,8 @@ function EditProjectForm({
         <PageHeader title={labels.notFound} />
         <Link
           className="inline-flex min-h-11 items-center text-primary underline"
-          to="/projects"
+          to={way.to}
+          state={way.state}
         >
           {labels.backToList}
         </Link>
@@ -317,7 +326,11 @@ function EditProjectForm({
       <PageHeader
         title="Editar datos"
         description={`${base.number} · ${base.name}`}
-        back={{ to: `/projects/${base.id}`, label: '← Ficha' }}
+        back={{
+          to: `/projects/${base.id}`,
+          label: '← Ficha',
+          state: way.carry,
+        }}
       />
       {remoteChanged && (
         <div className="mb-4">
@@ -395,6 +408,7 @@ function EditProjectForm({
         frozen={uncertain}
         generalError={generalError}
         cancelTo={`/projects/${base.id}`}
+        cancelState={way.carry}
         notice={
           <>
             {conflict && (
