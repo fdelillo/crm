@@ -118,6 +118,8 @@ var isolationCases = map[string]string{
 	"PUT /api/v1/projects/{projectId}/stage":                            "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/stage-history":                    "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/currency-history":                 "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/notes":                            "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/notes":                           "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/finance":                          "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/receipts":                         "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/adjustments":                      "foreign_project_id",

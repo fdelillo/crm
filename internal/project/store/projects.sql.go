@@ -28,6 +28,49 @@ func (q *Queries) AdvanceProjectCounter(ctx context.Context, arg AdvanceProjectC
 	return err
 }
 
+const bumpProjectRevision = `-- name: BumpProjectRevision :one
+UPDATE app.projects SET revision = revision + 1, updated_at = $1
+WHERE tenant_id = $2 AND id = $3
+RETURNING id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at
+`
+
+type BumpProjectRevisionParams struct {
+	Now      time.Time
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// A mutation of what hangs from the project and not of the project itself (a note): the revision moves by one and so does
+// updated_at, under the lock the caller already holds (004/INV-6).
+func (q *Queries) BumpProjectRevision(ctx context.Context, arg BumpProjectRevisionParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, bumpProjectRevision, arg.Now, arg.TenantID, arg.ID)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const customerHasUnarchivedProjects = `-- name: CustomerHasUnarchivedProjects :one
 SELECT EXISTS (SELECT 1 FROM app.projects WHERE tenant_id = $1 AND customer_id = $2 AND archived_at IS NULL)::boolean
 `

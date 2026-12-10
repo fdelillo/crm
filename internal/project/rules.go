@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -104,12 +105,7 @@ func optionalText(value *string, max int) (*string, string) {
 // T-004-B102 (004/DD-4)
 func commandHash(tenantID, actorID uuid.UUID, in normalizedProject) string {
 	h := sha256.New()
-	field := func(s string) {
-		var n [8]byte
-		binary.BigEndian.PutUint64(n[:], uint64(len(s)))
-		h.Write(n[:])
-		h.Write([]byte(s))
-	}
+	field := func(s string) { writeHashField(h, s) }
 	optional := func(s *string) {
 		if s == nil {
 			h.Write([]byte{0})
@@ -129,6 +125,14 @@ func commandHash(tenantID, actorID uuid.UUID, in normalizedProject) string {
 	optional(in.EstimatedDeliveryDate)
 	optional(in.Description)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// writeHashField writes a text with its length in front, so no two sequences of fields share a representation.
+func writeHashField(h io.Writer, s string) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], uint64(len(s)))
+	_, _ = h.Write(n[:])
+	_, _ = h.Write([]byte(s))
 }
 
 // searchTerm is what a list query asks for after normalization.

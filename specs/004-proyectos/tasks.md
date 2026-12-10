@@ -1,15 +1,15 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fase 1 (B101–B106) en main (#121) y fase 2 (B201–B204) en el PR #123; fases 3–9 pendientes.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fases 1 (B101–B106, #121) y 2 (B201–B204, #123) en main y fase 3 (B301–B302) en el PR #125; fases 4–9 pendientes.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106, en main) y 2 (B201–B204, PR #123) de backend; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
+P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106) y 2 (B201–B204) de backend en main, y la 3 (B301–B302) en el PR #125; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013; las fases 3–9 siguen sin implementar.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013 y la fase 3 (B301–B302) la 00014; las fases 4–9 siguen sin implementar.
 
 ### Convenciones
 
@@ -120,7 +120,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: bitácora append-only paginada con autores históricos, sin archivos todavía.
 **Prueba independiente**: agregar nota, releer orden y reenviar; desactivar autor no pierde historia.
 
-- [ ] **T-004-B301 [T]** — Red: US-6.1, FR-006/012/013, P-5, INV-5/6/15/16.
+- [x] **T-004-B301 [T]** — Red: US-6.1, FR-006/012/013, P-5, INV-5/6/15/16.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -135,7 +135,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | SQL directo UPDATE/DELETE note/history |Denegado por privilegios |
 
 **Green**: GET/POST notas y regresión de GET history ya disponible desde fase 2; no editar/borrar notas. **Refactor**: reducir helpers de paginación comunes sin plataforma genérica nueva prematura.
-- [ ] **T-004-B302** — Implementar tabla/query/servicio/rutas/DTO y auditoría; probar contra contrato y loader (mismas referencias).
+- [x] **T-004-B302** — Implementar tabla/query/servicio/rutas/DTO y auditoría; probar contra contrato y loader (mismas referencias).
 
 **Checkpoint**: make check/Redocly y matriz común pasan; captura canario no encuentra texto en audit/log; code-reviewer.
 

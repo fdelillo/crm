@@ -14,8 +14,6 @@ import (
 var pendingOperations = map[string]string{
 	"PUT /api/v1/projects/{projectId}/archive":                            "5",
 	"DELETE /api/v1/projects/{projectId}/archive":                         "5",
-	"GET /api/v1/projects/{projectId}/notes":                              "3",
-	"POST /api/v1/projects/{projectId}/notes":                             "3",
 	"GET /api/v1/projects/{projectId}/attachments":                        "4",
 	"POST /api/v1/projects/{projectId}/attachments":                       "4",
 	"DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}":      "4",
@@ -106,8 +104,8 @@ func TestContractRouteProblems(t *testing.T) {
 	}
 }
 
-// T-004-B104, T-004-B202 (004/DD-13): the contract declares 28 operations; the router has 20 of them (7 operational and the 13
-// financial ones, those with an unavailable provider) and the other 8 are on the explicit list.
+// T-004-B104, T-004-B202, T-004-B302 (004/DD-13): the contract declares 28 operations; the router has 22 of them (9 operational and the 13
+// financial ones, those with an unavailable provider) and the other 6 are on the explicit list.
 func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
@@ -115,7 +113,7 @@ func TestFourthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			declared++
 		}
 	}
-	if declared != 28 || len(pendingOperations) != 8 {
-		t.Errorf("004 declares %d operations with %d pending, want 28 with 8", declared, len(pendingOperations))
+	if declared != 28 || len(pendingOperations) != 6 {
+		t.Errorf("004 declares %d operations with %d pending, want 28 with 6", declared, len(pendingOperations))
 	}
 }

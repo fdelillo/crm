@@ -79,6 +79,13 @@ UPDATE app.projects SET stage_id = @stage_id, revision = revision + 1, updated_a
 WHERE tenant_id = @tenant_id AND id = @id
 RETURNING *;
 
+-- name: BumpProjectRevision :one
+-- A mutation of what hangs from the project and not of the project itself (a note): the revision moves by one and so does
+-- updated_at, under the lock the caller already holds (004/INV-6).
+UPDATE app.projects SET revision = revision + 1, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
 -- name: ListProjectStageChanges :many
 SELECT * FROM app.project_stage_changes
 WHERE tenant_id = @tenant_id AND project_id = @project_id

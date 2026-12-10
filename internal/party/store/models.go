@@ -161,6 +161,17 @@ type AppProjectCurrencyChange struct {
 	CreatedAt       time.Time
 }
 
+type AppProjectNote struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	ProjectID    uuid.UUID
+	AuthorUserID uuid.UUID
+	Body         string
+	RequestID    uuid.UUID
+	RequestHash  string
+	CreatedAt    time.Time
+}
+
 type AppProjectStageChange struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID

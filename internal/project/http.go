@@ -25,8 +25,8 @@ const (
 
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permission is decided before the body is read or the project is looked up (001/INV-12).
-// T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the edit and history routes are in registerEditRoutes and
-// the financial ones in registerFinancialRoutes.
+// T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the edit and history routes are in registerEditRoutes, the
+// notes in registerNoteRoutes and the financial ones in registerFinancialRoutes.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.ProjectsManage))
@@ -85,6 +85,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		})
 	})
 	registerEditRoutes(r, service, logger)
+	registerNoteRoutes(r, service, logger)
 	registerFinancialRoutes(r, service, logger)
 }
 

@@ -42,14 +42,29 @@ func authorOf(authors map[uuid.UUID]Author, id uuid.UUID) (Author, error) {
 	return a, nil
 }
 
-func (s *Service) requireVisibleProject(ctx context.Context, q *store.Queries, tenantID, id uuid.UUID) error {
-	if _, err := q.GetProject(ctx, store.GetProjectParams{TenantID: tenantID, ID: id}); err != nil {
+// visibleProject reads a project of the company with no lock: ErrNotFound for one that does not exist or is another company's.
+func (s *Service) visibleProject(ctx context.Context, q *store.Queries, tenantID, id uuid.UUID) (store.AppProject, error) {
+	row, err := q.GetProject(ctx, store.GetProjectParams{TenantID: tenantID, ID: id})
+	if err != nil {
 		if isNotFound(err) {
-			return ErrNotFound
+			return store.AppProject{}, ErrNotFound
 		}
-		return fmt.Errorf("project: get project: %w", db.MapError(err))
+		return store.AppProject{}, fmt.Errorf("project: get project: %w", db.MapError(err))
 	}
-	return nil
+	return row, nil
+}
+
+func (s *Service) requireVisibleProject(ctx context.Context, q *store.Queries, tenantID, id uuid.UUID) error {
+	_, err := s.visibleProject(ctx, q, tenantID, id)
+	return err
+}
+
+// pageRows drops the extra row a page is read with, the one that tells there is another page.
+func pageRows[T any](rows []T, limit int) ([]T, bool) {
+	if len(rows) > limit {
+		return rows[:limit], true
+	}
+	return rows, false
 }
 
 // StageHistory is a page of the stage events of a project, newest first, the creation event included (its From is nil), with
@@ -71,9 +86,7 @@ func (s *Service) StageHistory(ctx context.Context, p authz.Principal, id uuid.U
 		if err != nil {
 			return fmt.Errorf("project: list stage changes: %w", db.MapError(err))
 		}
-		if len(rows) > paging.Limit {
-			page.HasMore, rows = true, rows[:paging.Limit]
-		}
+		rows, page.HasMore = pageRows(rows, paging.Limit)
 		ids := make([]uuid.UUID, len(rows))
 		for i, r := range rows {
 			ids[i] = r.ActorUserID
@@ -120,9 +133,7 @@ func (s *Service) CurrencyHistory(ctx context.Context, p authz.Principal, id uui
 		if err != nil {
 			return fmt.Errorf("project: list currency changes: %w", db.MapError(err))
 		}
-		if len(rows) > paging.Limit {
-			page.HasMore, rows = true, rows[:paging.Limit]
-		}
+		rows, page.HasMore = pageRows(rows, paging.Limit)
 		ids := make([]uuid.UUID, len(rows))
 		for i, r := range rows {
 			ids[i] = r.ActorUserID
