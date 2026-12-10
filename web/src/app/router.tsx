@@ -7,6 +7,7 @@ import {
   RequireSession,
 } from './guards/routeGuards'
 import { partyNewPageLazy } from '@/features/parties/routeLazy'
+import { projectNewPageLazy } from '@/features/projects/routeLazy'
 
 type AuthPage = keyof typeof import('@/features/auth/pages')
 
@@ -101,6 +102,21 @@ export const appRoutes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import('@/features/parties/PartyPage'))
                     .PartyPage,
+                }),
+              },
+              {
+                path: 'projects',
+                lazy: async () => ({
+                  Component: (await import('@/features/projects/ProjectsPage'))
+                    .ProjectsPage,
+                }),
+              },
+              { path: 'projects/new', lazy: projectNewPageLazy },
+              {
+                path: 'projects/:projectId',
+                lazy: async () => ({
+                  Component: (await import('@/features/projects/ProjectPage'))
+                    .ProjectPage,
                 }),
               },
               {

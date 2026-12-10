@@ -35,3 +35,24 @@ it('builds party list, detail and write keys', () => {
   ])
   expect(queryKeys.parties.write('x')).toEqual(['parties', 'write', 'x'])
 })
+
+// T-004-F101 (004/ui.md §11.3): project cache keys distinguish lists, detail and writes.
+it('builds project list, detail and write keys', () => {
+  const filters = {
+    q: 'cocina',
+    customer_id: null,
+    stage_id: null,
+    status: 'all',
+    archived: 'exclude',
+    overdue: false,
+  } as const
+  expect(queryKeys.projects.all).toEqual(['projects'])
+  expect(queryKeys.projects.lists).toEqual(['projects', 'list'])
+  expect(queryKeys.projects.list(filters)).toEqual([
+    'projects',
+    'list',
+    filters,
+  ])
+  expect(queryKeys.projects.detail('x')).toEqual(['projects', 'detail', 'x'])
+  expect(queryKeys.projects.write('x')).toEqual(['projects', 'write', 'x'])
+})

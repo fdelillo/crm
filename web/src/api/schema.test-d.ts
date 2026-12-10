@@ -2,6 +2,7 @@ import { expectTypeOf, test } from 'vitest'
 import type { paths as Paths001 } from './generated/001'
 import type { paths as Paths002 } from './generated/002'
 import type { paths as Paths003 } from './generated/003'
+import type { paths as Paths004 } from './generated/004'
 import type { paths as ExternalPaths } from '../../test-fixtures/openapi/generated'
 import type { AssertDisjoint, paths as Paths } from './schema'
 import type {
@@ -81,4 +82,19 @@ test('keeps the 001, 002 and 003 routes disjoint and combined', () => {
     '/parties' | '/parties/possible-duplicates' | '/stages' | '/me'
   >().toExtend<keyof Paths>()
   expectTypeOf<keyof Paths003>().toExtend<keyof Paths>()
+})
+
+// T-004-F101 (004/ui.md §12.2): the four contracts have disjoint routes, so merging never hides a duplicate.
+test('keeps the 001 to 004 routes disjoint', () => {
+  const rest: AssertDisjoint<
+    keyof Paths004,
+    keyof Paths001 | keyof Paths002 | keyof Paths003
+  > = true
+  expectTypeOf(rest).toEqualTypeOf<true>()
+  expectTypeOf<Paths['/projects']['get']>().toEqualTypeOf<
+    Paths004['/projects']['get']
+  >()
+  // @ts-expect-error A route that no contract declares cannot be called.
+  type Missing = Paths['/projects/{projectId}/invoices']
+  expectTypeOf<Missing>().toBeAny()
 })

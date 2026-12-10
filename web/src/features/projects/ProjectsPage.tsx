@@ -1,0 +1,358 @@
+import { useEffect, useMemo, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { isApiError } from '@/api/errors'
+import { useTerminology } from '@/api/labels'
+import { useParty } from '@/api/parties'
+import { flattenProjects, useProjects } from '@/api/projects'
+import { useStages } from '@/api/stages'
+import type { ProjectFilters } from '@/api/types'
+import { CustomerPicker } from '@/components/CustomerPicker'
+import { EmptyState } from '@/components/EmptyState'
+import { ErrorState } from '@/components/ErrorState'
+import { FormAlert } from '@/components/FormAlert'
+import { ForbiddenState } from '@/components/ForbiddenState'
+import { LiveRegion } from '@/components/LiveRegion'
+import { PageHeader } from '@/components/PageHeader'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useCan } from '@/features/auth/session'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { useHistoryStateValue } from '@/lib/useHistoryStateValue'
+import { ProjectCard } from './components/ProjectCard'
+import { ProjectFilterBar } from './components/ProjectFilterBar'
+import { ProjectSearchBar } from './components/ProjectSearchBar'
+import {
+  activeFilterCount,
+  parseProjectFilters,
+  parseProjectView,
+  projectSearchParams,
+  type ProjectUrlFilters,
+} from './filters'
+import { customerPickerTexts, projectLabels } from './labels'
+import { projectNewPageLazy } from './routeLazy'
+import { useCustomerPicker } from './useCustomerPicker'
+import { useListPaging } from './useListPaging'
+
+// T-004-F102 (004/S-24, INV-F1, INV-F3, INV-F9, INV-F11): the projects list follows its settled
+// search term and URL filters; the term lives in history state and never in the URL.
+export function ProjectsPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const terminology = useTerminology()
+  const labels = useMemo(() => projectLabels(terminology), [terminology])
+  const canRead = useCan('projects.manage')
+  const [historySearch, setHistorySearch] = useHistoryStateValue(
+    'projectSearch',
+    '',
+  )
+  const [searchText, setSearchText] = useState(historySearch)
+  const { value: debouncedSearch, flush } = useDebouncedValue(searchText, 300)
+  const settledSearch = debouncedSearch.trim()
+  useEffect(() => {
+    if (debouncedSearch === searchText && debouncedSearch !== historySearch)
+      setHistorySearch(debouncedSearch)
+  }, [debouncedSearch, historySearch, searchText, setHistorySearch])
+  // Emptying the box shows the full list at once instead of after the debounce.
+  useEffect(() => {
+    if (searchText === '' && debouncedSearch !== '') flush()
+  }, [debouncedSearch, flush, searchText])
+
+  const params = useMemo(
+    () => new URLSearchParams(location.search),
+    [location.search],
+  )
+  const urlFilters = useMemo(() => parseProjectFilters(params), [params])
+  const view = parseProjectView(params)
+  const canonicalSearch = projectSearchParams(urlFilters, view).toString()
+  useEffect(() => {
+    if (location.search.replace(/^\?/u, '') !== canonicalSearch)
+      void navigate(
+        {
+          pathname: location.pathname,
+          search: canonicalSearch ? `?${canonicalSearch}` : '',
+        },
+        { replace: true, preventScrollReset: true, state: location.state },
+      )
+  }, [
+    canonicalSearch,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+  ])
+
+  const filters = useMemo<ProjectFilters>(
+    () => ({ q: settledSearch, ...urlFilters }),
+    [settledSearch, urlFilters],
+  )
+  const query = useProjects(filters)
+  const projects = useMemo(
+    () => flattenProjects(query.data?.pages),
+    [query.data?.pages],
+  )
+  const stages = useStages()
+  const picker = useCustomerPicker()
+  const customerParty = useParty(urlFilters.customer_id ?? '', {
+    enabled: urlFilters.customer_id !== null,
+  })
+  const [chosen, setChosen] = useState<{ id: string; name: string } | null>(
+    null,
+  )
+
+  const settledKey = JSON.stringify(filters)
+  const paging = useListPaging({
+    query,
+    items: projects,
+    settledKey,
+    moreError: query.isFetchNextPageError
+      ? { title: 'No pudimos cargar más resultados.', retryable: true }
+      : null,
+  })
+
+  const { buttonRef, headingRef, retryRef, firstNewRef, firstNewId } = paging
+
+  useEffect(() => {
+    void projectNewPageLazy().catch(() => {})
+  }, [])
+
+  function updateFilters(patch: Partial<ProjectUrlFilters>) {
+    const next = projectSearchParams({ ...urlFilters, ...patch }, view)
+    void navigate(
+      { pathname: '/projects', search: next.size ? `?${next}` : '' },
+      { replace: true, preventScrollReset: true, state: location.state },
+    )
+  }
+  function clearFilters() {
+    setSearchText('')
+    setHistorySearch('')
+    void navigate(
+      { pathname: '/projects', search: view ? `?view=${view}` : '' },
+      { replace: true, preventScrollReset: true, state: location.state },
+    )
+  }
+
+  const activeCount = activeFilterCount(urlFilters)
+  const filtered = settledSearch !== '' || activeCount > 0
+  const updating =
+    searchText.trim() !== settledSearch ||
+    (query.isFetching && query.isPlaceholderData)
+  const customerSelected = urlFilters.customer_id
+    ? {
+        id: urlFilters.customer_id,
+        name:
+          (chosen?.id === urlFilters.customer_id ? chosen.name : null) ??
+          customerParty.data?.name ??
+          labels.customer,
+      }
+    : null
+
+  if (
+    !canRead &&
+    query.isError &&
+    isApiError(query.error) &&
+    query.error.code === 'forbidden'
+  )
+    return <ForbiddenState />
+
+  const stageList = stages.data ?? []
+  return (
+    <>
+      <PageHeader
+        title={labels.plural}
+        actions={
+          <Button asChild>
+            <Link to="/projects/new">+ {labels.newLabel}</Link>
+          </Button>
+        }
+      />
+      <div className="space-y-6">
+        <ProjectSearchBar
+          value={searchText}
+          help={labels.searchHelp}
+          searching={updating}
+          onChange={setSearchText}
+          onSettle={() => {
+            flush()
+            if (searchText !== historySearch)
+              setHistorySearch(searchText, { flushSync: true })
+          }}
+        />
+        <ProjectFilterBar
+          filters={urlFilters}
+          stages={stageList}
+          labels={labels}
+          activeCount={activeCount}
+          onChange={updateFilters}
+          onClear={clearFilters}
+          showClear={filtered && projects.length > 0}
+          customerPicker={
+            <CustomerPicker
+              texts={customerPickerTexts(labels)}
+              search={picker.search}
+              onSearchChange={picker.onSearchChange}
+              onSearchBlur={picker.onSearchBlur}
+              selected={customerSelected}
+              state={picker.state}
+              pages={picker.pages}
+              disabled={false}
+              error={null}
+              onSelect={(id) => {
+                const option =
+                  picker.state.status === 'success'
+                    ? picker.state.value.find((item) => item.id === id)
+                    : undefined
+                if (option) setChosen({ id, name: option.name })
+                updateFilters({ customer_id: id })
+              }}
+              onClear={() => updateFilters({ customer_id: null })}
+              onRefresh={picker.onRefresh}
+              addCustomerHref="/parties/new?role=customer"
+            />
+          }
+        />
+        <LiveRegion>{paging.announcement}</LiveRegion>
+
+        {query.isPending ? (
+          <section
+            aria-label={`Cargando ${labels.lowerPlural}`}
+            aria-busy="true"
+            className="space-y-3"
+          >
+            {Array.from({ length: 5 }, (_, index) => (
+              <Skeleton key={index} className="h-24" />
+            ))}
+            <span className="sr-only">Cargando {labels.lowerPlural}</span>
+          </section>
+        ) : query.isError && !query.data ? (
+          <ErrorState
+            message={{
+              title: 'No pudimos cargar esta información.',
+              retryable: true,
+            }}
+            onRetry={() => void query.refetch()}
+            retrying={query.isRefetching}
+          />
+        ) : projects.length === 0 && !query.isFetchNextPageError ? (
+          filtered ? (
+            <section className="space-y-3 rounded-lg border bg-card p-6">
+              <h2 className="text-lg font-semibold">
+                No encontramos resultados con estos filtros.
+              </h2>
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" onClick={clearFilters}>
+                  Limpiar filtros
+                </Button>
+                {urlFilters.archived === 'exclude' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => updateFilters({ archived: 'include' })}
+                  >
+                    {labels.searchAlsoArchived}
+                  </Button>
+                )}
+              </div>
+            </section>
+          ) : (
+            <EmptyState
+              title={labels.emptyList}
+              action={{ label: labels.newLabel, to: '/projects/new' }}
+            />
+          )
+        ) : (
+          <section
+            aria-busy={
+              updating || (query.isFetching && !!query.data) || undefined
+            }
+            className="space-y-4"
+          >
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-lg font-semibold"
+            >
+              Resultados
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <p>
+                {projects.length} cargados
+                {query.hasNextPage ? ' · Hay más' : ''}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => void query.refetch()}
+              >
+                Actualizar resultados
+              </Button>
+            </div>
+            {updating && (
+              <p className="text-sm text-muted-foreground">
+                Actualizando resultados…
+              </p>
+            )}
+            {query.isRefetchError && (
+              <FormAlert
+                variant="error"
+                title="No pudimos actualizar esta información."
+                action={{
+                  label: 'Reintentar',
+                  onClick: () => void query.refetch(),
+                }}
+              />
+            )}
+            <ul
+              aria-label="Resultados"
+              aria-busy={updating || undefined}
+              className="space-y-3"
+            >
+              {projects.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  labels={labels}
+                  linkRef={
+                    project.id === firstNewId
+                      ? (firstNewRef as React.Ref<HTMLAnchorElement>)
+                      : undefined
+                  }
+                />
+              ))}
+            </ul>
+            {paging.error && (
+              <FormAlert
+                variant="error"
+                title={paging.error.title}
+                action={{ label: 'Reintentar', onClick: paging.onRetry }}
+                actionRef={retryRef}
+              />
+            )}
+            {query.hasNextPage && !paging.error && (
+              <Button
+                ref={buttonRef}
+                type="button"
+                aria-disabled={paging.pending || undefined}
+                className="min-h-11"
+                onClick={paging.onMore}
+              >
+                {paging.pending ? (
+                  <>
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-4 animate-spin"
+                    />{' '}
+                    Cargando más…
+                  </>
+                ) : (
+                  'Ver más resultados'
+                )}
+              </Button>
+            )}
+          </section>
+        )}
+      </div>
+    </>
+  )
+}

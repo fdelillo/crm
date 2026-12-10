@@ -398,7 +398,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: ambos roles crean un trabajo numerado y lo encuentran/consultan contra API real, sin finanzas. Integración de contrato y extracciones mínimas se usan inmediatamente. En esta fase la presentación es Lista; Tablero/selector de vistas se agrega en F2, donde aplica la decisión P-F1 A aprobada. Filtros del contrato ya funcionan en la lista.
 **Prueba independiente**: entrar desde navegación, elegir cliente activo, crear nombre/moneda/entrega, recibir número y ficha, buscar y volver conservando término. Otra empresa no ve ese recurso. No hay dinero ficticio.
 
-- [ ] **T-004-F101 [T] — Contrato y lecturas compartidas dentro del slice.** · US-1.1/1.4/1.6, FR-001/007/008/012/014, ADR-014/018/030/033, ui.md §0/6/10/12, INV-F1/2/7/11.
+- [x] **T-004-F101 [T] — Contrato y lecturas compartidas dentro del slice.** · US-1.1/1.4/1.6, FR-001/007/008/012/014, ADR-014/018/030/033, ui.md §0/6/10/12, INV-F1/2/7/11.
 
   **Red**:
 
@@ -413,7 +413,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: entrada 004 en generación y check-generated; api/projects.ts/parties.ts/stages.ts extraídos con imports compatibles, sin duplicación; alias/contextos de error/rutas y cuarto destino en shell usados por pantallas de F1. No cambio a políticas Accepted. **Refactor**: extraer solo lecturas realmente compartidas, reexport compatible si hace falta; evitar facades genéricas o un selector para todos los dominios.
 
-- [ ] **T-004-F102 [T] — Lista, filtros, búsquedas y selector de cliente.** · US-1.4/1.5/1.6, FR-007/012/014, SC-003, ADR-033, INV-F1/3/9/11, NFR-F2/6/7/8.
+- [x] **T-004-F102 [T] — Lista, filtros, búsquedas y selector de cliente.** · US-1.4/1.5/1.6, FR-007/012/014, SC-003, ADR-033, INV-F1/3/9/11, NFR-F2/6/7/8.
 
   **Red**:
 
@@ -434,7 +434,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: ProjectsPage en Lista y C-17 con la matriz completa, hook de historial/debounce existentes, páginas 20 y selección autorizada. Cliente preseleccionado se relee por id; no texto suelto como referencia. **Refactor**: reusar deduplicación/patrón de lista sin copiar teléfonos/roles privados; aplanado estable si lo justifica perfil, sin memo por reflejo.
 
-- [ ] **T-004-F103 [T] — Alta normal y ficha mínima con respuesta confirmada.** · US-1.1/1.2/1.6, FR-001/008/012/013, SC-003, INV-F5/6/10/15/16, ui.md §14.2/14.3/17.
+- [x] **T-004-F103 [T] — Alta normal y ficha mínima con respuesta confirmada.** · US-1.1/1.2/1.6, FR-001/008/012/013, SC-003, INV-F5/6/10/15/16, ui.md §14.2/14.3/17.
 
   **Red**:
 

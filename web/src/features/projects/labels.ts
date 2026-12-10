@@ -1,0 +1,114 @@
+import type { StageType } from '@/api/types'
+import type { CustomerPickerTexts } from '@/components/CustomerPicker'
+import { byGender, type Terminology } from '@/lib/terminology'
+
+// T-004-F101 (004/INV-F11): the nouns and their gender are the company's; stage types are fixed words.
+export const stageTypeLabels: Record<StageType, string> = {
+  open: 'Abierta',
+  won: 'Cerrado · Ganado',
+  lost: 'Cerrado · Perdido',
+}
+
+export interface ProjectLabels {
+  singular: string
+  plural: string
+  lowerSingular: string
+  lowerPlural: string
+  newLabel: string
+  created: string
+  notFound: string
+  emptyList: string
+  backToList: string
+  archivedBadge: string
+  customer: string
+  customerLower: string
+  customerPlural: string
+  chooseCustomer: string
+  customerArchived: string
+  customerRoleRetired: string
+  searchHelp: string
+  statusAll: string
+  statusOpen: string
+  statusClosed: string
+  archiveExclude: string
+  archiveInclude: string
+  archiveOnly: string
+  searchAlsoArchived: string
+  sentQuotesInvalidated: string
+}
+
+export function projectLabels(t: Terminology): ProjectLabels {
+  const { project, customer, quote } = t
+  const customerGender = customer.gender
+  const quoteEnding = byGender(quote.gender, { masculine: 'o', feminine: 'a' })
+  const quoteThe = `${quote.article.theP.charAt(0).toUpperCase()}${quote.article.theP.slice(1)}`
+  return {
+    sentQuotesInvalidated: `${quoteThe} ${quote.lower.plural} enviad${quoteEnding}s anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití ${byGender(quote.gender, { masculine: 'uno nuevo', feminine: 'una nueva' })} con sus propias fechas.`,
+    singular: project.singular,
+    plural: project.plural,
+    lowerSingular: project.lower.singular,
+    lowerPlural: project.lower.plural,
+    newLabel: `${byGender(project.gender, { masculine: 'Nuevo', feminine: 'Nueva' })} ${project.lower.singular}`,
+    created: `Creaste ${project.article.the} ${project.lower.singular}.`,
+    notFound: `No encontramos ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular}.`,
+    emptyList: `Todavía no hay ${project.lower.plural}.`,
+    backToList: `Volver a ${project.lower.plural}`,
+    archivedBadge: byGender(project.gender, {
+      masculine: 'Archivado',
+      feminine: 'Archivada',
+    }),
+    customer: customer.singular,
+    customerLower: customer.lower.singular,
+    customerPlural: customer.plural,
+    chooseCustomer: `Elegí ${customer.article.a} ${customer.lower.singular}.`,
+    customerArchived: `${customer.singular} ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}`,
+    customerRoleRetired: `Rol de ${customer.lower.singular} ${byGender(customerGender, { masculine: 'retirado', feminine: 'retirada' })}`,
+    searchHelp: `Para buscar por ${customer.lower.singular}, usá el filtro de ${customer.lower.singular}.`,
+    statusAll: byGender(project.gender, {
+      masculine: 'Todos',
+      feminine: 'Todas',
+    }),
+    statusOpen: byGender(project.gender, {
+      masculine: 'Abiertos',
+      feminine: 'Abiertas',
+    }),
+    statusClosed: byGender(project.gender, {
+      masculine: 'Cerrados',
+      feminine: 'Cerradas',
+    }),
+    archiveExclude: byGender(project.gender, {
+      masculine: 'Sin archivados',
+      feminine: 'Sin archivadas',
+    }),
+    archiveInclude: byGender(project.gender, {
+      masculine: 'Incluir archivados',
+      feminine: 'Incluir archivadas',
+    }),
+    archiveOnly: byGender(project.gender, {
+      masculine: 'Solo archivados',
+      feminine: 'Solo archivadas',
+    }),
+    searchAlsoArchived: byGender(project.gender, {
+      masculine: 'Buscar también en archivados',
+      feminine: 'Buscar también en archivadas',
+    }),
+  }
+}
+
+export function customerPickerTexts(
+  labels: ProjectLabels,
+  label = labels.customer,
+): CustomerPickerTexts {
+  return {
+    label,
+    searchLabel: `Buscar ${labels.customerLower}`,
+    change: `Cambiar ${labels.customerLower}`,
+    loading: `Cargando ${labels.customerPlural.toLowerCase()}`,
+    empty: `No encontramos ${labels.customerPlural.toLowerCase()}.`,
+    resultsLabel: `Resultados de ${labels.customerPlural.toLowerCase()}`,
+    more: `Ver más ${labels.customerPlural.toLowerCase()}`,
+    moreLoading: 'Cargando más…',
+    refresh: `Actualizar ${labels.customerPlural.toLowerCase()}`,
+    addInAgenda: `Cargar ${labels.customerLower} en Agenda (otra pestaña)`,
+  }
+}
