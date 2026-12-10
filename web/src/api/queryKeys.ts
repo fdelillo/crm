@@ -1,4 +1,8 @@
-import type { PartyListFilters, PossibleDuplicatesQuery } from './types'
+import type {
+  PartyListFilters,
+  PossibleDuplicatesQuery,
+  ProjectFilters,
+} from './types'
 
 export const queryKeys = {
   session: ['session'] as const,
@@ -25,5 +29,13 @@ export const queryKeys = {
     duplicates: (probe: PossibleDuplicatesQuery) =>
       ['parties', 'duplicates', probe] as const,
     write: (id: string) => ['parties', 'write', id] as const,
+  },
+  // T-004-F101 (004/ui.md §11.3): lists, detail and the serialized writes of one project.
+  projects: {
+    all: ['projects'] as const,
+    lists: ['projects', 'list'] as const,
+    list: (filters: ProjectFilters) => ['projects', 'list', filters] as const,
+    detail: (id: string) => ['projects', 'detail', id] as const,
+    write: (id: string) => ['projects', 'write', id] as const,
   },
 }

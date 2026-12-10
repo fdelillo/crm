@@ -37,6 +37,8 @@ export type ErrorContext =
   | 'partyArchive'
   | 'partyRestore'
   | 'partyDuplicates'
+  | 'project'
+  | 'projectCreate'
   | 'generic'
 export type LogoRejectReason =
   | 'svg'
@@ -73,6 +75,8 @@ function isPartyContext(context: ErrorContext) {
   )
 }
 function notFoundTitle(context: ErrorContext) {
+  // T-004-F103 (004/§14.2): a create that names a customer the server does not accept says nothing more.
+  if (context === 'projectCreate') return 'No pudimos guardar los datos.'
   if (isPartyContext(context)) return 'No encontramos a esta persona o empresa.'
   if (['users', 'userAction', 'invite'].includes(context))
     return 'Ese usuario ya no está en tu empresa. Actualizamos la lista.'
@@ -154,7 +158,9 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
           description:
             'Puede que ya no esté en tu agenda o que el enlace esté mal.',
         }
-      : {}),
+      : context === 'projectCreate'
+        ? { description: 'Revisá la información y probá de nuevo.' }
+        : {}),
     retryable: false,
   }),
   email_already_registered: () => ({
@@ -180,6 +186,13 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     retryable: false,
   }),
   invalid_state: (_error, context) => {
+    // T-004-F101 (004/ui.md §13.1, H-F1): the code carries no reason, so the text claims none.
+    if (context === 'project' || context === 'projectCreate')
+      return {
+        title: 'No pudimos guardar los datos.',
+        description: 'Revisá la información y probá de nuevo.',
+        retryable: false,
+      }
     if (context === 'partyRole')
       return {
         title: 'No se puede quitar el único rol.',
@@ -369,6 +382,7 @@ export type FieldScope =
   | 'quoteDefaults'
   | 'party'
   | 'referencePay'
+  | 'project'
 const scopeMaximums: Record<FieldScope, Record<string, number>> = {
   stage: { name: 60 },
   category: { name: 60 },
@@ -385,6 +399,7 @@ const scopeMaximums: Record<FieldScope, Record<string, number>> = {
     'phones.label': 30,
   },
   referencePay: {},
+  project: { name: 120, address: 300, description: 2000 },
 }
 /** The maximum length of a scoped field, from the same table as its message. */
 export const fieldMaximum = (scope: FieldScope, field: string) =>
@@ -455,6 +470,23 @@ const scopeVariants: Record<
     },
     'phones.label': { invalid_value: reviewThis },
     roles: { required: 'Elegí al menos un rol.' },
+  },
+  project: {
+    name: {
+      required: 'Escribí el nombre del trabajo.',
+      invalid_value: reviewThis,
+    },
+    customer_id: { required: 'Elegí un cliente.', invalid_value: reviewThis },
+    currency: {
+      required: 'Elegí la moneda.',
+      invalid_value: 'Elegí la moneda.',
+    },
+    estimated_delivery_date: {
+      invalid_format: 'Escribí una fecha válida.',
+      invalid_value: 'Escribí una fecha válida.',
+    },
+    address: { invalid_value: reviewThis },
+    description: { invalid_value: reviewThis },
   },
   referencePay: {
     amount: { required: 'Escribí el importe.' },

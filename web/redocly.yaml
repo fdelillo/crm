@@ -11,3 +11,7 @@ apis:
     root: ../specs/003-terceros/contracts/openapi.yaml
     x-openapi-ts:
       output: ./src/api/generated/003.ts
+  '004':
+    root: ../specs/004-proyectos/contracts/openapi.yaml
+    x-openapi-ts:
+      output: ./src/api/generated/004.ts

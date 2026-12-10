@@ -1,7 +1,6 @@
 import {
   useIsMutating,
   useMutation,
-  useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
@@ -51,13 +50,8 @@ function assertListConfirmed(client: QueryClient) {
   if (isStageListUnconfirmed(client)) throw new StageListUnconfirmedError()
 }
 
-export function useStages() {
-  return useQuery<Stage[], ApiError>({
-    queryKey: queryKeys.settings.stages,
-    queryFn: async ({ signal }) =>
-      unwrap(await api.GET('/stages', { signal })).items,
-  })
-}
+// T-004-F101: the stage list is read by 002 and 004 through api/stages.ts, under the same key.
+export { useStages } from '@/api/stages'
 
 // INV-F3: a read that left before this response and answers after it would bring the old list back.
 async function writeStages(

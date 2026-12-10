@@ -14,7 +14,14 @@ export function useUnsavedChangesGuard(when: boolean) {
       activeGuards--
     }
   }, [when])
+  // T-004-F102: a replace that keeps the URL (a screen refreshing its own history state) is not leaving.
   return useBlocker(
-    ({ nextLocation }) => when && !isSessionExitRedirect(nextLocation),
+    ({ currentLocation, nextLocation }) =>
+      when &&
+      !isSessionExitRedirect(nextLocation) &&
+      !(
+        currentLocation.pathname === nextLocation.pathname &&
+        currentLocation.search === nextLocation.search
+      ),
   )
 }

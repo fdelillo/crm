@@ -1,6 +1,7 @@
 import type { SessionInfo } from '@/api/types'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLabels } from '@/api/labels'
+import { DEFAULT_LABELS } from '@/lib/terminology'
 import { useTenant, logoUrl } from '@/api/tenant'
 import {
   Home,
@@ -8,6 +9,7 @@ import {
   ChevronDown,
   LoaderCircle,
   BookUser,
+  FolderKanban,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import {
@@ -40,6 +42,7 @@ export function AppShell() {
 function AuthenticatedShell({ session }: { session: SessionInfo }) {
   const { logout, confirming, request, confirm, cancel } = useLogoutRequest()
   const canManageCustomers = useCan('customers.manage')
+  const canManageProjects = useCan('projects.manage')
   const [logoutStarted, setLogoutStarted] = useState(false)
   // INV-F10: when the prompt closes, focus goes back to the user menu button that led to it.
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -48,6 +51,23 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
     if (wasConfirming.current && !confirming) menuButton.current?.focus()
     wasConfirming.current = confirming
   }, [confirming])
+  // T-004-F101 (004/§18, S-F7): four labelled destinations may wrap into more lines; the content
+  // reserves the real height of the bar, not a fixed guess.
+  const shell = useRef<HTMLDivElement>(null)
+  const bottomNav = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const nav = bottomNav.current
+    const root = shell.current
+    if (!nav || !root) return
+    const reserve = () => {
+      if (nav.offsetHeight > 0)
+        root.style.setProperty('--bottom-nav-height', `${nav.offsetHeight}px`)
+    }
+    reserve()
+    const observer = new ResizeObserver(reserve)
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [])
   const loggingOut = logout.isPending || (logoutStarted && !logout.isError)
   const { data: tenant } = useTenant({ enabled: !loggingOut })
   // T-002-F501 (002/DD-F2, INV-F2): only <main> waits for the names; a failed read paints with the defaults.
@@ -56,9 +76,12 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
   // `pending`. Without the latch that would unmount the screen, and the loop would never end.
   const [namesSettled, setNamesSettled] = useState(false)
   if (!labels.isPending && !namesSettled) setNamesSettled(true)
+  // T-004-F101 (004/ADR-030): the destination carries the company's own plural for projects.
+  const projectsLabel =
+    labels.data?.project.plural ?? DEFAULT_LABELS.project.plural
   const role = session.user.role === 'admin' ? 'Administrador' : 'Operador'
   return (
-    <div className="min-h-dvh lg:pl-60">
+    <div ref={shell} className="min-h-dvh lg:pl-60">
       <a
         href="#main"
         className="fixed left-4 top-4 z-[200] -translate-y-24 rounded-lg bg-primary px-4 py-3 text-primary-foreground focus:translate-y-0"
@@ -74,13 +97,17 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
           />
         </header>
         <nav
+          ref={bottomNav}
           aria-label="Navegación principal"
-          className="fixed inset-x-0 bottom-0 z-40 flex justify-around gap-2 border-t bg-card px-4 pb-[env(safe-area-inset-bottom)] lg:static lg:flex-col lg:justify-start lg:border-0 lg:px-4 lg:pb-4 lg:pt-0"
+          className="fixed inset-x-0 bottom-0 z-40 flex justify-around gap-2 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] lg:static lg:flex-col lg:justify-start lg:border-0 lg:px-4 lg:pb-4 lg:pt-0"
         >
           {[
             { to: '/', label: 'Inicio', Icon: Home },
             ...(canManageCustomers
               ? [{ to: '/parties', label: 'Agenda', Icon: BookUser }]
+              : []),
+            ...(canManageProjects
+              ? [{ to: '/projects', label: projectsLabel, Icon: FolderKanban }]
               : []),
             { to: '/settings', label: 'Ajustes', Icon: Settings },
           ].map(({ to, label, Icon }) => (
@@ -89,7 +116,7 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                `flex min-h-14 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 lg:justify-start ${isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}`
+                `flex min-h-14 min-w-11 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-sm [overflow-wrap:anywhere] lg:flex-row lg:justify-start lg:gap-2 lg:px-4 lg:text-start lg:text-base ${isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}`
               }
             >
               <Icon size={20} aria-hidden="true" />
@@ -156,7 +183,7 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-6 lg:py-8"
+        className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(var(--bottom-nav-height,5.5rem)+1rem)] md:px-6 lg:py-8"
       >
         {namesSettled ? <Outlet /> : <NamesLoading />}
       </main>

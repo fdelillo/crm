@@ -51,3 +51,14 @@ export function formatDateTime(
   }).format(date)
   return `${dateText}, ${timeText}`
 }
+
+const calendarDate = /^(\d{4})-(\d{2})-(\d{2})$/u
+
+// T-004-F102 (004/§17): a date without hour is a calendar day; building a Date from it would move
+// the day in some zones, so it is only rearranged as text.
+export function formatCalendarDate(value: string): string {
+  const match = calendarDate.exec(value)
+  if (!match) return value
+  const [, year, month, day] = match
+  return `${day}/${month}/${year}`
+}

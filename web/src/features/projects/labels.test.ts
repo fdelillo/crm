@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { buildLabels, buildRenamedLabels } from '@/test/fixtures'
+import { terminologyFrom } from '@/lib/terminology'
+import { customerPickerTexts, projectLabels, stageTypeLabels } from './labels'
+
+const defaults = projectLabels(terminologyFrom(buildLabels()))
+const renamed = projectLabels(terminologyFrom(buildRenamedLabels()))
+
+// T-004-F101 (004/INV-F11, ADR-030): every noun and its gender come from the company's own names.
+describe('project labels', () => {
+  it('speaks of projects and customers by default', () => {
+    expect(defaults).toMatchObject({
+      plural: 'Proyectos',
+      newLabel: 'Nuevo proyecto',
+      created: 'Creaste el proyecto.',
+      notFound: 'No encontramos este proyecto.',
+      emptyList: 'Todavía no hay proyectos.',
+      backToList: 'Volver a proyectos',
+      archivedBadge: 'Archivado',
+      customer: 'Cliente',
+      chooseCustomer: 'Elegí un cliente.',
+      customerArchived: 'Cliente archivado',
+      customerRoleRetired: 'Rol de cliente retirado',
+      searchHelp: 'Para buscar por cliente, usá el filtro de cliente.',
+      statusOpen: 'Abiertos',
+      archiveOnly: 'Solo archivados',
+    })
+  })
+
+  it('follows the gender of the configured names (Obra, Comitente)', () => {
+    expect(renamed).toMatchObject({
+      plural: 'Obras',
+      newLabel: 'Nueva obra',
+      created: 'Creaste la obra.',
+      notFound: 'No encontramos esta obra.',
+      emptyList: 'Todavía no hay obras.',
+      backToList: 'Volver a obras',
+      archivedBadge: 'Archivada',
+      customer: 'Comitente',
+      chooseCustomer: 'Elegí un comitente.',
+      customerRoleRetired: 'Rol de comitente retirado',
+      searchHelp: 'Para buscar por comitente, usá el filtro de comitente.',
+      statusOpen: 'Abiertas',
+      archiveOnly: 'Solo archivadas',
+      searchAlsoArchived: 'Buscar también en archivadas',
+    })
+  })
+
+  it('names the stage types in words, never by color or stage name', () => {
+    expect(stageTypeLabels).toEqual({
+      open: 'Abierta',
+      won: 'Cerrado · Ganado',
+      lost: 'Cerrado · Perdido',
+    })
+  })
+})
+
+describe('customer picker texts', () => {
+  it('speaks of the configured customer name', () => {
+    expect(customerPickerTexts(renamed)).toMatchObject({
+      label: 'Comitente',
+      change: 'Cambiar comitente',
+      empty: 'No encontramos comitentes.',
+      refresh: 'Actualizar comitentes',
+      addInAgenda: 'Cargar comitente en Agenda (otra pestaña)',
+    })
+  })
+})

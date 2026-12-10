@@ -235,8 +235,14 @@ jobs:
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/parties \
             e2e/parties-agenda.spec.ts e2e/parties-accessibility.spec.ts || parties_status=$?
-          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status"
-          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 ]]; then exit 1; fi
+          node scripts/manage-e2e-server.mjs restart
+          projects_status=0
+          # T-004-F103: this group spends 1 signup and 0 invitation requests, within signup 5 / invite 20.
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/projects \
+            e2e/projects-operation.spec.ts || projects_status=$?
+          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status projects=$projects_status"
+          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 || "$projects_status" -ne 0 ]]; then exit 1; fi
       - name: Upload sanitized Playwright failure diagnostics
         if: always() && steps.playwright.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

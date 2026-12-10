@@ -1,9 +1,9 @@
 import type { ReactNode, Ref } from 'react'
-import { Link } from 'react-router'
+import { Link, type To } from 'react-router'
 export interface PageHeaderProps {
   title: string
   description?: string
-  back?: { to: string; label: string }
+  back?: { to: To; label: string; state?: unknown }
   actions?: ReactNode
   titleRef?: Ref<HTMLHeadingElement>
   titleId?: string
@@ -22,6 +22,7 @@ export function PageHeader({
         <Link
           className="inline-flex min-h-11 items-center text-primary underline"
           to={back.to}
+          state={back.state}
         >
           {back.label}
         </Link>

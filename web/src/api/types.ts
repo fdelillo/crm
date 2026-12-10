@@ -1,10 +1,12 @@
 import type { components } from './generated/001'
 import type { components as C002 } from './generated/002'
 import type { components as C003 } from './generated/003'
+import type { components as C004 } from './generated/004'
 
 type Schemas = components['schemas']
 type S2 = C002['schemas']
 type S3 = C003['schemas']
+type S4 = C004['schemas']
 
 export type SessionInfo = Schemas['SessionInfo']
 export type CurrentUser = Schemas['CurrentUser']
@@ -74,4 +76,22 @@ export interface PartyListFilters {
   q: string
   role: PartyRole | null
   includeArchived: boolean
+}
+
+// T-004-F101 (004/ui.md §12.2): project contracts; Money and Currency stay the 001 ones.
+export type Project = S4['Project']
+export type ProjectResult = S4['ProjectResult']
+export type ProjectList = S4['ProjectList']
+export type ProjectCreate = S4['ProjectCreate']
+export type ProjectCapabilities = S4['Capabilities']
+export type ProjectWarning = S4['WarningCode']
+export type StageReference = S4['StageReference']
+export type CustomerReference = S4['CustomerReference']
+export interface ProjectFilters {
+  q: string
+  customer_id: string | null
+  stage_id: string | null
+  status: 'all' | 'open' | 'closed'
+  archived: 'exclude' | 'include' | 'only'
+  overdue: boolean
 }

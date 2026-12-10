@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatDateTime, formatRetryAt } from './format'
+import { formatDateTime, formatRetryAt, formatCalendarDate } from './format'
 
 // Local-time constructors keep these cases independent of the machine's time zone.
 const at = (h: number, m: number, s = 0) => new Date(2026, 9, 16, h, m, s)
@@ -44,5 +44,17 @@ describe('formatDateTime', () => {
         new Date('2025-09-29T12:00:00Z'),
       ),
     ).toBe('6/10/2026, 14:30')
+  })
+})
+
+// T-004-F102 (004/§17): a calendar day never shifts with the time zone of the device.
+describe('formatCalendarDate', () => {
+  it('rearranges the day as written, without building a Date', () => {
+    expect(formatCalendarDate('2026-12-24')).toBe('24/12/2026')
+    expect(formatCalendarDate('2026-01-01')).toBe('01/01/2026')
+  })
+
+  it('leaves a value that is not a calendar day as it came', () => {
+    expect(formatCalendarDate('mañana')).toBe('mañana')
   })
 })
