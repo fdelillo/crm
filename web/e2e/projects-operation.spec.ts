@@ -40,7 +40,12 @@ test('create a project, open its record and find it in the list at 320 px', asyn
   await verification.close()
 
   const customer = await page.request.post('/api/v1/parties', {
-    data: { name: 'Juan Pérez', kind: 'person', roles: ['customer'] },
+    data: {
+      name: 'Juan Pérez',
+      kind: 'person',
+      phones: [{ number: '11 4567-8901', label: 'Celular' }],
+      roles: ['customer'],
+    },
     headers: { Origin: origin },
   })
   expect(customer.status(), await customer.text()).toBe(201)
@@ -52,7 +57,7 @@ test('create a project, open its record and find it in the list at 320 px', asyn
   ).toBeVisible()
   await expect(nav).toBeVisible()
   await expectNoHorizontalScroll(page, 320)
-  await expectTargetsAtLeast44(page.getByRole('main').getByRole('link'))
+  await expectTargetsAtLeast44(page.getByRole('main'))
 
   const posts: string[] = []
   page.on('request', (request) => {
