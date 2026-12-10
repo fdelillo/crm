@@ -20,13 +20,15 @@ import (
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
+	"github.com/fdelillo/crm/internal/testsupport/s3test"
 	"github.com/google/uuid"
 )
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+func TestMain(m *testing.M) { os.Exit(s3test.Main(pgtest.Main(m))) }
 
 type testClock struct {
 	mu   sync.Mutex
@@ -112,6 +114,7 @@ type env struct {
 	parties  *party.Service
 	settings *settings.Service
 	co       company
+	storage  objectstore.ObjectStorage // what the attachments of the service are kept in
 	meta     project.RequestMeta
 	partyMet party.RequestMeta
 	phoneSeq *atomic.Int32
@@ -128,18 +131,18 @@ func newEnv(t *testing.T, opts ...envOption) *env {
 	parties := party.NewService(runner, rec, party.NoLedgers{}, project.Usage{}, clk, logger)
 	stages := settings.NewService(runner, rec, project.Usage{}, clk, logger)
 	deps := project.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Pipeline: stages, Customers: parties,
-		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
+		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: newMemoryStorage()}
 	for _, o := range opts {
 		o(&deps)
 	}
-	return &env{t: t, clk: clk, svc: project.NewService(deps), parties: parties, settings: stages, co: newCompany(t, clk),
+	return &env{t: t, clk: clk, svc: project.NewService(deps), parties: parties, settings: stages, co: newCompany(t, clk), storage: deps.Storage,
 		meta:     project.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "project-test/1.0"},
 		partyMet: party.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "project-test/1.0"}, phoneSeq: new(atomic.Int32)}
 }
 
 // sibling is a second company that shares the pool and the clock, to prove the isolation between companies.
 func (e *env) sibling() *env {
-	return &env{t: e.t, clk: e.clk, svc: e.svc, parties: e.parties, settings: e.settings, co: newCompany(e.t, e.clk), meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
+	return &env{t: e.t, clk: e.clk, svc: e.svc, parties: e.parties, settings: e.settings, co: newCompany(e.t, e.clk), storage: e.storage, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -223,8 +226,8 @@ func newEnvOn(e *env, rec audit.Recorder) *env {
 	runner := testRunner(e.t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	deps := project.Deps{Runner: runner, Audit: rec, Clock: e.clk, Logger: logger, Pipeline: e.settings, Customers: e.parties,
-		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
-	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
+		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: e.storage}
+	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, storage: e.storage, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
 }
 
 // fakeLinks stands for 005 and the ledger of 007 when the project is the consumer: the test says what links the project has
@@ -340,9 +343,9 @@ func (e *env) withDeps(mutate func(*project.Deps)) *env {
 	e.t.Helper()
 	deps := project.Deps{Runner: testRunner(e.t), Audit: audit.NewRecorder(), Clock: e.clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Pipeline: e.settings, Customers: e.parties, Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{},
-		Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
+		Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: e.storage}
 	mutate(&deps)
-	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
+	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, storage: deps.Storage, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
 }
 
 // advance moves the clock, so two events never share the instant that orders the histories.

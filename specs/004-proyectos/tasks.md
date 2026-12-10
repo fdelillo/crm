@@ -1,6 +1,6 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fases 1 (B101–B106, #121) y 2 (B201–B204, #123) en main y fase 3 (B301–B302) en el PR #125; fases 4–9 pendientes.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fases 1 (B101–B106, #121) y 2 (B201–B204, #123) en main y fase 3 (B301–B302) en el PR #125; fase 4 (B401–B404, adjuntos privados) implementada sobre la 3; fases 5–9 pendientes.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
@@ -9,7 +9,7 @@
 
 P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106) y 2 (B201–B204) de backend en main, y la 3 (B301–B302) en el PR #125; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013 y la fase 3 (B301–B302) la 00014; las fases 4–9 siguen sin implementar.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013 y la fase 3 (B301–B302) la 00014; la fase 4 (B401–B404) la 00015; las fases 5–9 siguen sin implementar.
 
 ### Convenciones
 
@@ -144,7 +144,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: subida, lista, bytes/ETag, retiro y reintento de limpieza, con S3 real y sin referencias rotas por compensación.
 **Prueba independiente**: subir imagen/PDF sintéticos con MinIO de tests, descargar solo con tenant válido, retirar y comprobar inaccesibilidad aunque falle Delete.
 
-- [ ] **T-004-B401 [T]** — Red reglas/HTTP de US-6.2–6.6, FR-006/012/013, P-5, ADR-011/036, INV-13/14.
+- [x] **T-004-B401 [T]** — Red reglas/HTTP de US-6.2–6.6, FR-006/012/013, P-5, ADR-011/036, INV-13/14.
 
 | Entrada/contexto | Resultado esperado |
 |---|---|
@@ -161,8 +161,8 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Bytes imagen/PDF |MIME fijo,nosniff,inline/attachment,nombre generado; no key/digest/filename original |
 
 **Green**: límites exactos y auth dentro de servicio, referencia privada. **Refactor**: reutilizar ObjectStorage y patrón del logo sin importar tenant ni duplicar adaptador S3.
-- [ ] **T-004-B402** — Implementar tabla/meta, upload reader acotado, preflight, Put/tx/DTO y registro rutas, sin conexión retenida durante S3 (mismas referencias).
-- [ ] **T-004-B403 [T]** — Red de fallas inyectadas y S3 real, DD-11/ADR-036.
+- [x] **T-004-B402** — Implementar tabla/meta, upload reader acotado, preflight, Put/tx/DTO y registro rutas, sin conexión retenida durante S3 (mismas referencias).
+- [x] **T-004-B403 [T]** — Red de fallas inyectadas y S3 real, DD-11/ADR-036.
 
 | Falla/carrera | Resultado esperado |
 |---|---|
@@ -177,7 +177,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | GET ya iniciado vs retiro |Transferencia iniciada puede terminar; toda nueva consulta 404 |
 
 **Green**: probar adapter MinIO real para Put/Get/Delete y fake solo para inyectar momentos imposibles con red normal; no fake para demostrar compatibilidad S3. **Refactor**: máquina de resultados explícita, no bools que confundan callback/COMMIT/resultado final.
-- [ ] **T-004-B404** — Implementar reconciliación y limpieza idempotente por referencia conocida; metadata de limpieza y visibilidad administrativa de retirados para operación de reintento (mismas referencias). No nuevo worker/queue genérico sin diseño.
+- [x] **T-004-B404** — Implementar reconciliación y limpieza idempotente por referencia conocida; metadata de limpieza y visibilidad administrativa de retirados para operación de reintento (mismas referencias). No nuevo worker/queue genérico sin diseño.
 
 **Checkpoint**: make check/Redocly, tests S3 y todos puntos de fallos pasan; docs operativas incluyen procedimiento comprobado de retirar/reintentar por tenant y D-3; code-reviewer revisa COMMIT incierto y acceso antes de ETag.
 

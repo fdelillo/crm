@@ -91,9 +91,45 @@ este procedimiento por las rutas del procedimiento (la búsqueda de D-1, las cua
 aparece en lo que el servidor registra. Esto cubre solo al servidor: no sustituye la verificación de los
 demás componentes.
 
+## Proyectos (spec 004): archivos adjuntos privados (D-2 y D-3)
+
+Diseño: [plan de 004](../specs/004-proyectos/plan.md) §4.4 y DD-10 a DD-13, [ADR-011](adr/011-almacenamiento-archivos-s3.md) y [ADR-036](adr/036-adjuntos-privados-y-compensacion-s3.md).
+
+- **D-2 (cuerpos)**: ningún componente de la cadena registra el cuerpo de `POST /api/v1/projects/{projectId}/attachments`
+  (*multipart*: bytes del archivo, nombre original y `request_id`). El servidor de la aplicación registra solo la ruta como
+  patrón; ni los bytes, ni el nombre, ni la clave del objeto, ni su *digest* aparecen en sus líneas ni en la auditoría.
+- **D-3 (almacén y límites)**: el *bucket* es privado y no tiene URL pública ni firmada: los bytes salen siempre por
+  `GET .../attachments/{attachmentId}/content`, que decide el acceso por empresa antes de leer el objeto. Un proxy, balanceador o CDN
+  delante del servidor tiene que admitir cuerpos de hasta 15 MiB + 64 KiB en esa ruta, no *cachear* respuestas
+  (`Cache-Control: private, no-cache`) y no reescribir el `ETag`.
+
+### Retirar y reintentar la limpieza de un archivo por empresa
+
+El retiro de un archivo (`DELETE .../attachments/{attachmentId}`) confirma primero la referencia como retirada y después borra el
+objeto. Si el almacén falla en ese borrado, el archivo queda retirado (no se puede leer) y la limpieza queda pendiente: el servidor lo
+registra como `attachment_cleanup_failed` (con ids, nunca la clave) y la lista administrativa lo muestra con `cleanup_pending: true`.
+
+1. Con una sesión de Administrador de la empresa: `GET /api/v1/projects/{projectId}/attachments?include_removed=true`
+   y buscar los elementos con `removed_at` y `cleanup_pending: true`.
+2. Repetir `DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}` de cada uno: responde `204`, no audita de nuevo, no
+   cambia quién ni cuándo lo retiró, y reintenta el borrado del objeto.
+3. Volver a listar: `cleanup_pending` pasa a `false` cuando el almacén confirmó el borrado. Si sigue en `true`, el almacén sigue
+   fallando: revisar su estado y repetir.
+4. Si el servidor registra `project_commit_uncertain` con `outcome: unknown` en una subida o un retiro, el resultado no se pudo
+   comprobar y el objeto se conserva a propósito: repetir la misma solicitud (mismo `request_id` en la subida) lo resuelve; no borrar
+   objetos a mano sin probar antes que la fila no existe.
+5. Un `attachment_object_missing` indica una referencia activa cuyo objeto no está en el almacén: es un incidente de datos, no un
+   estado normal; escalar sin retirar la referencia.
+
+Comprobado automáticamente en cada `make check`: `TestRemoveAttachmentWhenTheDeleteFails`, `TestRemoveAttachmentRepeatedRetriesOnlyThePendingCleanup`
+y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO real) y
+`TestProjectAttachmentsLeaveNoCanaryInTheServerLogNorTheAudit` (`internal/app`).
+
 ### Registro de verificaciones
 
 | Fecha | Entorno | Componentes revisados | Resultado |
 |---|---|---|---|
 | 2026-12-08 | Local de pruebas: PostgreSQL 18 en contenedor de prueba (el mismo de los tests de integración), router y servicios reales de `internal/app`, servidor HTTPS de prueba (`apitest`), Go 1.27.4; código de `main` en `bab1e2d` más la rama de este cambio. No se usó la base de desarrollo. | **Servidor de la aplicación**: logger de `crm serve` (JSON, nivel por defecto) y middleware de producción (no local), capturado durante los pedidos de los pasos 1 y 2 y sus dos rechazos (11 líneas: un evento del registro de la empresa de prueba y 10 líneas de request, con un tercero de sondeo cuyo teléfono es el de la consulta de duplicados); los canarios del procedimiento (los de D-1, las cuatro rutas de cuerpo de D-2 con posibles duplicados, alta, edición y rol, y dos rechazos) buscados con el test y, por separado, con `grep -i -c` sobre el volcado del log. | **Cero apariciones**: 0 de 0 en cada canario buscado (`d1-canary-20261208`, `555 0100 773`, `5550100773`, `d2-canary`, `20-99887766-5`, `99887766`, `99887755`, `Canario`, `7733`, `7734`, `7736`, `7737`, `987654321`, `rechazado`, `example.test`). Cada línea de ruta de terceros lleva el patrón (`/api/v1/parties/{partyId}`) y no la URL. |
 | 2026-12-08 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor**: no existen en el repositorio ni hay un entorno desplegado. | **Pendiente**: el procedimiento está escrito; se ejecuta en cuanto exista un entorno con esos componentes, antes de habilitar las rutas de terceros con datos reales. |
+| 2026-12-10 | Local de pruebas: PostgreSQL 18 y MinIO en contenedores de prueba, router y servicios reales, logger JSON de `crm serve`. | **Servidor de la aplicación** (adjuntos de 004): subida con canario en bytes y nombre, subida rechazada con canario y retiro, buscados en el log y en la auditoría. | **Cero apariciones** del canario, del *digest* y de la clave del objeto, con el log no vacío (`TestProjectAttachmentsLeaveNoCanaryInTheServerLogNorTheAudit`). |
+| 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor, y límites de cuerpo de 15 MiB + 64 KiB en el proxy**: no existen ni hay un entorno desplegado. | **Pendiente**: se verifica antes de habilitar los adjuntos con datos reales. |

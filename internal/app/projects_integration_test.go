@@ -296,7 +296,7 @@ type installedLinks struct{ project.NoCommercialLinks }
 func TestProjectsHTTPInstalledProviderIsNeverReportedUnavailableNorZero(t *testing.T) {
 	f := e2e.New(t, pgtest.AppPool(t))
 	svc := project.NewService(project.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Pipeline: f.Settings,
-		Customers: f.Parties, Locations: f.Companies, Finance: installedProvider{}, Costs: installedProvider{}, Links: installedLinks{}})
+		Customers: f.Parties, Locations: f.Companies, Finance: installedProvider{}, Costs: installedProvider{}, Links: installedLinks{}, Storage: f.Storage})
 	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, f.Clock, f.Logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
