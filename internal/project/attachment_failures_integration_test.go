@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"expvar"
 	"fmt"
 	"io"
 	"strings"
@@ -414,8 +415,13 @@ func TestOpenAttachmentWithAMissingObject(t *testing.T) {
 	if err := fault.ObjectStorage.Delete(context.Background(), key); err != nil {
 		t.Fatal(err)
 	}
+	integrity := integrityFailures(t)
 	if _, _, err := e.download(e.co.Admin, p.ID, file.Attachment.ID, ""); !errors.Is(err, project.ErrObjectMissing) {
 		t.Fatalf("a missing object of an active file = %v, want ErrObjectMissing", err)
+	}
+	// T-004-B602 (plan §12.1): the broken invariant is also counted, by kind.
+	if got := integrityFailures(t) - integrity; got != 1 {
+		t.Fatalf("project_integrity_failures_total[attachment_object_missing] grew by %d, want 1", got)
 	}
 	if fault.getCount() != 2 {
 		t.Fatalf("the store was read %d times: one retry after looking at the reference again", fault.getCount())
@@ -444,9 +450,23 @@ func TestOpenAttachmentWithAMissingObject(t *testing.T) {
 	if _, _, err := e.download(e.co.Admin, p.ID, second.Attachment.ID, ""); !errors.Is(err, project.ErrNotFound) {
 		t.Fatalf("a file retired during the download = %v, want ErrNotFound", err)
 	}
-	if strings.Contains(logs.String(), "attachment_object_missing") {
+	if strings.Contains(logs.String(), "attachment_object_missing") || integrityFailures(t) != integrity+1 {
 		t.Fatalf("an alert for a file that was retired: %s", logs.String())
 	}
+}
+
+// integrityFailures reads the counter of active files whose object is missing (plan §12.1).
+func integrityFailures(t *testing.T) int64 {
+	t.Helper()
+	m, ok := expvar.Get("project_integrity_failures_total").(*expvar.Map)
+	if !ok {
+		t.Fatal("project_integrity_failures_total is not published as a map of counters")
+	}
+	v, ok := m.Get("attachment_object_missing").(*expvar.Int)
+	if !ok {
+		return 0
+	}
+	return v.Value()
 }
 
 // T-004-B403 (004/DD-10, ADR-036): a transfer that began before the retirement may finish; every request after it is not found.

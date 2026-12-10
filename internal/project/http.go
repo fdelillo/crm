@@ -30,7 +30,15 @@ const (
 // permission is decided before the body is read or the project is looked up (001/INV-12).
 // T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the edit and history routes are in registerEditRoutes, the
 // notes in registerNoteRoutes, the files in registerAttachmentRoutes, the archive in registerArchiveRoutes and the financial ones in registerFinancialRoutes.
+// T-004-B602 (004/plan §12.1): every route of the module is counted and traced by observeOperations.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
+	r.Group(func(r chi.Router) {
+		r.Use(observeOperations(logger))
+		registerRoutes(r, service, logger)
+	})
+}
+
+func registerRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.ProjectsManage))
 		r.Get("/api/v1/projects", func(w http.ResponseWriter, req *http.Request) {

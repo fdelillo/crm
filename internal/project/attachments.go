@@ -303,8 +303,10 @@ func (s *Service) OpenAttachment(ctx context.Context, p authz.Principal, project
 			return AttachmentContent{}, err
 		}
 		if attempt == 1 {
+			countIntegrityFailure("attachment_object_missing")
 			s.d.Logger.ErrorContext(ctx, "referenced attachment object missing", "event", "attachment_object_missing",
-				"tenant_id", p.TenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String())
+				"tenant_id", p.TenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String(),
+				"request_id", requestIDOf(ctx))
 			return AttachmentContent{}, ErrObjectMissing
 		}
 	}

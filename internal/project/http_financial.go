@@ -62,7 +62,7 @@ func registerFinancialRoutes(r chi.Router, service *Service, logger *slog.Logger
 					return
 				}
 			}
-			if writeError(w, req, service.CapabilityGuard(route.kind), logger) {
+			if writeError(w, req, service.CapabilityGuard(req.Context(), route.kind), logger) {
 				return
 			}
 			// A provider that is installed has no handler in this phase: that is a wiring bug, never a success with no body.
