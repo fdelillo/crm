@@ -76,7 +76,7 @@ func TestNoteHashIdentifiesTheCommand(t *testing.T) {
 	}
 }
 
-// T-004-B302 (004/FR-014): an escaped surrogate that is not half of a valid pair is found; pairs, the literal text of an escaped
+// T-004-B302 (004/FR-006): an escaped surrogate that is not half of a valid pair is found; pairs, the literal text of an escaped
 // backslash and U+FFFD, written or escaped, are not.
 func TestHasLoneSurrogateEscape(t *testing.T) {
 	for text, want := range map[string]bool{
