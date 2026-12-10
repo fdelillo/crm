@@ -12,6 +12,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 )
@@ -28,6 +29,20 @@ var (
 	ErrMalformedChanges = errors.New("project: malformed changes")
 	// ErrCapabilityUnavailable maps to 409 invalid_state: the financial or cost provider is not installed (004/FR-012).
 	ErrCapabilityUnavailable = errors.New("project: capability unavailable")
+	// ErrAttachmentTooLarge maps to 413 payload_too_large: the file or the whole body is over the limit (004/P-5).
+	ErrAttachmentTooLarge = errors.New("project: attachment too large")
+	// ErrAttachmentUnsupportedType maps to 415 unsupported_media_type: the content is not a JPEG, a PNG or a PDF (004/P-5).
+	ErrAttachmentUnsupportedType = errors.New("project: unsupported attachment type")
+	// ErrAttachmentInvalidImage maps to 422 validation_failed: an image with no readable header or past the dimensions of P-5.
+	ErrAttachmentInvalidImage = errors.New("project: invalid attachment image")
+	// ErrMalformedUpload maps to 400 malformed_request: a multipart body with a missing, repeated or extra part.
+	ErrMalformedUpload = errors.New("project: malformed upload")
+	// ErrOutcomeUnknown maps to 503 service_unavailable: a COMMIT failed and neither a rollback nor a commit could be proved, so
+	// the object is kept and the same request id can be sent again (004/DD-11).
+	ErrOutcomeUnknown = errors.New("project: the outcome of the commit is unknown")
+	// ErrObjectMissing maps to 503 service_unavailable with an integrity alert: the row of an active attachment points at an
+	// object the store does not have (004/DD-11).
+	ErrObjectMissing = errors.New("project: the object of an active attachment is missing")
 )
 
 // FieldErrors maps field paths to contract error codes without retaining the submitted values.
@@ -76,6 +91,8 @@ type Deps struct {
 	// Until 005 and the ledger of 007 exist the composition gives it NoCommercialLinks, which is only true while they
 	// were never installed.
 	Links CommercialLinks
+	// Storage is the private object store of the attachments (ADR-011, ADR-036): the same port and adapter as the logo.
+	Storage objectstore.ObjectStorage
 }
 
 // Service is the use cases of projects.
@@ -86,7 +103,7 @@ type Service struct {
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
 func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Pipeline == nil || d.Customers == nil ||
-		d.Locations == nil || d.Finance == nil || d.Costs == nil || d.Links == nil {
+		d.Locations == nil || d.Finance == nil || d.Costs == nil || d.Links == nil || d.Storage == nil {
 		panic("project: invalid service dependencies")
 	}
 	// A ledger that is installed means monetary links may exist: "no links" can no longer be assumed, so a deployment that

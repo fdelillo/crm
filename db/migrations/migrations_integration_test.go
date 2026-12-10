@@ -135,6 +135,12 @@ func TestMigrations_DownAndUpRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := pgtest.OwnerPool(t)
+	if _, err := provider.DownTo(ctx, 14); err != nil {
+		t.Fatalf("down to 00014: %v", err)
+	}
+	if queryBool(t, pool, `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'project_attachments')`) {
+		t.Error("the attachments table still exists after reverting migration 00015")
+	}
 	if _, err := provider.DownTo(ctx, 13); err != nil {
 		t.Fatalf("down to 00013: %v", err)
 	}

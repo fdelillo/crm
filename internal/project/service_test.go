@@ -11,6 +11,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
@@ -54,6 +55,14 @@ func (noLocations) LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Locati
 	return time.UTC, nil
 }
 
+type noStorage struct{}
+
+func (noStorage) Put(context.Context, string, io.Reader, int64, string) error { return nil }
+func (noStorage) Get(context.Context, string) (io.ReadCloser, objectstore.ObjectInfo, error) {
+	return nil, objectstore.ObjectInfo{}, objectstore.ErrNotFound
+}
+func (noStorage) Delete(context.Context, string) error { return nil }
+
 type installedFinance struct{ project.UnavailableFinance }
 
 func (installedFinance) Available() bool { return true }
@@ -61,7 +70,7 @@ func (installedFinance) Available() bool { return true }
 func validDeps() project.Deps {
 	return project.Deps{Runner: noRunner{}, Audit: audit.NewRecorder(), Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Pipeline: noPipeline{}, Customers: noCustomers{}, Locations: noLocations{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{},
-		Links: project.NoCommercialLinks{}}
+		Links: project.NoCommercialLinks{}, Storage: noStorage{}}
 }
 
 // T-004-B202 (004/DD-2, DD-5): a missing collaborator fails when the service is built, not on the first request; and a
@@ -81,6 +90,7 @@ func TestNewServiceRefusesAnIncompleteComposition(t *testing.T) {
 		"finance":   func(d *project.Deps) { d.Finance = nil },
 		"costs":     func(d *project.Deps) { d.Costs = nil },
 		"links":     func(d *project.Deps) { d.Links = nil },
+		"storage":   func(d *project.Deps) { d.Storage = nil },
 		"an installed ledger with no commercial links guard": func(d *project.Deps) { d.Finance = installedFinance{} },
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,7 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/httpx"
+	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -26,7 +29,7 @@ const (
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permission is decided before the body is read or the project is looked up (001/INV-12).
 // T-004-B104 (004/FR-007, FR-012, DD-13): list, create and read; the edit and history routes are in registerEditRoutes, the
-// notes in registerNoteRoutes and the financial ones in registerFinancialRoutes.
+// notes in registerNoteRoutes, the files in registerAttachmentRoutes and the financial ones in registerFinancialRoutes.
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.ProjectsManage))
@@ -86,6 +89,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	})
 	registerEditRoutes(r, service, logger)
 	registerNoteRoutes(r, service, logger)
+	registerAttachmentRoutes(r, service, logger)
 	registerFinancialRoutes(r, service, logger)
 }
 
@@ -361,8 +365,20 @@ func writeError(w http.ResponseWriter, req *http.Request, err error, logger *slo
 		httpx.WriteProblem(w, req, httpx.CodeForbidden)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
-	case errors.Is(err, ErrMalformedChanges):
+	case errors.Is(err, ErrMalformedChanges), errors.Is(err, ErrMalformedUpload):
 		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+	case errors.Is(err, ErrAttachmentTooLarge):
+		httpx.WriteProblem(w, req, httpx.CodePayloadTooLarge)
+	case errors.Is(err, ErrAttachmentUnsupportedType):
+		httpx.WriteProblem(w, req, httpx.CodeUnsupportedMediaType)
+	case errors.Is(err, ErrAttachmentInvalidImage):
+		httpx.ValidationError(w, req, map[string]string{"file": "invalid_value"})
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		httpx.WriteDBError(w, req, db.MapError(err), logger)
+	case errors.Is(err, objectstore.ErrUnavailable), errors.Is(err, ErrOutcomeUnknown), errors.Is(err, ErrObjectMissing):
+		// The store is the part that failed (or an outcome that cannot be told): the same recoverable 503 whose state is kept, never
+		// a 404 of the project. The cause is not shown and the error, which can carry the endpoint, is not logged here.
+		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
 	case errors.Is(err, ErrInvalidState), errors.Is(err, ErrRequestConflict), errors.Is(err, ErrCapabilityUnavailable):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	default:

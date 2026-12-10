@@ -141,6 +141,25 @@ type AppProject struct {
 	UpdatedAt             time.Time
 }
 
+type AppProjectAttachment struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	ProjectID       uuid.UUID
+	AuthorUserID    uuid.UUID
+	ObjectKey       string
+	ContentType     string
+	SizeBytes       int64
+	Sha256          string
+	Width           pgtype.Int4
+	Height          pgtype.Int4
+	RequestID       uuid.UUID
+	RequestHash     string
+	RemovedAt       *time.Time
+	RemovedByUserID uuid.NullUUID
+	ObjectDeletedAt *time.Time
+	CreatedAt       time.Time
+}
+
 type AppProjectCounter struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID
