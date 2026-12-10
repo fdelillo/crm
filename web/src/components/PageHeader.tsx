@@ -1,9 +1,9 @@
 import type { ReactNode, Ref } from 'react'
-import { Link } from 'react-router'
+import { Link, type To } from 'react-router'
 export interface PageHeaderProps {
   title: string
   description?: string
-  back?: { to: string; label: string; state?: unknown }
+  back?: { to: To; label: string; state?: unknown }
   actions?: ReactNode
   titleRef?: Ref<HTMLHeadingElement>
   titleId?: string

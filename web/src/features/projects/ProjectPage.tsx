@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
 import { ProjectData } from './components/ProjectData'
 import { ProjectSummary } from './components/ProjectSummary'
+import { returnLocation } from './returnContext'
 import { projectLabels, type ProjectLabels } from './labels'
 
 type SectionId = 'data' | 'commercial' | 'schedule' | 'costs'
@@ -36,32 +37,12 @@ function warningText(
   return null
 }
 
-// The list leaves its search and filters in the link state; the way back puts them where they were.
-function returnContext(state: unknown): {
-  search: string
-  state?: { projectSearch: string }
-} {
-  const returnTo =
-    state !== null && typeof state === 'object'
-      ? (state as { returnTo?: { search?: unknown; projectSearch?: unknown } })
-          .returnTo
-      : undefined
-  const search =
-    typeof returnTo?.search === 'string' &&
-    /^(\?[\w=&%.-]*)?$/u.test(returnTo.search)
-      ? returnTo.search
-      : ''
-  return typeof returnTo?.projectSearch === 'string' && returnTo.projectSearch
-    ? { search, state: { projectSearch: returnTo.projectSearch } }
-    : { search }
-}
-
 // T-004-F103 (004/S-26, INV-F7, INV-F11): the record shows what the server confirmed; a capability
 // that is false is "not available yet", never an amount of zero, and is never probed with a request.
 export function ProjectPage() {
   const { projectId = '' } = useParams()
   const location = useLocation()
-  const back = returnContext(location.state)
+  const back = returnLocation(location.state)
   const [searchParams] = useSearchParams()
   const { data: session } = useSession()
   const terminology = useTerminology()
@@ -102,7 +83,7 @@ export function ProjectPage() {
   const backLink = (
     <Link
       className="inline-flex min-h-11 items-center text-primary underline"
-      to={{ pathname: '/projects', search: back.search }}
+      to={back.to}
       state={back.state}
     >
       ← {labels.plural}
@@ -187,7 +168,7 @@ export function ProjectPage() {
       <PageHeader
         title={`${project.number} · ${project.name}`}
         back={{
-          to: `/projects${back.search}`,
+          to: back.to,
           label: `← ${labels.plural}`,
           state: back.state,
         }}

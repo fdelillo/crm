@@ -5,7 +5,7 @@ import {
   useWatch,
   type UseFormReturn,
 } from 'react-hook-form'
-import { Link } from 'react-router'
+import { Link, type To } from 'react-router'
 import type { UserMessage } from '@/api/errorMessages'
 import { FormAlert } from '@/components/FormAlert'
 import { SubmitButton } from '@/components/SubmitButton'
@@ -37,7 +37,8 @@ export interface ProjectFormProps {
   frozen: boolean
   notice: ReactNode
   generalError: UserMessage | null
-  cancelTo: string
+  cancelTo: To
+  cancelState?: unknown
   onSubmit: (values: ProjectFormValues) => void
 }
 
@@ -64,6 +65,7 @@ export function ProjectForm({
   notice,
   generalError,
   cancelTo,
+  cancelState,
   onSubmit,
 }: ProjectFormProps) {
   const {
@@ -271,6 +273,7 @@ export function ProjectForm({
         )}
         <Link
           to={cancelTo}
+          state={cancelState}
           className="inline-flex min-h-11 w-full items-center justify-center rounded-md border px-4 text-primary underline"
         >
           Cancelar

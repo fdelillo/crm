@@ -16,6 +16,7 @@ import { buildParty, generatedParties, juan, laura } from '@/test/parties'
 import {
   adminProjectSession,
   buildProject,
+  projectUuid,
   operatorProjectSession,
   serveProjects,
 } from '@/test/projects'
@@ -451,6 +452,59 @@ describe('new project', () => {
         server_.creates[0]!.request_id,
       )
     })
+  })
+
+  describe('the way back to the list', () => {
+    const existing = [
+      buildProject({ id: projectUuid(1), number: 'P-0001', name: 'Cocina' }),
+    ]
+    const searched = async (user: ReturnType<typeof userEvent.setup>) => {
+      serveProjects({ projects: existing })
+      const { router } = renderApp(['/projects?status=open'], {
+        configureQueryClient: (client) =>
+          client.setDefaultOptions({
+            ...client.getDefaultOptions(),
+            queries: { ...client.getDefaultOptions().queries, gcTime: 60_000 },
+          }),
+      })
+      await screen.findByRole('link', { name: /Cocina/u })
+      await user.type(
+        screen.getByRole('searchbox', {
+          name: 'Buscar por nombre, número o dirección',
+        }),
+        'coc{Enter}',
+      )
+      await screen.findByRole('link', { name: /Cocina/u })
+      await user.click(screen.getByRole('link', { name: '+ Nuevo proyecto' }))
+      return router
+    }
+    const backBox = () =>
+      screen.findByRole('searchbox', {
+        name: 'Buscar por nombre, número o dirección',
+      })
+
+    it('comes back with the search and filters after creating and opening the record', async () => {
+      const user = userEvent.setup()
+      const router = await searched(user)
+      await fill(user, 'Cocina nueva')
+      await user.click(save())
+      await screen.findByRole('heading', { level: 1, name: /Cocina nueva/u })
+      await user.click(screen.getByRole('link', { name: '← Proyectos' }))
+      expect(await backBox()).toHaveValue('coc')
+      expect(router.state.location.search).toBe('?status=open')
+    })
+
+    it.each(['← Proyectos', 'Cancelar'])(
+      'comes back with the search and filters through "%s" from the form',
+      async (name) => {
+        const user = userEvent.setup()
+        const router = await searched(user)
+        await screen.findByRole('form', { name: 'Nuevo proyecto' })
+        await user.click(screen.getByRole('link', { name }))
+        expect(await backBox()).toHaveValue('coc')
+        expect(router.state.location.search).toBe('?status=open')
+      },
+    )
   })
 
   describe('leaving', () => {

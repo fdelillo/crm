@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { isApiError, type ApiError } from '@/api/errors'
 import {
   applyServerFieldErrors,
@@ -20,6 +20,7 @@ import { LeaveWithoutSavingDialog } from '@/components/LeaveWithoutSavingDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { useSession } from '@/features/auth/session'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
+import { returnLocation } from './returnContext'
 import { useCreateProject } from './api'
 import { ProjectForm } from './components/ProjectForm'
 import { customerPickerTexts, projectLabels } from './labels'
@@ -56,6 +57,8 @@ export function ProjectNewPage() {
   const [searchParams] = useSearchParams()
   const terminology = useTerminology()
   const labels = useMemo(() => projectLabels(terminology), [terminology])
+  const location = useLocation()
+  const back = useMemo(() => returnLocation(location.state), [location.state])
   const create = useCreateProject()
   const stages = useStages()
   const picker = useCustomerPicker()
@@ -107,8 +110,12 @@ export function ProjectNewPage() {
   }, [form, linkedId])
 
   useEffect(() => {
-    if (createdId) void navigate(`/projects/${createdId}`, { replace: true })
-  }, [createdId, navigate])
+    if (createdId)
+      void navigate(`/projects/${createdId}`, {
+        replace: true,
+        state: back.carry,
+      })
+  }, [back.carry, createdId, navigate])
 
   const first = [...(stages.data ?? [])].sort(
     (a, b) => a.position - b.position,
@@ -185,7 +192,11 @@ export function ProjectNewPage() {
     <>
       <PageHeader
         title={labels.newLabel}
-        back={{ to: '/projects', label: `← ${labels.plural}` }}
+        back={{
+          to: back.to,
+          label: `← ${labels.plural}`,
+          state: back.state,
+        }}
       />
       <ProjectForm
         formLabel={labels.newLabel}
@@ -235,7 +246,8 @@ export function ProjectNewPage() {
         pending={create.isPending}
         frozen={uncertain}
         generalError={generalError}
-        cancelTo="/projects"
+        cancelTo={back.to}
+        cancelState={back.state}
         notice={
           uncertain && (
             <FormAlert

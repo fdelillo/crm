@@ -169,7 +169,9 @@ export function ProjectsPage() {
         title={labels.plural}
         actions={
           <Button asChild>
-            <Link to="/projects/new">+ {labels.newLabel}</Link>
+            <Link to="/projects/new" state={returnState}>
+              + {labels.newLabel}
+            </Link>
           </Button>
         }
       />
