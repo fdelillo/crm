@@ -22,10 +22,12 @@ export const ProjectCard = memo(function ProjectCard({
   project,
   labels,
   linkRef,
+  linkState,
 }: {
   project: Project
   labels: ProjectLabels
   linkRef?: Ref<HTMLAnchorElement>
+  linkState?: unknown
 }) {
   const [addressOpen, setAddressOpen] = useState(false)
   const addressId = useId()
@@ -35,6 +37,7 @@ export const ProjectCard = memo(function ProjectCard({
       <Link
         ref={linkRef}
         to={`/projects/${project.id}`}
+        state={linkState}
         className="inline-flex min-h-11 max-w-full items-center text-lg font-semibold text-primary underline [overflow-wrap:anywhere]"
       >
         {project.number} · {project.name}

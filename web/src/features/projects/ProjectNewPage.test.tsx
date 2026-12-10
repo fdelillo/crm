@@ -12,7 +12,7 @@ import {
 } from '@/test/fixtures'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
-import { buildParty, juan, laura } from '@/test/parties'
+import { buildParty, generatedParties, juan, laura } from '@/test/parties'
 import {
   adminProjectSession,
   buildProject,
@@ -626,6 +626,77 @@ describe('new project', () => {
         }),
       ).toBeVisible()
       expect(await nameField()).toHaveValue('Casa nueva')
+    })
+
+    it('limits the customer search to 100 code points', async () => {
+      const user = userEvent.setup()
+      const requests: string[] = []
+      serveProjects({ projects: [] })
+      server.use(
+        http.get(`${base}/parties`, ({ request }) => {
+          requests.push(new URL(request.url).searchParams.get('q') ?? '')
+          return undefined
+        }),
+      )
+      renderApp(['/projects/new'])
+      await nameField()
+      const box = await within(customerGroup()).findByRole('searchbox')
+      await user.click(box)
+      await user.paste('🏠'.repeat(100))
+      expect(Array.from((box as HTMLInputElement).value)).toHaveLength(100)
+      await user.paste('🏠')
+      expect(Array.from((box as HTMLInputElement).value)).toHaveLength(100)
+      await user.clear(box)
+      await user.paste('ñ'.repeat(130))
+      await waitFor(() =>
+        expect(requests.some((q) => Array.from(q).length === 100)).toBe(true),
+      )
+      expect(requests.every((q) => Array.from(q).length <= 100)).toBe(true)
+    })
+
+    describe('more customers after a failed page', () => {
+      const failFirst = (empty: boolean) => {
+        let failed = false
+        return ({ request }: { request: Request }) => {
+          if (new URL(request.url).searchParams.get('offset') !== '20')
+            return undefined
+          if (!failed) {
+            failed = true
+            return problemResponse('internal', 503)
+          }
+          return empty
+            ? HttpResponse.json({ items: [], has_more: false })
+            : undefined
+        }
+      }
+
+      it.each([
+        ['brings customers', false, 25],
+        ['brings nothing new', true, 21],
+      ])(
+        'keeps the focus inside the picker when the retry %s',
+        async (_l, empty, total) => {
+          const user = userEvent.setup()
+          serveProjects({ projects: [], customers: generatedParties(total) })
+          server.use(http.get(`${base}/parties`, failFirst(empty)))
+          renderApp(['/projects/new'])
+          await nameField()
+          await user.click(
+            await within(customerGroup()).findByRole('button', {
+              name: 'Ver más clientes',
+            }),
+          )
+          await user.click(
+            await within(customerGroup()).findByRole('button', {
+              name: 'Reintentar',
+            }),
+          )
+          await waitFor(() =>
+            expect(customerGroup().contains(document.activeElement)).toBe(true),
+          )
+          expect(document.body).not.toHaveFocus()
+        },
+      )
     })
 
     it('shows a retry of its own when customers cannot be read, without losing the form', async () => {

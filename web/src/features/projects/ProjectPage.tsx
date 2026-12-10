@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/errors'
 import { messageForError } from '@/api/errorMessages'
 import { useTerminology } from '@/api/labels'
@@ -36,10 +36,32 @@ function warningText(
   return null
 }
 
+// The list leaves its search and filters in the link state; the way back puts them where they were.
+function returnContext(state: unknown): {
+  search: string
+  state?: { projectSearch: string }
+} {
+  const returnTo =
+    state !== null && typeof state === 'object'
+      ? (state as { returnTo?: { search?: unknown; projectSearch?: unknown } })
+          .returnTo
+      : undefined
+  const search =
+    typeof returnTo?.search === 'string' &&
+    /^(\?[\w=&%.-]*)?$/u.test(returnTo.search)
+      ? returnTo.search
+      : ''
+  return typeof returnTo?.projectSearch === 'string' && returnTo.projectSearch
+    ? { search, state: { projectSearch: returnTo.projectSearch } }
+    : { search }
+}
+
 // T-004-F103 (004/S-26, INV-F7, INV-F11): the record shows what the server confirmed; a capability
 // that is false is "not available yet", never an amount of zero, and is never probed with a request.
 export function ProjectPage() {
   const { projectId = '' } = useParams()
+  const location = useLocation()
+  const back = returnContext(location.state)
   const [searchParams] = useSearchParams()
   const { data: session } = useSession()
   const terminology = useTerminology()
@@ -80,7 +102,8 @@ export function ProjectPage() {
   const backLink = (
     <Link
       className="inline-flex min-h-11 items-center text-primary underline"
-      to="/projects"
+      to={{ pathname: '/projects', search: back.search }}
+      state={back.state}
     >
       ← {labels.plural}
     </Link>
@@ -163,7 +186,11 @@ export function ProjectPage() {
     <>
       <PageHeader
         title={`${project.number} · ${project.name}`}
-        back={{ to: '/projects', label: `← ${labels.plural}` }}
+        back={{
+          to: `/projects${back.search}`,
+          label: `← ${labels.plural}`,
+          state: back.state,
+        }}
       />
       {query.isRefetchError && (
         <div className="mb-4">

@@ -75,7 +75,7 @@ export function CustomerPicker({
     if (target) focusAfterChange.current = null
   }, [selected])
 
-  const { buttonRef, retryRef, firstNewRef, firstNewId } = pages
+  const { buttonRef, retryRef, firstNewRef, firstNewId, headingRef } = pages
   const options = state.status === 'success' ? state.value : []
   const refreshing = state.status === 'success' && state.refreshing
   return (
@@ -159,6 +159,8 @@ export function CustomerPicker({
                 <p className="text-sm text-muted-foreground">Buscando…</p>
               )}
               <ul
+                ref={headingRef as React.Ref<HTMLUListElement>}
+                tabIndex={-1}
                 aria-label={texts.resultsLabel}
                 aria-busy={refreshing || undefined}
                 className="space-y-2"

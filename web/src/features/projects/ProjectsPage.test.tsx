@@ -422,6 +422,66 @@ describe('projects list', () => {
     })
   })
 
+  describe('retrying a later page', () => {
+    const failFirst = (
+      empty: boolean,
+    ): ((url: URL) => Response | undefined) => {
+      let failed = false
+      return (url) => {
+        if (url.searchParams.get('offset') !== '20') return undefined
+        if (!failed) {
+          failed = true
+          return problemResponse('service_unavailable', 503)
+        }
+        return empty
+          ? HttpResponse.json({ items: [], has_more: false })
+          : undefined
+      }
+    }
+
+    it('hands the focus to the first new row when the retry brings rows', async () => {
+      const user = userEvent.setup()
+      serveProjects({
+        projects: generatedProjects(25),
+        listAnswer: failFirst(false),
+      })
+      renderApp(['/projects'])
+      await heading()
+      await screen.findByRole('link', { name: /Trabajo 025/u })
+      await user.click(moreButton())
+      await user.click(
+        await screen.findByRole('button', { name: 'Reintentar' }),
+      )
+      await waitFor(() => expect(rows()).toHaveLength(25))
+      await waitFor(() =>
+        expect(
+          screen.getByRole('link', { name: /Trabajo 005/u }),
+        ).toHaveFocus(),
+      )
+    })
+
+    it('hands the focus to the results heading when the retry brings nothing new', async () => {
+      const user = userEvent.setup()
+      serveProjects({
+        projects: generatedProjects(21),
+        listAnswer: failFirst(true),
+      })
+      renderApp(['/projects'])
+      await heading()
+      await screen.findByRole('link', { name: /Trabajo 021/u })
+      await user.click(moreButton())
+      await user.click(
+        await screen.findByRole('button', { name: 'Reintentar' }),
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { name: 'Resultados' }),
+        ).toHaveFocus(),
+      )
+      expect(document.body).not.toHaveFocus()
+    })
+  })
+
   describe('filters', () => {
     it('sends exactly the combined filters and writes only safe ones in the URL', async () => {
       const user = userEvent.setup()
@@ -688,6 +748,28 @@ describe('projects list', () => {
     await act(async () => {
       await router.navigate(-1)
     })
+    await heading()
+    expect(router.state.location.search).toBe('?status=open')
+    expect(search()).toHaveValue('coc')
+    expect(await screen.findByRole('link', { name: /Cocina/u })).toBeVisible()
+  })
+
+  it('comes back with the visible link to the same search and filters', async () => {
+    const user = userEvent.setup()
+    serveProjects({
+      projects: [
+        buildProject({ id: projectUuid(1), number: 'P-0001', name: 'Cocina' }),
+        buildProject({ id: projectUuid(2), number: 'P-0002', name: 'Cochera' }),
+      ],
+    })
+    const { router } = renderApp(['/projects?status=open'])
+    await heading()
+    await screen.findByRole('link', { name: /Cocina/u })
+    await user.type(search(), 'coc{Enter}')
+    await user.click(await screen.findByRole('link', { name: /Cocina/u }))
+    await screen.findByRole('heading', { level: 1, name: /Cocina/u })
+    expect(router.state.location.search).toBe('')
+    await user.click(screen.getByRole('link', { name: '← Proyectos' }))
     await heading()
     expect(router.state.location.search).toBe('?status=open')
     expect(search()).toHaveValue('coc')

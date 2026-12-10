@@ -110,6 +110,13 @@ export function ProjectsPage() {
       : null,
   })
 
+  // What the record needs to bring the person back to this same list (term in history state only).
+  const returnState = useMemo(
+    () => ({
+      returnTo: { search: location.search, projectSearch: historySearch },
+    }),
+    [location.search, historySearch],
+  )
   const { buttonRef, headingRef, retryRef, firstNewRef, firstNewId } = paging
 
   useEffect(() => {
@@ -313,6 +320,7 @@ export function ProjectsPage() {
                   key={project.id}
                   project={project}
                   labels={labels}
+                  linkState={returnState}
                   linkRef={
                     project.id === firstNewId
                       ? (firstNewRef as React.Ref<HTMLAnchorElement>)

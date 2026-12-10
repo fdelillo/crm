@@ -81,7 +81,11 @@ export function useListPaging(options: {
     }
     const added = items.length - previousCount.current
     const active = document.activeElement
-    if (active === buttonRef.current || active === document.body) {
+    if (
+      active === buttonRef.current ||
+      active === retryRef.current ||
+      active === document.body
+    ) {
       if (!hasMore && added === 0) {
         headingRef.current?.focus()
         setAnnouncement(pageAnnouncement(0, false))
@@ -125,7 +129,8 @@ export function useListPaging(options: {
     pending: query.isFetchingNextPage,
     error: moreError,
     onMore,
-    onRetry: () => void query.fetchNextPage(),
+    // Retrying is asking for the same page again: it hands the focus over the same way.
+    onRetry: onMore,
     buttonRef,
     headingRef,
     retryRef,

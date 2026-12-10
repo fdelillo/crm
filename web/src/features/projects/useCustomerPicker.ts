@@ -23,6 +23,9 @@ export interface CustomerPickerController {
   onRefresh: () => void
 }
 
+// The third-party search contract accepts at most 100 code points (003 `q`, ui.md §14.2).
+const MAX_SEARCH = 100
+
 // T-004-F102 (004/C-17, §6.1, DD-F6): the picker reads active customers through the shared party
 // query; its settled term lives in history state, never in the URL.
 export function useCustomerPicker(): CustomerPickerController {
@@ -96,7 +99,8 @@ export function useCustomerPicker(): CustomerPickerController {
     }
   return {
     search,
-    onSearchChange: setSearch,
+    onSearchChange: (value: string) =>
+      setSearch(Array.from(value).slice(0, MAX_SEARCH).join('')),
     onSearchBlur: () => {
       flush()
       if (search !== historySearch)
