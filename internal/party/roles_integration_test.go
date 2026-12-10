@@ -424,7 +424,7 @@ func TestReassignRoleWithNewDataAuditsOnlyTheAssignment(t *testing.T) {
 func TestOperatorForbiddenRolesDoNotTouchTheDatabase(t *testing.T) {
 	clk := newTestClock()
 	spy := &statementSpy{TxRunner: testRunner(t)}
-	svc := party.NewService(spy, audit.NewRecorder(), party.NoLedgers{}, clk, discardLogger())
+	svc := party.NewService(spy, audit.NewRecorder(), party.NoLedgers{}, noRoleUsagePort{}, clk, discardLogger())
 	co := newCompany(t)
 	meta := party.RequestMeta{}
 	created, err := svc.Create(context.Background(), co.Admin, party.NewParty{Name: "Todo", Phones: phoneInputs("11 4567-8901"),

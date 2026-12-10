@@ -122,6 +122,16 @@ var CompanyInserters = map[string]Inserter{
 		project, _, err := insertProjectRow(ctx, tx, tenantID, userID)
 		return project, err
 	},
+	"project_currency_changes": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		project, _, err := insertProjectRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.project_currency_changes (tenant_id, project_id, from_currency, to_currency, project_revision, actor_user_id, reason)
+			VALUES ($1, $2, 'ARS', 'USD', 2, $3, 'Fixture currency change') RETURNING id`, tenantID, project, userID).Scan(&id)
+		return id, err
+	},
 	"project_stage_changes": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
 		project, stage, err := insertProjectRow(ctx, tx, tenantID, userID)
 		if err != nil {

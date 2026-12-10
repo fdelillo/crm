@@ -716,7 +716,7 @@ func writePartyError(w http.ResponseWriter, req *http.Request, err error, logger
 		httpx.WriteProblem(w, req, httpx.CodeForbidden)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
-	case errors.Is(err, ErrLastRole):
+	case errors.Is(err, ErrLastRole), errors.Is(err, ErrRoleInUse):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	default:
 		httpx.WriteDBError(w, req, err, logger)

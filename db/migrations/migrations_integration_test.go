@@ -135,6 +135,12 @@ func TestMigrations_DownAndUpRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := pgtest.OwnerPool(t)
+	if _, err := provider.DownTo(ctx, 12); err != nil {
+		t.Fatalf("down to 00012: %v", err)
+	}
+	if queryBool(t, pool, `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'project_currency_changes')`) {
+		t.Error("the currency history table still exists after reverting migration 00013")
+	}
 	if _, err := provider.DownTo(ctx, 11); err != nil {
 		t.Fatalf("down to 00011: %v", err)
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/textsearch"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -418,7 +419,7 @@ func TestPartySearchGate(t *testing.T) {
 	}
 	t.Logf("BENCH seeded parties=%d phones=%d companies=%d (main company: 10000 parties, 20000 phones)", parties, phones, tenants)
 
-	svc := party.NewService(e.runner, audit.NewRecorder(), party.NoLedgers{}, clock.Real{}, e.logger)
+	svc := party.NewService(e.runner, audit.NewRecorder(), party.NoLedgers{}, project.Usage{}, clock.Real{}, e.logger)
 	admin := authz.Principal{TenantID: main.Tenant.ID, UserID: main.User.ID, SessionID: uuid.New(), Role: authz.RoleAdmin}
 	indexdefs := indexDefinitions(t, ctx, e)
 	var m1P95 []float64

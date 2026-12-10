@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
@@ -129,14 +130,17 @@ func (s *Service) UpdateStage(ctx context.Context, p authz.Principal, id uuid.UU
 		}
 		result := append([]Stage(nil), current...)
 		result[index] = updated
-		return stageWrite{
-			result: result,
-			write: func(ctx context.Context, q *store.Queries) error {
-				return q.UpdateStageFields(ctx, store.UpdateStageFieldsParams{TenantID: p.TenantID, ID: id, Name: updated.Name,
-					Type: string(updated.Type), Color: string(updated.Color), Now: now})
-			},
-			audit: stageAudit{action: "stage.updated", target: id, data: map[string]any{"fields": changed}},
-		}, nil
+		write := stageWrite{result: result}
+		if slices.Contains(changed, "type") {
+			// Only a change of type moves what the projects in the stage mean (open, won or lost); a name or a color does not.
+			write.unused = &id
+		}
+		write.write = func(ctx context.Context, q *store.Queries) error {
+			return q.UpdateStageFields(ctx, store.UpdateStageFieldsParams{TenantID: p.TenantID, ID: id, Name: updated.Name,
+				Type: string(updated.Type), Color: string(updated.Color), Now: now})
+		}
+		write.audit = stageAudit{action: "stage.updated", target: id, data: map[string]any{"fields": changed}}
+		return write, nil
 	})
 	if err != nil {
 		return Stage{}, err
@@ -164,6 +168,7 @@ func (s *Service) DeleteStage(ctx context.Context, p authz.Principal, id uuid.UU
 		return stageWrite{
 			result:     result,
 			reposition: true,
+			unused:     &id,
 			write: func(ctx context.Context, q *store.Queries) error {
 				return q.SoftDeleteStage(ctx, store.SoftDeleteStageParams{TenantID: p.TenantID, ID: id, Now: now})
 			},
@@ -210,6 +215,9 @@ type stageWrite struct {
 	noop       bool    // nothing changes: no statement and no audit (002/INV-13)
 	result     []Stage // the active stages after the operation, in order
 	reposition bool    // positions of other stages change: rewrite them all
+	// unused is the stage that no project may be in for the operation to proceed (004/DD-3): the one it retires or retypes. It
+	// is asked after the pipeline rules and before anything is written, inside the lock of the pipeline.
+	unused *uuid.UUID
 	// write is the statement of the operation itself (insert, update, soft delete); nil for a move, which is
 	// only positions.
 	write func(ctx context.Context, q *store.Queries) error
@@ -250,6 +258,15 @@ func (s *Service) writeStages(ctx context.Context, p authz.Principal, meta Reque
 		}
 		if err := validatePipeline(op.result); err != nil {
 			return err
+		}
+		if op.unused != nil {
+			inUse, err := s.usage.HasCurrentProjects(ctx, tx, p.TenantID, *op.unused)
+			if err != nil {
+				return fmt.Errorf("settings: stage usage: %w", err)
+			}
+			if inUse {
+				return ErrStageInUse
+			}
 		}
 		if op.write != nil {
 			if err := op.write(ctx, q); err != nil {

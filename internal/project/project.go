@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -23,6 +24,8 @@ var (
 	ErrInvalidState = errors.New("project: invalid state")
 	// ErrRequestConflict maps to 409 invalid_state: the request_id was used by another actor or with another body.
 	ErrRequestConflict = errors.New("project: request id reused with another command")
+	// ErrMalformedChanges maps to 400 malformed_request: an update with no editable field at all.
+	ErrMalformedChanges = errors.New("project: malformed changes")
 	// ErrCapabilityUnavailable maps to 409 invalid_state: the financial or cost provider is not installed (004/FR-012).
 	ErrCapabilityUnavailable = errors.New("project: capability unavailable")
 )
@@ -67,8 +70,12 @@ type Deps struct {
 	Pipeline  Pipeline
 	Customers Customers
 	Locations Locations
-	Finance   Provider
+	Finance   Finance
 	Costs     Provider
+	// Links is the guard of the monetary and commercial links that block a change of customer or currency (004/DD-5).
+	// Until 005 and the ledger of 007 exist the composition gives it NoCommercialLinks, which is only true while they
+	// were never installed.
+	Links CommercialLinks
 }
 
 // Service is the use cases of projects.
@@ -79,8 +86,13 @@ type Service struct {
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
 func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Pipeline == nil || d.Customers == nil ||
-		d.Locations == nil || d.Finance == nil || d.Costs == nil {
+		d.Locations == nil || d.Finance == nil || d.Costs == nil || d.Links == nil {
 		panic("project: invalid service dependencies")
+	}
+	// A ledger that is installed means monetary links may exist: "no links" can no longer be assumed, so a deployment that
+	// forgot the real guard does not start (004/DD-5, fail closed).
+	if _, never := d.Links.(NoCommercialLinks); never && d.Finance.Available() {
+		panic("project: the financial provider is installed but the commercial links guard is not")
 	}
 	return &Service{d: d}
 }
@@ -89,10 +101,33 @@ func NewService(d Deps) *Service {
 // until 007 and 009 exist: they never answer with a zero amount, they say they are not there (004/INV-8, FR-012).
 type Provider interface{ Available() bool }
 
+// SignedMoney is an amount in minor units that may be negative (a balance in favor of the customer).
+type SignedMoney struct {
+	AmountCents int64
+	Currency    string
+}
+
+// FinanceSnapshot is what the financial provider answers about a project in one consistent reading. It only carries what
+// the operational phases need (the balance, to warn when a project is closed with debt); the summary of 007 extends it.
+type FinanceSnapshot struct {
+	Balance SignedMoney
+}
+
+// Finance is the financial provider of the project: whether it is installed and, when it is, what it knows. SnapshotInTx
+// runs in the caller's transaction with the project already locked and takes no other lock (004/DD-4).
+type Finance interface {
+	Provider
+	SnapshotInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID) (FinanceSnapshot, error)
+}
+
 // UnavailableFinance is the provider of the financial reads before 007: nothing is installed.
 type UnavailableFinance struct{}
 
 func (UnavailableFinance) Available() bool { return false }
+
+func (UnavailableFinance) SnapshotInTx(context.Context, db.Tx, authz.Principal, uuid.UUID) (FinanceSnapshot, error) {
+	return FinanceSnapshot{}, ErrCapabilityUnavailable
+}
 
 // UnavailableCosts is the provider of the costs before the project costs exist.
 type UnavailableCosts struct{}
@@ -111,11 +146,11 @@ type Capabilities struct {
 // CapabilityGuard is the check of every financial route once the project is known to be the company's: it is the single
 // place that turns an unavailable provider into ErrCapabilityUnavailable.
 func (s *Service) CapabilityGuard(kind Kind) error {
-	p := s.d.Finance
+	available := s.d.Finance.Available()
 	if kind == KindCosts {
-		p = s.d.Costs
+		available = s.d.Costs.Available()
 	}
-	if p.Available() {
+	if available {
 		return nil
 	}
 	return ErrCapabilityUnavailable
@@ -176,5 +211,93 @@ type ListFilter struct {
 // Page is one page of the list.
 type Page struct {
 	Items   []Project
+	HasMore bool
+}
+
+// Patch is an optional member of an update that tells absent from present, and present with no value (null clears).
+type Patch[T any] struct {
+	Set   bool
+	Value T
+}
+
+// ProjectChanges is the command of the correction of a project. Absent members keep the stored value; a null (Set with a nil
+// value) clears the optional ones. At least one member besides ExpectedRevision must be present.
+type ProjectChanges struct {
+	ExpectedRevision      int64
+	Name                  *string
+	CustomerID            *uuid.UUID
+	Currency              *string
+	CurrencyChangeReason  *string
+	Address               Patch[*string]
+	EstimatedDeliveryDate Patch[*string]
+	Description           Patch[*string]
+}
+
+// WarningCode is a non-blocking notice that comes with a successful change.
+type WarningCode string
+
+const (
+	WarningFinancialUnavailable       WarningCode = "financial_unavailable"
+	WarningPendingBalance             WarningCode = "pending_balance"
+	WarningDraftQuotesCurrencyChanged WarningCode = "draft_quotes_currency_changed"
+	WarningSentQuotesInvalidated      WarningCode = "sent_quotes_invalidated"
+)
+
+// Result is a project after a change, with the notices of that change.
+type Result struct {
+	Project  Project
+	Warnings []WarningCode
+}
+
+// Paging is the validated limit and offset of a history.
+type Paging struct {
+	Limit  int
+	Offset int
+}
+
+// Author is whoever made a change, resolved from the company's users even when they were deactivated since. It carries
+// nothing else of the user.
+type Author struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// StageSnapshot is a stage as it was when a project moved through it.
+type StageSnapshot struct {
+	ID   uuid.UUID
+	Name string
+	Type string
+}
+
+// StageChange is one event of the stage history of a project; From is nil in the creation event.
+type StageChange struct {
+	ID        uuid.UUID
+	From      *StageSnapshot
+	To        StageSnapshot
+	Author    Author
+	CreatedAt time.Time
+}
+
+// StageChangePage is one page of the stage history.
+type StageChangePage struct {
+	Items   []StageChange
+	HasMore bool
+}
+
+// CurrencyChange is one effective change of the currency of a project, with its internal reason.
+type CurrencyChange struct {
+	ID              uuid.UUID
+	ProjectID       uuid.UUID
+	ProjectRevision int64
+	From            string
+	To              string
+	Reason          string
+	Author          Author
+	CreatedAt       time.Time
+}
+
+// CurrencyChangePage is one page of the currency history.
+type CurrencyChangePage struct {
+	Items   []CurrencyChange
 	HasMore bool
 }

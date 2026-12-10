@@ -114,6 +114,10 @@ var isolationCases = map[string]string{
 	"POST /api/v1/projects":                                             "project_create",
 	"POST /api/v1/projects/ongoing":                                     "project_unavailable",
 	"GET /api/v1/projects/{projectId}":                                  "foreign_project_id",
+	"PATCH /api/v1/projects/{projectId}":                                "foreign_project_id",
+	"PUT /api/v1/projects/{projectId}/stage":                            "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/stage-history":                    "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/currency-history":                 "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/finance":                          "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/receipts":                         "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/adjustments":                      "foreign_project_id",
@@ -698,7 +702,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 				var payload []byte
 				ct := ""
-				if method == "POST" || method == "PUT" {
+				if method == "POST" || method == "PUT" || method == "PATCH" {
 					payload, ct = []byte(`{}`), "application/json"
 				}
 				// Same request context for every call: the 404 of another company's project must match, byte for byte, the one

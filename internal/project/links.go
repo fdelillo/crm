@@ -1,0 +1,50 @@
+package project
+
+import (
+	"context"
+
+	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/google/uuid"
+)
+
+// IdentityChangeState says why the customer or the currency of a project may not change any more (004/DD-5).
+type IdentityChangeState struct {
+	// HasEverSentQuote is historical: a quote that was sent, even if it expired, was discarded or was cancelled, fixes the customer.
+	HasEverSentQuote bool
+	// HasCommittedLinks is any approved source, opening, adjustment, receipt or original cost, even voided, and any version of
+	// a payment schedule, even removed: it fixes both the customer and the currency.
+	HasCommittedLinks bool
+}
+
+// CurrencyChangeInput is the change of currency that 005 has to apply to the quotes of the project.
+type CurrencyChangeInput struct {
+	FromCurrency string
+	ToCurrency   string
+	Reason       string
+}
+
+// CurrencyChangeResult tells what 005 did, to warn the caller.
+type CurrencyChangeResult struct {
+	DraftsChanged         bool
+	SentQuotesInvalidated bool
+}
+
+// CommercialLinks is the port to 005 and the ledger of 007 for the identity of a project. Both methods run in the caller's
+// transaction, with the project already locked, and take no lock of their own on settings, parties or users.
+type CommercialLinks interface {
+	CheckIdentityChangeInTx(ctx context.Context, tx db.Tx, tenantID, projectID uuid.UUID) (IdentityChangeState, error)
+	ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID, in CurrencyChangeInput) (CurrencyChangeResult, error)
+}
+
+// NoCommercialLinks is the guard of a deployment where quotes and the ledger were never installed, so a project cannot have
+// links to them. It is not a default for a failure: NewService refuses it when the financial provider is installed.
+type NoCommercialLinks struct{}
+
+func (NoCommercialLinks) CheckIdentityChangeInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (IdentityChangeState, error) {
+	return IdentityChangeState{}, nil
+}
+
+func (NoCommercialLinks) ChangeProjectCurrencyInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, CurrencyChangeInput) (CurrencyChangeResult, error) {
+	return CurrencyChangeResult{}, nil
+}

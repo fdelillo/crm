@@ -28,6 +28,23 @@ func (q *Queries) AdvanceProjectCounter(ctx context.Context, arg AdvanceProjectC
 	return err
 }
 
+const customerHasUnarchivedProjects = `-- name: CustomerHasUnarchivedProjects :one
+SELECT EXISTS (SELECT 1 FROM app.projects WHERE tenant_id = $1 AND customer_id = $2 AND archived_at IS NULL)::boolean
+`
+
+type CustomerHasUnarchivedProjectsParams struct {
+	TenantID   uuid.UUID
+	CustomerID uuid.UUID
+}
+
+// Whether any project that is not archived, closed ones included, has the party as customer.
+func (q *Queries) CustomerHasUnarchivedProjects(ctx context.Context, arg CustomerHasUnarchivedProjectsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, customerHasUnarchivedProjects, arg.TenantID, arg.CustomerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const ensureProjectCounter = `-- name: EnsureProjectCounter :exec
 INSERT INTO app.project_counters (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING
 `
@@ -192,6 +209,49 @@ func (q *Queries) InsertProject(ctx context.Context, arg InsertProjectParams) (A
 	return i, err
 }
 
+const insertProjectCurrencyChange = `-- name: InsertProjectCurrencyChange :one
+INSERT INTO app.project_currency_changes (tenant_id, project_id, from_currency, to_currency, project_revision, actor_user_id, reason, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, tenant_id, project_id, from_currency, to_currency, project_revision, actor_user_id, reason, created_at
+`
+
+type InsertProjectCurrencyChangeParams struct {
+	TenantID        uuid.UUID
+	ProjectID       uuid.UUID
+	FromCurrency    string
+	ToCurrency      string
+	ProjectRevision int64
+	ActorUserID     uuid.UUID
+	Reason          string
+	Now             time.Time
+}
+
+func (q *Queries) InsertProjectCurrencyChange(ctx context.Context, arg InsertProjectCurrencyChangeParams) (AppProjectCurrencyChange, error) {
+	row := q.db.QueryRow(ctx, insertProjectCurrencyChange,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.FromCurrency,
+		arg.ToCurrency,
+		arg.ProjectRevision,
+		arg.ActorUserID,
+		arg.Reason,
+		arg.Now,
+	)
+	var i AppProjectCurrencyChange
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.FromCurrency,
+		&i.ToCurrency,
+		&i.ProjectRevision,
+		&i.ActorUserID,
+		&i.Reason,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertProjectStageChange = `-- name: InsertProjectStageChange :exec
 INSERT INTO app.project_stage_changes (tenant_id, project_id, from_stage_id, to_stage_id, from_name, from_type, to_name, to_type, actor_user_id, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -224,6 +284,143 @@ func (q *Queries) InsertProjectStageChange(ctx context.Context, arg InsertProjec
 		arg.Now,
 	)
 	return err
+}
+
+const listAuthors = `-- name: ListAuthors :many
+SELECT id, coalesce(name, '')::text AS name FROM app.users
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListAuthorsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListAuthorsRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The names of the users who made the changes of a page, in one query, active or not. Only the id and the name: the
+// history shows who did it, never their email or role. A user that never set a name has none to show.
+func (q *Queries) ListAuthors(ctx context.Context, arg ListAuthorsParams) ([]ListAuthorsRow, error) {
+	rows, err := q.db.Query(ctx, listAuthors, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuthorsRow
+	for rows.Next() {
+		var i ListAuthorsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectCurrencyChanges = `-- name: ListProjectCurrencyChanges :many
+SELECT id, tenant_id, project_id, from_currency, to_currency, project_revision, actor_user_id, reason, created_at FROM app.project_currency_changes
+WHERE tenant_id = $1 AND project_id = $2
+ORDER BY created_at DESC, id DESC
+LIMIT $4 OFFSET $3
+`
+
+type ListProjectCurrencyChangesParams struct {
+	TenantID  uuid.UUID
+	ProjectID uuid.UUID
+	RowOffset int32
+	RowLimit  int32
+}
+
+func (q *Queries) ListProjectCurrencyChanges(ctx context.Context, arg ListProjectCurrencyChangesParams) ([]AppProjectCurrencyChange, error) {
+	rows, err := q.db.Query(ctx, listProjectCurrencyChanges,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppProjectCurrencyChange
+	for rows.Next() {
+		var i AppProjectCurrencyChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.FromCurrency,
+			&i.ToCurrency,
+			&i.ProjectRevision,
+			&i.ActorUserID,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectStageChanges = `-- name: ListProjectStageChanges :many
+SELECT id, tenant_id, project_id, from_stage_id, to_stage_id, from_name, from_type, to_name, to_type, actor_user_id, created_at FROM app.project_stage_changes
+WHERE tenant_id = $1 AND project_id = $2
+ORDER BY created_at DESC, id DESC
+LIMIT $4 OFFSET $3
+`
+
+type ListProjectStageChangesParams struct {
+	TenantID  uuid.UUID
+	ProjectID uuid.UUID
+	RowOffset int32
+	RowLimit  int32
+}
+
+func (q *Queries) ListProjectStageChanges(ctx context.Context, arg ListProjectStageChangesParams) ([]AppProjectStageChange, error) {
+	rows, err := q.db.Query(ctx, listProjectStageChanges,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppProjectStageChange
+	for rows.Next() {
+		var i AppProjectStageChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.FromStageID,
+			&i.ToStageID,
+			&i.FromName,
+			&i.FromType,
+			&i.ToName,
+			&i.ToType,
+			&i.ActorUserID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjects = `-- name: ListProjects :many
@@ -331,6 +528,46 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]A
 	return items, nil
 }
 
+const lockProject = `-- name: LockProject :one
+SELECT id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at FROM app.projects WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE
+`
+
+type LockProjectParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// The project row that serializes every change of the project (004/DD-4). Only NO KEY UPDATE, like the other tables that
+// are the target of a foreign key.
+func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, lockProject, arg.TenantID, arg.ID)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockProjectCounter = `-- name: LockProjectCounter :one
 SELECT id, tenant_id, last_number, created_at, updated_at FROM app.project_counters WHERE tenant_id = $1 FOR NO KEY UPDATE
 `
@@ -342,6 +579,143 @@ func (q *Queries) LockProjectCounter(ctx context.Context, tenantID uuid.UUID) (A
 		&i.ID,
 		&i.TenantID,
 		&i.LastNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const stageHasProjects = `-- name: StageHasProjects :one
+SELECT EXISTS (SELECT 1 FROM app.projects WHERE tenant_id = $1 AND stage_id = $2)::boolean
+`
+
+type StageHasProjectsParams struct {
+	TenantID uuid.UUID
+	StageID  uuid.UUID
+}
+
+// Whether any project, archived or not, is in the stage now: no lock on projects, the caller holds the pipeline lock.
+func (q *Queries) StageHasProjects(ctx context.Context, arg StageHasProjectsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, stageHasProjects, arg.TenantID, arg.StageID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const updateProjectFields = `-- name: UpdateProjectFields :one
+UPDATE app.projects SET
+    name                    = $1,
+    search_name             = $2,
+    customer_id             = $3,
+    currency                = $4,
+    address                 = $5,
+    search_address          = $6,
+    estimated_delivery_date = $7,
+    description             = $8,
+    revision                = revision + 1,
+    updated_at              = $9
+WHERE tenant_id = $10 AND id = $11
+RETURNING id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at
+`
+
+type UpdateProjectFieldsParams struct {
+	Name                  string
+	SearchName            string
+	CustomerID            uuid.UUID
+	Currency              string
+	Address               pgtype.Text
+	SearchAddress         pgtype.Text
+	EstimatedDeliveryDate pgtype.Date
+	Description           pgtype.Text
+	Now                   time.Time
+	TenantID              uuid.UUID
+	ID                    uuid.UUID
+}
+
+// A correction with the values already normalized: each column carries its final value. The revision moves by one and the
+// search columns are rewritten with the fields they derive from, so a search never sees an older name or address.
+func (q *Queries) UpdateProjectFields(ctx context.Context, arg UpdateProjectFieldsParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, updateProjectFields,
+		arg.Name,
+		arg.SearchName,
+		arg.CustomerID,
+		arg.Currency,
+		arg.Address,
+		arg.SearchAddress,
+		arg.EstimatedDeliveryDate,
+		arg.Description,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateProjectStage = `-- name: UpdateProjectStage :one
+UPDATE app.projects SET stage_id = $1, revision = revision + 1, updated_at = $2
+WHERE tenant_id = $3 AND id = $4
+RETURNING id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at
+`
+
+type UpdateProjectStageParams struct {
+	StageID  uuid.UUID
+	Now      time.Time
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) UpdateProjectStage(ctx context.Context, arg UpdateProjectStageParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, updateProjectStage,
+		arg.StageID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

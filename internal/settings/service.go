@@ -21,6 +21,8 @@ var (
 	ErrPipelineRule     = errors.New("settings: pipeline rule violated")             // 409 invalid_state
 	ErrSystemCategory   = errors.New("settings: system category cannot be archived") // 409 invalid_state
 	ErrMalformedChanges = errors.New("settings: malformed changes")                  // 400 malformed_request
+	// ErrStageInUse: a project is in the stage right now, so it cannot be retired or change its type (004/DD-3, 409 invalid_state).
+	ErrStageInUse = errors.New("settings: stage in use by a project")
 	// ErrTenantSettingsMissing: the company has no tenant_settings row, 002/INV-1 is broken (500 internal and the
 	// settings_row_missing log). It wraps neither db.ErrNotFound nor ErrNotFound (002/DD-19).
 	ErrTenantSettingsMissing = errors.New("settings: tenant settings row missing")
@@ -42,16 +44,24 @@ type RequestMeta struct {
 type Service struct {
 	runner db.TxRunner
 	audit  audit.Recorder
+	usage  StageUsage
 	clock  clock.Clock
 	logger *slog.Logger
 }
 
+// StageUsage is the port to the projects (004): whether any of them, archived or not, is in a stage right now. It runs in
+// the caller's transaction, after the lock of the pipeline, and takes no lock of its own. Settings declares it and project
+// implements it, so settings never imports project (004/DD-3, EXIST-3).
+type StageUsage interface {
+	HasCurrentProjects(ctx context.Context, tx db.Tx, tenantID, stageID uuid.UUID) (bool, error)
+}
+
 // NewService panics on a nil dependency, like tenant.NewService.
-func NewService(runner db.TxRunner, recorder audit.Recorder, c clock.Clock, logger *slog.Logger) *Service {
-	if runner == nil || recorder == nil || c == nil || logger == nil {
+func NewService(runner db.TxRunner, recorder audit.Recorder, usage StageUsage, c clock.Clock, logger *slog.Logger) *Service {
+	if runner == nil || recorder == nil || usage == nil || c == nil || logger == nil {
 		panic("settings: invalid service dependencies")
 	}
-	return &Service{runner: runner, audit: recorder, clock: c, logger: logger}
+	return &Service{runner: runner, audit: recorder, usage: usage, clock: c, logger: logger}
 }
 
 // lockTenantSettings takes the lock of the company's settings row, the first statement of every write that

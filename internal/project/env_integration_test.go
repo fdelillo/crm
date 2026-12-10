@@ -125,10 +125,10 @@ func newEnv(t *testing.T, opts ...envOption) *env {
 	runner := testRunner(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rec := audit.NewRecorder()
-	parties := party.NewService(runner, rec, party.NoLedgers{}, clk, logger)
-	stages := settings.NewService(runner, rec, clk, logger)
+	parties := party.NewService(runner, rec, party.NoLedgers{}, project.Usage{}, clk, logger)
+	stages := settings.NewService(runner, rec, project.Usage{}, clk, logger)
 	deps := project.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Pipeline: stages, Customers: parties,
-		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}}
+		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
 	for _, o := range opts {
 		o(&deps)
 	}
@@ -223,6 +223,127 @@ func newEnvOn(e *env, rec audit.Recorder) *env {
 	runner := testRunner(e.t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	deps := project.Deps{Runner: runner, Audit: rec, Clock: e.clk, Logger: logger, Pipeline: e.settings, Customers: e.parties,
-		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}}
+		Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
 	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
 }
+
+// fakeLinks stands for 005 and the ledger of 007 when the project is the consumer: the test says what links the project has
+// and sees what the project asks of them.
+type fakeLinks struct {
+	mu          sync.Mutex
+	state       project.IdentityChangeState
+	checkErr    error
+	result      project.CurrencyChangeResult
+	changeErr   error
+	checks      int
+	changes     []project.CurrencyChangeInput
+	changeTxSet bool
+}
+
+func (f *fakeLinks) CheckIdentityChangeInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (project.IdentityChangeState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks++
+	return f.state, f.checkErr
+}
+
+func (f *fakeLinks) ChangeProjectCurrencyInTx(_ context.Context, tx db.Tx, _ authz.Principal, _ uuid.UUID, in project.CurrencyChangeInput) (project.CurrencyChangeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, in)
+	f.changeTxSet = tx != nil
+	return f.result, f.changeErr
+}
+
+// fakeFinance is an installed financial provider that answers one balance, for the closing warnings.
+type fakeFinance struct {
+	balance int64
+	err     error
+	calls   atomic.Int32
+}
+
+func (f *fakeFinance) Available() bool { return true }
+
+func (f *fakeFinance) SnapshotInTx(_ context.Context, _ db.Tx, _ authz.Principal, _ uuid.UUID) (project.FinanceSnapshot, error) {
+	f.calls.Add(1)
+	return project.FinanceSnapshot{Balance: project.SignedMoney{AmountCents: f.balance, Currency: "ARS"}}, f.err
+}
+
+// patch applies a correction as the administrator.
+func (e *env) patch(id uuid.UUID, ch project.ProjectChanges) (project.Result, error) {
+	e.t.Helper()
+	return e.svc.Update(context.Background(), e.co.Admin, id, ch, e.meta)
+}
+
+// mustPatch is patch for a correction that has to succeed.
+func (e *env) mustPatch(id uuid.UUID, ch project.ProjectChanges) project.Result {
+	e.t.Helper()
+	got, err := e.patch(id, ch)
+	if err != nil {
+		e.t.Fatalf("Update: %v", err)
+	}
+	return got
+}
+
+// move moves a project to the stage called name, as the administrator.
+func (e *env) move(id uuid.UUID, revision int64, stage uuid.UUID) (project.Result, error) {
+	e.t.Helper()
+	return e.svc.MoveStage(context.Background(), e.co.Admin, id, revision, stage, e.meta)
+}
+
+func (e *env) mustMove(id uuid.UUID, revision int64, stage uuid.UUID) project.Result {
+	e.t.Helper()
+	got, err := e.move(id, revision, stage)
+	if err != nil {
+		e.t.Fatalf("MoveStage: %v", err)
+	}
+	return got
+}
+
+// auditActions are the actions in the audit log of the company, oldest first.
+func (e *env) auditActions() []string {
+	e.t.Helper()
+	var out []string
+	err := testRunner(e.t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT action FROM app.audit_log ORDER BY occurred_at, id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				return err
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+func countOf(actions []string, want string) int {
+	n := 0
+	for _, a := range actions {
+		if a == want {
+			n++
+		}
+	}
+	return n
+}
+
+// withDeps is a service over the same company as e with other collaborators.
+func (e *env) withDeps(mutate func(*project.Deps)) *env {
+	e.t.Helper()
+	deps := project.Deps{Runner: testRunner(e.t), Audit: audit.NewRecorder(), Clock: e.clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Pipeline: e.settings, Customers: e.parties, Locations: fixedLocation{time.UTC}, Finance: project.UnavailableFinance{},
+		Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}}
+	mutate(&deps)
+	return &env{t: e.t, clk: e.clk, svc: project.NewService(deps), parties: e.parties, settings: e.settings, co: e.co, meta: e.meta, partyMet: e.partyMet, phoneSeq: e.phoneSeq}
+}
+
+// advance moves the clock, so two events never share the instant that orders the histories.
+func (e *env) advance() { e.clk.Set(e.clk.Now().Add(time.Minute)) }

@@ -149,6 +149,18 @@ type AppProjectCounter struct {
 	UpdatedAt  time.Time
 }
 
+type AppProjectCurrencyChange struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	ProjectID       uuid.UUID
+	FromCurrency    string
+	ToCurrency      string
+	ProjectRevision int64
+	ActorUserID     uuid.UUID
+	Reason          string
+	CreatedAt       time.Time
+}
+
 type AppProjectStageChange struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID

@@ -51,3 +51,61 @@ WHERE p.tenant_id = @tenant_id
        OR (p.estimated_delivery_date < @today::date AND p.stage_id = ANY(@open_stage_ids::uuid[]) AND p.archived_at IS NULL))
 ORDER BY p.number DESC, p.id DESC
 LIMIT @row_limit OFFSET @row_offset;
+
+-- name: LockProject :one
+-- The project row that serializes every change of the project (004/DD-4). Only NO KEY UPDATE, like the other tables that
+-- are the target of a foreign key.
+SELECT * FROM app.projects WHERE tenant_id = @tenant_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: UpdateProjectFields :one
+-- A correction with the values already normalized: each column carries its final value. The revision moves by one and the
+-- search columns are rewritten with the fields they derive from, so a search never sees an older name or address.
+UPDATE app.projects SET
+    name                    = @name,
+    search_name             = @search_name,
+    customer_id             = @customer_id,
+    currency                = @currency,
+    address                 = @address,
+    search_address          = @search_address,
+    estimated_delivery_date = @estimated_delivery_date,
+    description             = @description,
+    revision                = revision + 1,
+    updated_at              = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
+-- name: UpdateProjectStage :one
+UPDATE app.projects SET stage_id = @stage_id, revision = revision + 1, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
+-- name: ListProjectStageChanges :many
+SELECT * FROM app.project_stage_changes
+WHERE tenant_id = @tenant_id AND project_id = @project_id
+ORDER BY created_at DESC, id DESC
+LIMIT @row_limit OFFSET @row_offset;
+
+-- name: InsertProjectCurrencyChange :one
+INSERT INTO app.project_currency_changes (tenant_id, project_id, from_currency, to_currency, project_revision, actor_user_id, reason, created_at)
+VALUES (@tenant_id, @project_id, @from_currency, @to_currency, @project_revision, @actor_user_id, @reason, @now)
+RETURNING *;
+
+-- name: ListProjectCurrencyChanges :many
+SELECT * FROM app.project_currency_changes
+WHERE tenant_id = @tenant_id AND project_id = @project_id
+ORDER BY created_at DESC, id DESC
+LIMIT @row_limit OFFSET @row_offset;
+
+-- name: ListAuthors :many
+-- The names of the users who made the changes of a page, in one query, active or not. Only the id and the name: the
+-- history shows who did it, never their email or role. A user that never set a name has none to show.
+SELECT id, coalesce(name, '')::text AS name FROM app.users
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]);
+
+-- name: StageHasProjects :one
+-- Whether any project, archived or not, is in the stage now: no lock on projects, the caller holds the pipeline lock.
+SELECT EXISTS (SELECT 1 FROM app.projects WHERE tenant_id = @tenant_id AND stage_id = @stage_id)::boolean;
+
+-- name: CustomerHasUnarchivedProjects :one
+-- Whether any project that is not archived, closed ones included, has the party as customer.
+SELECT EXISTS (SELECT 1 FROM app.projects WHERE tenant_id = @tenant_id AND customer_id = @customer_id AND archived_at IS NULL)::boolean;
