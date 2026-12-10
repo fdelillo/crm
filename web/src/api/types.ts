@@ -96,6 +96,11 @@ export type CurrencyChange = S4['CurrencyChange']
 export type CurrencyChangeList = S4['CurrencyChangeList']
 export type FinanceSummary = S4['FinanceSummary']
 export type SignedMoney = S4['SignedMoney']
+// T-004-F301 (004/ui.md §12.1): the append-only log of a project.
+export type Note = S4['Note']
+export type NoteCreate = S4['NoteCreate']
+export type NoteResult = S4['NoteResult']
+export type NoteList = S4['NoteList']
 export interface ProjectFilters {
   q: string
   customer_id: string | null

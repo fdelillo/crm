@@ -145,7 +145,15 @@ describe('project record', () => {
         within(sections)
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Comercial', 'Cuotas', 'Costos'])
+      ).toEqual([
+        'Datos',
+        'Etapas',
+        'Moneda',
+        'Notas',
+        'Comercial',
+        'Cuotas',
+        'Costos',
+      ])
       expect(
         within(sections).getByRole('link', { name: 'Datos' }),
       ).toHaveAttribute('aria-current', 'page')
@@ -184,7 +192,7 @@ describe('project record', () => {
         within(sections)
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Comercial', 'Cuotas'])
+      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Notas', 'Comercial', 'Cuotas'])
       // Reached by the URL, the region only says there is no permission.
       expect(
         screen.getByRole('heading', { level: 2, name: 'Costos' }),
@@ -211,7 +219,7 @@ describe('project record', () => {
         within(screen.getByRole('navigation', { name: 'Secciones' }))
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Etapas', 'Moneda'])
+      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Notas'])
       expect(server_.forbiddenRequests).toEqual([])
     })
   })

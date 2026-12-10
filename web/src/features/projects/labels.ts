@@ -42,6 +42,7 @@ export interface ProjectLabels {
   writeInProgress: string
   customerArchivedWord: string
   currencyChangeNotice: string
+  notesHelp: string
 }
 
 export function projectLabels(t: Terminology): ProjectLabels {
@@ -58,6 +59,7 @@ export function projectLabels(t: Terminology): ProjectLabels {
     feminine: 'fija',
   })
   return {
+    notesHelp: `La ven quienes trabajan en ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular}. Una vez guardada se corrige agregando otra nota.`,
     customerThe: customer.article.the,
     writeInProgress: `Hay otro cambio de ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular} en curso. Esperá a que termine.`,
     customerArchivedWord: `esté ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}`,

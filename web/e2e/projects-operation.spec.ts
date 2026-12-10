@@ -151,3 +151,183 @@ test('move a project between stages, correct its currency and read both historie
   await expect(page.getByText('De Presupuesto a Aprobado')).toBeVisible()
   await expectNoHorizontalScroll(page, 320)
 })
+
+// T-004-F301 (004/US-6.1, FR-006, P-5): the log of a project from the phone: a note on an open and on a
+// closed project, read by the operator with its author, and the "Ver más" of a long log.
+test('add notes to an open and a closed project, read them as the operator and page the log at 320 px', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await registerVerifiedAdmin(page)
+  const customer = await page.request.post('/api/v1/parties', {
+    data: {
+      name: 'Juan Pérez',
+      kind: 'person',
+      phones: [{ number: '11 4567-8901', label: 'Celular' }],
+      roles: ['customer'],
+    },
+    headers: { Origin: origin },
+  })
+  expect(customer.status(), await customer.text()).toBe(201)
+  const customerId = ((await customer.json()) as { id: string }).id
+  const created = await page.request.post('/api/v1/projects', {
+    data: {
+      request_id: randomUUID(),
+      name: 'Cocina integral',
+      customer_id: customerId,
+      currency: 'ARS',
+    },
+    headers: { Origin: origin },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const projectId = ((await created.json()) as { project: { id: string } })
+    .project.id
+
+  const notePosts: string[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname.endsWith('/notes')
+    )
+      notePosts.push(request.url())
+  })
+  await page.goto(`/projects/${projectId}`)
+  await page.getByRole('link', { name: 'Notas' }).click()
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Notas' }),
+  ).toBeFocused()
+  await expect(page.getByText('Todavía no hay notas.')).toBeVisible()
+  const field = page.getByRole('textbox', { name: 'Nota' })
+  // A long word without spaces must wrap, never widen the page.
+  const longWord = 'Medición'.repeat(30)
+  await field.fill(`Se midió el vano.\n  ${longWord}`)
+  await page.getByRole('button', { name: 'Agregar nota' }).click()
+  await expect(page.getByText('Agregaste la nota.')).toBeVisible()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('')
+  const log = page.getByRole('region', { name: 'Notas' }).getByRole('listitem')
+  await expect(log).toHaveCount(1)
+  await expect(log.first()).toContainText('Se midió el vano.')
+  await expect(log.first()).toContainText('Administradora de obras')
+  expect(notePosts).toHaveLength(1)
+  await expectNoHorizontalScroll(page, 320)
+  await expectTargetsAtLeast44(page.getByRole('main'))
+
+  // A closed project still takes notes. The record read after the note carries the revision it left.
+  const current = await page.request.get(`/api/v1/projects/${projectId}`)
+  const { project } = (await current.json()) as {
+    project: { revision: number }
+  }
+  const stages = await page.request.get('/api/v1/stages')
+  const closing = (
+    (await stages.json()) as { items: Array<{ id: string; type: string }> }
+  ).items.find((stage) => stage.type === 'won')
+  expect(closing).toBeDefined()
+  const moved = await page.request.put(`/api/v1/projects/${projectId}/stage`, {
+    data: { expected_revision: project.revision, stage_id: closing!.id },
+    headers: { Origin: origin },
+  })
+  expect(moved.status(), await moved.text()).toBe(200)
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Notas' }),
+  ).toBeVisible()
+  await field.fill('Entrega firmada.')
+  await page.getByRole('button', { name: 'Agregar nota' }).click()
+  await expect(log).toHaveCount(2)
+  await expect(log.first()).toContainText('Entrega firmada.')
+
+  const operatorEmail = `project-operator-${randomUUID()}@example.test`
+  const invite = await page.request.post('/api/v1/users/invitations', {
+    data: { email: operatorEmail, role: 'operator' },
+    headers: { Origin: origin },
+  })
+  expect(invite.status(), await invite.text()).toBe(201)
+  const operator = await browser.newPage({
+    viewport: { width: 320, height: 640 },
+  })
+  await operator.goto(
+    extractEmailLink(
+      await waitForEmail('Invitación a tu empresa', operatorEmail),
+    ).toString(),
+  )
+  await operator.getByLabel('Tu nombre').fill('Operador de obras')
+  await operator.getByLabel('Contraseña').fill(password)
+  await operator.getByRole('button', { name: 'Aceptar invitación' }).click()
+  await expect(
+    operator.getByRole('heading', {
+      level: 1,
+      name: 'Hola, Operador de obras',
+    }),
+  ).toBeVisible()
+  await operator.getByRole('link', { name: 'Proyectos', exact: true }).click()
+  // On a phone the board shows one stage: the closed project lives in Finalizado.
+  await operator
+    .getByLabel('Etapa del tablero')
+    .selectOption({ label: 'Finalizado' })
+  await operator.getByRole('link', { name: /Cocina integral/u }).click()
+  await operator.getByRole('link', { name: 'Notas' }).click()
+  const operatorLog = operator
+    .getByRole('region', { name: 'Notas' })
+    .getByRole('listitem')
+  await expect(operatorLog).toHaveCount(2)
+  await expect(operatorLog.nth(1)).toContainText('Administradora de obras')
+  await operator
+    .getByRole('textbox', { name: 'Nota' })
+    .fill('Pasé a ver la obra.')
+  await operator.getByRole('button', { name: 'Agregar nota' }).click()
+  await expect(operatorLog).toHaveCount(3)
+  await expect(operatorLog.first()).toContainText('Operador de obras')
+  await operator.close()
+
+  // Back to the record from the list, with a log longer than one page.
+  for (let index = 1; index <= 20; index++) {
+    const note = await page.request.post(
+      `/api/v1/projects/${projectId}/notes`,
+      {
+        data: { request_id: randomUUID(), body: `Seguimiento ${index}` },
+        headers: { Origin: origin },
+      },
+    )
+    expect(note.status(), await note.text()).toBe(201)
+  }
+  // A fresh load: the log this page read a moment ago may still be within its 30 s of freshness.
+  await page.goto('/projects')
+  await page
+    .getByLabel('Etapa del tablero')
+    .selectOption({ label: 'Finalizado' })
+  await page.getByRole('link', { name: /Cocina integral/u }).click()
+  await page.getByRole('link', { name: 'Notas' }).click()
+  await expect(log).toHaveCount(20)
+  await expect(log.first()).toContainText('Seguimiento 20')
+  await page.getByRole('button', { name: 'Ver más resultados' }).click()
+  await expect(log).toHaveCount(23)
+  await expect(log.last()).toContainText('Se midió el vano.')
+  await expect(
+    page.getByRole('button', { name: /Editar|Borrar/u }),
+  ).toHaveCount(0)
+  await expectNoHorizontalScroll(page, 320)
+
+  // An archived project keeps its log for reading and offers nothing to write.
+  const latest = await page.request.get(`/api/v1/projects/${projectId}`)
+  const archivedRevision = (
+    (await latest.json()) as { project: { revision: number } }
+  ).project.revision
+  const archived = await page.request.put(
+    `/api/v1/projects/${projectId}/archive`,
+    {
+      data: { expected_revision: archivedRevision },
+      headers: { Origin: origin },
+    },
+  )
+  expect(archived.status(), await archived.text()).toBe(200)
+  await page.reload()
+  await expect(page.getByText('Solo se puede consultar.')).toBeVisible()
+  await expect(log).toHaveCount(20)
+  await expect(page.getByRole('textbox', { name: 'Nota' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Agregar nota' })).toHaveCount(
+    0,
+  )
+})

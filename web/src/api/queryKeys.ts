@@ -42,5 +42,7 @@ export const queryKeys = {
     currencyHistory: (id: string) =>
       ['projects', id, 'currency-history'] as const,
     finance: (id: string) => ['projects', id, 'finance'] as const,
+    // T-004-F301 (ui.md §11.3): the log of one project.
+    notes: (id: string) => ['projects', id, 'notes'] as const,
   },
 }

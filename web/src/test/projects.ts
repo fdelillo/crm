@@ -2,6 +2,8 @@ import { http, HttpResponse } from 'msw'
 import type {
   CurrencyChange,
   FinanceSummary,
+  Note,
+  NoteCreate,
   Party,
   Project,
   ProjectCreate,
@@ -161,6 +163,17 @@ export function buildCurrencyChange(
   }
 }
 
+// T-004-F301 (004/ui.md §14.5): a note as the server returns it, newest first in the list.
+export function buildNote(overrides: Partial<Note> = {}): Note {
+  return {
+    id: projectUuid(700),
+    body: 'Se acordó el color de la mesada.',
+    author: { id: '0199bada-0000-7000-8000-000000000a01', name: 'Ana Gómez' },
+    created_at: timestamp,
+    ...overrides,
+  }
+}
+
 export interface ProjectServerOptions {
   session?: SessionInfo
   projects?: Project[]
@@ -209,6 +222,26 @@ export interface ProjectServerOptions {
   ) => Response | Promise<Response | undefined> | undefined
   /** The balance of a project, in cents (GET /finance); without it the route is not served. */
   balanceCents?: (project: Project) => number | Response
+  /** Notes by project id, newest first, as the server returns them. */
+  notes?: Record<string, Note[]>
+  /** Holds GET /notes or POST /notes (the request already counted) until it resolves. */
+  holdNotes?: (kind: 'list' | 'create', id: string) => Promise<void> | void
+  /** Replaces the answer of GET /notes before the stored notes are used. */
+  noteListAnswer?: (
+    url: URL,
+  ) => Response | Promise<Response | undefined> | undefined
+  /** Replaces the answer of POST /notes before anything is stored (a rejection, a server error). */
+  noteAnswer?: (
+    id: string,
+    body: NoteCreate,
+    attempt: number,
+  ) => Response | Promise<Response | undefined> | undefined
+  /** Replaces the answer of POST /notes after the note was stored: the answer that gets lost. */
+  noteAnswerAfterStoring?: (
+    id: string,
+    body: NoteCreate,
+    attempt: number,
+  ) => Response | undefined
 }
 
 export interface ProjectServer {
@@ -222,6 +255,9 @@ export interface ProjectServer {
   financeRequests: string[]
   stageChanges: Record<string, StageChange[]>
   currencyChanges: Record<string, CurrencyChange[]>
+  notes: Record<string, Note[]>
+  noteListRequests: URL[]
+  noteCreates: Array<{ id: string; body: NoteCreate }>
   /** Every request that is not about the operative core (finance, costs, receipts...). */
   forbiddenRequests: string[]
 }
@@ -265,9 +301,14 @@ export function serveProjects(
     financeRequests: [],
     stageChanges: { ...options.stageChanges },
     currencyChanges: { ...options.currencyChanges },
+    notes: { ...options.notes },
+    noteListRequests: [],
+    noteCreates: [],
     forbiddenRequests: [],
   }
   const customers = options.customers ?? [juan(), laura()]
+  // The request ids the note route already answered, by project: a repeat gets the same note back.
+  const noteRequests = new Map<string, Note>()
   serveParties({ session, parties: customers })
   servePartyDetails({ session, parties: customers })
   let attempt = 0
@@ -476,6 +517,81 @@ export function serveProjects(
           })
         },
       ),
+    ),
+    http.get(
+      `${base}/projects/:projectId/notes`,
+      async ({ params, request }) => {
+        const url = new URL(request.url)
+        state.noteListRequests.push(url)
+        const id = String(params.projectId)
+        await options.holdNotes?.('list', id)
+        const answer = await options.noteListAnswer?.(url)
+        if (answer) return answer
+        if (!state.projects.some((item) => item.id === id))
+          return problemResponse('not_found', 404)
+        const rows = state.notes[id] ?? []
+        const limit = Number(url.searchParams.get('limit') ?? 20)
+        const offset = Number(url.searchParams.get('offset') ?? 0)
+        return HttpResponse.json({
+          items: rows.slice(offset, offset + limit),
+          has_more: rows.length > offset + limit,
+        })
+      },
+    ),
+    // The rules of the real route, in its order: a project that is not there, then the text, then a
+    // request id already answered (its note again, with the revision of now), then an archived project.
+    // Every other call adds one note and one revision.
+    http.post(
+      `${base}/projects/:projectId/notes`,
+      async ({ params, request }) => {
+        const id = String(params.projectId)
+        const body = (await request.json()) as NoteCreate
+        state.noteCreates.push({ id, body })
+        const attempt = state.noteCreates.length
+        await options.holdNotes?.('create', id)
+        const answer = await options.noteAnswer?.(id, body, attempt)
+        if (answer) return answer
+        const index = state.projects.findIndex((item) => item.id === id)
+        const current = state.projects[index]
+        if (!current) return problemResponse('not_found', 404)
+        const text = body.body.trim()
+        if (text === '' || Array.from(body.body).length > 2000)
+          return problemResponse('validation_failed', 422, {
+            errors: [
+              {
+                field: 'body',
+                code: text === '' ? 'required' : 'too_long',
+              },
+            ],
+          })
+        const rows = state.notes[id] ?? []
+        const replay = noteRequests.get(`${id}:${body.request_id}`)
+        if (replay)
+          return HttpResponse.json(
+            { note: replay, project_revision: current.revision },
+            { status: 201 },
+          )
+        if (current.archived) return problemResponse('invalid_state', 409)
+        const created = buildNote({
+          id: projectUuid(710 + state.noteCreates.length),
+          body: text,
+          author: { id: session.user.id, name: session.user.name },
+          created_at: '2026-11-03T12:00:00Z',
+        })
+        noteRequests.set(`${id}:${body.request_id}`, created)
+        state.notes[id] = [created, ...rows]
+        state.projects[index] = {
+          ...current,
+          revision: current.revision + 1,
+          updated_at: '2026-11-03T12:00:00Z',
+        }
+        const lost = options.noteAnswerAfterStoring?.(id, body, attempt)
+        if (lost) return lost
+        return HttpResponse.json(
+          { note: created, project_revision: current.revision + 1 },
+          { status: 201 },
+        )
+      },
     ),
     ...(options.balanceCents
       ? [

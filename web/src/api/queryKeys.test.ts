@@ -55,4 +55,5 @@ it('builds project list, detail and write keys', () => {
   ])
   expect(queryKeys.projects.detail('x')).toEqual(['projects', 'detail', 'x'])
   expect(queryKeys.projects.write('x')).toEqual(['projects', 'write', 'x'])
+  expect(queryKeys.projects.notes('x')).toEqual(['projects', 'x', 'notes'])
 })

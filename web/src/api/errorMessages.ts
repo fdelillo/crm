@@ -41,6 +41,7 @@ export type ErrorContext =
   | 'projectCreate'
   | 'projectUpdate'
   | 'projectStage'
+  | 'projectNote'
   | 'generic'
 export type LogoRejectReason =
   | 'svg'
@@ -202,6 +203,13 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
         title: 'No pudimos cambiar la etapa.',
         description:
           'Revisá la etapa y el estado actual antes de volver a intentar.',
+        retryable: false,
+      }
+    // T-004-F301 (004/ui.md §14.5): a refused note says only that the state is to be reviewed.
+    if (context === 'projectNote')
+      return {
+        title: 'No pudimos agregar la nota.',
+        description: 'Revisá el estado del trabajo antes de volver a intentar.',
         retryable: false,
       }
     if (context === 'project' || context === 'projectCreate')
@@ -400,6 +408,7 @@ export type FieldScope =
   | 'party'
   | 'referencePay'
   | 'project'
+  | 'projectNote'
 const scopeMaximums: Record<FieldScope, Record<string, number>> = {
   stage: { name: 60 },
   category: { name: 60 },
@@ -422,6 +431,7 @@ const scopeMaximums: Record<FieldScope, Record<string, number>> = {
     description: 2000,
     currency_change_reason: 2000,
   },
+  projectNote: { body: 2000 },
 }
 /** The maximum length of a scoped field, from the same table as its message. */
 export const fieldMaximum = (scope: FieldScope, field: string) =>
@@ -512,6 +522,12 @@ const scopeVariants: Record<
     currency_change_reason: {
       required: 'Escribí el motivo del cambio de moneda.',
       invalid_value: 'Escribí el motivo del cambio de moneda.',
+    },
+  },
+  projectNote: {
+    body: {
+      required: 'Escribí la nota.',
+      invalid_value: reviewThis,
     },
   },
   referencePay: {

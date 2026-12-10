@@ -88,4 +88,27 @@ describe('project error messages', () => {
       fieldErrorMessage('currency_change_reason', 'too_long', 'project'),
     ).toContain('2.000')
   })
+  // T-004-F301 (004/ui.md §13.2, §14.5): the note field, its maximum and a refused note.
+  it('limits a note to 2.000 characters and words its field errors', () => {
+    expect(fieldMaximum('projectNote', 'body')).toBe(2000)
+    expect(fieldErrorMessage('body', 'too_long', 'projectNote')).toContain(
+      '2.000',
+    )
+    expect(fieldErrorMessage('body', 'required', 'projectNote')).toBe(
+      'Escribí la nota.',
+    )
+    expect(fieldErrorMessage('body', 'invalid_value', 'projectNote')).toBe(
+      'Revisá este dato.',
+    )
+  })
+
+  it('answers a refused note without naming a cause', () => {
+    expect(messageForError(error('invalid_state', 409), 'projectNote')).toEqual(
+      {
+        title: 'No pudimos agregar la nota.',
+        description: 'Revisá el estado del trabajo antes de volver a intentar.',
+        retryable: false,
+      },
+    )
+  })
 })
