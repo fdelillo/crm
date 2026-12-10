@@ -301,38 +301,49 @@ func TestListReadsTheLocalDayOnce(t *testing.T) {
 	}
 }
 
-// flippingPipeline changes the type of every stage to "won" just before each read of the pipeline, as a concurrent edit that
-// commits between the two reads of an operation would. An operation that reads the pipeline once cannot be contradicted.
+// flippingPipeline answers the first read of the catalog untouched and arms a concurrent edit: the stages change type to "won"
+// just before the next read of the pipeline, whichever it is, which is where an operation that reads the stages twice (once
+// for the filter, once for the sheets) would see a different view. An operation that reads the pipeline once never meets it.
 type flippingPipeline struct {
 	project.Pipeline
-	flip func() // every call must be harmless to repeat
+	armed *bool
+	flip  func() // every call must be harmless to repeat
+}
+
+func (f flippingPipeline) fire() {
+	if *f.armed {
+		*f.armed = false
+		f.flip()
+	}
 }
 
 func (f flippingPipeline) StagesInTx(ctx context.Context, tx db.Tx, id uuid.UUID, ids []uuid.UUID) ([]settings.StageReference, error) {
-	f.flip()
+	f.fire()
 	return f.Pipeline.StagesInTx(ctx, tx, id, ids)
 }
 
 func (f flippingPipeline) StageCatalogInTx(ctx context.Context, tx db.Tx, id uuid.UUID) ([]settings.StageReference, error) {
-	f.flip()
-	return f.Pipeline.StageCatalogInTx(ctx, tx, id)
+	f.fire()
+	got, err := f.Pipeline.StageCatalogInTx(ctx, tx, id)
+	*f.armed = true
+	return got, err
 }
 
 // T-004-B101 (FR-007, BR-03): the filter by status and the closed flag of the answer come from one reading of the stages, so
-// a change of stage type that commits during the list never returns a project that contradicts the filter.
+// a change of stage type that commits after the filter ran never returns a project that contradicts it. The project must be
+// listed exactly once, as open: a second read of the pipeline for the sheets would see "won" and show it closed.
 func TestListStatusFilterAndSheetShareOneViewOfTheStages(t *testing.T) {
 	var e *env
+	armed := false
 	e = newEnv(t, func(d *project.Deps) {
-		d.Pipeline = flippingPipeline{d.Pipeline, func() { e.exec(`UPDATE app.stages SET type = 'won' WHERE name = 'Presupuesto'`) }}
+		d.Pipeline = flippingPipeline{d.Pipeline, &armed, func() { e.exec(`UPDATE app.stages SET type = 'won' WHERE name = 'Presupuesto'`) }}
 	})
-	e.create(e.input(e.customer("Cliente").ID, "Obra"))
+	made := e.create(e.input(e.customer("Cliente").ID, "Obra"))
 	page, err := e.svc.List(context.Background(), e.co.Admin, project.ListFilter{Status: "open"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, it := range page.Items {
-		if it.Closed {
-			t.Fatalf("project %d listed under status=open but shown as closed", it.Number)
-		}
+	if len(page.Items) != 1 || page.Items[0].ID != made.ID || page.Items[0].Closed || page.Items[0].Stage.Type != "open" {
+		t.Fatalf("list under status=open = %+v, want the project once, open and not closed", page.Items)
 	}
 }
