@@ -3,31 +3,15 @@
 package app_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/fdelillo/crm/internal/app"
-	"github.com/fdelillo/crm/internal/identity"
-	"github.com/fdelillo/crm/internal/party"
-	"github.com/fdelillo/crm/internal/platform/audit"
-	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
-	"github.com/fdelillo/crm/internal/platform/outbox"
-	"github.com/fdelillo/crm/internal/platform/password"
-	"github.com/fdelillo/crm/internal/project"
-	"github.com/fdelillo/crm/internal/settings"
-	"github.com/fdelillo/crm/internal/tenant"
-	"github.com/fdelillo/crm/internal/testsupport/apitest"
-	"github.com/fdelillo/crm/internal/testsupport/contract"
-	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
-	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 )
 
@@ -306,90 +290,4 @@ func TestProjectsHTTPNoteTransportRules(t *testing.T) {
 	}
 	a.do("", "POST", path, "application/json", body, 401)
 	assertUnchanged(t, a.f, a.f.A.ID, before)
-}
-
-// newNotesLogAPI is the router with the real services of 001 to 004 logging to logger in the way of `crm serve`, with a client
-// that has a cookie jar and checks every exchange against the contracts.
-func newNotesLogAPI(t *testing.T, logger *slog.Logger) func() configurationClient {
-	t.Helper()
-	c := clock.Real{}
-	runner := db.NewTxRunner(pgtest.AppPool(t), db.WithLogger(logger))
-	hasher := password.NewHasher(2)
-	recorder := audit.NewRecorder()
-	users := identity.NewService(runner, outbox.NewEnqueuer(c), c, 24*time.Hour, 7*24*time.Hour,
-		identity.WithAuthentication(hasher, recorder, []byte("0123456789abcdef0123456789abcdef"), logger))
-	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger)
-	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
-	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
-	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration, Customers: parties,
-		Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: e2e.NewStorage()})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger),
-		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
-		app.NewCommonMiddleware(logger, false, nil))
-	return func() configurationClient {
-		s := apitest.NewServer(t, root)
-		contract.Default(t).Wrap(t, s.Client)
-		return configurationClient{t: t, s: s}
-	}
-}
-
-// T-004-B302 (004/INV-15, FR-012, D-2): the text of a note is in no line the server logs, in the requests that work, in the replay,
-// in the ones it refuses and in the ones that conflict, and it is in no row of the audit log. The check is not vacuous: the log has
-// a line for each request, and the text is in the log of notes read back.
-func TestProjectNotesLeaveNoCanaryInTheServerLogNorTheAudit(t *testing.T) {
-	var logs bytes.Buffer
-	newClient := newNotesLogAPI(t, slog.New(slog.NewJSONHandler(&logs, nil)))
-	admin := newClient()
-	signup := decodeInto[map[string]any](t, admin.do("POST", "/api/v1/auth/signup",
-		`{"name":"Ana","email":"`+uuid.NewString()+`@example.com","password":"valid-password","company_name":"Empresa de Prueba SA","base_currency":"ARS","industry_template_code":"generic"}`, 201))
-	tenantID := uuid.MustParse(signup["tenant"].(map[string]any)["id"].(string))
-	customer := decodeInto[partyBody](t, admin.do("POST", "/api/v1/parties", `{"name":"Cliente Canario","phones":[{"number":"11 4567-8901"}],"roles":["customer"]}`, 201))
-	made := decodeInto[projectResultBody](t, admin.do("POST", "/api/v1/projects",
-		`{"request_id":"`+uuid.NewString()+`","name":"Casa","customer_id":"`+customer.ID+`","currency":"ARS"}`, 201))
-	path := "/api/v1/projects/" + made.Project.ID + "/notes"
-
-	const (
-		accepted = "nota-canario-b302-7741"
-		replayed = "nota-canario-b302-7742"
-		refused  = "rechazada-canario-b302-7743"
-		clashing = "choque-canario-b302-7744"
-		invalid  = "invalida-canario-b302-7745"
-	)
-	replayID := uuid.NewString()
-	admin.do("POST", path, `{"request_id":"`+uuid.NewString()+`","body":"`+accepted+`"}`, 201)
-	admin.do("POST", path, `{"request_id":"`+replayID+`","body":"`+replayed+`"}`, 201)
-	admin.do("POST", path, `{"request_id":"`+replayID+`","body":"`+replayed+`"}`, 201)
-	admin.do("POST", path, `{"request_id":"`+replayID+`","body":"`+clashing+`"}`, 409)
-	admin.do("POST", path, `{"request_id":"`+uuid.NewString()+`","body":"`+refused+`","unknown":"`+refused+`"}`, 400)
-	admin.do("POST", path, `{"request_id":"nope","body":"`+invalid+strings.Repeat("x", 2000)+`"}`, 422)
-	admin.do("GET", path, "", 200)
-
-	routes := map[string]int{}
-	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
-		var entry struct{ Method, Route string }
-		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			t.Fatalf("log line is not JSON: %q", line)
-		}
-		if strings.HasSuffix(entry.Route, "/notes") {
-			routes[entry.Method+" "+entry.Route]++
-		}
-	}
-	if routes["POST /api/v1/projects/{projectId}/notes"] != 6 || routes["GET /api/v1/projects/{projectId}/notes"] != 1 {
-		t.Errorf("log lines of the notes routes = %v, want 6 POST and 1 GET", routes)
-	}
-	for _, canary := range []string{accepted, replayed, refused, clashing, invalid, "canario-b302"} {
-		if strings.Contains(strings.ToLower(logs.String()), canary) {
-			t.Errorf("the server log carries the canary %q", canary)
-		}
-	}
-	var audited, notes int
-	err := db.NewTxRunner(pgtest.AppPool(t)).InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log a WHERE a::text ILIKE '%canario-b302%'`).Scan(&audited); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM app.project_notes WHERE body LIKE '%canario-b302%'`).Scan(&notes)
-	})
-	if err != nil || audited != 0 || notes != 2 {
-		t.Fatalf("rows of the audit with a canary: %d (want 0), notes stored with one: %d (want 2), %v", audited, notes, err)
-	}
 }

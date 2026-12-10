@@ -24,9 +24,11 @@ import (
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/httpx"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/apitest"
 	"github.com/fdelillo/crm/internal/testsupport/contract"
+	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
@@ -50,7 +52,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 		t.Fatal(err)
 	}
 	ops := contract.Default(t).Operations()
-	for _, problem := range contractRouteProblems(ops, seen, pendingOperations) {
+	for _, problem := range contractRouteProblems(ops, seen) {
 		t.Error(problem)
 	}
 	for key := range isolationCases {
@@ -704,10 +706,17 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				if !strings.Contains(path, "{projectId}") {
 					t.Fatalf("%s: project-id isolation case requires {projectId}", key)
 				}
+				// T-004-B601 (004/INV-1, INV-15, FR-012): B's project has an address, a description, a note and a file, and none of
+				// their values, the key or the digest of the file, nor the names of B's project and customer, is in any answer.
+				foreign := foreignProjectWithContent(t, f, f.B)
+				own := createProjectAs(t, f, f.A, createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901").ID, "Casa propia")
+				template := path
 				path = strings.ReplaceAll(strings.ReplaceAll(path, "{adjustmentId}", uuid.NewString()), "{attachmentId}", uuid.NewString())
-				foreignCustomer := createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8902")
-				foreign := createProjectAs(t, f, f.B, foreignCustomer.ID, "Casa ajena")
 				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				checkProject := func(rec *httptest.ResponseRecorder) {
+					checkResponse(rec)
+					assertNoValuesInResponse(t, rec, foreign.sentinels, counts)
+				}
 				var payload []byte
 				ct := ""
 				if method == "POST" || method == "PUT" || method == "PATCH" {
@@ -717,11 +726,21 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				// of an id that does not exist, and a malformed id is the same 404. Permission came first (admin has it).
 				withIP := httpx.ClientIP(nil, f.Logger)(api)
 				httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
-					missing := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", uuid.NewString()), ct, payload, "", 404, checkResponse)
-					for _, id := range []string{foreign.ID.String(), "no-uuid"} {
-						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", id), ct, payload, "", 404, checkResponse)
+					missing := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", uuid.NewString()), ct, payload, "", 404, checkProject)
+					for _, id := range []string{foreign.project.String(), "no-uuid"} {
+						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{projectId}", id), ct, payload, "", 404, checkProject)
 						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign project 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
 						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign project 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
+						assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					}
+					// T-004-B601 (004/INV-1, INV-14): a parent of A with a child of B is the 404 of a child that does not exist; B's
+					// file is neither read nor retired through A's project.
+					if strings.Contains(template, "{attachmentId}") {
+						ownPath := strings.ReplaceAll(template, "{projectId}", own.ID.String())
+						absent := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(ownPath, "{attachmentId}", uuid.NewString()), ct, payload, "", 404, checkProject)
+						crossed := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(ownPath, "{attachmentId}", foreign.attachment.String()), ct, payload, "", 404, checkProject)
+						counts.verify(t, bytes.Equal(absent.Body.Bytes(), crossed.Body.Bytes()), "a file of B under A's project differs byte for byte from an absent file: %s != %s", crossed.Body.String(), absent.Body.String())
+						counts.verify(t, reflect.DeepEqual(absent.Header(), crossed.Header()), "a file of B under A's project: headers differ from an absent file: %v != %v", crossed.Header(), absent.Header())
 						assertUnchanged(t, f, f.B.ID, bBefore, counts)
 					}
 				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
@@ -1029,6 +1048,13 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			if (path == "/api/v1/me" || path == "/api/v1/tenant") && !bytes.Contains(rec.Body.Bytes(), []byte(f.A.ID.String())) {
 				t.Fatal("operator's own company missing")
 			}
+			// T-004-B601 (004/INV-12, SC-004): what the operator reads of a project carries no cost, margin or amount, and the
+			// capability of the costs is off for it.
+			if strings.HasPrefix(path, "/api/v1/projects") {
+				for _, sensitive := range []string{"amount_cents", "margin", `"costs":true`, "cost_", "balance"} {
+					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(sensitive)), "the operator reads %q in %s: %s", sensitive, path, rec.Body.String())
+				}
+			}
 			assertUnchanged(t, f, f.A.ID, beforeA, counts)
 			assertUnchanged(t, f, f.B.ID, beforeB, counts)
 		})
@@ -1125,6 +1151,62 @@ func assertOtherUsersUnchanged(t *testing.T, before, after string, changed uuid.
 		if a[i]["id"] != changed.String() {
 			counterFor(counters).verify(t, reflect.DeepEqual(a[i], b[i]), "reset changed unrelated user %v", a[i]["id"])
 		}
+	}
+}
+
+// foreignContent is a project of another company with everything a project can carry before the financial phases.
+type foreignContent struct {
+	project, attachment uuid.UUID
+	sentinels           []string // values of it that no answer to the other company may carry
+}
+
+// foreignProjectWithContent creates in c a project with an address, a description, a note and a file whose bytes carry a marker,
+// and returns its ids and the values to look for: those texts, the names of the project and its customer, the file's id, object
+// key and digest, and the project's id.
+func foreignProjectWithContent(t *testing.T, f *e2e.Scenario, c e2e.Company) foreignContent {
+	t.Helper()
+	ctx := context.Background()
+	customer := createPartyAs(t, f, c, "Cliente ajeno", "11 4567-8902")
+	address, description, note, marker := "Calle Ajena 9101", "detalle-ajeno-9102", "nota-ajena-9103", "bytes-ajenos-9104"
+	p, err := f.Projects.Create(ctx, c.Users["admin"].Principal, project.NewProject{RequestID: uuid.New(), Name: "Casa ajena", CustomerID: customer.ID,
+		Currency: "ARS", Address: &address, Description: &description}, project.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Projects.AddNote(ctx, c.Users["operator"].Principal, p.ID, project.NewNote{RequestID: uuid.New(), Body: note}, project.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	file, err := f.Projects.UploadAttachment(ctx, c.Users["operator"].Principal, p.ID,
+		project.NewAttachment{RequestID: uuid.New(), Data: append(filefixture.PDF(), []byte("\n%"+marker)...)}, project.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var digest, key string
+	if err := f.Runner.InTenantTx(ctx, c.ID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT sha256, object_key FROM app.project_attachments WHERE id = $1`, file.Attachment.ID).Scan(&digest, &key)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return foreignContent{project: p.ID, attachment: file.Attachment.ID, sentinels: []string{p.ID.String(), "Casa ajena", customer.ID.String(), "Cliente ajeno",
+		address, description, note, marker, file.Attachment.ID.String(), key, digest}}
+}
+
+// assertNoValuesInResponse looks for each value in the body and in every header name and value of an answer.
+func assertNoValuesInResponse(t *testing.T, rec *httptest.ResponseRecorder, values []string, counters ...*isolationCount) {
+	t.Helper()
+	parts := [][]byte{rec.Body.Bytes()}
+	for name, vs := range rec.Header() {
+		parts = append(parts, []byte(name))
+		for _, v := range vs {
+			parts = append(parts, []byte(v))
+		}
+	}
+	for _, value := range values {
+		found := false
+		for _, part := range parts {
+			found = found || bytes.Contains(part, []byte(value))
+		}
+		counterFor(counters).verifySentinel(t, !found, "another company's value in the answer: %q", value)
 	}
 }
 

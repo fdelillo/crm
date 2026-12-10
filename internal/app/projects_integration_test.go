@@ -266,24 +266,6 @@ func TestProjectsHTTPFinancialRoutesAreUnavailable(t *testing.T) {
 	assertUnchanged(t, a.f, a.f.A.ID, before)
 }
 
-// T-004-B104 (004/DD-13): the operations of later phases are not registered: no placeholder answers for them.
-func TestProjectsHTTPPendingOperationsAreNotRegistered(t *testing.T) {
-	a := newProjectsAPI(t)
-	customer := createPartyAs(t, a.f, a.f.A, "Ana Gómez", "11 4567-8901")
-	id := createProjectAs(t, a.f, a.f.A, customer.ID, "Casa").ID.String()
-	for key := range pendingOperations {
-		parts := strings.SplitN(key, " ", 2)
-		path := strings.NewReplacer("{projectId}", id, "{attachmentId}", uuid.NewString()).Replace(parts[1])
-		req := httptest.NewRequest(parts[0], path, nil)
-		req.AddCookie(a.f.A.Users["admin"].Cookie)
-		rec := httptest.NewRecorder()
-		a.h.ServeHTTP(rec, req)
-		if rec.Code != 404 && rec.Code != 405 {
-			t.Errorf("%s answers %d, want 404 or 405 while it is pending", key, rec.Code)
-		}
-	}
-}
-
 type installedProvider struct{ project.UnavailableFinance }
 
 func (installedProvider) Available() bool { return true }
