@@ -135,8 +135,8 @@ func (s *Service) AddNote(ctx context.Context, p authz.Principal, projectID uuid
 			out, err = s.noteResult(ctx, q, p, note, row.Revision)
 			return err
 		}
-		if row.ArchivedAt != nil {
-			return ErrInvalidState
+		if err := requireNotArchived(row); err != nil {
+			return err
 		}
 		now := storedInstant(s.d.Clock.Now()) // the one reading of the clock: the note and the project move together
 		note, err := q.InsertProjectNote(ctx, store.InsertProjectNoteParams{TenantID: p.TenantID, ProjectID: projectID, AuthorUserID: p.UserID,

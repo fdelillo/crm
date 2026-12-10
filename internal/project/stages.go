@@ -40,7 +40,10 @@ func (s *Service) MoveStage(ctx context.Context, p authz.Principal, id uuid.UUID
 			}
 			return fmt.Errorf("project: get project: %w", db.MapError(err))
 		}
-		if seen.Revision != expectedRevision || seen.ArchivedAt != nil {
+		if err := requireNotArchived(seen); err != nil {
+			return err
+		}
+		if seen.Revision != expectedRevision {
 			return ErrInvalidState
 		}
 		if err := s.d.Pipeline.LockPipelineInTx(ctx, tx, p.TenantID); err != nil {
@@ -79,7 +82,10 @@ func (s *Service) MoveStage(ctx context.Context, p authz.Principal, id uuid.UUID
 			}
 			return fmt.Errorf("project: lock project: %w", db.MapError(err))
 		}
-		if row.Revision != seen.Revision || row.StageID != seen.StageID || row.CustomerID != seen.CustomerID || row.ArchivedAt != nil {
+		if err := requireNotArchived(row); err != nil {
+			return err
+		}
+		if row.Revision != seen.Revision || row.StageID != seen.StageID || row.CustomerID != seen.CustomerID {
 			return ErrInvalidState
 		}
 		if from.ID == to.ID {

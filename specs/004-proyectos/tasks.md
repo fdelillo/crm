@@ -1,15 +1,15 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fases 1 (B101–B106, #121) y 2 (B201–B204, #123) en main y fase 3 (B301–B302) en el PR #125; fase 4 (B401–B404, adjuntos privados) implementada sobre la 3; fases 5–9 pendientes.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fases 1 (B101–B106, #121) y 2 (B201–B204, #123) en main y fase 3 (B301–B302) en el PR #125; fase 4 (B401–B404, adjuntos privados) implementada sobre la 3; fase 5 (B501–B502, archivo/restauración) implementada sobre la 4; fases 6–9 pendientes.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106) y 2 (B201–B204) de backend en main, y la 3 (B301–B302) en el PR #125; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
+P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 están implementadas las fases 1 (B101–B106) y 2 (B201–B204) de backend en main, la 3 (B301–B302) en el PR #125, la 4 (B401–B404) sobre la 3 y la 5 (B501–B502) sobre la 4; el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013 y la fase 3 (B301–B302) la 00014; la fase 4 (B401–B404) la 00015; las fases 5–9 siguen sin implementar.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) está en main con la migración 00012; la fase 2 (B201–B204) agrega la migración 00013 y la fase 3 (B301–B302) la 00014; la fase 4 (B401–B404) la 00015; la fase 5 (B501–B502) no agrega migración (usa `archived_at` y su grant de la 00012); las fases 6–9 siguen sin implementar.
 
 ### Convenciones
 
@@ -186,7 +186,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: archivo/restauración seguros, guardar identidad histórica y permitir corrección de cliente/moneda cuando corresponde.
 **Prueba independiente**: archivar trabajo con historia, consultarlo incluyendo archivados y restaurar sin cambiar número/dinero.
 
-- [ ] **T-004-B501 [T]** — Red: US-7, FR-011/013, P-3, DD-5, INV-3/6/16.
+- [x] **T-004-B501 [T]** — Red: US-7, FR-011/013, P-3, DD-5, INV-3/6/16.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -209,7 +209,9 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Apertura anulada y restaurar |409; no revive deuda ni cambia origin |
 
 **Green**: todas las mutaciones respetan archivo; errores sin efectos. **Refactor**: un guard de archivo usado por casos afectados, excepciones explícitas para consulta/retiro/anulación.
-- [ ] **T-004-B502** — Implementar archivo/restauración y completar guardas históricas de envío y vínculos/moneda de fase 2 para archivo; repetir coordinación InTx de invalidación/revocación con 005 con adaptadores unavailable/empty solo donde composición demuestra módulo nunca instalado; pruebas de regresión de notas/archivos (mismas referencias).
+- [x] **T-004-B502** — Implementar archivo/restauración y completar guardas históricas de envío y vínculos/moneda de fase 2 para archivo; repetir coordinación InTx de invalidación/revocación con 005 con adaptadores unavailable/empty solo donde composición demuestra módulo nunca instalado; pruebas de regresión de notas/archivos (mismas referencias).
+
+**Estado de la fase 5 (implementada)**: archivo y restauración (`PUT`/`DELETE /projects/{projectId}/archive`), guard único `requireNotArchived` en corrección, cambio de etapa, notas y subida de adjuntos (consulta, historias y retiro de adjuntos siguen permitidos) y pruebas de que archivar/restaurar no altera las guardas de cliente/moneda de la fase 2. Lo que depende de módulos aún inexistentes **no** está cubierto y no lo cierra un sustituto: la fila "Apertura anulada y restaurar" (409) necesita que 007 diga si la fuente inicial fue anulada y el puerto `ProjectFinance` del plan §7 no tiene ese método; queda para la fase 7 (consulta al proveedor dentro de `Restore`, con la decisión del arquitecto sobre la firma). Un proveedor de vínculos instalado que falla se propaga como error (no se asume "sin vínculos"); su traducción a 503 `service_unavailable` queda para cuando exista un adaptador real, que debe devolver un error de frontera reconocible.
 
 **Checkpoint**: make check/Redocly, checks de idempotencia y guardas con proveedores sustituidos; code-reviewer. Cuando 007 active vínculos reales, repetir estos escenarios en fase 7; los de envío/vencimiento/descarte/cancelación, revocación, reemisión con fechas propias y aprobación se verifican con 005 real en su propia fase. Un sustituto no cierra esa integración futura.
 

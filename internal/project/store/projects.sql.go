@@ -28,6 +28,49 @@ func (q *Queries) AdvanceProjectCounter(ctx context.Context, arg AdvanceProjectC
 	return err
 }
 
+const archiveProject = `-- name: ArchiveProject :one
+UPDATE app.projects SET archived_at = $1, revision = revision + 1, updated_at = $1
+WHERE tenant_id = $2 AND id = $3
+RETURNING id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at
+`
+
+type ArchiveProjectParams struct {
+	Now      *time.Time
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// The project leaves the default lists and becomes read-only (004/FR-011): the revision moves by one, under the lock the
+// caller already holds. Nothing else of the project changes.
+func (q *Queries) ArchiveProject(ctx context.Context, arg ArchiveProjectParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, archiveProject, arg.Now, arg.TenantID, arg.ID)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const bumpProjectRevision = `-- name: BumpProjectRevision :one
 UPDATE app.projects SET revision = revision + 1, updated_at = $1
 WHERE tenant_id = $2 AND id = $3
@@ -622,6 +665,47 @@ func (q *Queries) LockProjectCounter(ctx context.Context, tenantID uuid.UUID) (A
 		&i.ID,
 		&i.TenantID,
 		&i.LastNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const restoreProject = `-- name: RestoreProject :one
+UPDATE app.projects SET archived_at = NULL, revision = revision + 1, updated_at = $1
+WHERE tenant_id = $2 AND id = $3
+RETURNING id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at
+`
+
+type RestoreProjectParams struct {
+	Now      time.Time
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) RestoreProject(ctx context.Context, arg RestoreProjectParams) (AppProject, error) {
+	row := q.db.QueryRow(ctx, restoreProject, arg.Now, arg.TenantID, arg.ID)
+	var i AppProject
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.Name,
+		&i.SearchName,
+		&i.CustomerID,
+		&i.CustomerRole,
+		&i.StageID,
+		&i.Currency,
+		&i.Address,
+		&i.SearchAddress,
+		&i.EstimatedDeliveryDate,
+		&i.Description,
+		&i.Origin,
+		&i.Revision,
+		&i.RequestID,
+		&i.RequestActorID,
+		&i.RequestHash,
+		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

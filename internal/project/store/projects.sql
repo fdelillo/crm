@@ -86,6 +86,18 @@ UPDATE app.projects SET revision = revision + 1, updated_at = @now
 WHERE tenant_id = @tenant_id AND id = @id
 RETURNING *;
 
+-- name: ArchiveProject :one
+-- The project leaves the default lists and becomes read-only (004/FR-011): the revision moves by one, under the lock the
+-- caller already holds. Nothing else of the project changes.
+UPDATE app.projects SET archived_at = @now, revision = revision + 1, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
+-- name: RestoreProject :one
+UPDATE app.projects SET archived_at = NULL, revision = revision + 1, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
 -- name: ListProjectStageChanges :many
 SELECT * FROM app.project_stage_changes
 WHERE tenant_id = @tenant_id AND project_id = @project_id

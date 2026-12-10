@@ -94,10 +94,7 @@ func (s *Service) UploadAttachment(ctx context.Context, p authz.Principal, proje
 			replay = &res
 			return err
 		}
-		if seen.ArchivedAt != nil {
-			return ErrInvalidState
-		}
-		return nil
+		return requireNotArchived(seen)
 	})
 	if err != nil {
 		return AttachmentResult{}, err
@@ -132,8 +129,8 @@ func (s *Service) UploadAttachment(ctx context.Context, p authz.Principal, proje
 			completed = err == nil
 			return err
 		}
-		if locked.ArchivedAt != nil {
-			return ErrInvalidState
+		if err := requireNotArchived(locked); err != nil {
+			return err
 		}
 		now := storedInstant(s.d.Clock.Now()) // the one reading of the clock: the file and the project move together
 		row, err := q.InsertProjectAttachment(ctx, store.InsertProjectAttachmentParams{ID: id, TenantID: p.TenantID, ProjectID: projectID,
