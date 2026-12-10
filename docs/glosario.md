@@ -63,7 +63,7 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Cheques propios a debitar | `IssuedChecksAccount` (tipo de `MoneyAccount`) | Cheques emitidos que el banco todavía no debitó. |
 | Endoso | `Endorsement` | Entrega de un cheque de terceros a un proveedor como pago. |
 | Rechazo | `CheckBounce` | Cheque no pagado por el banco. Revierte sus efectos con una operación nueva (no es una anulación). |
-| Plan de cobros | `PaymentSchedule` | Cuotas acordadas con el cliente (fecha e importe). Opcional; no cambia la deuda. |
+| Plan de cobros | `PaymentSchedule` | Cuotas acordadas con el cliente (fecha e importe), conservadas por versión al reemplazar o retirar. Opcional; no cambia la deuda. |
 | Cuota | `PaymentScheduleItem` | Una línea del plan de cobros. |
 | Proyecto en curso | `OngoingProject` (alta de `Project`) | Proyecto cargado al migrar, con monto acordado y cobrado previo, sin presupuesto. |
 | Anulación | `Void` | Invalidación de un movimiento, con motivo. Revierte sus efectos sin borrarlo. |
@@ -81,11 +81,11 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 
 En la interfaz nunca se muestran signos: se usan las leyendas "Te debe" y "Le debés".
 
-## Propuesta de términos de 004 (pendiente de aprobación)
+## Términos de 004
 
-Esta sección acompaña el diseño de Proyectos del 2026-12-09. Sus precisiones P-1…P-6 son propuestas; no cambian por sí mismas las decisiones aprobadas de 001–003.
+Términos aprobados con spec y plan de Proyectos el 2026-12-09 (P-1…P-6 A y precisiones de cliente/moneda y versiones). StageUsage y RoleUsage amplían 002/003 según ADR-034; no implican implementación.
 
-| Término (ES) | Código (EN) | Definición propuesta |
+| Término (ES) | Código (EN) | Definición |
 |---|---|---|
 | Número de proyecto | `ProjectNumber` | Correlativo por empresa, mostrado P-0001; independiente del UUID público y sin reutilizar números confirmados. |
 | Revisión de proyecto | `ProjectRevision` | Versión entera del agregado; una edición con versión vieja se rechaza para no sobrescribir otro cambio. |
@@ -96,12 +96,14 @@ Esta sección acompaña el diseño de Proyectos del 2026-12-09. Sus precisiones 
 | Atraso de entrega | `DeliveryOverdue` | Fecha estimada anterior al día de la empresa, solo para proyectos abiertos no archivados; derivado al consultar. |
 | Operación inicial de proyecto | `OpeningOperation` | Hecho de 007 coordinado por el alta en curso de 004: aumenta deuda por monto acordado y la reduce por cobrado previo; no mueve caja ni crea presupuesto ficticio. |
 | Resumen financiero del proyecto | `FinanceSnapshot` | Monto, cobrado neto y saldo en la moneda del proyecto, derivados de hechos vigentes en una misma transacción; separado de costos. |
-| Aprobación con cuotas | `QuoteApprovalInput` / `ApplyQuoteApprovalInTx` | Frontera propuesta de004 que consume005 dentro de la misma transacción que presupuesto/deuda; valida fuente, guarda plan opcional y cambia revisión. Requiere fase8 de004 antes de activar aprobación005. |
+| Aprobación con cuotas | `QuoteApprovalInput` / `ApplyQuoteApprovalInTx` | Frontera de 004 que consume 005 dentro de la misma transacción que presupuesto/deuda; valida fuente, guarda plan opcional y cambia revisión. Requiere fase 8 de 004 antes de activar aprobación 005. |
 | Detalle comercial de ajustes | `Adjustment` | Concepto, importe, fecha, autor, estado y motivo de anulación comercial. Según P-6 A lo lee Operador con balances.view; crear/anular sigue reservado a Administrador. El texto escrito se comparte; no hay clasificación automática de datos sensibles. |
+| Historial de moneda | `ProjectCurrencyChange` | Cambio efectivo de moneda anterior/nueva, autor, UTC y motivo; interno a la empresa, sin conversión ni reescritura de movimientos. |
+| Versión de plan de cobros | `ScheduleVersion` | Acuerdo original con base/cuotas/autor/fecha, conservado al reemplazar o retirar con quién/cuándo lo cerró; solo vigente calcula cobertura/proyección. |
 | Cobertura de cuota | `ScheduleCoverage` | Parte de una cuota cubierta por el cobrado neto del proyecto, aplicada por fecha y posición; se recalcula, no es otro movimiento. |
 | Proyección de cobros | `CollectionProjection` | Distribución temporal del saldo real pendiente usando cuotas, entrega o mes actual; nunca supera ese saldo ni crea deuda. |
 | Centésimas de porcentaje | `BasisPoints` | Porcentaje como entero: 5.000 representa 50 %. Se materializa a centavos al guardar cuotas, sin punto flotante. |
 | Solicitud de comando | `CommandRequestID` | UUID del cliente para reconocer un reenvío del mismo comando y evitar duplicados; diferente del id técnico de logs y nunca autorización. |
 | Limpieza pendiente de adjunto | `AttachmentCleanupPending` | Referencia ya retirada pero borrado físico S3 todavía no confirmado; no vuelve a permitir acceso normal. |
 
-En 004, `PaymentSchedule` sigue siendo acuerdo informativo, no cuenta corriente; `ProjectAdjustment` y `OpeningOperation` son operaciones financieras inmutables del libro de 007, coordinadas sin crear un segundo saldo en `Project`. Los adjuntos operativos son compartidos con ambos roles; los comprobantes financieros conservan la protección del módulo propietario.
+En 004, `PaymentSchedule` es un acuerdo informativo versionado y con historia de cuotas original, no cuenta corriente; `ProjectAdjustment` y `OpeningOperation` son operaciones financieras inmutables del libro de 007, coordinadas sin crear un segundo saldo en `Project`. Los adjuntos operativos son compartidos con ambos roles; los comprobantes financieros conservan la protección del módulo propietario.

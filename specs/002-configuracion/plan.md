@@ -222,8 +222,9 @@ sequenceDiagram
 ```
 
 Crear, cambiar el tipo y mover siguen el mismo esqueleto: lock → lista → función pura sobre la lista
-resultante → escritura → auditoría. Cuando exista 004, la eliminación de una etapa con proyectos
-agrega el paso "mover los proyectos" en esta misma transacción (§4.6).
+resultante → escritura → auditoría. Integración aprobada 2026-12-09: antes de retirar o cambiar el tipo,
+StageUsage consulta proyectos actuales en la misma tx y bajo LockTenantSettings; si tiene alguno
+(incluso archivado),409 sin escribir. No hay traslado masivo (§4.6, ADR-034).
 
 ### 4.4 Archivar una categoría (Historia 3.2 y 3.3; DD-8, INV-4)
 
@@ -289,7 +290,7 @@ registra qué les queda. Cada plan futuro decide su lado.
 
 | Spec | Qué consume de 002 | Cómo, previsto (lo confirma su plan) | Qué le queda a esa spec |
 |---|---|---|---|
-| 004 Proyectos | Etapa inicial, tipo de cada etapa, orden, nombres personalizados | FK compuesta `(tenant_id, stage_id) → stages(tenant_id, id)` desde proyectos y su historial; lectura por una interfaz chica que **declara `project`** y satisface `*settings.Service` | "Cerrado" se **deriva** del tipo de la etapa actual (P-2): cambiar el tipo de una etapa cierra o reabre sus proyectos sin escribirlos. Eliminar una etapa con proyectos: 004 agrega el destino (`move_to_stage_id`) a `DELETE /stages/{id}` y el `409` si falta; la interfaz `StageUsage` la declara `settings` y la satisface `project`, en la misma transacción (ADR-001 §4). El tablero muestra las etapas eliminadas que aparezcan en el historial como "(eliminada)" |
+| 004 Proyectos | Etapa inicial, tipo, orden y nombres personalizados | FK compuesta a stages; referencias InTx de settings; StageUsage declarado por settings y satisfecho por project | Aprobado 2026-12-09 (004 P-2 A/ADR-034): HasCurrentProjects(ctx,tx,tenant,stage) bajo LockTenantSettings NO KEY UPDATE antes de retirar/cambiar tipo; EXISTS incluye archivados, sin locks project ni stores ajenos. Si uso actual 409 invalid_state. Renombre/color/orden sí; solo historia no bloquea retiro. Sin move_to_stage_id ni traslado masivo. Implementación 004 B203/B204; contrato HTTP mantiene forma/códigos. |
 | 005 Presupuestos | Catálogo, nombres personalizados (PDF), condiciones y validez por defecto | FK compuesta nullable `quote_items.catalog_item_id → catalog_items(tenant_id, id)`; el ítem **copia** nombre, descripción, unidad y precio (Historia 4.2 de 002) | Los PDF usan los nombres personalizados (P-3). Las condiciones comerciales de 002 son texto libre; las **condiciones de pago estructuradas** (porcentajes que precargan el plan de cobros, 005 Historia 4.3) las define 005 (decisión del usuario, 2026-10-23). Un ítem sin precio de referencia se agrega con precio vacío |
 | 006 Cuentas de dinero | Categorías y categorías de sistema; cuenta inicial (P-1) | FK compuesta de los movimientos a `categories(tenant_id, id)`; búsqueda por `system_key`. Agrega `cash_count_adjustment` ("Ajuste de arqueo") con una migración que altera el `CHECK` y siembra la fila en todas las empresas (ADR-028). Para la cuenta inicial suma su propio sembrado al registro: `internal/app` compone los dos `Seeder` (un tipo `industrytemplate.Seeders` que corre cada uno en orden; se agrega en 006, no ahora) | Si las categorías de sistema se ofrecen o no en las cargas manuales |
 | 007 Cuentas corrientes | Las 5 categorías de sistema de FR-004 | Búsqueda por `system_key` | FR-007 de 007 (sugerir la categoría del pago) |
@@ -879,7 +880,7 @@ El usuario aprobó todas con la opción recomendada, sin cambios. Están incorpo
 | ID | Pregunta | Respuesta aprobada |
 |---|---|---|
 | **P-1** | La Historia 5 (cuentas de dinero iniciales y monedas) depende de 006 | Se mueve a 006, que siembra "Caja efectivo" en la moneda base. No hay configuración de monedas: ARS y USD siempre disponibles; la moneda base se fija al registrarse (DD-15 de 001) |
-| **P-2** | ¿Qué pasa con los proyectos al eliminar una etapa o al cambiar su tipo? | Cambiar el tipo se permite si respeta las reglas del pipeline; "cerrado" se deriva del tipo de la etapa actual. Eliminar es borrado lógico, sin restaurar; mover los proyectos antes de eliminar se implementa y se verifica en 004 |
+| **P-2** | ¿Qué pasa con los proyectos al eliminar una etapa o al cambiar su tipo? | Cambiar el tipo se permite si respeta las reglas del pipeline y, desde 004 (aprobado 2026-12-09), si no es etapa actual de ningún proyecto; "cerrado" se deriva del tipo de la etapa actual. Eliminar es borrado lógico, sin restaurar; mover los proyectos antes de eliminar se implementa y se verifica en 004 |
 | **P-3** | Alcance de los nombres personalizados | UI desde 002; PDF desde 005; los emails no los usan. Singular, plural y género gramatical |
 | **P-4** | Datos de cada plantilla de rubro | El contenido de "Plantillas de rubro" de la spec, versión 2; ítems de ejemplo sin precio; nombres por defecto; la plantilla se aplica solo al registrarse |
 | **P-5** | ¿El Operador lee la configuración? | Sí lee; solo el Administrador modifica (FR-008) |
@@ -971,3 +972,7 @@ Documentación que no coincidía con el código o con otras specs. Estado al 202
    `settings_row_missing` desde T-002-B404, y la fila del *runbook* lo buscaba como "`ErrNotFound`
    envuelto de `LockTenantSettings`" y no nombraba las rutas de condiciones. **Resuelto** con DD-19:
    §12.1 y §12.2 al día.
+
+### Integración aprobada con 004 (2026-12-09)
+
+La guarda StageUsage aprobada en 004 precisa §4.3/§4.6 y la antigua alternativa de P-2: cambiar tipo solo si no es etapa actual de ningún proyecto. No altera ADR-028 Accepted. Diseño actualizado; código todavía no incluye la guarda. Regresión/pruebas reales y checkpoint make check+code-reviewer pertenecen a 004 fase 2.

@@ -17,6 +17,10 @@ y contrato de 001 v0.7.0) y cambia las filas del Operador con proveedores.
 Autor: `backend-architect`. Implementa: `backend-developer`, **una fase por invocación**, en modo
 completo (`.claude/dev-mode`).
 
+### Integración con 004 aprobada (2026-12-09)
+
+Cambio pendiente independiente de fases históricas completas: RoleUsage para customer, aprobado 004 P-3 A/ADR-034. Ejecutar **004 fase 2 T-004-B203 [T]/B204**, y repetir con libro real enB 703/B704. Red: proyecto no archivado abierto/cerrado bloquea 409; solo archivados permite si no último rol/saldo; RoleBalances conserva orden y sigue bloqueando; proveedor falla sin retirar/auditar; carrera asignación/archivo/retiro queda serializada. Green: LockParty→LockPartyRole→RoleBalances→RoleUsage, misma db.Tx, sin locks project ni import de store ajeno; archivar tercero sigue permitido. Refactor: interfaz consumidora pequeña, mapa invalid_state existente y matriz de permisos intacta. Checkpoint make check+Redocly+code-reviewer de 004; no marcar implementada la guarda por esta anotación.
+
 ### Estado de la implementación (2026-12-08)
 
 Fases 1 a 9 implementadas: **con la Fase 9 la sección Backend de 003 queda completa.**

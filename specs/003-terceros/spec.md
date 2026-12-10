@@ -57,8 +57,8 @@ Aprobadas por el usuario: P-2 a P-12 con las opciones recomendadas del plan
   anonimizar datos personales a pedido queda fuera del MVP.
 - **P-8**: quitar un rol conserva su historia; volver a asignarlo recupera la misma cuenta corriente.
   Un tercero tiene siempre al menos un rol (para darlo de baja, se archiva). Con saldo distinto de
-  cero no se puede quitar y se muestra el saldo por moneda (lo aplica 007; antes, siempre se
-  permite).
+  cero no se puede quitar y se muestra el saldo por moneda (lo aplica 007; antes no hay saldos).
+  Desde 004 también rige la guarda de proyectos no archivados para customer (sesión 2026-12-09).
 - **P-9**: 003 entrega la ficha con datos, roles, "Llamar" y "WhatsApp"; las secciones de proyectos
   (004) y de saldos y movimientos (007) no aparecen hasta que existan.
 - **P-10**: dato de referencia del empleado opcional: importe, moneda (ARS o USD) y período (hora,
@@ -72,6 +72,10 @@ Aprobadas por el usuario: P-2 a P-12 con las opciones recomendadas del plan
   (P-1: sí, y edita sus datos de contacto, pero no los retira); "FR-008 sin consumidor en 007"
   (P-10: queda para el refinamiento de 007); "Te debe" en la ficha del cliente (se usan las dos
   leyendas de la convención de signos del glosario).
+
+### Sesión 2026-12-09 — integración aprobada con 004
+
+- **P-3 de 004, opción A**: no quitar customer con proyectos no archivados, incluso cerrados. RoleUsage se suma a RoleBalances, no lo reemplaza: archivar todos los proyectos libera uso, nunca saldo. No bloquea archivar el tercero; alta/reasignación/reapertura/restauración de proyectos requiere cliente activo. Roles/historia y permisos vigentes se conservan. Implementación y regresión pendientes en 004 T-004-B203/B204; no se declara existente ni se reabre el cierre de 003.
 
 ## Escenarios de usuario y pruebas
 
@@ -202,7 +206,7 @@ búsqueda por defecto, encontrarlo pidiendo "incluir archivados" y restaurarlo.
 
 - Un tercero no se elimina: solo se archiva (P-7).
 - Al quitar un rol que tiene saldo distinto de cero, el sistema lo impide y muestra el saldo por
-  moneda. *(Lo aplica 007; antes de 007 no hay saldos y quitar un rol siempre se permite, P-8.)*
+  moneda. *(Lo aplica 007; antes no hay saldos. Desde 004, quitar customer también exige no tener proyectos no archivados, incluidos cerrados; P-8 y sesión 2026-12-09.)*
 - Un tercero siempre tiene al menos un rol y al menos un teléfono o un email (P-2, P-8).
 - Dos usuarios que editan el mismo tercero a la vez: cada cambio se guarda completo; gana el último
   y ninguno queda a medias.

@@ -1,28 +1,28 @@
 openapi: 3.1.0
 info:
   title: CRM - API 004 Proyectos
-  version: 0.1.1
+  version: 0.2.0
   summary: Proyectos, etapas, bitácora, adjuntos y fronteras financieras.
   description: >-
-    Contrato canónico PROPUESTO de 004, pendiente de aprobación de P-1 a P-6. Los tipos del cliente se derivan
+    Contrato canónico aprobado de 004 (2026-12-09), P-1 a P-6 A y precisiones de revisión 2. Los tipos del cliente se derivan
     de este archivo; handlers manuales y tests libopenapi existentes. No es evidencia de implementación.
 
 
-    P-1 propone núcleo autónomo y activación posterior de capacidades con x-dependencies. Todas las rutas se
+    P-1 aprueba núcleo autónomo y activación posterior de capacidades con x-dependencies. Todas las rutas se
     registran; sin adaptador financiero instalado sus operaciones reciben 409 invalid_state antes de escribir
     (después de permiso y de validar pertenencia si existe projectId). Falla de un adaptador instalado es 503
     service_unavailable. GET Project solo muestra capabilities y nunca rellena importes ficticios. Aprobar
-    presupuesto es endpoint de005 y espera004 fase8 y007: llama a ApplyQuoteApprovalInTx con la misma db.Tx,
+    presupuesto es endpoint de 005 y espera004 fase 8 y 007: llama a ApplyQuoteApprovalInTx con la misma db.Tx,
     sin usar el PUT HTTP del plan. Presupuesto, deuda, cuotas y auditorías se confirman o revierten juntos.
-    Registrar cobro/caja/compra/cargo/rechazo es de006/007/010.
+    Registrar cobro/caja/compra/cargo/rechazo es de 006/007/010.
 
 
-    x-delivery-phase indica en qué fase de004 se entrega cada operación; el documento describe el destino
+    x-delivery-phase indica en qué fase de 004 se entrega cada operación; el documento describe el destino
     acumulado, no afirma que operaciones posteriores estén implementadas. GET /projects entrega ya todos
-    sus parámetros y filtros en fase1; fase2 agrega edición/avance/guardas. En fases1–6 no hay finanzas.
-    Fase7 activa resumen/cobros/ajustes/apertura sobre007 (none/ongoing); fase8 activa cuotas y frontera
-    de aprobación, que005 integrará después. Costos/margen esperan fase9. Fuente approved_quote solo existe
-    tras activar la aprobación de005. Disponibilidad por función implementada y proveedor, no solo por007.
+    sus parámetros y filtros en fase 1; fase 2 agrega edición/avance/guardas. En fases 1–6 no hay finanzas.
+    Fase 7 activa resumen/cobros/ajustes/apertura sobre 007 (none/ongoing); fase 8 activa cuotas y frontera
+    de aprobación, que 005 integrará después. Costos/margen esperan fase 9. Fuente approved_quote solo existe
+    tras activar la aprobación de 005. Disponibilidad por función implementada y proveedor, no solo por 007.
 
 
     Base /api/v1, snake_case, cookie __Host-crm_session y CSRF global de 001. JSON: Content-Type
@@ -74,22 +74,36 @@ x-integration-contracts:
     provider: project.Service
     method: ApplyQuoteApprovalInTx
     reference: ../plan.md#47-aprobación-de-005-con-cuotas-de-004-en-una-transacción
-    available_after: 004 fase8 y libro007; aprobación005 se integra después.
+    available_after: 004 fase 8 y libro 007; aprobación 005 se integra después.
     input: >-
       context, db.Tx del tenant, principal, project_id y QuoteApprovalInput con expected_revision,
       approval_operation_id y schedule opcional. schedule presente contiene items con la misma forma
       que ScheduleReplace.items; omitido conserva el plan anterior. No es un endpoint HTTP.
     atomicity: >-
-      005 escribe presupuesto/deuda y llama a004 dentro de la misma tx. 004 verifica fuente/operación
-      aprobada del snapshot007 y materializa porcentajes sobre su monto; guarda plan y revisión.
+      005 escribe presupuesto/deuda y llama a 004 dentro de la misma tx. 004 verifica fuente/operación
+      aprobada del snapshot 007 y materializa porcentajes sobre su monto; guarda plan y revisión.
       Cualquier error de validación, escritura o auditoría revierte presupuesto, deuda y cuotas.
     replay_and_concurrency: >-
       005 conserva solicitud, actor y contenido incluido plan; reenvío idéntico no escribe de nuevo,
       incluso si el plan cambió después. Distinto contenido409; lock de proyecto y revisión impiden
-      dos fuentes base. COMMIT incierto se reconcilia por solicitud de005.
+      dos fuentes base. COMMIT incierto se reconcilia por solicitud de 005.
     verification: >-
-      004 fase8 verifica su frontera; la fase de aprobación005 depende de ella y debe probar integración
-      real de rollback, reenvío y concurrencia de005/004/007. No se declara cumplida con sustitutos.
+      004 fase 8 verifica su frontera; la fase de aprobación 005 depende de ella y debe probar integración
+      real de rollback, reenvío y concurrencia de 005/004/007. No se declara cumplida con sustitutos.
+  project_currency_change:
+    consumer_spec: '004'
+    provider_spec: '005'
+    guard: CheckIdentityChangeInTx retorna HasEverSentQuote histórico y HasCommittedLinks.
+    method: ChangeProjectCurrencyInTx
+    input: db.Tx tenant, principal, project_id y moneda anterior/nueva/motivo.
+    atomicity: >-
+      Misma tx y lock project que actualización e historial 004. Cliente fijo desde primer envío.
+      005 recodifica borradores sin conversión, invalida aprobación de enviados/vencidos y revoca enlaces;
+      conserva identidad/documentos originales. Volver a moneda anterior no rehabilita. Falla revierte todo.
+    reissue: >-
+      Nuevo presupuesto 005 con fechas propias de creación/envío/vencimiento. Error de cliente se corrige
+      cancelando/anulando lo correspondiente con causa obligatoria, archiva proyecto y crea otro.
+    verification: Requisito pendiente de integración real 005; no define aquí su modelo/estados/endpoints.
 paths:
   /projects:
     get:
@@ -336,9 +350,15 @@ paths:
       x-delivery-phase: 2
       summary: Corregir datos del proyecto
       description: >-
-        expected_revision obsoleta 409. Cambiar cliente/moneda exige ausencia de vínculos comprometidos; 005
-        cambia moneda de borradores sin conversión y devuelve advertencia. Un archivado es de solo lectura.
-        No-op no mueve revisión.
+        expected_revision obsoleta 409. Historia financiera original (aun anulada) o cualquier versión de
+        cuotas (aun retirada) bloquea cambio de cliente/moneda. Cliente fijo desde primer envío, incluso si luego venció, fue
+        descartado o cancelado; error requiere cancelar/anular lo correspondiente con motivo y crear otro
+        proyecto. Moneda corregible sin vínculos monetarios comprometidos, con currency_change_reason
+        obligatorio por cambio efectivo e historial interno. Misma tx actualiza borradores sin convertir
+        precios, invalida aprobación de enviados/vencidos y revoca enlaces conservando documentos originales.
+        Volver a moneda anterior no rehabilita presupuestos. Falla005/historia/audit revierte todo.
+        Nuevo presupuesto de 005 tiene fechas propias de creación/envío/vencimiento. Archivado solo lectura.
+        No-op sin motivo no mueve revisión ni historial. La coordinación e historia acompañan PATCH desde fase 2.
 
         Permiso: projects.manage.
       tags:
@@ -516,6 +536,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StageChangeList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+  /projects/{projectId}/currency-history:
+    get:
+      operationId: listProjectCurrencyHistory
+      x-delivery-phase: 2
+      summary: Consultar historial interno de moneda
+      description: |-
+        created_at DESC,id DESC. Cambios efectivos con anterior/nueva, motivo, autor y fecha UTC;
+        ambos roles de la empresa, incluido proyecto archivado. Sin evento inicial; vacía devuelve 200.
+        Permiso: projects.manage.
+      tags:
+        - Proyectos
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrencyChangeList'
         '400':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
         '401':
@@ -1067,8 +1144,8 @@ paths:
       x-delivery-phase: 7
       summary: Consultar monto, cobrado y saldo
       description: >-
-        Proveedor de libro instalado y función habilitada desde fase7. Antes de aprobar presupuestos en005,
-        source solo puede ser none u ongoing; approved_quote es futuro hasta005 con004 fase8 (plan§4.7).
+        Proveedor de libro instalado y función habilitada desde fase 7. Antes de aprobar presupuestos en 005,
+        source solo puede ser none u ongoing; approved_quote es futuro hasta 005 con 004 fase 8 (plan§4.7).
         Falta deliberada de capacidad da409 invalid_state; falla transitoria da503; nunca snapshot ficticio.
 
         Permiso: projects.manage + balances.view.
@@ -1203,7 +1280,7 @@ paths:
       x-delivery-phase: 7
       summary: Listar adicionales y bonificaciones
       description: |-
-        effective_date DESC,id DESC; incluye anulados. Bajo P-6 A pendiente, ambos roles leen el detalle
+        effective_date DESC,id DESC; incluye anulados. Bajo P-6 A aprobada, ambos roles leen el detalle
         comercial completo, incluido concepto, importe, autor y motivo de anulación. El texto se comparte
         tal como fue escrito; no hay clasificación automática. No se consultan costos, caja o sueldos.
         Permiso: projects.manage + balances.view. Crear/anular ajustes sigue reservado a Administrador.
@@ -1420,13 +1497,81 @@ paths:
             application/problem+json:
               schema:
                 $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+  /projects/{projectId}/payment-schedule/history:
+    get:
+      operationId: listProjectPaymentScheduleHistory
+      x-delivery-phase: 8
+      summary: Consultar versiones del plan en solo lectura
+      description: |-
+        version DESC. Incluye vigente y versiones reemplazadas/retiradas con cuotas originales,
+        autor/fecha de creación y quién/cuándo cerró. Sin cobertura/proyección histórica.
+        Incluye archivados; sin versiones devuelve 200 vacío. Capacidad ausente409.
+        Permiso: projects.manage + balances.view.
+      tags:
+        - Proyectos - capacidades financieras
+      x-dependencies:
+        - '007'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID público. Malformado, inexistente o de otra empresa responde 404.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Filas por página; consulta limit + 1.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+          description: Desplazamiento; con cambios concurrentes se pueden repetir/saltar filas.
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleVersionList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
+        '503':
+          description: Proveedor instalado temporalmente no disponible; code service_unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
   /projects/{projectId}/payment-schedule:
     get:
       operationId: getProjectPaymentSchedule
       x-delivery-phase: 8
       summary: Consultar cuotas y proyección
       description: >-
-        404 si no existe plan. Cobertura derivada de cobrado neto vigente por due_date,position,id. Estado
+        404 si no existe plan vigente, aunque tenga versiones históricas. Cobertura derivada de cobrado neto vigente por due_date,position,id. Estado
         overdue predomina si hay resto vencido; hoy no venció. Compensaciones/anulaciones recalculan sin
         aplicaciones duplicadas.
 
@@ -1487,8 +1632,10 @@ paths:
       description: >-
         Con monto base vigente >0 y no archivado. Suma puede diferir; difference monto menos suma. Porcentajes
         calculados sobre monto actual y congelados. No crea movimientos; reemplazo completo atómico y sin
-        historia de cobros en items. Cuerpo idéntico y revisión vigente es no-op. Disponible desde fase8.
-        Este PUT sirve para editar después; aprobación005 usa ApplyQuoteApprovalInTx en su tx, no dos pedidos.
+        historia de cobros en items. Conserva versiones/cuotas originales; cierra anterior como replaced
+        con autor/fecha e inserta nueva versión, sin DELETE. Cuerpo idéntico y revisión vigente es no-op.
+        Disponible desde fase 8.
+        Este PUT sirve para editar después; aprobación 005 usa ApplyQuoteApprovalInTx en su tx, no dos pedidos.
 
         Permiso: projects.manage.
       tags:
@@ -1558,7 +1705,8 @@ paths:
       summary: Quitar plan sin cambiar deuda
       description: >-
         Ausencia de plan es 204 sin auditoría. Presencia exige revisión vigente y proyecto no archivado;
-        vuelve a proyección por entrega/mes actual.
+        cierra vigente como removed con autor/fecha, conserva todas sus cuotas y versiones; no borra filas.
+        Vuelve a proyección por entrega/mes actual. Una creación posterior continúa numeración de versión.
 
         Permiso: projects.manage.
       tags:
@@ -1929,9 +2077,9 @@ components:
       type: object
       description: >-
         Disponibilidad efectiva por función implementada, proveedor y permisos. false no significa importe
-        cero. financial_summary/adjustment_history/adjustments esperan fase7; payment_schedule fase8;
-        costs fase9. Con P-6 A, Operador puede tener adjustment_history true y adjustments false.
-        Una fuente approved_quote exige aprobación005 activa; no se promete por instalar007.
+        cero. financial_summary/adjustment_history/adjustments esperan fase 7; payment_schedule fase 8;
+        costs fase 9. Con P-6 A, Operador puede tener adjustment_history true y adjustments false.
+        Una fuente approved_quote exige aprobación 005 activa; no se promete por instalar 007.
       required:
         - financial_summary
         - adjustment_history
@@ -1944,7 +2092,7 @@ components:
           type: boolean
         adjustment_history:
           type: boolean
-          description: Puede consultar detalle comercial de ajustes con balances.view (P-6 A pendiente).
+          description: Puede consultar detalle comercial de ajustes con balances.view (P-6 A aprobada).
         adjustments:
           type: boolean
           description: Puede crear ajustes con financial_operations.manage; no concede anulación.
@@ -2041,6 +2189,7 @@ components:
         - financial_unavailable
         - pending_balance
         - draft_quotes_currency_changed
+        - sent_quotes_invalidated
         - schedule_difference
     ProjectResult:
       type: object
@@ -2054,7 +2203,7 @@ components:
         warnings:
           type: array
           minItems: 0
-          maxItems: 4
+          maxItems: 5
           items:
             $ref: '#/components/schemas/WarningCode'
     ProjectList:
@@ -2117,7 +2266,8 @@ components:
       type: object
       description: >-
         PATCH: además de revisión exige al menos un campo editable. Ausente conserva; null limpia solo
-        opcionales. Con vínculos comprometidos no cambia cliente/moneda (409).
+        opcionales. Con vínculos comprometidos no cambia cliente/moneda (409). Desde primer envío no cambia
+        cliente. Cambio efectivo de moneda exige motivo; motivo sin cambio efectivo recibe 422 invalid_value.
       required:
         - expected_revision
       additionalProperties: false
@@ -2136,6 +2286,11 @@ components:
           format: uuid
         currency:
           $ref: '#/components/schemas/Currency'
+        currency_change_reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Obligatorio solo al cambiar efectivamente currency; texto plano interno sin logs/audit.
         address:
           oneOf:
             - type: string
@@ -2434,8 +2589,8 @@ components:
       type: object
       description: >-
         Snapshot de hechos vigentes en una transacción. source none produce ceros reales solo con proveedor
-        instalado. approved_quote solo al activar aprobación005 con la frontera InTx de004 fase8.
-        Porcentaje en centésimas, null si amount es cero, puede exceder10000; sin float.
+        instalado. approved_quote solo al activar aprobación 005 con la frontera InTx de 004 fase 8.
+        Porcentaje en centésimas, null si amount es cero, puede exceder 10000; sin float.
       required:
         - project_id
         - currency
@@ -2536,7 +2691,7 @@ components:
     Adjustment:
       type: object
       description: >-
-        Detalle comercial visible con balances.view según P-6 A pendiente, incluido void_reason.
+        Detalle comercial visible con balances.view según P-6 A aprobada, incluido void_reason.
         No contiene costos/caja/sueldos; el texto libre de concepto/motivo se comparte tal como fue escrito.
       required:
         - id
@@ -2697,7 +2852,7 @@ components:
     SchedulePercentInput:
       type: object
       description: >-
-        Porcentaje entero en centésimas (5000 = 50%). Se materializa contra monto vigente y se redondea mitad
+        Porcentaje de 0,01 a 100,00 %, entero de 1 a 10000 centésimas (5000 = 50%). Se materializa contra monto vigente y se redondea mitad
         hacia arriba; resultado cero se rechaza.
       required:
         - due_date
@@ -2819,8 +2974,12 @@ components:
       type: object
       description: >-
         difference = monto actual menos suma nominal de cuotas. No se guarda cobertura/proyección. No existe
-        plan responde 404; quitarlo no cambia deuda ni cobros.
+        plan vigente responde 404; quitarlo no cambia deuda/cobros y conserva versiones.
       required:
+        - schedule_id
+        - version
+        - created_by
+        - created_at
         - project_id
         - project_revision
         - basis_amount
@@ -2831,6 +2990,19 @@ components:
         - as_of
       additionalProperties: false
       properties:
+        schedule_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        created_by:
+          $ref: '#/components/schemas/Author'
+        created_at:
+          type: string
+          format: date-time
         project_id:
           type: string
           format: uuid
@@ -2860,6 +3032,132 @@ components:
         as_of:
           type: string
           format: date-time
+    CurrencyChange:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, project_revision, from_currency, to_currency, reason, author, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        from_currency:
+          $ref: '#/components/schemas/Currency'
+        to_currency:
+          $ref: '#/components/schemas/Currency'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        author:
+          $ref: '#/components/schemas/Author'
+        created_at:
+          type: string
+          format: date-time
+    CurrencyChangeList:
+      type: object
+      additionalProperties: false
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CurrencyChange'
+        has_more:
+          type: boolean
+    ScheduleVersionItem:
+      type: object
+      description: Cuota original conservada; nunca se calcula cobertura histórica con cobros actuales.
+      additionalProperties: false
+      required: [id, position, description, due_date, amount, input_basis_points]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 1
+          maximum: 60
+        description:
+          oneOf:
+            - type: string
+              maxLength: 120
+            - type: 'null'
+        due_date:
+          type: string
+          format: date
+        amount:
+          $ref: '#/components/schemas/Money'
+        input_basis_points:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 10000
+            - type: 'null'
+    ScheduleVersion:
+      type: object
+      description: >-
+        status current implica ended_at/ended_by null; replaced o removed exige ambos presentes.
+        Versiones e items son de solo lectura; sin montos/cobertura actuales en esta vista histórica.
+      additionalProperties: false
+      required: [id, project_id, version, status, basis_amount, items, created_by, created_at, ended_by, ended_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        status:
+          type: string
+          enum: [current, replaced, removed]
+        basis_amount:
+          $ref: '#/components/schemas/Money'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/ScheduleVersionItem'
+        created_by:
+          $ref: '#/components/schemas/Author'
+        created_at:
+          type: string
+          format: date-time
+        ended_by:
+          oneOf:
+            - $ref: '#/components/schemas/Author'
+            - type: 'null'
+        ended_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+    ScheduleVersionList:
+      type: object
+      additionalProperties: false
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ScheduleVersion'
+        has_more:
+          type: boolean
     OngoingProjectCreate:
       type: object
       description: >-

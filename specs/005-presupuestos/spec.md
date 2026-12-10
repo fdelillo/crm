@@ -15,6 +15,16 @@ el monto del proyecto.
 - P: ¿El cliente puede aceptar el presupuesto desde el enlace? → R: No. El cliente confirma por WhatsApp o en persona y un usuario registra la aprobación.
 - P: ¿Se carga un plan de pagos? → R: Sí, opcional, al aprobar. Vive en el proyecto (ver 004).
 
+### Integración exigida por 004, aprobada el 2026-12-09
+
+Esta anotación incorpora el requisito aprobado de 004 P-3 y revisión 2; **005 continúa Borrador**, sin diseño técnico ni aprobación de sus otros contenidos.
+
+- Primer envío fija el cliente del proyecto. Si es erróneo, cancelar/anular el presupuesto u operación correspondiente con **causa obligatoria**, conservarla y crear otro proyecto para el cliente correcto; vencer/descartar/cancelar el enviado no habilita reasignar cliente del proyecto original.
+- Cambio de moneda permitido por 004 (sin vínculos monetarios comprometidos): en la misma transacción y bajo lock de proyecto, actualizar borradores sin convertir sus precios y volver definitivamente no aprobables los enviados/vencidos de la moneda anterior, revocando sus enlaces y preservando el documento/identidad original. Fallo revierte también moneda/historial 004. Volver a moneda anterior no rehabilita el presupuesto.
+- El presupuesto que se emite después es nuevo: **sus propias fechas de creación, envío y vencimiento**, sin reutilizar las del anterior. El requisito de FR-010 rige borradores/nuevas emisiones; los documentos enviados anteriores conservan su moneda histórica y quedan no aprobables.
+- Aprobar exige que la propuesta siga vigente para la identidad/moneda actual. La excepción que permite aprobar un vencido con confirmación no se aplica a una propuesta invalidada por cambio de moneda. Cancelación/anulación y reemisión deben resolver motivo obligatorio; su modelo, estados y endpoints corresponden al futuro diseño de 005.
+- Ese diseño debe probar envío/vencimiento/descarte/cancelación, ida y vuelta de moneda, revocación, nuevo presupuesto con fechas independientes y carrera con aprobación, con rollback de todos los módulos. No se habilita aprobación antes de 004 fase 8 y 007 ni se llama al PUT HTTP de cuotas: integrar ApplyQuoteApprovalInTx en la misma db.Tx (plan 004 §4.7).
+
 ## Escenarios de usuario y pruebas
 
 ### Historia 1: Armar un presupuesto (Prioridad: P1)
@@ -95,7 +105,7 @@ el monto del proyecto.
 ### Casos borde
 
 - Un presupuesto vencido (fecha de validez pasada) se marca *vencido*, pero puede
-  aprobarse si el usuario lo confirma.
+  aprobarse si el usuario lo confirma, salvo invalidación por cambio de moneda de 004.
 - Cambiar los datos de la empresa no altera los PDF ya generados: se guarda una copia
   del PDF al enviarlo.
 - Los importes se redondean a 2 decimales por ítem; los totales se calculan sumando
@@ -118,7 +128,7 @@ el monto del proyecto.
 - **FR-008**: La aprobación DEBE generar, de forma atómica, el movimiento en la cuenta
   corriente del cliente en la moneda del presupuesto.
 - **FR-009**: El sistema DEBE permitir duplicar presupuestos.
-- **FR-010**: Los presupuestos DEBEN usar la moneda del proyecto.
+- **FR-010**: Los borradores y nuevas emisiones DEBEN usar la moneda del proyecto; los enviados conservan la moneda histórica, y un cambio de moneda los vuelve no aprobables según la integración 004 del 2026-12-09.
 - **FR-011**: El sistema DEBE permitir registrar, al aprobar, un equivalente de
   referencia opcional en la otra moneda, sin efecto sobre saldos.
 

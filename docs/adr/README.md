@@ -67,9 +67,9 @@ Reglas:
 | [031](031-terceros-roles-como-filas-sin-borrado-fisico.md) | Terceros: agenda única con roles como filas, retiro lógico y contrato con las cuentas corrientes | Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04) | 003 |
 | [032](032-busqueda-incremental-normalizada.md) | Búsqueda incremental por texto: normalización en Go, columna de búsqueda y búsqueda por contenido acotada por empresa | Accepted (aprobado por el usuario con la spec y el plan de 003, 2026-12-04) | 003 |
 | [033](033-datos-personales-fuera-de-la-url-de-la-spa.md) | Datos personales fuera de la URL de la SPA: el término de búsqueda vive en el estado del historial | Accepted (aprobado por el usuario con `ui.md` de 003, 2026-12-05) | 003 (frontend) |
-| [034](034-proyectos-ciclo-de-vida-y-referencias.md) | Proyectos referenciables, archivo, etapas en uso y guardas de cliente | Proposed | 004 |
-| [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Proposed | 004 |
-| [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Proposed | 004 |
+| [034](034-proyectos-ciclo-de-vida-y-referencias.md) | Proyectos referenciables, archivo, etapas en uso y guardas de cliente | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
+| [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
+| [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -140,3 +140,5 @@ una pantalla le pasa a otra van por el estado de la navegación; en la URL queda
 filtros que no son datos personales. Generaliza DD-F2 y DD-F9 de 001 para las búsquedas de 003 a 010.
 No cambia ADR-032, que fija la URL de la API (el término de `GET /api/v1/parties`, con el requisito
 de despliegue D-1).
+
+ADR-034, ADR-035 y ADR-036 quedaron Accepted el 2026-12-09 con spec y plan 004: P-1…P-6 A, cliente fijo desde envío y moneda con historia/invalidez de propuestas anteriores, versiones preservadas de cuotas. StageUsage 002 y RoleUsage 003 forman parte de esa aprobación; se implementan en 004 fase 2. No se modifican ADR previamente aceptados ni se aprueban 005–010.

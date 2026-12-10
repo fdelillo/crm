@@ -1,13 +1,13 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Propuesto, pendiente de aprobación de P-1…P-6 y diseño.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación pendiente.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-Ninguna tarea está implementada ni aprobada por existir este documento. No ejecutar fases hasta que el usuario resuelva P-1…P-6 y apruebe spec/plan/contrato/ADR Proposed. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío. Elegir B/C en P-1 exige replanificar antes del primer commit de implementación.
+P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Ninguna tarea está implementada por existir este documento. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
 Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. Este cambio solo diseña: no crea fuente, migración, script, test ejecutable, configuración ni commit.
 
@@ -46,7 +46,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 
 ### Fase 1 — Alta normal y ficha por HTTP (primer slice vertical)
 
-**Objetivo**: cliente existente → proyecto numerado en etapa inicial → lista/ficha; contrato de 26 operaciones cargado y capacidades financieras deshabilitadas con rechazo real. **Alcance de lista completo desde esta fase**: limit, offset, q (nombre/dirección/número), customer_id, stage_id, status, archived y overdue; todos combinables y con sus errores. Incluye normalización/búsqueda y lecturas por lote. Las acciones de edición, avance, notas, adjuntos y archivo se construyen en sus fases siguientes; su presencia futura en el contrato no las declara listas ahora. Incluye solo esquema/infraestructura necesarios para este slice, no una fase de todas las capas sin comportamiento.
+**Objetivo**: cliente existente → proyecto numerado en etapa inicial → lista/ficha; contrato de 28 operaciones cargado y capacidades financieras deshabilitadas con rechazo real. **Alcance de lista completo desde esta fase**: limit, offset, q (nombre/dirección/número), customer_id, stage_id, status, archived y overdue; todos combinables y con sus errores. Incluye normalización/búsqueda y lecturas por lote. Las acciones de edición, avance, notas, adjuntos y archivo se construyen en sus fases siguientes; su presencia futura en el contrato no las declara listas ahora. Incluye solo esquema/infraestructura necesarios para este slice, no una fase de todas las capas sin comportamiento.
 **Prueba independiente**: con dos tenants de 001–003 y ambos roles, alta y consulta sin 005–010; ningún saldo inventado.
 
 - [ ] **T-004-B101 [T]** — Red: persistencia, referencia, número y primer alta desde API (US-1.1/1.4/1.5/1.6/1.8, FR-001/007/008/012/013/014, SC-003, ADR-034, INV-1/2/3).
@@ -61,7 +61,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Tenant/cliente/role FK cruzados, SQL directo y HTTP |RLS/FK deniega/404; no creación ni auditoría |
 | Cliente archivado/rol retirado frente a asignación concurrente |Una serialización válida o 409; nunca proyecto nuevo sobre referencia retirada |
 | Falla de INSERT/audit/contador antes de COMMIT |Rollback total, contador/proyecto consistentes |
-| Lista con q normalizado, literal%/_, número P-0001/1 y combinaciones de customer_id/stage_id/status/archived/overdue |Intersección exacta, orden number/id, limit+1/has_more; q no busca datos de terceros; UUID válido ajeno lista vacía, inválido400 |
+| Lista con q normalizado, literal%/_, número P-0001/1 y combinaciones de customer_id/stage_id/status/archived/overdue |Intersección exacta, orden number/id, limit+1/has_more; q no busca datos de terceros; UUID válido ajeno lista vacía, inválido 400 |
 | Lista con clientes/etapas distintos y fechas local/UTC |Referencias por lote sin N+1 ni roles ocultos; atraso correcto, no persistido |
 | Catálogo de tablas/grants |RLS FORCE, tenant_id, FK compuestas, sin DELETE projects, columnas identidad inmutables |
 
@@ -69,14 +69,14 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 - [ ] **T-004-B102** — Implementar mínimo del slice y próxima migración libre de counter/projects/stage_changes, grants/policies/sqlc, lecturas InTx mínimas de settings/party (sin cambiar todavía retiro de rol/etapa), normalización Fold/EscapeLike, columnas/índices de búsqueda y referencias por lote; wiring/rutas de alta/lista/ficha con todos los parámetros declarados. Cambios no hechos antes de B101 (mismas referencias).
 - [ ] **T-004-B103 [T]** — Red: contract.Documents suma 004, todos refs resuelven, ninguna ruta duplicada; registro de rutas y matriz común HTTP (FR-012/SC-003/DD-13/ADR-014). La lista del slice debe respetar todos los filtros y parámetros que su contrato declara desde el primer PR cerrado; no se pospone ningún filtro/búsqueda a fase 2. x-delivery-phase del contrato distingue la entrega funcional de cada operación de su registro para desarrollo. **Green**: request/response 2xx/errores validados. **Refactor**: datos sintéticos y helpers existentes, no otro loader.
 - [ ] **T-004-B104** — Registrar 004 en loader, barras de rutas/aislamiento y depguard project→settings/party/platform/authz; handlers operativos aún pendientes con enumeración temporal explícita en test como 003, sin devolver éxito ficticio. Completar lista/ficha prometidas por el slice (FR-007/014).
-- [ ] **T-004-B105 [T]** — Red: cada ruta financiera instalada con proveedor unavailable: admin autorizado 409 sin llamadas mutantes; Operador en costos/crear ajustes/ongoing 403 antes de buscar; lectura de ajustes con balances.view recibe409 si no hay proveedor (P-6 A); Project.capabilities financieras false sin Money 0; proveedor instalado que falla no se transforma en unavailable ni cero (US-2.1, FR-004/005/010/012, INV-8/12). **Green**:26 rutas declaradas y tabla de pendientes operativos exacta. **Refactor**: un guard explícito reutilizable, sin nil ni NoLedgers mal usado.
+- [ ] **T-004-B105 [T]** — Red: cada ruta financiera instalada con proveedor unavailable: admin autorizado 409 sin llamadas mutantes; Operador en costos/crear ajustes/ongoing 403 antes de buscar; lectura de ajustes con balances.view recibe 409 si no hay proveedor (P-6 A); Project.capabilities financieras false sin Money 0; proveedor instalado que falla no se transforma en unavailable ni cero (US-2.1, FR-004/005/010/012, INV-8/12). **Green**:28 rutas declaradas y tabla de pendientes operativos exacta. **Refactor**: un guard explícito reutilizable, sin nil ni NoLedgers mal usado.
 - [ ] **T-004-B106** — Implementar interfaces/adaptadores unavailable y guards/DTO separados; registrar las rutas financieras con 409 real, no placeholders 200 (mismas referencias).
 
 **Checkpoint**: make check y Redocly pasan; test HTTP demuestra 201→GET mismo proyecto y ambos tenants, permisos y guard unavailable. code-reviewer sin hallazgos bloqueantes. No activar ninguna operación monetaria.
 
 ### Fase 2 — Edición, avance y guardas de referencias
 
-**Objetivo**: agregar edición concurrente, cambios de etapa, consulta del historial y control de etapas/clientes usados. La lista completa y el filtro de ficha003 ya se entregaron en fase 1; aquí solo se verifica su actualización tras estas mutaciones.
+**Objetivo**: agregar edición concurrente, cambios de etapa, consulta del historial y control de etapas/clientes usados. La lista completa y el filtro de ficha 003 ya se entregaron en fase 1; aquí solo se verifica su actualización tras estas mutaciones.
 **Prueba independiente**: buscar con acento/número/dirección, mover/reabrir, corregir datos y verificar que 002/003 no pueden invalidar referencias.
 
 - [ ] **T-004-B201 [T]** — Red para US-1.2–1.8, FR-002/007/013/014, P-2/P-3, DD-3/4/5/7, ADR-034.
@@ -86,6 +86,8 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Editar nombre/dirección/cliente o mover etapa/fecha |La lista ya existente refleja búsqueda y filtros nuevos; no quedan valores de búsqueda o estados anteriores |
 | PATCH opcional ausente/null, obligatorio null, sin campo |Conservar/limpiar;400;400; nombres normalizados y búsqueda actualizada |
 | PATCH mismo valor |Mismo updated_at/revision, cero audit |
+| Cambiar moneda sin vínculos, con motivo válido; falta motivo, motivo excesivo o solo motivo sin cambio |200 con historia anterior/nueva/autor/UTC, o 422 required/too_long/invalid_value sin cambios; ambos roles consultan currency-history, ajeno 404 |
+| Historial de moneda y cambios concurrentes, reenvío revisión vieja, error de audit/historia |Un evento por cambio efectivo;409 o rollback completo, sin historia fantasma ni texto de motivo en logs/audit |
 | Revision vieja/cambio cliente concurrente |409 antes de sobrescribir; no tomar referencias fuera de orden |
 | Mover etapa válida, misma, eliminada/ajena |200 y evento/revision; no-op sin evento;409/404 |
 | GET historial de creación/cambios, etapas renombradas, autor desactivado y páginas |Eventos en orden estable con snapshots originales; autores históricos resolubles sin roles/datos extra; sin N+1 |
@@ -94,7 +96,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Entrega ayer/hoy/null en zona de empresa y cierre/archivo |Solo open no archivado con fecha<hoy se destaca |
 
 **Green**: semántica exacta sin estado closed/overdue persistido. **Refactor**: reglas puras de filtro/normalización, traducción de errores única.
-- [ ] **T-004-B202** — Implementar edición/etapa/historial snapshots y su consulta, expected_revision y actualización de búsqueda/referencias al mutar (mismas referencias).
+- [ ] **T-004-B202** — Implementar edición/etapa/historial snapshots y su consulta, expected_revision y actualización de búsqueda/referencias al mutar; tabla append-only project_currency_changes y GET currency-history; guardas diferenciadas de cliente/moneda y coordinación InTx de 005 (si ausente, solo ausencia de vínculos demostrada por composición) (mismas referencias).
 - [ ] **T-004-B203 [T]** — Red de guardas 003/002 y concurrencia, FR-002/012, EXIST-3/4/5, INV-4/7.
 
 | Caso | Resultado esperado |
@@ -111,7 +113,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Green**: guards dentro de tx ajena y mismo mutex existente; sin transacción anidada. **Refactor**: interfaces pequeñas proveedor/consumidor, no leer projects desde stores ajenos.
 - [ ] **T-004-B204** — Agregar StageUsage/RoleUsage y sus implementaciones; preservar archivo de Party/RoleBalances/matriz, tests de regresión 002/003, locks del plan y changelog de integración de docs (mismas referencias).
 
-**Checkpoint**: make check, Redocly y concurrencia focalizada pasan; búsquedas con volumen básico y todos filtros; code-reviewer revisa guardas y orden de locks. Cambios de comportamiento de 002/003 requieren P-2/P-3 ya resueltas, no aprobarlos en el PR por inferencia.
+**Checkpoint**: make check, Redocly y concurrencia focalizada pasan; búsquedas con volumen básico y todos filtros; code-reviewer revisa guardas y orden de locks. StageUsage de 002 y RoleUsage de 003 están aprobadas como parte de P-2/P-3 (2026-12-09); B203/B204 implementan el cambio y su regresión.
 
 ### Fase 3 — Notas y autores históricos
 
@@ -193,36 +195,43 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Editar/nota/upload/plan/ajuste nuevo en archivado |409 sin cambio; consulta y retiro de adjunto siguen posibles |
 | Restaurar con cliente activo/inactivo/ajeno |200/409/404 según referencia; no cambiar cliente automáticamente |
 | Quitar rol customer después de archivar todos |Guarda de uso libera; saldo todavía bloquea 007 |
-| Cambiar cliente/moneda sin vínculos |200, referencias válidas; evento/audit apropiado |
-| Fuente/cobro/ajuste/plan/costo vigente |409 sin transferir deuda ni convertir importes |
-| Borradores 005 instalados |Cambio de moneda InTx sin convertir precios, warning; falla revierte todo |
+| Cambiar cliente/moneda sin enviados ni vínculos |200, referencias válidas; moneda exige motivo e historial, cliente no mueve deuda |
+| Cliente con cualquier envío previo (enviado/vencido/descartado/cancelado) |409 permanente; cancelar/anular con motivo en dueño, archivar y crear otro proyecto; no libera cliente |
+| Moneda con enviado/vencido pero sin vínculos monetarios |Una tx cambia moneda, recodifica borradores, invalida aprobación/revoca enlaces e inserta historia/revisión/audit; warning sent_quotes_invalidated |
+| Moneda vuelve a la anterior luego de invalidar enviado |Presupuesto anterior sigue no aprobable y enlace revocado; nuevo requiere fechas propias en 005 |
+| Cambio efectivo de moneda sin motivo, motivo vacío/excesivo; razón sin cambio efectivo |422 required/too_long/invalid_value; nada cambia |
+| PATCH mismo valor sin motivo; reenvío con revisión vieja |No-op sin historia/audit;409 sin versión adicional |
+| GET currency-history, archivado, páginas, autor desactivado, tenant ajeno |200 con anterior/nueva/motivo/autor/UTC en orden estable; historial conservado;404 ajeno |
+| Falla invalidación/revocación/historia/audit o aprobación concurrente |Rollback de moneda/quotes/enlaces/historia; una serialización válida, nunca aprobado con identidad inválida |
+| Fuente/cobro/ajuste/costo original, aun anulado, o versión de plan aun retirada |409 sin transferir deuda ni convertir importes históricos |
+| Solo borradores 005 instalados |Cliente corregible; moneda InTx sin convertir precios, warning draft_quotes_currency_changed; falla revierte todo |
 | Adaptador instalado falla al consultar vínculos |Error recuperable; nunca asumir sin vínculos |
 | Apertura anulada y restaurar |409; no revive deuda ni cambia origin |
 
 **Green**: todas las mutaciones respetan archivo; errores sin efectos. **Refactor**: un guard de archivo usado por casos afectados, excepciones explícitas para consulta/retiro/anulación.
-- [ ] **T-004-B502** — Implementar archivo/restauración y guardas de vínculos/moneda con adaptadores unavailable/empty solo donde composición demuestra módulo nunca instalado; pruebas de regresión de notas/archivos (mismas referencias).
+- [ ] **T-004-B502** — Implementar archivo/restauración y completar guardas históricas de envío y vínculos/moneda de fase 2 para archivo; repetir coordinación InTx de invalidación/revocación con 005 con adaptadores unavailable/empty solo donde composición demuestra módulo nunca instalado; pruebas de regresión de notas/archivos (mismas referencias).
 
-**Checkpoint**: make check/Redocly, checks de idempotencia y guardas con proveedores sustituidos; code-reviewer. Cuando 007 active vínculos reales, repetir estos escenarios en fase 7; los de aprobación/borradores se verifican al integrar 005 en su propia fase. Un sustituto no cierra esa integración futura.
+**Checkpoint**: make check/Redocly, checks de idempotencia y guardas con proveedores sustituidos; code-reviewer. Cuando 007 active vínculos reales, repetir estos escenarios en fase 7; los de envío/vencimiento/descarte/cancelación, revocación, reemisión con fechas propias y aprobación se verifican con 005 real en su propia fase. Un sustituto no cierra esa integración futura.
 
 ### Fase 6 — Aislamiento, logs, performance y cierre del núcleo
 
-**Objetivo**: núcleo operable comprobado y 26 rutas registradas, financieras explícitamente deshabilitadas. No dar por completos SC-001 financiero ni SC-002.
+**Objetivo**: núcleo operable comprobado y 28 rutas registradas, financieras explícitamente deshabilitadas. No dar por completos SC-001 financiero ni SC-002.
 **Prueba independiente**: escenario HTTP crear→buscar→mover→nota→archivo→archivar en dos empresas, con ambos roles y sin 005–010.
 
-- [ ] **T-004-B601 [T]** — Red de escenario operativo, barridos HTTP/RLS/permisos y canarios de logs/audit, SC-003/004, FR-012, INV-1/7/12/15. Combinar ids padre/hijo de tenants distintos, ocultar cuerpos, nombres, direcciones, bytes, filename/key/digest y permisos de costos en todas respuestas. Incluir canario de margin-query aun deshabilitada para verificar pipeline no registra body. **Green**: cero fuga/parcial,26 operaciones exactas y sin pendingOperations al cerrar fase. **Refactor**: ampliar helpers de barrido existentes, no otra suite paralela.
+- [ ] **T-004-B601 [T]** — Red de escenario operativo, barridos HTTP/RLS/permisos y canarios de logs/audit, SC-003/004, FR-012, INV-1/7/12/15. Combinar ids padre/hijo de tenants distintos, ocultar cuerpos, nombres, direcciones, bytes, filename/key/digest y permisos de costos en todas respuestas. Incluir canario de margin-query aun deshabilitada para verificar pipeline no registra body. **Green**: cero fuga/parcial,28 operaciones exactas y sin pendingOperations al cerrar fase. **Refactor**: ampliar helpers de barrido existentes, no otra suite paralela.
 - [ ] **T-004-B602** — Completar observabilidad/eventos/métricas/runbook y requisitos D-1/D-2/D-3 con canarios en componentes existentes del entorno; actualizar docs/operacion-despliegue.md en esa fase. Lo no desplegado se marca pendiente, nunca medido. Procedimiento administrativo de reintento de Delete por tenant y plazo de 7 días comprobado (mismas referencias).
-- [ ] **T-004-B603 [T]** — Red de aceptación NFR-001/002: una única sesión base de uso habitual, 50 solicitudes en total repartidas entre lista/búsqueda, ficha y cambio de etapa, con 100 proyectos y 1.000 notas/cambios sintéticos y lista de20. Objetivo p95 operativo≤300ms; registrar cantidad/latencias por operación, muestra y entorno PostgreSQL/CPU/memoria/toolchain. Usar las cargas válida/excedida y cancelación ya verificadas en fase4; observar memoria sin nueva suite ni gate de slots/tiempo. 003 es referencia con10.000 terceros, no supuesto de10.000 proyectos (SC-003/004). **Green**: sesión cumple metas y deja evidencia; si falla, diagnosticar/corregir y repetir solo lo afectado. **Refactor**: no mantener fixtures de carga sostenida ni cuotas que el uso no pide; ampliar solo por volumen esperado o medición que lo justifique.
+- [ ] **T-004-B603 [T]** — Red de aceptación NFR-001/002: una única sesión base de uso habitual, 20 solicitudes de calentamiento excluidas y 200 medidas por operación (lista/búsqueda, ficha y cambio de etapa, 600 medidas), secuenciales, con 100 proyectos y 1.000 notas/cambios sintéticos y lista de 20. Objetivo p95 operativo≤300ms; registrar latencias individuales, p50/p95/máximo y cantidad por operación, muestra y entorno PostgreSQL/CPU/memoria/toolchain; p95 por rango más cercano, posición 190 de 200. Término/filtros habituales fijos documentados; etapa alterna destinos válidos con revisión actual. Usar las cargas válida/excedida y cancelación ya verificadas en fase 4; observar memoria sin nueva suite ni gate de slots/tiempo. 003 T-003-B801/evidencia run2 es referencia de 200 muestras y calentamiento; sus 10.000 terceros no son supuesto de 10.000 proyectos (SC-003/004). **Green**: sesión cumple metas y deja evidencia; si falla, diagnosticar/corregir y repetir solo lo afectado. **Refactor**: no mantener fixtures de carga sostenida ni cuotas que el uso no pide; ampliar solo por volumen esperado o medición que lo justifique.
 - [ ] **T-004-B604** — Optimizar solo si hay evidencia de fallo; cambios de consulta/índice primero. Si requiere extensión pg_trgm o reordenar locks, volver al arquitecto/ADR y no incorporarlo silenciosamente. Refactor nombrado por funcionalidad (mismas referencias).
 - [ ] **T-004-B605 [T]** — Red del escenario autónomo contra BuildAPIRouter real con contrato: ruta financiera 409 sin estado, DTO Project sin importes ficticios, lista filtrada por cliente 003 coherente (P-1, SC-003). Verificar reenvíos tras COMMIT incierto no duplican y archivo no altera libros sustituidos. **Green**: primer entregable útil y explícito. **Refactor**: eliminar solo pendingOperations del núcleo, no ocultar rutas faltantes.
 - [ ] **T-004-B606** — Cerrar documentación viva del núcleo, estado de tareas y evidencia. No marcar fases 7–9 completadas; indicar capacidades y SC financieros pendientes.
 
-**Checkpoint**: make check y Redocly;26 rutas presentes, barridos y medición base con evidencia; revisión de code-reviewer y registro de cierre bajo la partición ya aprobada de P-1. La implementación parcial sigue teniendo contrato completo con errores verificables, no una deuda parcial confirmada.
+**Checkpoint**: make check y Redocly;28 rutas presentes, barridos y medición base con evidencia; revisión de code-reviewer y registro de cierre bajo la partición ya aprobada de P-1. La implementación parcial sigue teniendo contrato completo con errores verificables, no una deuda parcial confirmada.
 
 ### Fase 7 — Activar monto, cobros, ajustes y altas en curso (dependiente)
 
-**Dependencias bloqueantes**: diseño, aprobación e implementación de 007 (libro, operaciones, anulación, idempotencia y locks) y de 006 para las cuentas que usa 007. No depende de aprobación de 005: esta esperará fase8 (§4.7 del plan). Este plan no aprueba contratos internos futuros. No cerrar la fase con mocks ni NoLedgers.
+**Dependencias bloqueantes**: diseño, aprobación e implementación de 007 (libro, operaciones, anulación, idempotencia y locks) y de 006 para las cuentas que usa 007. No depende de aprobación de 005: esta esperará fase 8 (§4.7 del plan). Este plan no aprueba contratos internos futuros. No cerrar la fase con mocks ni NoLedgers.
 **Objetivo**: conectar las capacidades de 004 al libro real, con una misma transacción y sin caja en apertura o ajuste.
-**Prueba independiente**: alta en curso y anulación, ajuste y cobro de 007 sobre esa fuente; comparar el resumen con las operaciones originales. Fuente approved_quote permanece futura hasta activar aprobación de005 con fase8.
+**Prueba independiente**: alta en curso y anulación, ajuste y cobro de 007 sobre esa fuente; comparar el resumen con las operaciones originales. Fuente approved_quote permanece futura hasta activar aprobación de 005 con fase 8.
 
 - [ ] **T-004-B701 [T]** — Red: US-2/4, FR-003/004/010/013/015, P-1/P-4/P-6, ADR-029/035, INV-8/9/10.
 
@@ -245,22 +254,22 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 
 **Green**: las integraciones reales cumplen la tabla de efectos del dominio y no duplican la deuda migrada en el saldo inicial general del cliente. **Refactor**: una autoridad por hecho; evitar sumas duplicadas entre project y ledger.
 - [ ] **T-004-B702** — Conectar ProjectFinance al libro real. Coordinar apertura, ajustes, anulaciones, snapshot y recibos; activar capabilities y guardas de identidad. Los hechos y solicitudes financieras viven en 007, sin columnas de saldo en projects (mismas referencias).
-- [ ] **T-004-B703 [T]** — Red: regresión de RoleBalances/RoleUsage de 003 y StageUsage de 002 con libro/locks reales, sin requerir aprobación005. Incluir cliente archivado y cambio de identidad concurrente. Si 010 está instalado, el rechazo es una operación nueva que reduce el cobrado neto sin borrar el cobro original. **Green**: hechos y referencias quedan consistentes. **Refactor**: no duplicar la lógica del libro en un adaptador (US-2/4, SC-001).
+- [ ] **T-004-B703 [T]** — Red: regresión de RoleBalances/RoleUsage de 003 y StageUsage de 002 con libro/locks reales, sin requerir aprobación 005. Incluir cliente archivado y cambio de identidad concurrente. Si 010 está instalado, el rechazo es una operación nueva que reduce el cobrado neto sin borrar el cobro original. **Green**: hechos y referencias quedan consistentes. **Refactor**: no duplicar la lógica del libro en un adaptador (US-2/4, SC-001).
 - [ ] **T-004-B704** — Ajustar adaptadores mínimos y documentación de dependencias tras aprobar sus diseños; comprobar ausencia de ciclos y transacciones anidadas. Activar proveedores reales conservando las pruebas de capacidad ausente (mismas referencias).
 
-**Checkpoint**: make check, Redocly e integración real 006/007 pasan, incluidos errores y concurrencia; revisión de code-reviewer sin anomalías de caja/libro. Se activa resumen/recibos/ajustes/apertura con fuente ongoing; cuotas y costos siguen deshabilitados y aprobación005 pendiente.
+**Checkpoint**: make check, Redocly e integración real 006/007 pasan, incluidos errores y concurrencia; revisión de code-reviewer sin anomalías de caja/libro. Se activa resumen/recibos/ajustes/apertura con fuente ongoing; cuotas y costos siguen deshabilitados y aprobación 005 pendiente.
 
 ### Fase 8 — Plan de cobros y proyecciones derivadas (dependiente)
 
-**Dependencias**: fase7, libro real y fuente base vigente (ongoing basta para probar sin005). **Esta fase es prerrequisito de la aprobación de005**, no al revés. 009 consume la interfaz; no hace falta implementar sus reportes.
-**Objetivo**: guardar cuotas acordadas sin otra deuda, recalcular cobertura/proyección y ofrecer ApplyQuoteApprovalInTx a la futura005 para guardar el plan durante la aprobación.
+**Dependencias**: fase 7, libro real y fuente base vigente (ongoing basta para probar sin 005). **Esta fase es prerrequisito de la aprobación de 005**, no al revés. 009 consume la interfaz; no hace falta implementar sus reportes.
+**Objetivo**: guardar versiones consultables de cuotas acordadas sin otra deuda, recalcular cobertura/proyección y ofrecer ApplyQuoteApprovalInTx a la futura 005 para guardar el plan durante la aprobación.
 **Prueba independiente**: guardar plan mixto de importes/porcentajes, consultar vencidos, cambiar cobrado y quitar el plan sin movimientos nuevos.
 
 - [ ] **T-004-B801 [T]** — Red: reglas puras, persistencia y contrato; US-3, FR-009, P-4, DD-9, INV-9/11/16.
 
 | Caso | Resultado esperado |
 |---|---|
-| Importe o basis_points válido; ambos; 1, 60 o 61 cuotas | Centavos materializados; ambos se rechazan; límites aceptados y exceso 422. |
+| Importe o basis_points 1/10000 válido, 0/10001 o fracción; ambos; 1, 60 o 61 cuotas | 0,01/100,00 % aceptados; fuera de rango 422/fracción 400; ambos se rechazan; límites de cantidad aceptados y exceso 422. |
 | Un centavo al 50 %, mitad exacta y cálculo que da cero | Mitad hacia arriba produce un centavo; cero se rechaza; ningún float. |
 | Suma menor, mayor o igual al monto; suma desbordada | Difference con signo, sin exigir igualdad; desborde 422. |
 | Fechas empatadas y orden cambiado | Aplicación por fecha, posición e id; reemplazo conserva el criterio. |
@@ -269,18 +278,20 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Adicional o bonificación posterior | Cuotas conservan centavos; cambia diferencia y proyección. |
 | Cuotas nominales exceden monto y hay cobros parciales | La proyección suma como máximo el saldo positivo; no duplica ni genera importes negativos. |
 | Sin plan, sin entrega o cambio de mes en zona de empresa | Fallback del saldo a entrega o mes actual, con fecha local correcta. |
-| Dos reemplazos con misma revisión o revisión obsoleta | Uno confirma y otro 409; el plan anterior no queda parcialmente borrado. |
-| Quitar plan ausente, presente o de proyecto archivado | 204 sin audit, borrado atómico sin libro, o 409 para la mutación nueva de un archivado. |
-| Cobros ya registrados al reemplazar o borrar items | No hay FK desde movimientos a cuotas ni aplicaciones persistidas que se pierdan. |
+| Dos reemplazos con misma revisión o revisión obsoleta | Uno confirma y otro 409; versiones/item anteriores intactos, una sola vigente. |
+| Reemplazar versión 1 por 2; GET history con páginas, ambos roles y ajeno |Versión 1 conserva base, fechas/importes/autor/UTC; ended_by/at y replaced;2 vigente. Sin cobertura histórica calculada;404 ajeno. |
+| PUT idéntico vigente con revisión válida; falla cerrar/insertar/auditar |No-op sin nueva versión/audit; rollback íntegro, vigente anterior intacta. |
+| Quitar plan ausente, presente o de proyecto archivado; crear luego otro |204 sin audit; cierre removed con autor/UTC y cuotas conservadas sin libro;409 mutación nueva archivada; nueva versión continúa secuencia. |
+| Cobros ya registrados al reemplazar o retirar; SQL UPDATE items/DELETE plan/cambio de cierre ya escrito |No hay FK ni aplicación duplicada; se preservan importes/acuerdo; privilegios y protocolo rechazan edición/borrado y reescritura de cierre. |
 
 **Green**: cobertura y proyección exactas con enteros seguros. **Refactor**: reglas puras sin algoritmo FIFO duplicado en HTTP o 009.
-- [ ] **T-004-B802** — Implementar las dos tablas de plan, RLS, privilegios de DELETE documentados, reemplazo atómico y endpoints GET/PUT/DELETE (mismas referencias).
-- [ ] **T-004-B803 [T]** — Red: frontera ApplyQuoteApprovalInTx de plan§4.7 con el snapshot financiero sustituido solo al probar004: operación/source/moneda/revisión deben coincidir; porcentajes usan monto recién aprobado; plan omitido conserva anterior; falla de cuota/audit revierte revisión y plan en tx del llamador. Verificar que no abre tx ni toma locks superiores, y que lector005 conserva responsabilidad de reenvío/COMMIT. Esto no demuestra aprobación005 real. Además integrar con libro real el cobrado previo de apertura, cobros en ARS/USD, anulación y rechazo de 010 si está instalado; plan de cliente/proyecto archivado y cobertura contra libro real. Verificar que el plan no genera movimientos ni registra importes en auditoría. **Green**: todas las variaciones actualizan cobertura/proyección sin alterar deuda. **Refactor**: conservar una sola fuente de cobrado neto (US-3.2–3.7, FR-009, SC-001).
-- [ ] **T-004-B804** — Implementar ApplyQuoteApprovalInTx, sus tipos/firma y guard de disponibilidad; compartir validación/materialización/guardado del plan con PUT, sin invocar HTTP ni abrir tx nueva. Conectar el proveedor al cobrado neto y publicar la interfaz de009 con fecha, horizonte y as_of explícitos. Los escenarios nuevos de 009 vuelven a su diseño y aprobación propios; no se edita su borrador para simular aprobación (mismas referencias).
+- [ ] **T-004-B802** — Implementar las dos tablas de versiones/items, RLS sin DELETE, cierre único y reemplazo atómico; endpoints GET/PUT/DELETE de vigente y GET history con snapshots originales (mismas referencias).
+- [ ] **T-004-B803 [T]** — Red: frontera ApplyQuoteApprovalInTx de plan§4.7 con el snapshot financiero sustituido solo al probar 004: operación/source/moneda/revisión deben coincidir; porcentajes usan monto recién aprobado; plan omitido conserva anterior; falla de cuota/audit revierte revisión y plan en tx del llamador. Verificar que no abre tx ni toma locks superiores, y que lector 005 conserva responsabilidad de reenvío/COMMIT. Esto no demuestra aprobación 005 real. Además integrar con libro real el cobrado previo de apertura, cobros en ARS/USD, anulación y rechazo de 010 si está instalado; plan de cliente/proyecto archivado y cobertura contra libro real. Verificar que el plan no genera movimientos ni registra importes en auditoría. **Green**: todas las variaciones actualizan cobertura/proyección sin alterar deuda. **Refactor**: conservar una sola fuente de cobrado neto (US-3.2–3.7, FR-009, SC-001).
+- [ ] **T-004-B804** — Implementar ApplyQuoteApprovalInTx, sus tipos/firma y guard de disponibilidad; compartir validación/materialización/guardado del plan con PUT, sin invocar HTTP ni abrir tx nueva. Conectar el proveedor al cobrado neto y publicar la interfaz de 009 con fecha, horizonte y as_of explícitos. Los escenarios nuevos de 009 vuelven a su diseño y aprobación propios; no se edita su borrador para simular aprobación (mismas referencias).
 
-**Checkpoint**: make check y Redocly pasan; reglas de redondeo, zona horaria, plan sobre ongoing real y contrato InTx de004 verificados; code-reviewer. Quitar plan no varía deuda y proyección coincide con saldo positivo. No se declara probada aprobación005 real.
+**Checkpoint**: make check y Redocly pasan; reglas de redondeo, zona horaria, plan sobre ongoing real y contrato InTx de 004 verificados; code-reviewer. Quitar plan no varía deuda y proyección coincide con saldo positivo. No se declara probada aprobación 005 real.
 
-**Obligación del futuro plan de005, fase de aprobación**: depender explícitamente de004 fase8 y006/007, y agregar test [T] de integración real de presupuesto aprobado + alternativas descartadas + entrada cliente + cuotas + auditorías en la misma db.Tx. Casos: con/sin plan, porcentajes precargados, plan anterior, falla en cada escritura/auditoría con rollback de los tres módulos; reenvío idéntico sin duplicación ni nuevo reemplazo aun si luego se editó el plan; mismo request con plan diferente409; dos aprobaciones simultáneas/revisión vieja, única fuente/deuda; COMMIT incierto reconciliado por solicitud de005. También prueba cambio de cliente/moneda concurrente con aprobación. Su checkpoint make check + code-reviewer no se cierra con mocks. Se registra aquí como requisito de integración pendiente: no se crea ni aprueba tasks.md de005 en este cambio.
+**Obligación del futuro plan de 005, fase de aprobación**: depender explícitamente de 004 fase 8 y 006/007, y agregar test [T] de integración real de presupuesto aprobado + alternativas descartadas + entrada cliente + cuotas + auditorías en la misma db.Tx. Casos: con/sin plan, porcentajes precargados, plan anterior, falla en cada escritura/auditoría con rollback de los tres módulos; reenvío idéntico sin duplicación ni nuevo reemplazo aun si luego se editó el plan; mismo request con plan diferente 409; dos aprobaciones simultáneas/revisión vieja, única fuente/deuda; COMMIT incierto reconciliado por solicitud de 005. También prueba cambio de cliente/moneda concurrente con aprobación; cliente fijo tras cualquier envío, cancelación/anulación por cliente erróneo con causa obligatoria, enviado/vencido invalidado y enlace revocado al cambiar moneda, sin rehabilitación al volver, reemisión con creación/envío/vencimiento propios y fallo en cada paso con rollback. Su checkpoint make check + code-reviewer no se cierra con mocks. Se registra aquí como requisito de integración pendiente: no se crea ni aprueba tasks.md de 005 en este cambio.
 
 ### Fase 9 — Costos, margen y aceptación financiera (dependiente)
 
@@ -304,7 +315,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 
 **Green**: costos por devengo y autorización en servidor. **Refactor**: proyecciones explícitas sin nueva caché de saldos.
 - [ ] **T-004-B902** — Conectar fuentes 006/007 y consulta por proyecto con snapshot consistente, margen transitorio y capabilities autorizadas (mismas referencias).
-- [ ] **T-004-B903 [T]** — Red/evidencia de aceptación SC-001 financiero y SC-002: consultar monto, cobrado, saldo y margen en ≤10 s con primer cliente y comparar contra hechos vigentes. Incluir consulta financiera en una única sesión base de uso habitual según NFR-001, con datos sintéticos, latencias/entorno y objetivo p95≤500ms; sin tasa sostenida ni corridas múltiples. Fuente ongoing cubre la aceptación independiente; approved_quote se verifica al activar la fase de aprobación005, sin declararla probada antes. Incluir planes, archivo, rechazos y anulaciones aplicables. **Green**: metas verificadas con evidencia o limitación expresamente pendiente. **Refactor**: eliminar datos duplicados de fixtures, sin reducir cobertura (SC-001/002, NFR-001/003).
+- [ ] **T-004-B903 [T]** — Red/evidencia de aceptación SC-001 financiero y SC-002: consultar monto, cobrado, saldo y margen en ≤10 s con primer cliente y comparar contra hechos vigentes. Medir consulta financiera en un bloque secuencial de 20 calentamientos excluidos+200 muestras (p95 posición 190), sin repetir operativa ya verificada salvo cambio; según NFR-001, con datos sintéticos, latencias/entorno y objetivo p95≤500ms; sin tasa sostenida ni corridas múltiples. Fuente ongoing cubre la aceptación independiente; approved_quote se verifica al activar la fase de aprobación 005, sin declararla probada antes. Incluir planes, archivo, rechazos y anulaciones aplicables. **Green**: metas verificadas con evidencia o limitación expresamente pendiente. **Refactor**: eliminar datos duplicados de fixtures, sin reducir cobertura (SC-001/002, NFR-001/003).
 - [ ] **T-004-B904** — Cerrar trazabilidad y documentación viva; registrar límites del entorno y pruebas con usuarios. El frontend de SC-001 se verifica en la fase de su arquitecto/desarrollador; no se declara cumplido con solo la API (mismas referencias).
 
 **Checkpoint**: make check, Redocly y escenarios financieros/barridos pasan; code-reviewer sin hallazgos bloqueantes. Si falta aceptación con usuario o frontend, reportar SC-001 pendiente sin declarar completa la funcionalidad.
@@ -315,11 +326,11 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 |---|---|---|
 | US-1 alta/lista/edición/avance; SC-003 | FR-001/002/007/008/013/014; P-2/P-3; ADR-034 | B101–106, B201–204, B605–606 |
 | US-2 monto/cobros/ajustes; SC-001 | FR-003/004/015; P-1/P-4/P-6; ADR-029/035 | B105–106, B701–704, B903–904 |
-| US-3 cuotas/proyección | FR-009; P-4; DD-9, plan§4.7 | B801–804; integración real final en aprobación005 |
+| US-3 cuotas/proyección | FR-009; P-4; DD-9, plan§4.7 | B801–804; integración real final en aprobación 005 |
 | US-4 apertura sin caja | FR-010; P-1/P-4; ADR-035 | B701–704 |
 | US-5 costos/margen; SC-002 | FR-005/012; DD-12/ADR-035 | B901–904 |
 | US-6 notas/archivos; SC-004 | FR-006/012; P-5; ADR-011/036 | B301–302, B401–404, B601–604 |
-| US-7 archivo y referencias | FR-011/013; P-3; ADR-034 | B501–502, B203–204 |
+| US-7 archivo y referencias; identidad/historia moneda US-1.9/1.10 | FR-011/013/016; P-3; ADR-034 | B501–502, B203–204 |
 | Aislamiento/contrato/logs/NFR | FR-012/013; SC-003/004; ADR-005/014 | B101/103/105, B201/203, B401/403, B601–606, B901/903 |
 
 No se agrega sección Frontend en este entregable. El frontend-architect escribirá su diseño y planificación después de aprobar contrato y alcance.

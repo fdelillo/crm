@@ -1,6 +1,6 @@
 # ADR-036: Adjuntos privados con referencia transaccional, retiro lógico y compensación conservadora de S3
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 004, 2026-12-09)
 **Fecha**: 2026-12-09
 **Origen**: spec 004 P-5, DD-10/DD-11; aplica ADR-011 Accepted sin editarlo.
 
@@ -10,7 +10,7 @@
 
 ## Decisión
 
-La propuesta reutiliza exactamente ese puerto/adaptador y credenciales. Subida multipart por backend, un archivo JPEG/PNG/PDF de hasta15MiB y64KiB de envoltura; sin cuota de cantidad por proyecto, slots simultáneos ni nuevo plazo fijo de transferencia. Tipo por contenido, imágenes con dimensiones acotadas, nombres y claves generados en servidor. Bytes originales se conservan; no se afirma limpieza EXIF ni análisis antivirus. PDF se sirve como attachment con MIME fijo/nosniff; imágenes inline. Archivo operativo compartido no reemplaza comprobantes financieros protegidos.
+Se reutiliza exactamente ese puerto/adaptador y credenciales. Subida multipart por backend, un archivo JPEG/PNG/PDF de hasta 15MiB y 64KiB de envoltura; sin cuota de cantidad por proyecto, slots simultáneos ni nuevo plazo fijo de transferencia. Tipo por contenido, imágenes con dimensiones acotadas, nombres y claves generados en servidor. Bytes originales se conservan; no se afirma limpieza EXIF ni análisis antivirus. PDF se sirve como attachment con MIME fijo/nosniff; imágenes inline. Archivo operativo compartido no reemplaza comprobantes financieros protegidos.
 
 Después de autorización preliminar sin retener conexión, se valida y hace Put. La transacción bloquea proyecto, comprueba estado de archivo/reenvío y confirma referencia y auditoría juntas. Rollback conocido permite Delete de compensación. COMMIT incierto obliga a releer bajo el mismo lock y solicitud; solo si prueba que el objeto no está referenciado se compensa. Resultado desconocido conserva el objeto y alerta, nunca lo borra a ciegas.
 
@@ -34,4 +34,4 @@ Retiro marca removed_at/autor y audita antes de Delete físico. Delete fallido n
 
 ## Consecuencias
 
-El backend transfiere bytes y hay huérfanos posibles; no se promete atomicidad distribuida ni eliminación inmediata de backups. EXIF/contenido PDF son riesgos explícitos pendientes de P-5. El puerto no tiene List: detectar todos los huérfanos de Put fallidos requiere inventario operativo del proveedor, fuera de esta feature; los blobs retirados con fila sí se pueden reintentar por key conocida. Cuotas de cantidad/almacenamiento, slots y nuevos tiempos máximos quedan diferidos hasta necesidad comercial o saturación/límite concreto del hosting. Cambios de límites, tipos, exposición o análisis requieren revisar spec, contrato y controles en conjunto.
+El backend transfiere bytes y hay huérfanos posibles; no se promete atomicidad distribuida ni eliminación inmediata de backups. EXIF/contenido PDF son riesgos explícitos aceptados en P-5 A. El puerto no tiene List: detectar todos los huérfanos de Put fallidos requiere inventario operativo del proveedor, fuera de esta feature; los blobs retirados con fila sí se pueden reintentar por key conocida. Cuotas de cantidad/almacenamiento, slots y nuevos tiempos máximos quedan diferidos hasta necesidad comercial o saturación/límite concreto del hosting. Cambios de límites, tipos, exposición o análisis requieren revisar spec, contrato y controles en conjunto.

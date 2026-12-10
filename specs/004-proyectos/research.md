@@ -1,7 +1,7 @@
 # Research: Proyectos (backend)
 
 **Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Fecha**: 2026-12-09
-**Estado**: Propuesto, no aprobado. Las elecciones son hipótesis de diseño bajo P-1…P-6.
+**Estado**: Decisiones aprobadas por el usuario el 2026-12-09: P-1…P-6 A, con precisión de enviados/moneda e historial de versiones.
 
 Criterios: una entrega operativa útil, autoridad única del dinero, aislamiento real, fronteras de ADR-001 y simplicidad para Go intermedio. Se leyó código local, no se evaluaron nuevas versiones por internet ni se proponen dependencias nuevas. Los objetivos de performance se verifican en una medición base, no resultados actuales.
 
@@ -9,12 +9,12 @@ Criterios: una entrega operativa útil, autoridad única del dinero, aislamiento
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **004 operativo con capacidades financieras explícitas y activación posterior** | Tablero y archivos útiles antes de caja; contratos del proyecto completos sin duplicar el libro | Recomendada; las fases monetarias necesitan volver tras aprobar las specs dependientes; un 409 documentado distingue falta de capacidad de cero |
+| **004 operativo con capacidades financieras explícitas y activación posterior** | Tablero y archivos útiles antes de caja; contratos del proyecto completos sin duplicar el libro | Elegida; las fases monetarias necesitan volver tras aprobar las specs dependientes; un 409 documentado distingue falta de capacidad de cero |
 | Esperar proyectos y finanzas juntos (P-1 B) | Primer uso con toda la información reunida | Posterga tablero y requiere coordinar una revisión/entrega mayor |
 | Dinero primero, luego proyectos conectados (P-1 C) | Prioriza registrar cobros/cuentas | Posterga tablero/bitácora y cambia el orden de construcción |
 | Guardar monto/cobrado locales y sincronizar luego | Parece autónomo | Descartada: dos autoridades, migración y fallas de doble escritura; contradice dominio/constitución |
 
-La propuesta no degrada un fallo del libro a cero ni hace una operación financiera asincrónica. El usuario debe decidir qué podrá usar primero; la partición técnica es consecuencia. Orden A sin ciclo:006/007 →004 fase7 →004 fase8 →aprobación005. Preparación/PDF de005 puede ser anterior; aprobar espera libro y guardado de cuotas.
+La propuesta no degrada un fallo del libro a cero ni hace una operación financiera asincrónica. El usuario eligió tablero primero; la partición técnica es consecuencia. Orden A sin ciclo:006/007 → 004 fase 7 → 004 fase 8 →aprobación 005. Preparación/PDF de 005 puede ser anterior; aprobar espera libro y guardado de cuotas.
 
 ## R-2 Módulo y fronteras → DD-2
 
@@ -29,12 +29,12 @@ La propuesta no degrada un fallo del libro a cero ni hace una operación financi
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Bloquear retiro/cambio de tipo cuando sea etapa actual; snapshots en historial** | No reclasifica proyectos sin acción; historial estable ante renombres | Recomendada; agrega `settings.StageUsage` y dos errores 409 con código existente |
+| **Bloquear retiro/cambio de tipo cuando sea etapa actual; snapshots en historial** | No reclasifica proyectos sin acción; historial estable ante renombres | Elegida; agrega `settings.StageUsage` y dos errores 409 con código existente |
 | Trasladar proyectos al retirar etapa | Siempre se limpia el pipeline | Otra operación masiva en 002, con locks e historial para cada proyecto |
 | Permitir retiro y referenciar etapa eliminada | Cero cambio a 002 | Tablero no ofrece la etapa de proyectos actuales; pide políticas de restauración y agrupación adicionales |
 | Copiar pipeline completo por proyecto | Independencia | Se deja de reutilizar configuración del tenant |
 
-`settings/stages.go` actualmente no consulta uso. Este diseño propone el cambio, no afirma que exista.
+`settings/stages.go` actualmente no consulta uso. El cambio está aprobado; su implementación se realiza en 004 fase 2, no existe todavía.
 
 ## R-4 Concurrencia de referencias → DD-4
 
@@ -51,12 +51,12 @@ Los proveedores no abren transacciones cuando reciben `db.Tx`. Un conflicto por 
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Archivo único; cliente/moneda corregibles solo sin vínculos comprometidos** | Historia siempre resoluble y corrección temprana | Recomendada; puertas de consulta a presupuestos y finanzas |
+| **Archivo único; corrección temprana y cliente fijo desde primer envío; moneda con historial** | Historia siempre resoluble y corrección temprana | Recomendada; puertas de consulta a presupuestos y finanzas |
 | Borrar sin referencias | Limpia errores | Un segundo concepto de retiro y un proveedor por spec futura; se descarta por simplicidad |
 | Identidad siempre fija | Invariante más simple | Impide corregir una elección errónea antes de trabajar |
 | Transferir deuda al cambiar cliente | Flexibilidad tardía | Otra operación financiera todavía no especificada |
 
-El guard de `party.RoleUsage` no reemplaza `RoleBalances`: ambos se evalúan y se conserva su orden/semántica.
+El guard de `party.RoleUsage` no reemplaza `RoleBalances`: ambos se evalúan y se conserva su orden/semántica. P-3 aprobada fija cliente desde cualquier envío, incluso vencido/descartado/cancelado: error se corrige por cancelación/anulación con causa obligatoria en su dueño y proyecto nuevo, sin trasladar deuda. Moneda conserva guarda financiera de A; con enviados sin vínculos monetarios, el cambio InTx invalida aprobación/revoca enlaces y guarda anterior/nueva/autor/UTC/motivo. Se descarta editar la propuesta enviada porque alteraría lo que recibió el cliente; un presupuesto nuevo en 005 tendrá creación/envío/vencimiento propios. Volver a la moneda anterior no rehabilita el viejo. Motivo obligatorio en todo cambio efectivo es la regla mínima uniforme de trazabilidad.
 
 ## R-6 Numeración y reenvíos → DD-6
 
@@ -73,7 +73,7 @@ El UUID de solicitud es generado por el cliente y solo identifica un comando; nu
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Fold de nombre/dirección, contenido por empresa, limit/offset** | Reutiliza función ya probada; número también buscable; 20 filas por defecto | Elegida; consultas por tenant a medir primero con la muestra representativa de NFR-001;003 sirve de referencia con10.000 terceros |
+| **Fold de nombre/dirección, contenido por empresa, limit/offset** | Reutiliza función ya probada; número también buscable; 20 filas por defecto | Elegida; consultas por tenant a medir primero con la muestra representativa de NFR-001;003 sirve de referencia con 10.000 terceros |
 | `pg_trgm` ya | Índice para contenido | Extensión sin evidencia de necesidad; reevaluar solo si falla la medición base y consultas/índices no alcanzan |
 | Descargar tablero entero | Una llamada | Respuesta sin tope; evita paginar solo en empresas pequeñas |
 | Snapshot/cursor para tablero | Páginas estables | Más complejidad de interacción; offset puede repetir/saltar con altas y se documenta |
@@ -100,15 +100,17 @@ El proveedor financiero retorna monto base y ajustes/cobrado efectivos desde hec
 | Tabla de aplicaciones a cada cobro | Auditoría de imputación específica | La spec solo pide orden automático, no selección ni conciliación por cuota; duplicaría datos de 007 |
 | Exigir suma exacta | Simplifica reporte | La spec permite diferencia tras ajustes; bloquea acuerdos parciales |
 
-Se usan centésimas de porcentaje (basis points 1–10.000) e intermediarios enteros sin desbordes. Sumar cuotas y agregados está limitado al rango seguro; ninguna suma mezcla monedas. Para reportes se emite una proyección acotada al saldo real, no una suma ciega del plan.
+Se usan porcentajes de 0,01–100,00 % por cuota (basis points 1–10.000) e intermediarios enteros sin desbordes. Sumar cuotas y agregados está limitado al rango seguro; ninguna suma mezcla monedas. Para reportes se emite una proyección acotada al saldo real, no una suma ciega del plan.
 
-La aprobación con plan no usa dos guardados:005 consume ApplyQuoteApprovalInTx de004 dentro de su db.Tx (plan§4.7). Se descarta aprobar primero y llamar después al PUT por permitir estado parcial; la validación/materialización pertenece a004 y la identidad de solicitud a005. Fase8 de004 prepara la frontera; la prueba real de los tres módulos queda exigida a la fase de aprobación005.
+La precisión aprobada de P-4 conserva todas las versiones: cerrar anterior como replaced/removed e insertar nueva, sin DELETE, permite reconstruir fechas/importes y quién/cuándo cambió el acuerdo. Solo la vigente calcula cobertura/proyección; historia expone cuotas originales, sin reconstrucción artificial del cobrado pasado. Se descarta conservar solo la vigente con item_count en auditoría: pierde el acuerdo anterior y ya no cumple el pedido. Se descarta event sourcing: dos tablas con cierre único bastan.
+
+La aprobación con plan no usa dos guardados:005 consume ApplyQuoteApprovalInTx de 004 dentro de su db.Tx (plan§4.7). Se descarta aprobar primero y llamar después al PUT por permitir estado parcial; la validación/materialización pertenece a 004 y la identidad de solicitud a 005. Fase 8 de 004 prepara la frontera; la prueba real de los tres módulos queda exigida a la fase de aprobación 005.
 
 ## R-10 Adjuntos y dependencia S3 → P-5, DD-10, ADR-036
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Reusar ObjectStorage y subida/descarga autenticadas vía backend** | Respeta ADR-011; un solo control tenant/autor | Recomendada; hasta15MiB pasan por Go con lectura acotada y cancelación; sin nuevas cuotas de cantidad, slots o plazo fijo |
+| **Reusar ObjectStorage y subida/descarga autenticadas vía backend** | Respeta ADR-011; un solo control tenant/autor | Recomendada; hasta 15MiB pasan por Go con lectura acotada y cancelación; sin nuevas cuotas de cantidad, slots o plazo fijo |
 | URLs prefirmadas | Descarga/subida sin transferir por Go | Cambia acceso decidido, entrega secretos temporales y requiere cuarentena/CORS; no necesario |
 | `bytea` en PostgreSQL | Transacción única con bytes | Base y backups grandes; contradice elección S3 |
 | Otro bucket/adaptador por módulo | Aislamiento de infraestructura | Más configuración sin requisito; prefijos y referencias autorizadas alcanzan |
@@ -135,11 +137,11 @@ Validar firma, tamaño y encabezado de imagen no vuelve seguro un PDF. Se entreg
 | Permiso nuevo por cada subrecurso | Máxima granularidad | Roles no configurables en MVP, sin necesidad |
 | Adjuntos operativos con visibilidad financiera seleccionable | Un repositorio documental | Más conceptos y posibilidad de clasificación errónea; comprobantes se guardan en el módulo financiero |
 
-P-6 propone compartir el detalle comercial de adicionales/bonificaciones porque001 ya permite al Operador aprobar, cobrar y ver saldos. Alternativas:solo total (menos detalle, necesita ayuda para explicar diferencias) o importes sin concepto/autor/motivo (reconstruye cuenta sin explicación). Bajo A,GET usa balances.view y conserva el DTO comercial; POST/anulación siguen con permisos administrativos. Son textos libres compartidos, sin clasificación automática: no se agrega acceso a recursos de costos/sueldos/caja. Cuotas de cantidad/slots/tiempo de archivos y carga sostenida quedan diferidas ante evidencia de uso/hosting; no son gates del MVP.
+P-6 A aprueba compartir el detalle comercial de adicionales/bonificaciones porque 001 ya permite al Operador aprobar, cobrar y ver saldos. Alternativas:solo total (menos detalle, necesita ayuda para explicar diferencias) o importes sin concepto/autor/motivo (reconstruye cuenta sin explicación). Bajo A,GET usa balances.view y conserva el DTO comercial; POST/anulación siguen con permisos administrativos. Son textos libres compartidos, sin clasificación automática: no se agrega acceso a recursos de costos/sueldos/caja. Cuotas de cantidad/slots/tiempo de archivos y carga sostenida quedan diferidas ante evidencia de uso/hosting; no son gates del MVP.
 
 ## R-13 Dependencias y validación → DD-13
 
-Se conservan chi, pgx/sqlc, goose, UUIDv7, libopenapi, minio-go, `testing` nativo y `textsearch`. `testify` figura indirectamente en go.mod, pero no se adopta como framework. `web/package.json` fija Redocly 2.64.0; su CLI ya instalada puede validar este YAML sin instalar ni regenerar frontend. `make lint` no valida por sí solo un contrato nuevo que todavía no esté en `contract.Documents`: por eso se necesita lint específico hoy y prueba de contrato durante implementación.
+Se conservan chi, pgx/sqlc, goose, UUIDv 7, libopenapi, minio-go, `testing` nativo y `textsearch`. `testify` figura indirectamente en go.mod, pero no se adopta como framework. `web/package.json` fija Redocly 2.64.0; su CLI ya instalada puede validar este YAML sin instalar ni regenerar frontend. `make lint` no valida por sí solo un contrato nuevo que todavía no esté en `contract.Documents`: por eso se necesita lint específico hoy y prueba de contrato durante implementación.
 
 ## Evidencia local y discrepancias
 
@@ -150,6 +152,10 @@ Se conservan chi, pgx/sqlc, goose, UUIDv7, libopenapi, minio-go, `testing` nativ
 - `internal/tenant/logo.go` y `platform/objectstore/s3.go`: subida privada, reconciliación de COMMIT y puerto Put/Get/Delete; no listado ni miniaturas.
 - `README.md` dice solo backend 001 implementado, pero existen migraciones 00010/00011, rutas y pruebas de 002/003. Hallazgo fuera de alcance: no se altera README aquí.
 
+## Medición base de rendimiento
+
+Se conserva una sola sesión barata secuencial, con 20 calentamientos excluidos y 200 medidas por operación; p95 por rango más cercano, posición 190/200, sin mezclar operaciones. Replica el criterio de muestra de 003 T-003-B801 y evidencia run2, sin copiar su volumen ni imponer tasa sostenida o tres corridas. Se descartan 50 solicitudes totales repartidas:12–17 por operación hacen p95 casi igual al máximo y muy sensible a un único valor. Operativo 600 medidas y financiero 200 al activarlo bastan como estimación base local; no constituyen garantía estadística ni prueba de capacidad. Se repite solo bloque afectado si falla o cambia.
+
 ## Mantenimiento
 
-Una variante de P-n obliga a reevaluar la fila R-n asociada, DD, ADR, esquema, contrato y casos TDD del mismo cambio. Una dependencia nueva requiere verificar su documentación primaria y registrar ADR antes de adoptarla. Las decisiones de este research siguen Proposed hasta aprobación.
+Una variante de P-n obliga a reevaluar la fila R-n asociada, DD, ADR, esquema, contrato y casos TDD del mismo cambio. Una dependencia nueva requiere verificar su documentación primaria y registrar ADR antes de adoptarla. Las decisiones de este research están aprobadas; aprobación de diseño no es evidencia de implementación ni de las specs dependientes.

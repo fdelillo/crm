@@ -1,10 +1,10 @@
 # Spec: Proyectos
 
 **Rama de diseño**: `docs/004-projects-design` · **Funcionalidad**: `004-proyectos`
-**Creada**: 2026-09-27 · **Refinada**: 2026-12-09 · **Estado**: Propuesta, pendiente de aprobación
+**Creada**: 2026-09-27 · **Refinada**: 2026-12-09 · **Estado**: Aprobada (2026-12-09)
 **Entrada**: Cada trabajo para un cliente es un proyecto que avanza por las etapas de su empresa. Reúne datos de obra, historial, notas y archivos; cuando existen los módulos financieros, reúne también monto, cobros, cuotas y costos.
 
-Este documento y sus artefactos técnicos son una propuesta revisable. Las recomendaciones P-1 a P-6 permiten completar el diseño; **no son decisiones aprobadas ni autorización para implementar**. No cambian las specs aprobadas de 001–003. El plan identifica los cambios de integración que requieren aprobación y una fase propia.
+El usuario aprobó P-1 a P-6, opción A, con las precisiones de cliente/moneda y versiones de cuotas registradas el 2026-12-09. Spec y plan quedan aprobados. Las guardas de etapas de 002 y de rol cliente de 003 son parte de esa aprobación; su implementación está planificada en 004. Las dependencias 005–010 conservan su aprobación y entrega propias. Este cambio es solo de diseño.
 
 ## Glosario funcional
 
@@ -39,69 +39,22 @@ Fuera: implementar aprobación o versiones de presupuestos (005), cuentas/caja/g
 - P: ¿El margen separa el IVA? → R: No, se calcula con importes totales.
 - P: ¿Cómo se cargan los proyectos que ya están en curso al empezar? → R: Como proyecto en curso con monto acordado y cobrado previo, sin mover la caja.
 
-### Propuesta 2026-12-09 — seis decisiones de producto pendientes
+### Sesión 2026-12-09
 
-Cada pregunta se puede responder por separado con A, B, C o una variante. El diseño usa provisionalmente las seis opciones A para poder revisarlas; ninguna está aprobada.
+Aprobadas por el usuario: **P-1 a P-6, opción A**, con las precisiones siguientes. Ya están incorporadas al cuerpo y al diseño técnico; las alternativas evaluadas quedan en [research.md](research.md).
 
-**P-1 — Qué podrá usar primero la empresa.** ¿Preferís empezar pronto a organizar los trabajos o esperar a tener también el seguimiento del dinero?
+- **P-1 — Tablero primero**: entregar primero ficha, tablero/lista, etapas, fechas, notas y archivos; activar después monto/cobros/ajustes, cuotas y costos con sus dependencias reales. La preparación y el envío de presupuestos pueden llegar antes que su aprobación, que espera al libro y a las cuotas. Una capacidad ausente se informa; nunca se muestra como saldo cero conocido.
+- **P-2 — Correcciones libres con protección**: mover a cualquier etapa disponible y reabrir, con historia de quién/cuándo. No retirar ni cambiar el tipo de la etapa actual de ningún proyecto, incluso archivado; sí renombrar, recolorear o reordenar. Una referencia solo histórica no impide retirarla. Cerrar no perdona deuda: se advierte saldo pendiente conocido o información todavía no disponible. Se aprueba la guarda StageUsage de 002.
+- **P-3 — Archivo y corrección temprana**: no borrar proyectos; archivar/restaurar preservando historia. Cliente y moneda se corrigen antes de vínculos comprometidos: sin fuente aprobada, apertura en curso, ajustes, cobros, cuotas ni costos. Con solo borradores se conserva esa corrección temprana; cambiar moneda recodifica esos borradores sin convertir precios y avisa que deben revisarse. **Desde el primer presupuesto enviado, el cliente del proyecto queda fijo**, aunque luego venza, se descarte o se cancele. Si era erróneo, cancelar/anular el presupuesto u operación correspondiente con motivo obligatorio, conservar esa causa y la historia, archivar el proyecto y crear otro para el cliente correcto; nunca transferir deuda ni reasignar el enviado. Archivar por sí solo no cancela operaciones ni sustituye ese motivo.
+  **La moneda sí puede ajustarse con presupuestos enviados/vencidos** si siguen sin existir los vínculos monetarios anteriores: se guarda historial interno de moneda anterior/nueva, quién/cuándo y motivo obligatorio por cada cambio efectivo. En una sola operación se cambia la moneda, actualizan borradores sin conversión, se vuelven no aprobables los enviados/vencidos previos y se revocan sus enlaces. El documento enviado se conserva con su identidad original; volver a la moneda anterior no lo rehabilita. Se emite un presupuesto nuevo en 005, con sus propias fechas de creación, envío y vencimiento, sin heredar las anteriores. La guarda también conserva hechos monetarios originales aunque estén anulados y versiones de cuotas retiradas: no se relabelan importes ni se diseña una conversión de historia financiera en 004.
+  No quitar el rol cliente mientras tenga proyectos no archivados, incluidos cerrados: se aprueba RoleUsage de 003, además de RoleBalances. Archivar el tercero sigue permitido; alta, reasignación, reapertura y restauración exigen cliente activo. Nombre del trabajo obligatorio; dirección, descripción y entrega opcionales, incluso entrega pasada.
+- **P-4 — Importes iniciales controlados y cuotas flexibles con versiones**: solo Administrador carga proyectos en curso con monto positivo y cobrado previo entre cero y ese monto, ARS/USD y fecha efectiva; no mueve caja. Corrección por anulación completa con motivo si no hay posteriores vigentes; conserva proyecto archivado. Plan opcional de **1–60 cuotas**, cada una por importe positivo o porcentaje entre **0,01 % y 100,00 %**, con hasta dos decimales (1–10.000 puntos base). Materializar centavos al guardar, mitad hacia arriba; resultado cero se rechaza. Adicionales no recalculan lo acordado; diferencia de suma se advierte y proyección nunca supera saldo real. Cobrado cubre primero fechas más antiguas. **Reemplazar o quitar conserva cada versión anterior en solo lectura**, con fechas/importes originales, autor/fecha de creación y quién/cuándo la reemplazó o retiró; solo el plan vigente alimenta cobertura/proyección. No modifica cobros ni deuda. Equivalente informativo en otra moneda sin cotización persistida.
+- **P-5 — Bitácora simple y archivos privados**: notas append-only de hasta 2.000 caracteres; corrección por otra nota. JPEG/PNG/PDF originales privados de hasta 15 MiB (15.728.640 bytes), imágenes hasta 12.000 px por lado y 40 millones de píxeles. Ambos roles leen; autor o Administrador retira archivos. Cerrado admite contenido; archivado solo consulta y retiro de adjuntos, requiere restaurar para agregar. Datos de cámara/ubicación pueden seguir en originales; PDF descargable, sin promesa de antivirus. Comprobantes financieros en secciones protegidas. Cuotas por cantidad, cargas simultáneas y tiempos nuevos se revisan ante uso o límites concretos del alojamiento.
+- **P-6 — Detalle comercial completo al Operador, solo lectura**: concepto, importe, fecha, autor, estado y motivo de anulación de adicionales/bonificaciones. Crear/anular sigue reservado al Administrador. El texto escrito se comparte con Operador sin clasificación automática; no concede costos, sueldos, caja, proveedores ni margen.
 
-[NEEDS CLARIFICATION: P-1 — elegir A, B, C o una variante; propuesta pendiente.]
+Texto del usuario que precisa P-3: «El cliente no se puede modificar, si hubo error de cliente se anula o se cancela indicando la causa. La moneda si se podría ajustar y cada cambio se puede dejar una especie de historial (para la empresa de cada cambio) además el nuevo presupuesto tendrá que tener su fecha de creado, fecha de enviado y fecha de vencimiento del mismo».
 
-- **A — Tablero primero (recomendada):** empezar con tablero, ficha de cada trabajo, etapas, fechas de entrega, notas, fotos y planos. Los presupuestos se podrán preparar y enviar al entregar esa función; su aprobación y los montos, cobros y saldos llegarán cuando esté listo el registro del dinero. Las cuotas y los costos se sumarán después de sus funciones necesarias. Mientras tanto se indicará que esos importes todavía no están disponibles. Consecuencia: la empresa ordena sus trabajos antes, pero durante un tiempo sigue consultando el dinero por fuera del sistema.
-- **B — Todo junto:** esperar a que estén listos proyectos, presupuestos, cobros, saldos, cuotas y costos antes de empezar a usar proyectos. Consecuencia: el primer uso llega más tarde y la revisión inicial es mayor, pero no habrá una etapa de trabajo con la información repartida.
-- **C — Dinero primero:** priorizar cuentas y cobros; luego entregar proyectos ya conectados al dinero, y agregar presupuestos y costos al completarlos. Consecuencia: se empieza antes a registrar dinero, pero el tablero, las notas y los planos de los trabajos se postergan.
-
-**Recomendada: A**, porque permite resolver pronto el desorden de trabajos y archivos sin mostrar saldos inventados. Como consecuencia técnica, se conserva un documento de Proyectos con entregas sucesivas: primero lo operativo, después el registro del dinero y los cobros, luego las cuotas; la aprobación de presupuestos espera a esas piezas. B requiere coordinar una entrega conjunta; C cambia el orden de construcción.
-
-**P-2 — Etapas y trabajos cerrados.** Una etapa es un paso del trabajo, como “En producción” o “Finalizado”. ¿Cómo querés corregir etapas y reabrir trabajos?
-
-[NEEDS CLARIFICATION: P-2 — elegir A, B, C o una variante; propuesta pendiente.]
-
-- **A — Correcciones libres con protección de los trabajos (recomendada):** permitir mover un trabajo a cualquier etapa disponible y reabrirlo, guardando quién hizo el cambio y cuándo. Una etapa que algún trabajo tiene actualmente, incluso archivado, se puede renombrar, recolorear o reordenar, pero no quitar ni cambiar de abierta a ganada o perdida. Las etapas que solo aparecen en la historia sí se pueden retirar. Consecuencia: para quitar una etapa primero hay que mover sus trabajos; cambiar su nombre nunca reescribe la historia. Cerrar no perdona deuda: si se conoce un saldo pendiente se advierte, y si todavía no se conoce se informa.
-- **B — Traslado al quitar una etapa:** permitir quitar una etapa ocupada eligiendo otra a la que se moverán todos sus trabajos; mantener la reapertura y la deuda independiente del cierre. Consecuencia: limpiar etapas requiere menos pasos, pero una sola acción mueve muchos trabajos y debe dejar historia de cada uno.
-- **C — Cierres definitivos:** no permitir reabrir un trabajo ganado o perdido ni cambiar la configuración de etapas usadas. Consecuencia: se reduce el riesgo de cambios posteriores, pero una clasificación equivocada exige intervención para corregirla; la deuda igualmente se conserva.
-
-**Recomendada: A**, porque permite corregir errores habituales de una empresa chica y evita que un cambio de configuración cierre o reclasifique trabajos sin querer. Agrega un control de etapas en uso que hoy no existe.
-
-**P-3 — Retirar trabajos y corregir cliente o moneda.** ¿Qué debe pasar cuando se cargó un trabajo por error o se eligió mal su cliente o su moneda?
-
-[NEEDS CLARIFICATION: P-3 — elegir A, B, C o una variante; propuesta pendiente.]
-
-- **A — Archivar y corregir temprano (recomendada):** retirar trabajos de las listas archivándolos, sin borrarlos; se podrán restaurar conservando su historia. Permitir cambiar cliente o moneda mientras no haya presupuesto aprobado, importe inicial de un trabajo en curso, adicionales, bonificaciones, cobros, cuotas ni costos. Si solo hay presupuestos borrador, cambiar su moneda sin convertir los precios y avisar que deben revisarse. Consecuencia: se corrigen errores antes de comprometer importes; después hay que anular o corregir las operaciones correspondientes. No se puede quitar a una persona su condición de cliente mientras tenga trabajos sin archivar, aunque estén cerrados. Archivar ese contacto sigue permitido; crear, reasignar, reabrir o restaurar trabajos exige primero tener al cliente activo.
-- **B — Borrar los trabajos sin historia:** permitir borrar un trabajo mientras nada más lo use; archivar los demás. Agregar un procedimiento para cambiar de cliente después de aprobar, trasladando lo que debe. Consecuencia: se limpian altas equivocadas, pero hay dos formas de retirar trabajos y un nuevo procedimiento para transferir deuda.
-- **C — Cliente y moneda fijos desde el alta:** archivar sin borrar, pero nunca permitir cambiar cliente o moneda; tampoco quitar la condición de cliente si alguna vez tuvo un trabajo. Consecuencia: las reglas son más rígidas y un error inicial obliga a archivar y cargar otro trabajo.
-
-**Recomendada: A**, porque conserva la historia y permite corregir errores antes de afectar dinero. El trabajo tendrá nombre obligatorio y dirección, entrega y descripción opcionales; se podrá indicar una entrega pasada para registrar atrasos reales. El control para quitar la condición de cliente es un cambio propuesto respecto de la agenda actual.
-
-**P-4 — Trabajos ya empezados y cuotas.** Al empezar a usar el sistema, ¿cómo querés cargar el importe acordado y lo cobrado antes, y cómo acordar las cuotas futuras?
-
-[NEEDS CLARIFICATION: P-4 — elegir A, B, C o una variante; propuesta pendiente.]
-
-- **A — Importes iniciales controlados y cuotas flexibles (recomendada):** solo el Administrador carga un trabajo en curso con importe acordado mayor que cero y cobrado previo entre cero y ese importe, en pesos o dólares, con la fecha a la que corresponden esos importes. Esto informa lo que resta cobrar sin volver a ingresar dinero a caja. Para corregir esos importes se anula la carga completa, con motivo, si no tiene operaciones posteriores vigentes; se conserva el trabajo archivado. Acordar entre 1 y 60 cuotas con fecha e importe, o porcentaje con hasta dos decimales. El porcentaje se convierte a un importe fijo al guardar, redondeado al centavo más cercano; un medio centavo se redondea hacia arriba. Consecuencia: los adicionales posteriores no cambian cuotas ya acordadas. Si las cuotas no suman el monto se avisa: el faltante se prevé para la entrega o, sin fecha, el mes actual; un exceso nunca aumenta la deuda. Lo ya cobrado cubre primero las cuotas más antiguas; reemplazar el plan no modifica cobros.
-- **B — Admitir anticipos mayores y exigir que las cuotas cierren:** permitir que lo cobrado antes supere el monto acordado, dejando saldo a favor del cliente, y exigir que las cuotas sumen exactamente el monto. Consecuencia: se pueden migrar esos anticipos, pero habrá que corregir el plan cada vez que cambie el monto o el acuerdo no lo cubra completo.
-- **C — Cuotas solo por importes y corrección inicial mediante nuevas operaciones:** cargar únicamente cuotas con importe fijo, sin porcentajes, y corregir una carga inicial con operaciones posteriores autorizadas, conservando la original. Consecuencia: se evitan redondeos y anulaciones completas, pero hay más carga manual y más movimientos para explicar un error inicial.
-
-**Recomendada: A**, porque conserva los importes originales, evita contar dos veces el dinero que ya entró y admite acuerdos de cuotas incompletos. Cambiar el plan modifica lo esperado a futuro; no reescribe lo cobrado. Se puede anotar un equivalente informativo en la otra moneda, sin cambiar la deuda ni guardar una cotización del dólar.
-
-**P-5 — Notas, fotos y planos.** ¿Qué querés guardar en la ficha del trabajo y quién puede retirarlo?
-
-[NEEDS CLARIFICATION: P-5 — elegir A, B, C o una variante; propuesta pendiente.]
-
-- **A — Bitácora simple y archivos privados (recomendada):** agregar notas de hasta 2.000 caracteres que no se editan ni borran; una corrección se agrega en otra nota. Aceptar fotos JPEG/PNG y planos PDF de hasta 15 MiB por archivo (15.728.640 bytes, aproximadamente 15,7 MB), con imágenes de hasta 12.000 píxeles por lado y 40 millones de píxeles en total para rechazar tamaños desmedidos. El autor o el Administrador puede retirar un archivo; ambos roles pueden leer notas y archivos, también en trabajos cerrados. Un trabajo archivado se consulta y permite retirar archivos, pero debe restaurarse para agregar contenido. Consecuencia: queda una historia sencilla y compartida; sueldos, costos y comprobantes financieros deben guardarse en sus secciones protegidas. Se conservan los archivos originales: una foto puede incluir ubicación u otros datos de la cámara, y se avisa al subirla. Los PDF se descargan para abrirlos; no se promete análisis de virus. No se fija por ahora un máximo de archivos por trabajo ni de cargas simultáneas.
-- **B — Notas corregibles y revisión adicional de archivos:** permitir editar o retirar notas conservando sus versiones, y revisar archivos con una herramienta adicional antes de ofrecerlos. Consecuencia: hay más flexibilidad y controles, pero se demora la entrega y hay que mantener esa herramienta y la historia de versiones.
-- **C — Solo notas y fotos:** conservar las reglas simples de A, pero no aceptar PDF. Consecuencia: se reduce la variedad de archivos que hay que controlar, pero los planos PDF deberán seguir guardándose fuera del sistema.
-
-**Recomendada: A**, porque resuelve la bitácora pedida con límites de archivo y acceso privado, usando el almacenamiento ya disponible. Las cuotas de cantidad y los límites de tiempo de transferencia se decidirán si el uso o el alojamiento muestran que hacen falta; no bloquean esta primera entrega.
-
-**P-6 — Qué ve el Operador sobre adicionales y bonificaciones.** El Operador puede aprobar presupuestos, registrar cobros y ver el saldo de los trabajos, pero no ve costos, sueldos ni margen. ¿Debe ver también cómo cada adicional o bonificación cambió el monto que se le cobra al cliente?
-
-[NEEDS CLARIFICATION: P-6 — elegir A, B, C o una variante; propuesta pendiente.]
-
-- **A — Detalle comercial completo, solo lectura (recomendada):** mostrar concepto, importe, fecha y autor de cada adicional o bonificación, si fue anulado y el motivo de esa anulación. Crear o anular estos ajustes sigue reservado al Administrador. Consecuencia: el Operador puede explicar al cliente el monto y el saldo sin pedir ayuda; se comparte también todo texto que el Administrador escriba en esos campos, por lo que se destinan a explicar el acuerdo con el cliente. El sistema no clasifica automáticamente su contenido; los costos, sueldos y finanzas de proveedores conservan sus secciones protegidas.
-- **B — Solo el total:** mostrar al Operador el monto total, lo cobrado y el saldo, sin listar los ajustes ni sus conceptos o motivos. Consecuencia: se comparte menos detalle, pero debe consultar al Administrador para explicar una diferencia con el presupuesto.
-- **C — Importes sin explicaciones:** mostrar tipo de ajuste, importe, fecha y estado de anulación, ocultando concepto, autor y motivo. Consecuencia: puede reconstruir la cuenta, pero no explicar por qué se hizo cada cambio.
-
-**Recomendada: A**, porque la matriz vigente ya confía al Operador la aprobación de presupuestos, los cobros y los saldos de clientes. El detalle comercial explica esos importes; no le permite modificar ajustes ni acceder a costos, caja, sueldos o margen. La decisión queda pendiente: no se amplían permisos por el solo hecho de escribir esta propuesta.
+La precisión se aplica al caso de presupuestos enviados observado en revisión 2; antes de enviados se conserva P-3 A. Las fechas, cancelación/anulación y reemisión de presupuestos son un requisito de integración para el borrador de 005; no se diseña ni aprueba esa spec aquí.
 
 ## Escenarios de usuario y pruebas
 
@@ -119,6 +72,9 @@ Cada pregunta se puede responder por separado con A, B, C o una variante. El dis
 6. **Dado** un cliente archivado, ajeno o con rol retirado, **cuando** se intenta un alta/reasignación, **entonces** no se crea nada y no se revela información de otra empresa.
 7. **Dado** una etapa en uso, **cuando** se intenta eliminarla o cambiar su tipo en 002, **entonces** se impide con aviso; renombrar/reordenar no mueve proyectos ni cambia sus historiales.
 8. **Dado** la ficha de un cliente de 003, **cuando** se solicitan sus proyectos, **entonces** se obtiene la misma lista filtrada por cliente; no se incrustan saldos ni costos en la respuesta de terceros.
+
+9. **Dado** un proyecto con presupuesto enviado o vencido, **cuando** se intenta cambiar cliente, **entonces** se rechaza aun si fue descartado/cancelado; la corrección requiere cancelar/anular lo correspondiente con motivo y crear otro proyecto.
+10. **Dado** presupuesto enviado/vencido sin vínculos monetarios comprometidos, **cuando** se cambia moneda con motivo, **entonces** quedan historia interna e invalidación de aprobación/revocación de enlaces en una operación; un fallo revierte todo. El nuevo presupuesto tiene fechas propias y volver a la moneda anterior no rehabilita el viejo.
 
 ### Historia 2: Monto, cobros, saldo y ajustes (Prioridad P1; requiere 007, y 005 para importes de presupuesto aprobado)
 
@@ -146,8 +102,8 @@ Cada pregunta se puede responder por separado con A, B, C o una variante. El dis
 2. **Dado** cobros vigentes netos, incluido cobrado previo, **entonces** se aplican primero a la fecha más antigua y, ante empate, al orden del plan. Una cuota cubierta es pagada; con cobertura parcial es parcial; sin cobertura es pendiente; parcial o pendiente con fecha anterior a hoy es vencida y conserva el importe cubierto.
 3. **Dado** que se anula un cobro o se rechaza un cheque en 010, **cuando** cambia el cobrado efectivo, **entonces** se recalculan cuotas; el cobro original no se borra ni el plan inventa una nueva aplicación persistida.
 4. **Dado** suma distinta del monto, **entonces** se advierte la diferencia con signo. Se proyecta solo saldo real pendiente: nunca dos veces el cobrado ni más que ese saldo. Con exceso de cuotas se limita la proyección al saldo, siguiendo el mismo orden.
-5. **Dado** cambio de importe por ajuste, **entonces** las cuotas conservan sus centavos y aparece la diferencia. Al reemplazar o quitar el plan, los cobros y la deuda no cambian.
-6. **Dado** cuota vacía, porcentaje con decimales no admitidos, cero, moneda distinta, suma desbordada o edición concurrente, **entonces** se rechaza íntegramente el plan sin perder el anterior.
+5. **Dado** cambio de importe por ajuste, **entonces** las cuotas conservan sus centavos y aparece la diferencia. Al reemplazar o quitar el plan, los cobros y la deuda no cambian; la versión anterior se conserva en solo lectura con sus cuotas originales y quién/cuándo la reemplazó o retiró.
+6. **Dado** cuota vacía, porcentaje fuera de 0,01–100,00 % o con más de dos decimales, cero, moneda distinta, suma desbordada o edición concurrente, **entonces** se rechaza íntegramente el plan sin perder el anterior.
 7. **Dado** 009, **entonces** consume proyecciones y vencidos por interfaz del proyecto, sin duplicar estas reglas ni crear movimientos.
 
 ### Historia 4: Alta de proyectos en curso (Prioridad P1; depende de 007)
@@ -222,19 +178,20 @@ Cada pregunta se puede responder por separado con A, B, C o una variante. El dis
 - **FR-006**: Notas y adjuntos con límites, autorización y retiro auditado de P-5.
 - **FR-007**: Lista paginada agrupable por etapa con búsqueda y filtros; atraso según fecha local de empresa.
 - **FR-008**: Número correlativo por empresa sin reutilización confirmada.
-- **FR-009**: Plan opcional con cuotas, aplicación por fecha, vencidos y advertencia por diferencia; puede guardarse junto con la aprobación de presupuesto en una operación atómica, además de editarse después desde el proyecto.
+- **FR-009**: Plan opcional versionado, con consulta del historial completo en solo lectura y cuotas, aplicación por fecha, vencidos y advertencia por diferencia; puede guardarse junto con la aprobación de presupuesto en una operación atómica, además de editarse después desde el proyecto.
 - **FR-010**: Alta en curso y su anulación segura, sin caja, solo Administrador.
 - **FR-011**: Archivo/restauración sin borrado físico ni efectos sobre el dinero.
 - **FR-012**: Aislamiento y permisos comprobados también en API directa; datos personales y archivos excluidos de logs.
 - **FR-013**: Edición concurrente detectada y solicitudes de creación identificadas para evitar duplicados por reenvío.
 - **FR-014**: La ficha del cliente de 003 puede consultar sus proyectos por el mismo filtro autorizado.
 - **FR-015**: Lectura del detalle comercial de ajustes para Operador según P-6; creación y anulación solo Administrador, sin acceso a costos, caja o margen.
+- **FR-016**: Historial interno consultable de cambios efectivos de moneda, con anterior/nueva, autor, fecha y motivo; cliente fijo desde primer envío y no aprobación de propuestas anteriores según P-3.
 
-## Requisitos no funcionales propuestos
+## Requisitos no funcionales
 
 Son objetivos para verificar al implementar, no mediciones de este diseño. Se toma primero una medición base con datos sintéticos representativos: una empresa con 100 proyectos (abiertos, cerrados y archivados), 1.000 notas/cambios repartidos y lista de 20. Es una muestra de trabajo inicial propuesta, no una cuota de producto. 003 sirve de referencia de búsqueda con 10.000 terceros; esa cantidad no prueba que una pyme tenga 10.000 proyectos ni obliga a copiar su escala. Se amplía el ensayo solo si el uso esperado o esta medición lo justifican.
 
-- **NFR-001**: una única sesión base de uso habitual con 50 solicitudes en total repartidas entre búsqueda/lista, ficha y cambio de etapa, PostgreSQL real, un usuario y entorno registrado. Al activar finanzas el recorrido incluye esa consulta. Objetivos p95 ≤ 300 ms operativo y ≤ 500 ms financiero, excluyendo archivos; registrar cantidad y latencias por operación, p95 observado y datos/entorno. Cierre: cumplir esas metas en la sesión; si fallan, diagnosticar/corregir y repetir lo afectado. No demuestra capacidad sostenida. Ampliar solo si el uso previsto o la medición lo justifica.
+- **NFR-001**: una única sesión base secuencial con PostgreSQL real, un usuario y entorno registrado: 20 solicitudes de calentamiento excluidas y 200 muestras medidas por operación (lista/búsqueda, ficha y cambio de etapa; 600 medidas). Al activar finanzas, medir solo esa consulta con otras 20 de calentamiento y 200 medidas; no repetir la operativa ya verificada sin cambios. p95 por rango más cercano (posición 190 de 200 ordenadas), sin mezclar operaciones. Objetivos p95 ≤ 300 ms operativo y ≤ 500 ms financiero, excluyendo archivos; registrar cantidad y latencias por operación, p95 observado y datos/entorno. Cierre: cumplir esas metas en la sesión; si fallan, diagnosticar/corregir y repetir lo afectado. No demuestra capacidad sostenida. Ampliar solo si el uso previsto o la medición lo justifica.
 - **NFR-002**: carga segura de JPEG/PNG/PDF de hasta 15 MiB, body hasta archivo + 64 KiB, dimensiones de imágenes de P-5 y lectura acotada sin decodificar píxeles. Cancelar con el contexto del pedido y los tiempos máximos ya configurados en servidor/despliegue; no retener conexión de base durante transferencia. Verificar un archivo del límite y uno excedido. No se agregan cuotas de archivos, de cargas simultáneas ni presupuesto fijo de transferencia en 004; se revisan con uso o límites concretos del alojamiento.
 - **NFR-003**: 100 % de rutas cubiertas por contrato y barridos de aislamiento/permisos; ninguna escritura parcial ante fallas inyectadas y ninguna fuga en canarios de logs.
 - **NFR-004**: notas, historial y metadatos conservados mientras exista la empresa; archivos retirados dejan de estar accesibles al confirmar el retiro. Limpieza física fallida se alerta/reintenta operativamente dentro de 7 días; retención legal/backup y disponibilidad/RPO/RTO de hosting siguen en operación de 001, sin promesa nueva de SLA en 004.
@@ -251,7 +208,7 @@ Son objetivos para verificar al implementar, no mediciones de este diseño. Se t
 
 ## Entidades clave
 
-`Project`, `StageChange`, `Note`, `Attachment`, `ProjectAdjustment`, `PaymentSchedule`, `PaymentScheduleItem`; `Stage` y `PartyRole` son de 002/003. Libro, operación financiera y fuentes de costo son de 006/007, no tablas duplicadas de 004. Detalle en [data-model.md](data-model.md).
+`Project`, `ProjectCurrencyChange`, `StageChange`, `Note`, `Attachment`, `ProjectAdjustment`, `PaymentSchedule`, `PaymentScheduleItem`; `Stage` y `PartyRole` son de 002/003. Libro, operación financiera y fuentes de costo son de 006/007, no tablas duplicadas de 004. Detalle en [data-model.md](data-model.md).
 
 ## Criterios de éxito
 
@@ -262,4 +219,4 @@ Son objetivos para verificar al implementar, no mediciones de este diseño. Se t
 
 ## Supuestos y aprobación
 
-Se asumen temporalmente las seis recomendaciones A; ARS/USD y roles siguen las specs aprobadas; no hay offline, links públicos ni miniaturas. La muestra y las metas de latencia son propuestas para una medición base, no resultados actuales. **P-1 a P-6 están abiertas y bloquean pasar a implementación.** No bloquean esta entrega de diseño solicitada. El usuario puede aprobar las recomendadas o indicar variantes; recién entonces se incorporan como decisiones resueltas y se ajustan plan, contrato, ADR y tareas juntos.
+P-1 a P-6 están resueltas y el diseño backend queda aprobado el 2026-12-09, incluidos ADR-034/035/036 y guardas de integración de 002/003. No quedan preguntas de producto bloqueantes. ARS/USD y roles siguen las specs aprobadas; no hay offline, enlaces públicos de adjuntos ni miniaturas. Muestra y metas de latencia son objetivos futuros, no resultados medidos en este cambio. Implementación por fases según tasks.md; las dependencias conservan sus aprobaciones propias. El checkpoint documental de esta corrección queda pendiente de los resultados del orquestador.
