@@ -25,6 +25,8 @@ import { countCodePoints } from '@/lib/textLength'
 import type { ProjectFormValues } from '../schemas'
 
 export interface ProjectFormProps {
+  // Editing shows every field, takes no arrival focus (the heading does) and may ask for a reason.
+  mode?: 'create' | 'edit'
   formLabel: string
   form: UseFormReturn<ProjectFormValues>
   customerPicker: ReactNode
@@ -32,6 +34,13 @@ export interface ProjectFormProps {
   moreOpen: boolean
   onMoreOpenChange: (open: boolean) => void
   initialStageLabel: string | null
+  // The permanent rule about correcting customer and currency (S-27).
+  identityHelp?: string
+  // An effective currency change: its reason is asked for, with what the change does and does not do.
+  currencyChanged?: boolean
+  currencyNotice?: string
+  // Guardar waits while another write of the same project is in flight.
+  blockedReason?: string
   pending: boolean
   // After an uncertain answer the fields stay as they were sent and Guardar gives way to the notice.
   frozen: boolean
@@ -46,6 +55,7 @@ const fieldOrder = [
   'name',
   'customer_id',
   'currency',
+  'currency_change_reason',
   'estimated_delivery_date',
   'address',
   'description',
@@ -53,6 +63,7 @@ const fieldOrder = [
 
 // T-004-F103 (004/C-18, BR-F3, INV-F6): a network-free create form; the page owns the data.
 export function ProjectForm({
+  mode = 'create',
   formLabel,
   form,
   customerPicker,
@@ -60,6 +71,10 @@ export function ProjectForm({
   moreOpen,
   onMoreOpenChange,
   initialStageLabel,
+  identityHelp,
+  currencyChanged = false,
+  currencyNotice,
+  blockedReason,
   pending,
   frozen,
   notice,
@@ -76,7 +91,11 @@ export function ProjectForm({
   } = form
   const locked = pending || frozen
   const description = useWatch({ control, name: 'description' })
-  useInitialFocus(() => document.getElementById('project-name'))
+  useInitialFocus(
+    mode === 'create' ? () => document.getElementById('project-name') : null,
+  )
+  const reason = useWatch({ control, name: 'currency_change_reason' })
+  const editing = mode === 'edit'
 
   function onInvalid(invalid: typeof errors) {
     const first = fieldOrder.find((field) => invalid[field])
@@ -121,6 +140,14 @@ export function ProjectForm({
         </Field>
 
         {customerPicker}
+        {identityHelp && (
+          <p
+            id="project-identity-help"
+            className="text-sm text-muted-foreground"
+          >
+            {identityHelp}
+          </p>
+        )}
 
         <FieldSet>
           <FieldLegend>Moneda</FieldLegend>
@@ -130,6 +157,9 @@ export function ProjectForm({
             render={({ field }) => (
               <RadioGroup
                 aria-label="Moneda"
+                aria-describedby={
+                  identityHelp ? 'project-identity-help' : undefined
+                }
                 className="grid-cols-2"
                 disabled={locked}
                 value={field.value}
@@ -158,6 +188,41 @@ export function ProjectForm({
           )}
         </FieldSet>
 
+        {currencyChanged && (
+          <Field data-invalid={Boolean(errors.currency_change_reason)}>
+            <FieldLabel htmlFor="project-currency-reason">
+              Motivo del cambio de moneda <span aria-hidden="true">*</span>
+            </FieldLabel>
+            <Textarea
+              id="project-currency-reason"
+              rows={3}
+              readOnly={locked}
+              aria-required="true"
+              aria-invalid={Boolean(errors.currency_change_reason)}
+              aria-describedby={describedBy(
+                currencyNotice ? 'project-currency-notice' : undefined,
+                errors.currency_change_reason
+                  ? 'project-currency-reason-error'
+                  : undefined,
+              )}
+              {...register('currency_change_reason')}
+            />
+            {currencyNotice && (
+              <FieldDescription id="project-currency-notice">
+                {currencyNotice}
+              </FieldDescription>
+            )}
+            <FieldDescription>
+              {countCodePoints(reason)} de 2.000.
+            </FieldDescription>
+            {errors.currency_change_reason && (
+              <FieldError id="project-currency-reason-error">
+                {errors.currency_change_reason.message}
+              </FieldError>
+            )}
+          </Field>
+        )}
+
         <Field data-invalid={Boolean(errors.estimated_delivery_date)}>
           <FieldLabel htmlFor="project-delivery">
             Entrega estimada{' '}
@@ -184,17 +249,19 @@ export function ProjectForm({
         </Field>
 
         <div>
-          <button
-            type="button"
-            className="min-h-11 rounded-md text-primary underline"
-            aria-expanded={moreOpen}
-            aria-controls="project-more-fields"
-            aria-label="Más datos"
-            onClick={() => onMoreOpenChange(!moreOpen)}
-          >
-            Más datos {moreOpen ? '▴' : '▾'}
-          </button>
-          {moreOpen && (
+          {!editing && (
+            <button
+              type="button"
+              className="min-h-11 rounded-md text-primary underline"
+              aria-expanded={moreOpen}
+              aria-controls="project-more-fields"
+              aria-label="Más datos"
+              onClick={() => onMoreOpenChange(!moreOpen)}
+            >
+              Más datos {moreOpen ? '▴' : '▾'}
+            </button>
+          )}
+          {(moreOpen || editing) && (
             <div id="project-more-fields" className="mt-4 space-y-5">
               <Field data-invalid={Boolean(errors.address)}>
                 <FieldLabel htmlFor="project-address">
@@ -249,7 +316,7 @@ export function ProjectForm({
           )}
         </div>
 
-        {initialStageLabel && (
+        {!editing && initialStageLabel && (
           <p className="text-sm text-muted-foreground">{initialStageLabel}</p>
         )}
 
@@ -263,13 +330,25 @@ export function ProjectForm({
         )}
         {notice}
         {!frozen && (
-          <SubmitButton
-            pending={pending}
-            pendingLabel="Guardando…"
-            className="min-h-11 w-full"
-          >
-            Guardar
-          </SubmitButton>
+          <>
+            <SubmitButton
+              pending={pending}
+              pendingLabel="Guardando…"
+              disabled={Boolean(blockedReason)}
+              describedBy={blockedReason ? 'project-blocked-reason' : undefined}
+              className="min-h-11 w-full"
+            >
+              Guardar
+            </SubmitButton>
+            {blockedReason && (
+              <p
+                id="project-blocked-reason"
+                className="text-sm text-muted-foreground"
+              >
+                {blockedReason}
+              </p>
+            )}
+          </>
         )}
         <Link
           to={cancelTo}

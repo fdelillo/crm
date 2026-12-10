@@ -1,13 +1,16 @@
-import type { StageType } from '@/api/types'
 import type { CustomerPickerTexts } from '@/components/CustomerPicker'
 import { byGender, type Terminology } from '@/lib/terminology'
 
-// T-004-F101 (004/INV-F11): the nouns and their gender are the company's; stage types are fixed words.
-export const stageTypeLabels: Record<StageType, string> = {
-  open: 'Abierta',
-  won: 'Cerrado · Ganado',
-  lost: 'Cerrado · Perdido',
-}
+export { stageTypeLabels } from '@/lib/stageTypeLabels'
+
+// TODO(T-004-F203, 004/ui.md C-21, pendiente de definición): los textos finales de los warnings que
+// la ficha muestra tras cerrar una etapa NO están definidos en el diseño. Estos son provisorios (el de
+// financial_unavailable reutiliza el aviso previo al cierre) y viven solo acá para cambiarlos en un lugar.
+export const closingWarningTexts = {
+  pending_balance: 'Cerrar no cancela el saldo pendiente.',
+  financial_unavailable:
+    'Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.',
+} as const
 
 export interface ProjectLabels {
   singular: string
@@ -35,6 +38,11 @@ export interface ProjectLabels {
   archiveOnly: string
   searchAlsoArchived: string
   sentQuotesInvalidated: string
+  identityHelp: string
+  customerThe: string
+  writeInProgress: string
+  customerArchivedWord: string
+  currencyChangeNotice: string
 }
 
 export function projectLabels(t: Terminology): ProjectLabels {
@@ -42,7 +50,20 @@ export function projectLabels(t: Terminology): ProjectLabels {
   const customerGender = customer.gender
   const quoteEnding = byGender(quote.gender, { masculine: 'o', feminine: 'a' })
   const quoteThe = `${quote.article.theP.charAt(0).toUpperCase()}${quote.article.theP.slice(1)}`
+  const firstQuote = byGender(quote.gender, {
+    masculine: 'el primer',
+    feminine: 'la primera',
+  })
+  const fixed = byGender(customer.gender, {
+    masculine: 'fijo',
+    feminine: 'fija',
+  })
   return {
+    customerThe: customer.article.the,
+    writeInProgress: `Hay otro cambio de ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular} en curso. Esperá a que termine.`,
+    customerArchivedWord: `esté ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}`,
+    identityHelp: `Se pueden corregir antes de comprometer el trabajo. Desde ${firstQuote} ${quote.lower.singular} enviad${quoteEnding}, ${customer.article.the} ${customer.lower.singular} queda ${fixed}. Los importes y planes guardados pueden impedir ambas correcciones.`,
+    currencyChangeNotice: `No convierte precios ni movimientos. Los borradores deben revisarse; ${quote.article.theP} ${quote.lower.plural} enviad${quoteEnding}s anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no los rehabilita. Si necesitás cotizar de nuevo, emití ${byGender(quote.gender, { masculine: 'otro', feminine: 'otra' })} ${quote.lower.singular} con fechas nuevas.`,
     sentQuotesInvalidated: `${quoteThe} ${quote.lower.plural} enviad${quoteEnding}s anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití ${byGender(quote.gender, { masculine: 'uno nuevo', feminine: 'una nueva' })} con sus propias fechas.`,
     singular: project.singular,
     plural: project.plural,

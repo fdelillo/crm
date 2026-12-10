@@ -37,5 +37,10 @@ export const queryKeys = {
     list: (filters: ProjectFilters) => ['projects', 'list', filters] as const,
     detail: (id: string) => ['projects', 'detail', id] as const,
     write: (id: string) => ['projects', 'write', id] as const,
+    // T-004-F203 (ui.md §11.3): the two histories and the balance read, one key each per project.
+    stageHistory: (id: string) => ['projects', id, 'stage-history'] as const,
+    currencyHistory: (id: string) =>
+      ['projects', id, 'currency-history'] as const,
+    finance: (id: string) => ['projects', id, 'finance'] as const,
   },
 }

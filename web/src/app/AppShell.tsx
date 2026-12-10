@@ -11,7 +11,7 @@ import {
   BookUser,
   FolderKanban,
 } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useMatches } from 'react-router'
 import {
   useCan,
   useResendEmailVerification,
@@ -79,6 +79,9 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
   // T-004-F101 (004/ADR-030): the destination carries the company's own plural for projects.
   const projectsLabel =
     labels.data?.project.plural ?? DEFAULT_LABELS.project.plural
+  const wide = useMatches().some(
+    (match) => (match.handle as { wide?: boolean } | undefined)?.wide === true,
+  )
   const role = session.user.role === 'admin' ? 'Administrador' : 'Operador'
   return (
     <div ref={shell} className="min-h-dvh lg:pl-60">
@@ -183,7 +186,7 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(var(--bottom-nav-height,5.5rem)+1rem)] md:px-6 lg:py-8"
+        className={`mx-auto ${wide ? 'max-w-6xl' : 'max-w-3xl'} px-4 pt-6 pb-[calc(var(--bottom-nav-height,5.5rem)+1rem)] md:px-6 lg:py-8`}
       >
         {namesSettled ? <Outlet /> : <NamesLoading />}
       </main>

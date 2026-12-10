@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { buildProject } from '@/test/projects'
 import {
+  compareWithSaved,
+  projectChanges,
   projectFormSchema,
+  projectFormValuesFrom,
   projectFormValues,
   toProjectCreate,
 } from './schemas'
@@ -113,5 +117,93 @@ describe('project create payload', () => {
       estimated_delivery_date: '2026-12-24',
       description: 'Con isla',
     })
+  })
+})
+
+// T-004-F202 (004/§17, BR-F12): the PATCH carries only what differs, and the reason only with a real change.
+describe('project changes', () => {
+  const saved = buildProject({
+    address: 'Calle Falsa 123',
+    description: 'Con isla',
+    estimated_delivery_date: '2026-12-24',
+  })
+  const same = projectFormValuesFrom(saved)
+
+  it('is empty when nothing differs, even with extra whitespace', () => {
+    expect(projectChanges(saved, same)).toEqual({})
+    expect(
+      projectChanges(saved, {
+        ...same,
+        name: ` ${saved.name} `,
+        address: ' Calle Falsa 123',
+      }),
+    ).toEqual({})
+  })
+
+  it('clears an optional field with null and leaves the others out', () => {
+    expect(
+      projectChanges(saved, {
+        ...same,
+        address: '  ',
+        description: '',
+        estimated_delivery_date: '',
+      }),
+    ).toEqual({
+      address: null,
+      description: null,
+      estimated_delivery_date: null,
+    })
+  })
+
+  it('sends the reason only with an effective currency change', () => {
+    expect(
+      projectChanges(saved, {
+        ...same,
+        currency_change_reason: 'No debería viajar',
+      }),
+    ).toEqual({})
+    expect(
+      projectChanges(saved, {
+        ...same,
+        currency: 'USD',
+        currency_change_reason: ' Cobra en dólares ',
+      }),
+    ).toEqual({ currency: 'USD', currency_change_reason: 'Cobra en dólares' })
+  })
+
+  it('asks for a reason, up to 2.000 code points, when the currency differs from the saved one', () => {
+    const schema = projectFormSchema({ savedCurrency: 'ARS' })
+    const check = (reason: string, currency: 'ARS' | 'USD' = 'USD') =>
+      schema.safeParse({ ...same, currency, currency_change_reason: reason })
+    expect(check('').success).toBe(false)
+    expect(check('   ').success).toBe(false)
+    expect(check('motivo').success).toBe(true)
+    expect(check('😀'.repeat(2000)).success).toBe(true)
+    expect(check('😀'.repeat(2001)).success).toBe(false)
+    expect(check('', 'ARS').success).toBe(true)
+  })
+
+  it('lists, in words, the fields where a draft differs from what is saved', () => {
+    expect(
+      compareWithSaved(
+        saved,
+        { ...same, name: 'Mi nombre', address: '' },
+        'Juan Pérez',
+        { customer: 'Cliente' },
+      ),
+    ).toEqual([
+      {
+        field: 'name',
+        label: 'Nombre del trabajo',
+        saved: saved.name,
+        mine: 'Mi nombre',
+      },
+      {
+        field: 'address',
+        label: 'Dirección',
+        saved: 'Calle Falsa 123',
+        mine: 'Sin dirección',
+      },
+    ])
   })
 })

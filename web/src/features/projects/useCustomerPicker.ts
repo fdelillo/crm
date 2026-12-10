@@ -7,7 +7,7 @@ import type { CustomerOption } from '@/components/CustomerPicker'
 import type { PageActions, ReadState } from '@/components/listState'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useHistoryStateValue } from '@/lib/useHistoryStateValue'
-import { useListPaging } from './useListPaging'
+import { useListPaging } from '@/lib/useListPaging'
 import { queryKeys } from '@/api/queryKeys'
 
 function contactHint(party: PartySummary): string | undefined {

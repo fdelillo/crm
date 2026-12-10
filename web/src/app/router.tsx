@@ -106,6 +106,8 @@ export const appRoutes: RouteObject[] = [
               },
               {
                 path: 'projects',
+                // T-004-F201 (004/DD-F12): the board is the only screen that asks the shell for more width.
+                handle: { wide: true },
                 lazy: async () => ({
                   Component: (await import('@/features/projects/ProjectsPage'))
                     .ProjectsPage,
@@ -117,6 +119,14 @@ export const appRoutes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import('@/features/projects/ProjectPage'))
                     .ProjectPage,
+                }),
+              },
+              {
+                path: 'projects/:projectId/edit',
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/projects/ProjectEditPage')
+                  ).ProjectEditPage,
                 }),
               },
               {

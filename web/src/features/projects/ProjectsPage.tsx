@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '@/api/errors'
 import { useTerminology } from '@/api/labels'
 import { useParty } from '@/api/parties'
 import { flattenProjects, useProjects } from '@/api/projects'
+import { queryKeys } from '@/api/queryKeys'
 import { useStages } from '@/api/stages'
-import type { ProjectFilters } from '@/api/types'
+import type { Project, ProjectFilters, Stage } from '@/api/types'
 import { CustomerPicker } from '@/components/CustomerPicker'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
@@ -19,9 +21,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCan } from '@/features/auth/session'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useHistoryStateValue } from '@/lib/useHistoryStateValue'
+import { ProjectBoard } from './ProjectBoard'
+import { ProjectStageChanger } from './ProjectStageChanger'
 import { ProjectCard } from './components/ProjectCard'
 import { ProjectFilterBar } from './components/ProjectFilterBar'
 import { ProjectSearchBar } from './components/ProjectSearchBar'
+import { ProjectViewSwitch } from './components/ProjectViewSwitch'
 import {
   activeFilterCount,
   parseProjectFilters,
@@ -32,7 +37,8 @@ import {
 import { customerPickerTexts, projectLabels } from './labels'
 import { projectNewPageLazy } from './routeLazy'
 import { useCustomerPicker } from './useCustomerPicker'
-import { useListPaging } from './useListPaging'
+import { setRef } from '@/lib/setRef'
+import { useListPaging } from '@/lib/useListPaging'
 
 // T-004-F102 (004/S-24, INV-F1, INV-F3, INV-F9, INV-F11): the projects list follows its settled
 // search term and URL filters; the term lives in history state and never in the URL.
@@ -64,6 +70,8 @@ export function ProjectsPage() {
   )
   const urlFilters = useMemo(() => parseProjectFilters(params), [params])
   const view = parseProjectView(params)
+  // T-004-F201 (P-F1 A): the board is the presentation unless the person chose the list.
+  const presentation = view === 'list' ? 'list' : 'board'
   const canonicalSearch = projectSearchParams(urlFilters, view).toString()
   useEffect(() => {
     if (location.search.replace(/^\?/u, '') !== canonicalSearch)
@@ -86,7 +94,33 @@ export function ProjectsPage() {
     () => ({ q: settledSearch, ...urlFilters }),
     [settledSearch, urlFilters],
   )
-  const query = useProjects(filters)
+  const query = useProjects(filters, { enabled: presentation === 'list' })
+  const client = useQueryClient()
+  const boardHeading = useRef<HTMLHeadingElement>(null)
+  const resultsHeading = useRef<HTMLHeadingElement | null>(null)
+  // The heading of each column survives its cards: it is where the focus goes when a card leaves.
+  const columnHeadings = useRef(new Map<string, HTMLHeadingElement>())
+  const registerHeading = useCallback(
+    (stageId: string, element: HTMLHeadingElement | null) => {
+      if (element) columnHeadings.current.set(stageId, element)
+      else columnHeadings.current.delete(stageId)
+    },
+    [],
+  )
+  // T-004-F203 (004/INV-F9, §14.3): the project whose stage is being changed and where the focus goes
+  // when the dialog closes. The changer stays mounted after closing so the focus can be returned.
+  const [changing, setChanging] = useState<{
+    project: Project
+    open: boolean
+  } | null>(null)
+  const focusReturn = useRef<HTMLElement | null>(null)
+  const startChange = useCallback(
+    (project: Project, trigger: HTMLButtonElement) => {
+      focusReturn.current = trigger
+      setChanging({ project, open: true })
+    },
+    [],
+  )
   const projects = useMemo(
     () => flattenProjects(query.data?.pages),
     [query.data?.pages],
@@ -119,6 +153,22 @@ export function ProjectsPage() {
   )
   const { buttonRef, headingRef, retryRef, firstNewRef, firstNewId } = paging
 
+  // A confirmed move that takes the card out of its column or out of the filtered list hands the
+  // focus to a heading that stays: the card's own button is about to disappear.
+  const afterMove = (project: Project, target: Stage) => {
+    if (presentation === 'board') {
+      focusReturn.current =
+        columnHeadings.current.get(project.stage.id) ?? boardHeading.current
+      return
+    }
+    const leaves =
+      (filters.stage_id !== null && filters.stage_id !== target.id) ||
+      (filters.status === 'open' && target.type !== 'open') ||
+      (filters.status === 'closed' && target.type === 'open') ||
+      (filters.overdue && target.type !== 'open')
+    if (leaves) focusReturn.current = resultsHeading.current
+  }
+
   useEffect(() => {
     void projectNewPageLazy().catch(() => {})
   }, [])
@@ -127,6 +177,16 @@ export function ProjectsPage() {
     const next = projectSearchParams({ ...urlFilters, ...patch }, view)
     void navigate(
       { pathname: '/projects', search: next.size ? `?${next}` : '' },
+      { replace: true, preventScrollReset: true, state: location.state },
+    )
+  }
+  function changeView(next: 'board' | 'list') {
+    const search = projectSearchParams(
+      urlFilters,
+      next === 'list' ? 'list' : null,
+    )
+    void navigate(
+      { pathname: '/projects', search: search.size ? `?${search}` : '' },
       { replace: true, preventScrollReset: true, state: location.state },
     )
   }
@@ -187,6 +247,7 @@ export function ProjectsPage() {
               setHistorySearch(searchText, { flushSync: true })
           }}
         />
+        <ProjectViewSwitch view={presentation} onChange={changeView} />
         <ProjectFilterBar
           filters={urlFilters}
           stages={stageList}
@@ -194,7 +255,9 @@ export function ProjectsPage() {
           activeCount={activeCount}
           onChange={updateFilters}
           onClear={clearFilters}
-          showClear={filtered && projects.length > 0}
+          showClear={
+            filtered && (presentation === 'board' || projects.length > 0)
+          }
           customerPicker={
             <CustomerPicker
               texts={customerPickerTexts(labels)}
@@ -222,7 +285,47 @@ export function ProjectsPage() {
         />
         <LiveRegion>{paging.announcement}</LiveRegion>
 
-        {query.isPending ? (
+        {presentation === 'board' ? (
+          <section className="space-y-4">
+            <h2
+              ref={boardHeading}
+              tabIndex={-1}
+              className="text-lg font-semibold"
+            >
+              Resultados
+            </h2>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() =>
+                void client.invalidateQueries({
+                  queryKey: queryKeys.projects.lists,
+                })
+              }
+            >
+              Actualizar resultados
+            </Button>
+            <ProjectBoard
+              filters={filters}
+              stages={{
+                status: stages.isPending
+                  ? 'pending'
+                  : stages.isError && !stages.data
+                    ? 'error'
+                    : 'success',
+                items: stageList,
+              }}
+              onRetryStages={() => void stages.refetch()}
+              labels={labels}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+              registerHeading={registerHeading}
+              linkState={returnState}
+              onChangeStage={startChange}
+            />
+          </section>
+        ) : query.isPending ? (
           <section
             aria-label={`Cargando ${labels.lowerPlural}`}
             aria-busy="true"
@@ -277,7 +380,10 @@ export function ProjectsPage() {
             className="space-y-4"
           >
             <h2
-              ref={headingRef}
+              ref={(element) => {
+                resultsHeading.current = element
+                setRef(headingRef, element)
+              }}
               tabIndex={-1}
               className="text-lg font-semibold"
             >
@@ -323,6 +429,8 @@ export function ProjectsPage() {
                   project={project}
                   labels={labels}
                   linkState={returnState}
+                  busy={updating}
+                  onChangeStage={startChange}
                   linkRef={
                     project.id === firstNewId
                       ? (firstNewRef as React.Ref<HTMLAnchorElement>)
@@ -363,6 +471,17 @@ export function ProjectsPage() {
           </section>
         )}
       </div>
+      {changing && (
+        <ProjectStageChanger
+          project={changing.project}
+          open={changing.open}
+          onOpenChange={(open) =>
+            setChanging((current) => (current ? { ...current, open } : null))
+          }
+          returnFocusRef={focusReturn}
+          onMoved={afterMove}
+        />
+      )}
     </>
   )
 }

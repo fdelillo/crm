@@ -65,7 +65,7 @@ describe('projects list', () => {
       }),
     ]
     serveProjects({ projects, holdList: () => held.opened })
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     await heading()
     expect(
       await screen.findByRole('region', { name: 'Cargando proyectos' }),
@@ -95,7 +95,7 @@ describe('projects list', () => {
   ])('opens a project from the list for the %s', async (_role, session) => {
     const project = buildProject()
     serveProjects({ session: session(), projects: [project] })
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     await heading()
     expect(
       await screen.findByRole('link', { name: 'P-0001 · Cocina integral' }),
@@ -143,7 +143,7 @@ describe('projects list', () => {
       ],
       session: adminProjectSession(),
     })
-    renderApp(['/projects?archived=include'])
+    renderApp(['/projects?view=list&archived=include'])
     await screen.findByRole('link', { name: 'P-0001 · Engañoso' })
     const [closed, odd] = rows()
     expect(closed).toHaveTextContent('Finalizado')
@@ -170,7 +170,7 @@ describe('projects list', () => {
       ],
     })
     const user = userEvent.setup()
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     await screen.findByRole('link', { name: 'P-0001 · Con dirección' })
     expect(screen.getByText('Calle Falsa 123')).not.toBeVisible()
     expect(
@@ -192,7 +192,7 @@ describe('projects list', () => {
         HttpResponse.json(buildRenamedLabels()),
       ),
     )
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Obras' }),
     ).toBeVisible()
@@ -208,7 +208,7 @@ describe('projects list', () => {
   describe('empty and error states', () => {
     it('invites to create the first one when there are none and no filters', async () => {
       serveProjects({ projects: [] })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       expect(await screen.findByText('Todavía no hay proyectos.')).toBeVisible()
       expect(
@@ -222,7 +222,7 @@ describe('projects list', () => {
     it('offers to clear filters, or to look in archived, when a filter leaves nothing', async () => {
       const user = userEvent.setup()
       serveProjects({ projects: [buildProject({ archived: true })] })
-      const { router } = renderApp(['/projects?status=open'])
+      const { router } = renderApp(['/projects?view=list&status=open'])
       await heading()
       expect(
         await screen.findByText('No encontramos resultados con estos filtros.'),
@@ -233,14 +233,16 @@ describe('projects list', () => {
       expect(
         await screen.findByRole('link', { name: /Cocina integral/u }),
       ).toBeVisible()
-      expect(router.state.location.search).toBe('?status=open&archived=include')
+      expect(router.state.location.search).toBe(
+        '?view=list&status=open&archived=include',
+      )
       await user.click(screen.getByRole('combobox', { name: 'Archivo' }))
       await user.selectOptions(
         screen.getByRole('combobox', { name: 'Archivo' }),
         'only',
       )
       await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
-      expect(router.state.location.search).toBe('')
+      expect(router.state.location.search).toBe('?view=list')
     })
 
     it('retries on its own after a failed first read, with the filters intact', async () => {
@@ -251,7 +253,7 @@ describe('projects list', () => {
         listAnswer: () =>
           ++attempts === 1 ? problemResponse('internal', 500) : undefined,
       })
-      const { router } = renderApp(['/projects?status=open'])
+      const { router } = renderApp(['/projects?view=list&status=open'])
       await heading()
       expect(
         await screen.findByText('No pudimos cargar esta información.'),
@@ -264,7 +266,7 @@ describe('projects list', () => {
       expect(
         await screen.findByRole('link', { name: /Cocina integral/u }),
       ).toBeVisible()
-      expect(router.state.location.search).toBe('?status=open')
+      expect(router.state.location.search).toBe('?view=list&status=open')
       expect(server_.listRequests.at(-1)?.searchParams.get('status')).toBe(
         'open',
       )
@@ -280,7 +282,7 @@ describe('projects list', () => {
             ? problemResponse('service_unavailable', 503)
             : undefined,
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 002/u })
       await user.click(
@@ -302,7 +304,7 @@ describe('projects list', () => {
           observed.push(url.searchParams.get('q') ?? '')
         },
       })
-      const { router } = renderApp(['/projects'])
+      const { router } = renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Cocina integral/u })
       vi.useFakeTimers()
@@ -320,7 +322,7 @@ describe('projects list', () => {
       } finally {
         vi.useRealTimers()
       }
-      expect(router.state.location.search).toBe('')
+      expect(router.state.location.search).toBe('?view=list')
       expect(router.state.location.state).toMatchObject({
         projectSearch: 'coc',
       })
@@ -338,7 +340,7 @@ describe('projects list', () => {
           observed.push(url.searchParams.get('q') ?? '')
         },
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Cocina integral/u })
       await user.type(search(), 'baño{Enter}')
@@ -371,7 +373,7 @@ describe('projects list', () => {
         },
       })
       const user = userEvent.setup()
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Cocina/u })
       await user.type(search(), 'coc')
@@ -399,7 +401,7 @@ describe('projects list', () => {
         },
       })
       const user = userEvent.setup()
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Cocina/u })
       await user.type(search(), 'zzz{Enter}')
@@ -414,7 +416,7 @@ describe('projects list', () => {
     it('limits the term to 120 characters by code points', async () => {
       serveProjects({ projects: [] })
       const user = userEvent.setup()
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await user.click(search())
       await user.paste('🏠'.repeat(125))
@@ -445,7 +447,7 @@ describe('projects list', () => {
         projects: generatedProjects(25),
         listAnswer: failFirst(false),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 025/u })
       await user.click(moreButton())
@@ -466,7 +468,7 @@ describe('projects list', () => {
         projects: generatedProjects(21),
         listAnswer: failFirst(true),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 021/u })
       await user.click(moreButton())
@@ -486,7 +488,7 @@ describe('projects list', () => {
     it('sends exactly the combined filters and writes only safe ones in the URL', async () => {
       const user = userEvent.setup()
       const server_ = serveProjects({ projects: generatedProjects(3) })
-      const { router } = renderApp(['/projects'])
+      const { router } = renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 003/u })
       const stage = genericStages()[1]!
@@ -518,7 +520,7 @@ describe('projects list', () => {
         }),
       )
       expect(router.state.location.search).toBe(
-        `?stage_id=${stage.id}&status=open&archived=include&overdue=1`,
+        `?view=list&stage_id=${stage.id}&status=open&archived=include&overdue=1`,
       )
       expect(screen.getByRole('button', { name: 'Filtros (4)' })).toBeVisible()
     })
@@ -531,11 +533,11 @@ describe('projects list', () => {
         })),
       })
       const { router } = renderApp([
-        '/projects?status=won&customer_id=Juan&archived=exclude&overdue=1',
+        '/projects?view=list&status=won&customer_id=Juan&archived=exclude&overdue=1',
       ])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 001/u })
-      expect(router.state.location.search).toBe('?overdue=1')
+      expect(router.state.location.search).toBe('?view=list&overdue=1')
       expect(
         server_.listRequests.every(
           (url) =>
@@ -568,7 +570,7 @@ describe('projects list', () => {
         ],
         customers: [juan(), laura()],
       })
-      const { router } = renderApp(['/projects'])
+      const { router } = renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /De Juan/u })
       const group = screen.getByRole('group', { name: 'Cliente' })
@@ -579,7 +581,9 @@ describe('projects list', () => {
         await screen.findByRole('link', { name: /De Laura/u }),
       ).toBeVisible()
       expect(screen.queryByRole('link', { name: /De Juan/u })).toBeNull()
-      expect(router.state.location.search).toBe(`?customer_id=${laura().id}`)
+      expect(router.state.location.search).toBe(
+        `?view=list&customer_id=${laura().id}`,
+      )
       expect(within(group).getByText('Laura Díaz')).toBeVisible()
       expect(server_.listRequests.at(-1)?.searchParams.get('customer_id')).toBe(
         laura().id,
@@ -587,7 +591,7 @@ describe('projects list', () => {
       await user.click(
         within(group).getByRole('button', { name: 'Cambiar cliente' }),
       )
-      expect(router.state.location.search).toBe('')
+      expect(router.state.location.search).toBe('?view=list')
     })
   })
 
@@ -595,7 +599,7 @@ describe('projects list', () => {
     it('asks by pages received, announces what arrived and keeps the focus on the button while more remain', async () => {
       const user = userEvent.setup()
       const server_ = serveProjects({ projects: generatedProjects(45) })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 045/u })
       expect(screen.getByText('20 cargados · Hay más')).toBeVisible()
@@ -629,7 +633,7 @@ describe('projects list', () => {
           })
         },
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 021/u })
       await user.click(moreButton())
@@ -650,7 +654,7 @@ describe('projects list', () => {
                 has_more: true,
               }),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 020/u })
       await user.click(moreButton())
@@ -674,7 +678,7 @@ describe('projects list', () => {
                 has_more: true,
               }),
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 020/u })
       await user.click(moreButton())
@@ -695,7 +699,7 @@ describe('projects list', () => {
           if (url.searchParams.get('offset') === '20') await held.opened
         },
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 025/u })
       await user.click(moreButton())
@@ -715,7 +719,7 @@ describe('projects list', () => {
             ? problemResponse('service_unavailable', 503)
             : undefined,
       })
-      renderApp(['/projects'])
+      renderApp(['/projects?view=list'])
       await heading()
       await screen.findByRole('link', { name: /Trabajo 025/u })
       await user.click(moreButton())
@@ -739,7 +743,7 @@ describe('projects list', () => {
         buildProject({ id: projectUuid(2), number: 'P-0002', name: 'Cochera' }),
       ],
     })
-    const { router } = renderApp(['/projects?status=open'])
+    const { router } = renderApp(['/projects?view=list&status=open'])
     await heading()
     await screen.findByRole('link', { name: /Cocina/u })
     await user.type(search(), 'coc{Enter}')
@@ -749,7 +753,7 @@ describe('projects list', () => {
       await router.navigate(-1)
     })
     await heading()
-    expect(router.state.location.search).toBe('?status=open')
+    expect(router.state.location.search).toBe('?view=list&status=open')
     expect(search()).toHaveValue('coc')
     expect(await screen.findByRole('link', { name: /Cocina/u })).toBeVisible()
   })
@@ -783,7 +787,7 @@ describe('projects list', () => {
       projects: [],
       listAnswer: () => problemResponse('forbidden', 403),
     })
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     expect(
       await screen.findByRole('heading', {
         name: 'No tenés acceso a esta sección',
@@ -799,7 +803,7 @@ describe('projects list', () => {
         ),
       ),
     })
-    renderApp(['/projects'])
+    renderApp(['/projects?view=list'])
     await heading()
     await screen.findByText('20 cargados · Hay más')
     expect(screen.queryByText(/de 21|total/iu)).toBeNull()

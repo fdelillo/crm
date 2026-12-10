@@ -65,4 +65,19 @@ describe('customer picker texts', () => {
       addInAgenda: 'Cargar comitente en Agenda (otra pestaña)',
     })
   })
+
+  // T-004-F202 (004/§14.4, ADR-030): the rule about correcting customer and currency, by name and gender.
+  it('words the identity rule and the currency notice with the configured names', () => {
+    expect(defaults.identityHelp).toBe(
+      'Se pueden corregir antes de comprometer el trabajo. Desde el primer presupuesto enviado, el cliente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
+    )
+    expect(renamed.identityHelp).toBe(
+      'Se pueden corregir antes de comprometer el trabajo. Desde la primera cotización enviada, el comitente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.',
+    )
+    expect(defaults.currencyChangeNotice).toContain('emití otro presupuesto')
+    expect(renamed.currencyChangeNotice).toContain(
+      'las cotizaciones enviadas anteriores',
+    )
+    expect(renamed.currencyChangeNotice).toContain('emití otra cotización')
+  })
 })

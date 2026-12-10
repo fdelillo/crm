@@ -14,6 +14,10 @@ export interface PagedQuery {
   data: unknown
 }
 
+function say(label: string | undefined, text: string) {
+  return label ? `${label}: ${text}` : text
+}
+
 function resultsAnnouncement(count: number, hasMore: boolean) {
   return `${count} cargados.${hasMore ? ' Hay más.' : ''}`
 }
@@ -26,7 +30,8 @@ function pageAnnouncement(count: number, hasMore: boolean) {
   return `Se agregaron ${count} resultados.`
 }
 
-// T-004-F102 (004/INV-F9, ui.md §14.1): "Ver más" keeps the focus while more remain; with nothing
+// T-004-F102 (004/INV-F9, ui.md §14.1), moved to lib/ by T-004-F201 so a board column and the
+// projects of a customer share it: "Ver más" keeps the focus while more remain; with nothing
 // left it hands the focus to the first new row, or to the list heading when no row came in; and it
 // never takes the focus from a person who already moved it elsewhere.
 export function useListPaging(options: {
@@ -35,8 +40,10 @@ export function useListPaging(options: {
   // Identifies the settled combination: a change resets the paging state.
   settledKey: string
   moreError: UserMessage | null
+  // Names the list in every announcement ("Presupuesto: 20 cargados."), for a screen with several lists.
+  label?: string
 }): PageActions {
-  const { query, items, settledKey, moreError } = options
+  const { query, items, settledKey, moreError, label } = options
   const buttonRef = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
@@ -76,7 +83,7 @@ export function useListPaging(options: {
       return
     const hasMore = query.hasNextPage
     if (!handoffPending.current) {
-      setAnnouncement(resultsAnnouncement(items.length, hasMore))
+      setAnnouncement(say(label, resultsAnnouncement(items.length, hasMore)))
       return
     }
     const added = items.length - previousCount.current
@@ -88,19 +95,19 @@ export function useListPaging(options: {
     ) {
       if (!hasMore && added === 0) {
         headingRef.current?.focus()
-        setAnnouncement(pageAnnouncement(0, false))
+        setAnnouncement(say(label, pageAnnouncement(0, false)))
       } else if (added > 0 && !hasMore) {
         firstNewRef.current?.focus()
-        setAnnouncement(pageAnnouncement(added, false))
+        setAnnouncement(say(label, pageAnnouncement(added, false)))
       } else if (added > 0) {
         buttonRef.current?.focus()
-        setAnnouncement(pageAnnouncement(added, true))
+        setAnnouncement(say(label, pageAnnouncement(added, true)))
       } else {
         buttonRef.current?.focus()
-        setAnnouncement(pageAnnouncement(0, true))
+        setAnnouncement(say(label, pageAnnouncement(0, true)))
       }
     } else {
-      setAnnouncement(resultsAnnouncement(items.length, hasMore))
+      setAnnouncement(say(label, resultsAnnouncement(items.length, hasMore)))
     }
     handoffPending.current = false
   }, [
@@ -112,6 +119,7 @@ export function useListPaging(options: {
     query.isPlaceholderData,
     query.isSuccess,
     items,
+    label,
   ])
 
   const onMore = () => {

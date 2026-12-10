@@ -58,4 +58,34 @@ describe('project error messages', () => {
       retryable: false,
     })
   })
+
+  // T-004-F202/F203 (004/ui.md §13.1, H-F1): a 409 on an edit or a stage move names no cause.
+  it('answers a conflict on an edit and on a stage move without naming a cause', () => {
+    expect(
+      messageForError(error('invalid_state', 409), 'projectUpdate'),
+    ).toEqual({
+      title: 'No pudimos guardar el cambio.',
+      description:
+        'El estado puede haber cambiado o esta corrección puede no estar permitida.',
+      retryable: false,
+    })
+    expect(
+      messageForError(error('invalid_state', 409), 'projectStage'),
+    ).toEqual({
+      title: 'No pudimos cambiar la etapa.',
+      description:
+        'Revisá la etapa y el estado actual antes de volver a intentar.',
+      retryable: false,
+    })
+  })
+
+  it('asks for the reason of a currency change and limits it to 2.000 characters', () => {
+    expect(fieldMaximum('project', 'currency_change_reason')).toBe(2000)
+    expect(
+      fieldErrorMessage('currency_change_reason', 'required', 'project'),
+    ).toBe('Escribí el motivo del cambio de moneda.')
+    expect(
+      fieldErrorMessage('currency_change_reason', 'too_long', 'project'),
+    ).toContain('2.000')
+  })
 })

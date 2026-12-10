@@ -5,6 +5,7 @@ import { beforeAll, afterEach, afterAll, vi } from 'vitest'
 import { resetErrorScreenExit } from '@/app/errorScreenExit'
 import { server } from './msw/server'
 import { clearTestQueryClients } from './queryClient'
+import { restoreViewport } from './viewport'
 import {
   assertNoUnhandledRequests,
   recordUnhandledRequest,
@@ -60,6 +61,7 @@ if (typeof window !== 'undefined') {
       server.resetHandlers()
       sessionStorage.clear()
       resetErrorScreenExit()
+      restoreViewport()
     }
   })
   afterAll(() => server.close())

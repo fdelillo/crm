@@ -23,11 +23,16 @@ export const ProjectCard = memo(function ProjectCard({
   labels,
   linkRef,
   linkState,
+  busy = false,
+  onChangeStage,
 }: {
   project: Project
   labels: ProjectLabels
   linkRef?: Ref<HTMLAnchorElement>
   linkState?: unknown
+  // The rows belong to another combination of filters, or are being reread: no change on them yet.
+  busy?: boolean
+  onChangeStage?: (project: Project, trigger: HTMLButtonElement) => void
 }) {
   const [addressOpen, setAddressOpen] = useState(false)
   const addressId = useId()
@@ -76,8 +81,21 @@ export const ProjectCard = memo(function ProjectCard({
         )}
         <span className="text-muted-foreground">{project.currency}</span>
       </p>
+      {onChangeStage && !project.archived && (
+        <button
+          type="button"
+          className="mr-3 min-h-11 text-primary underline"
+          aria-label={`Cambiar etapa de ${project.number}`}
+          aria-disabled={busy || undefined}
+          onClick={(event) => {
+            if (!busy) onChangeStage(project, event.currentTarget)
+          }}
+        >
+          Cambiar etapa
+        </button>
+      )}
       {project.address && (
-        <div>
+        <div className="inline-block">
           <button
             type="button"
             className="min-h-11 text-primary underline"

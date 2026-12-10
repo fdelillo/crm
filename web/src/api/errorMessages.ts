@@ -39,6 +39,8 @@ export type ErrorContext =
   | 'partyDuplicates'
   | 'project'
   | 'projectCreate'
+  | 'projectUpdate'
+  | 'projectStage'
   | 'generic'
 export type LogoRejectReason =
   | 'svg'
@@ -187,6 +189,21 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
   }),
   invalid_state: (_error, context) => {
     // T-004-F101 (004/ui.md §13.1, H-F1): the code carries no reason, so the text claims none.
+    // T-004-F202/F203 (004/ui.md §13.1): a 409 on an edit or a stage move names no cause (H-F1).
+    if (context === 'projectUpdate')
+      return {
+        title: 'No pudimos guardar el cambio.',
+        description:
+          'El estado puede haber cambiado o esta corrección puede no estar permitida.',
+        retryable: false,
+      }
+    if (context === 'projectStage')
+      return {
+        title: 'No pudimos cambiar la etapa.',
+        description:
+          'Revisá la etapa y el estado actual antes de volver a intentar.',
+        retryable: false,
+      }
     if (context === 'project' || context === 'projectCreate')
       return {
         title: 'No pudimos guardar los datos.',
@@ -399,7 +416,12 @@ const scopeMaximums: Record<FieldScope, Record<string, number>> = {
     'phones.label': 30,
   },
   referencePay: {},
-  project: { name: 120, address: 300, description: 2000 },
+  project: {
+    name: 120,
+    address: 300,
+    description: 2000,
+    currency_change_reason: 2000,
+  },
 }
 /** The maximum length of a scoped field, from the same table as its message. */
 export const fieldMaximum = (scope: FieldScope, field: string) =>
@@ -487,6 +509,10 @@ const scopeVariants: Record<
     },
     address: { invalid_value: reviewThis },
     description: { invalid_value: reviewThis },
+    currency_change_reason: {
+      required: 'Escribí el motivo del cambio de moneda.',
+      invalid_value: 'Escribí el motivo del cambio de moneda.',
+    },
   },
   referencePay: {
     amount: { required: 'Escribí el importe.' },

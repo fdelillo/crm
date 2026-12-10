@@ -460,7 +460,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: seguimiento operativo completo por etapas y corrección permitida, con historia de moneda y ficha de cliente enlazada.
 **Prueba independiente**: tablero por etapas, buscar desde Lista, editar entrega/dirección, cambiar/reabrir etapa y consultar historia; cambiar moneda con motivo, consultar evento y volver a S-22 con lista filtrada. Sin 005 no se simulan enviados.
 
-- [ ] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/P-F2/P-F3 A aprobadas el 2026-12-10.
+- [x] **T-004-F201 [T] — Tablero paginado y tarjeta adaptable.** · US-1.4/1.5, FR-007, DD-F4/5/12/13, INV-F3/9/11, P-F1/P-F2/P-F3 A aprobadas el 2026-12-10.
 
   **Red**:
 
@@ -478,7 +478,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: S-24 con variante de ancho local, tablero sin drag/scroll horizontal obligatorio; Lista se conserva. **Refactor**: no implementar otra máquina de páginas global; query key sin view, con stage_id y filtros completos; no contaminar ancho de 001–003.
 
-- [ ] **T-004-F202 [T] — Edición y corrección de identidad con concurrencia.** · US-1.2/1.9/1.10, FR-001/013/016, ADR-034, INV-F4/5/6/12/16, DD-F7/8/9/10.
+- [x] **T-004-F202 [T] — Edición y corrección de identidad con concurrencia.** · US-1.2/1.9/1.10, FR-001/013/016, ADR-034, INV-F4/5/6/12/16, DD-F7/8/9/10.
 
   **Red**:
 
@@ -497,7 +497,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: S-27, ProjectChanges tipado, cola compartida por proyecto, guards de dirty y errores; respuesta completa actualiza caché/invalida exactamente §11.3. **Refactor**: una función de invalidación por efecto, sin mutar revisión capturada; no relajar reglas de money ni crear flags can_change ficticios.
 
-- [ ] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 A aprobada el 2026-12-10.
+- [x] **T-004-F203 [T] — Cambio de etapa, historias y proyectos en S-22.** · US-1.3/1.7/1.8/1.9/1.10, US-2.7, FR-002/014/016, ADR-034/035, INV-F4/8/9/12, P-F4 A aprobada el 2026-12-10.
 
   **Red**:
 
