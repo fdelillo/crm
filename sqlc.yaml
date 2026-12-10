@@ -115,3 +115,14 @@ sql:
         out: internal/party/store
         sql_package: pgx/v5
         overrides: *overrides
+
+  - name: project
+    engine: postgresql
+    schema: db/migrations
+    queries: internal/project/store
+    gen:
+      go:
+        package: store
+        out: internal/project/store
+        sql_package: pgx/v5
+        overrides: *overrides

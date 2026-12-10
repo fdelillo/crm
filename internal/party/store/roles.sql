@@ -54,3 +54,12 @@ UPDATE app.party_roles SET
     reference_pay_period   = sqlc.narg(reference_pay_period)::text,
     updated_at             = @now::timestamptz
 WHERE tenant_id = @tenant_id AND party_id = @party_id AND role = @role AND removed_at IS NULL;
+
+-- name: ListCustomerReferences :many
+-- The customers among the given ids in one query, archived party or removed role included (004: a project keeps pointing at
+-- them). Only the reference columns, nothing of the contact or of the other roles.
+SELECT p.id, p.name, (p.archived_at IS NOT NULL)::boolean AS archived, (r.removed_at IS NULL)::boolean AS role_active
+FROM app.parties p
+JOIN app.party_roles r ON r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role = 'customer'
+WHERE p.tenant_id = @tenant_id AND p.id = ANY(@ids::uuid[])
+ORDER BY p.name, p.id;

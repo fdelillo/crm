@@ -117,6 +117,52 @@ type AppPartyRole struct {
 	UpdatedAt            time.Time
 }
 
+type AppProject struct {
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	Number                int64
+	Name                  string
+	SearchName            string
+	CustomerID            uuid.UUID
+	CustomerRole          string
+	StageID               uuid.UUID
+	Currency              string
+	Address               pgtype.Text
+	SearchAddress         pgtype.Text
+	EstimatedDeliveryDate pgtype.Date
+	Description           pgtype.Text
+	Origin                string
+	Revision              int64
+	RequestID             uuid.UUID
+	RequestActorID        uuid.UUID
+	RequestHash           string
+	ArchivedAt            *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+}
+
+type AppProjectCounter struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	LastNumber int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type AppProjectStageChange struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	ProjectID   uuid.UUID
+	FromStageID uuid.NullUUID
+	ToStageID   uuid.UUID
+	FromName    pgtype.Text
+	FromType    pgtype.Text
+	ToName      string
+	ToType      string
+	ActorUserID uuid.UUID
+	CreatedAt   time.Time
+}
+
 type AppSession struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID

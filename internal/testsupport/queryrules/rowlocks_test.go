@@ -13,6 +13,9 @@ import (
 var configurationTables = map[string]bool{"stages": true, "categories": true, "catalog_items": true, "tenant_settings": true}
 var partyTables = map[string]bool{"parties": true, "party_roles": true}
 
+// Tables of spec 004: projects is the foreign key target of 005 to 010; the counter is locked in the same mode.
+var projectTables = map[string]bool{"projects": true, "project_counters": true}
+
 // Analyze each SELECT scope separately: an unqualified lock on a JOIN locks
 // every relation, while OF limits it to the named aliases (DD-40).
 func rowLockErrors(file, name, sql string) []string {
@@ -44,6 +47,9 @@ func rowLockErrors(file, name, sql string) []string {
 			}
 			if partyTables[table] && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: party rows only FOR NO KEY UPDATE")
+			}
+			if projectTables[table] && mode != "NO KEY UPDATE" {
+				errors = append(errors, "DD-40: project rows only FOR NO KEY UPDATE")
 			}
 			if table == "users" && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: users must use FOR NO KEY UPDATE")
@@ -108,6 +114,23 @@ func TestPartyRowLocks(t *testing.T) {
 		ON CONFLICT (tenant_id, party_id, role) DO UPDATE SET removed_at = NULL`
 	if got := rowLockErrors("internal/party/store/queries.sql", "AssignPartyRole", upsert); len(got) != 0 {
 		t.Errorf("role reactivation upsert: %v, want no lock violation", got)
+	}
+}
+
+// T-004-B101 (004/DD-4, INV-3): projects and their counter are only locked FOR NO KEY UPDATE, the mode that lets the foreign
+// keys of the tables of later specs take their KEY SHARE.
+func TestProjectRowLocks(t *testing.T) {
+	for _, table := range []string{"projects", "project_counters"} {
+		for _, mode := range []string{"UPDATE", "SHARE", "KEY SHARE", "NO KEY UPDATE"} {
+			got := rowLockErrors("internal/project/store/projects.sql", "LockProject", `SELECT id FROM app.`+table+` WHERE tenant_id = @tenant_id FOR `+mode)
+			if mode == "NO KEY UPDATE" {
+				if len(got) != 0 {
+					t.Errorf("%s FOR %s: %v, want none", table, mode, got)
+				}
+			} else if len(got) != 1 || got[0] != "DD-40: project rows only FOR NO KEY UPDATE" {
+				t.Errorf("%s FOR %s: %v, want project lock violation", table, mode, got)
+			}
+		}
 	}
 }
 

@@ -24,3 +24,15 @@ WHERE tenant_id = @tenant_id AND id = @id AND deleted_at IS NULL;
 UPDATE app.stages AS s SET position = v.position::integer, updated_at = @now::timestamptz
 FROM unnest(@ids::uuid[]) WITH ORDINALITY AS v (id, position)
 WHERE s.tenant_id = @tenant_id AND s.id = v.id AND s.deleted_at IS NULL AND s.position <> v.position;
+
+-- name: ListStagesByIDs :many
+-- Stages with the given ids, active or retired (004/DD-3: a project may point at a retired one), in position order.
+SELECT * FROM app.stages
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY position, id;
+
+-- name: ListAllStages :many
+-- Every stage of the company, active or retired, in position order.
+SELECT * FROM app.stages
+WHERE tenant_id = @tenant_id
+ORDER BY position, id;

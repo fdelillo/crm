@@ -92,6 +92,53 @@ func (q *Queries) InsertPartyRoles(ctx context.Context, arg InsertPartyRolesPara
 	return err
 }
 
+const listCustomerReferences = `-- name: ListCustomerReferences :many
+SELECT p.id, p.name, (p.archived_at IS NOT NULL)::boolean AS archived, (r.removed_at IS NULL)::boolean AS role_active
+FROM app.parties p
+JOIN app.party_roles r ON r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role = 'customer'
+WHERE p.tenant_id = $1 AND p.id = ANY($2::uuid[])
+ORDER BY p.name, p.id
+`
+
+type ListCustomerReferencesParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListCustomerReferencesRow struct {
+	ID         uuid.UUID
+	Name       string
+	Archived   bool
+	RoleActive bool
+}
+
+// The customers among the given ids in one query, archived party or removed role included (004: a project keeps pointing at
+// them). Only the reference columns, nothing of the contact or of the other roles.
+func (q *Queries) ListCustomerReferences(ctx context.Context, arg ListCustomerReferencesParams) ([]ListCustomerReferencesRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerReferences, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCustomerReferencesRow
+	for rows.Next() {
+		var i ListCustomerReferencesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.RoleActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPartyRoles = `-- name: ListPartyRoles :many
 SELECT id, tenant_id, party_id, role, removed_at, reference_pay_cents, reference_pay_currency, reference_pay_period, created_at, updated_at FROM app.party_roles
 WHERE tenant_id = $1 AND party_id = $2 AND removed_at IS NULL

@@ -1,15 +1,15 @@
 # Tasks: Proyectos
 
-**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación pendiente.
+**Fecha**: 2026-12-09 · **Estado**: Diseño backend aprobado por el usuario; implementación de backend fase 1 (B101–B106) hecha en la rama `feat/004-project-create`, pendiente de revisión independiente y merge; fases 2–9 pendientes.
 [Spec](spec.md) · [Plan](plan.md) · [Modelo](data-model.md) · [Contrato canónico](contracts/openapi.yaml)
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Ninguna tarea está implementada por existir este documento. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
+P-1…P-6 A y precisiones de cliente/moneda/versiones, spec, plan, contrato y ADR-034…036 están aprobados el 2026-12-09. Al 2026-12-10 solo la fase 1 de backend está implementada (B101–B106, pendiente de revisión y merge); el resto de las tareas no. Bajo P-1 A, fases 1–6 entregan núcleo operativo autónomo y rechazo explícito de capacidades monetarias; fases 7–9 **permanecen pendientes** hasta diseño, aprobación e implementación de dependencias. No cerrar SC financiero con un adaptador vacío.
 
-Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. Este cambio solo diseña: no crea fuente, migración, script, test ejecutable, configuración ni commit.
+Cada invocación de backend-developer implementa **una fase**, modo completo según .claude/dev-mode, una rama creada desde main y un PR. El usuario hace merge. Toda fase pasa por code-reviewer independiente y su checkpoint antes de avanzar; hallazgo de diseño vuelve al arquitecto y no se resuelve cambiando diseño en código. La fase 1 de backend (B101–B106) ya tiene fuente, migración 00012, tests y configuración en la rama `feat/004-project-create`; las fases 2–9 siguen sin implementar.
 
 ### Convenciones
 
@@ -49,7 +49,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Objetivo**: cliente existente → proyecto numerado en etapa inicial → lista/ficha; contrato de 28 operaciones cargado y capacidades financieras deshabilitadas con rechazo real. **Alcance de lista completo desde esta fase**: limit, offset, q (nombre/dirección/número), customer_id, stage_id, status, archived y overdue; todos combinables y con sus errores. Incluye normalización/búsqueda y lecturas por lote. Las acciones de edición, avance, notas, adjuntos y archivo se construyen en sus fases siguientes; su presencia futura en el contrato no las declara listas ahora. Incluye solo esquema/infraestructura necesarios para este slice, no una fase de todas las capas sin comportamiento.
 **Prueba independiente**: con dos tenants de 001–003 y ambos roles, alta y consulta sin 005–010; ningún saldo inventado.
 
-- [ ] **T-004-B101 [T]** — Red: persistencia, referencia, número y primer alta desde API (US-1.1/1.4/1.5/1.6/1.8, FR-001/007/008/012/013/014, SC-003, ADR-034, INV-1/2/3).
+- [x] **T-004-B101 [T]** — Red: persistencia, referencia, número y primer alta desde API (US-1.1/1.4/1.5/1.6/1.8, FR-001/007/008/012/013/014, SC-003, ADR-034, INV-1/2/3).
 
 | Caso | Salida/falla que debe existir en Red |
 |---|---|
@@ -66,11 +66,11 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 | Catálogo de tablas/grants |RLS FORCE, tenant_id, FK compuestas, sin DELETE projects, columnas identidad inmutables |
 
 **Green**: creación real con contador/referencias y resultado exacto; no fuentes financieras ni saldo en projects. **Refactor**: separar reglas/DTO, guardar orden de locks y no exportar store.
-- [ ] **T-004-B102** — Implementar mínimo del slice y próxima migración libre de counter/projects/stage_changes, grants/policies/sqlc, lecturas InTx mínimas de settings/party (sin cambiar todavía retiro de rol/etapa), normalización Fold/EscapeLike, columnas/índices de búsqueda y referencias por lote; wiring/rutas de alta/lista/ficha con todos los parámetros declarados. Cambios no hechos antes de B101 (mismas referencias).
-- [ ] **T-004-B103 [T]** — Red: contract.Documents suma 004, todos refs resuelven, ninguna ruta duplicada; registro de rutas y matriz común HTTP (FR-012/SC-003/DD-13/ADR-014). La lista del slice debe respetar todos los filtros y parámetros que su contrato declara desde el primer PR cerrado; no se pospone ningún filtro/búsqueda a fase 2. x-delivery-phase del contrato distingue la entrega funcional de cada operación de su registro para desarrollo. **Green**: request/response 2xx/errores validados. **Refactor**: datos sintéticos y helpers existentes, no otro loader.
-- [ ] **T-004-B104** — Registrar 004 en loader, barras de rutas/aislamiento y depguard project→settings/party/platform/authz; handlers operativos aún pendientes con enumeración temporal explícita en test como 003, sin devolver éxito ficticio. Completar lista/ficha prometidas por el slice (FR-007/014).
-- [ ] **T-004-B105 [T]** — Red: cada ruta financiera instalada con proveedor unavailable: admin autorizado 409 sin llamadas mutantes; Operador en costos/crear ajustes/ongoing 403 antes de buscar; lectura de ajustes con balances.view recibe 409 si no hay proveedor (P-6 A); Project.capabilities financieras false sin Money 0; proveedor instalado que falla no se transforma en unavailable ni cero (US-2.1, FR-004/005/010/012, INV-8/12). **Green**:28 rutas declaradas y tabla de pendientes operativos exacta. **Refactor**: un guard explícito reutilizable, sin nil ni NoLedgers mal usado.
-- [ ] **T-004-B106** — Implementar interfaces/adaptadores unavailable y guards/DTO separados; registrar las rutas financieras con 409 real, no placeholders 200 (mismas referencias).
+- [x] **T-004-B102** — Implementar mínimo del slice y próxima migración libre de counter/projects/stage_changes, grants/policies/sqlc, lecturas InTx mínimas de settings/party (sin cambiar todavía retiro de rol/etapa), normalización Fold/EscapeLike, columnas/índices de búsqueda y referencias por lote; wiring/rutas de alta/lista/ficha con todos los parámetros declarados. Cambios no hechos antes de B101 (mismas referencias).
+- [x] **T-004-B103 [T]** — Red: contract.Documents suma 004, todos refs resuelven, ninguna ruta duplicada; registro de rutas y matriz común HTTP (FR-012/SC-003/DD-13/ADR-014). La lista del slice debe respetar todos los filtros y parámetros que su contrato declara desde el primer PR cerrado; no se pospone ningún filtro/búsqueda a fase 2. x-delivery-phase del contrato distingue la entrega funcional de cada operación de su registro para desarrollo. **Green**: request/response 2xx/errores validados. **Refactor**: datos sintéticos y helpers existentes, no otro loader.
+- [x] **T-004-B104** — Registrar 004 en loader, barras de rutas/aislamiento y depguard project→settings/party/platform/authz; handlers operativos aún pendientes con enumeración temporal explícita en test como 003, sin devolver éxito ficticio. Completar lista/ficha prometidas por el slice (FR-007/014).
+- [x] **T-004-B105 [T]** — Red: cada ruta financiera instalada con proveedor unavailable: admin autorizado 409 sin llamadas mutantes; Operador en costos/crear ajustes/ongoing 403 antes de buscar; lectura de ajustes con balances.view recibe 409 si no hay proveedor (P-6 A); Project.capabilities financieras false sin Money 0; proveedor instalado que falla no se transforma en unavailable ni cero (US-2.1, FR-004/005/010/012, INV-8/12). **Green**:28 rutas declaradas y tabla de pendientes operativos exacta. **Refactor**: un guard explícito reutilizable, sin nil ni NoLedgers mal usado.
+- [x] **T-004-B106** — Implementar interfaces/adaptadores unavailable y guards/DTO separados; registrar las rutas financieras con 409 real, no placeholders 200 (mismas referencias).
 
 **Checkpoint**: make check y Redocly pasan; test HTTP demuestra 201→GET mismo proyecto y ambos tenants, permisos y guard unavailable. code-reviewer sin hallazgos bloqueantes. No activar ninguna operación monetaria.
 

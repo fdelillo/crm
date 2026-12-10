@@ -70,7 +70,7 @@ func newAgendaAPI(t *testing.T, logger *slog.Logger) (newClient func() configura
 	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger)
 	configuration := settings.NewService(runner, recorder, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, c, logger)
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, parties, c, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, parties, nil, c, logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, false, nil))
 	return func() configurationClient {

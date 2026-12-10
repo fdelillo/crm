@@ -28,10 +28,20 @@ var operationsOf003 = []string{
 	"assignPartyRole", "removePartyRole", "archiveParty", "restoreParty",
 }
 
+var operationsOf004 = []string{
+	"listProjects", "createProject", "createOngoingProject", "getProject", "updateProject", "moveProjectStage",
+	"listProjectStageHistory", "listProjectCurrencyHistory", "archiveProject", "restoreProject",
+	"listProjectNotes", "createProjectNote", "listProjectAttachments", "uploadProjectAttachment",
+	"removeProjectAttachment", "getProjectAttachmentContent", "getProjectFinance", "listProjectReceipts",
+	"listProjectAdjustments", "createProjectAdjustment", "voidProjectAdjustment", "listProjectPaymentScheduleHistory",
+	"getProjectPaymentSchedule", "replaceProjectPaymentSchedule", "removeProjectPaymentSchedule", "voidProjectOpening",
+	"getProjectCosts", "queryProjectMargin",
+}
+
 // T-003-B201 (003/DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
-	if len(Documents) != 3 {
-		t.Fatalf("Documents=%v, want the contracts of 001, 002 and 003", Documents)
+	if len(Documents) != 4 {
+		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003 and 004", Documents)
 	}
 	v, err := Load()
 	if err != nil {
@@ -72,6 +82,53 @@ func TestThirdContractDeclaresItsOperations(t *testing.T) {
 		}
 	}
 	t.Fatal("findPossibleDuplicates operation not found in 003")
+}
+
+// T-004-B103 (004/DD-13): the 004 contract exposes its 28 declared operations, and the ones with a body and a path id are
+// where the router expects them.
+func TestFourthContractDeclaresItsOperations(t *testing.T) {
+	var got []string
+	paths := map[string]string{}
+	for _, op := range Default(t).Operations() {
+		if op.Document == Documents[3] {
+			got = append(got, op.ID)
+			paths[op.ID] = op.Method + " " + op.Path
+		}
+	}
+	slices.Sort(got)
+	want := slices.Clone(operationsOf004)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("004 operations differ\n got: %v\nwant: %v", got, want)
+	}
+	for id, path := range map[string]string{"createProject": "POST /projects", "getProject": "GET /projects/{projectId}",
+		"createOngoingProject": "POST /projects/ongoing", "queryProjectMargin": "POST /projects/{projectId}/margin-query"} {
+		if paths[id] != path {
+			t.Errorf("%s = %q, want %q", id, paths[id], path)
+		}
+	}
+}
+
+// T-004-B103 (004/DD-13): the references of the fourth contract resolve, including the ones into 001.
+func TestEveryReferenceOfTheFourthContractResolves(t *testing.T) {
+	v := Default(t)
+	var own []Reference
+	for _, ref := range v.References() {
+		if ref.Document == Documents[3] {
+			own = append(own, ref)
+		}
+	}
+	if len(own) == 0 {
+		t.Fatal("no references listed for the 004 contract")
+	}
+	for _, suffix := range []string{"#/components/responses/Conflict", "#/components/schemas/Currency", "#/components/schemas/Problem"} {
+		if !slices.ContainsFunc(own, func(ref Reference) bool { return strings.HasSuffix(ref.Ref, suffix) }) {
+			t.Errorf("reference %s not walked from the 004 contract", suffix)
+		}
+	}
+	if unresolved := v.UnresolvedReferences(); len(unresolved) != 0 {
+		t.Errorf("unresolved references: %+v", unresolved)
+	}
 }
 
 // T-003-B201 (003/DD-13): every reference in the third contract resolves across all documents.
@@ -205,7 +262,7 @@ func TestLoadFailsOnDuplicateRoute(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): Operations is the union of operationIds from contracts 001, 002 and 003.
+// T-003-B201 (003/DD-13): Operations is the union of operationIds from the contracts of 001 to 004.
 func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	var got []string
 	for _, op := range Default(t).Operations() {
@@ -213,6 +270,7 @@ func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	}
 	want := append(slices.Clone(operationsOf001), operationsOf002...)
 	want = append(want, operationsOf003...)
+	want = append(want, operationsOf004...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

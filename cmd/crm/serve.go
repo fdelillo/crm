@@ -21,6 +21,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/platform/outbox"
 	"github.com/fdelillo/crm/internal/platform/password"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/fdelillo/crm/web"
@@ -86,9 +87,11 @@ func runServe(ctx context.Context, args []string, e env) error {
 	}
 	configuration := settings.NewService(runner, recorder, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, c, logger)
+	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
+		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger)...)
 
-	api := app.BuildAPIRouter(users, companies, configuration, parties, c, logger)
+	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger)
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),
