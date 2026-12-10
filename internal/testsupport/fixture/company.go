@@ -112,6 +112,26 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, 1, '011 4567-8901', '01145678901') RETURNING id`, tenantID, partyID).Scan(&id)
 		return id, err
 	},
+	"project_counters": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.project_counters (tenant_id, last_number)
+			VALUES ($1, 1) RETURNING id`, tenantID).Scan(&id)
+		return id, err
+	},
+	"projects": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		project, _, err := insertProjectRow(ctx, tx, tenantID, userID)
+		return project, err
+	},
+	"project_stage_changes": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		project, stage, err := insertProjectRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.project_stage_changes (tenant_id, project_id, to_stage_id, to_name, to_type, actor_user_id)
+			VALUES ($1, $2, $3, 'Fixture project stage', 'open', $4) RETURNING id`, tenantID, project, stage, userID).Scan(&id)
+		return id, err
+	},
 }
 
 func randomHash() []byte {
@@ -179,4 +199,26 @@ func Insert(ctx context.Context, tx pgx.Tx, table string, tenantID, userID uuid.
 		return uuid.Nil, fmt.Errorf("fixture: no inserter for table %s", table)
 	}
 	return in(ctx, tx, tenantID, userID)
+}
+
+// insertProjectRow inserts a project with the customer, the customer role and the stage it points at, and returns the
+// ids of the project and of the stage.
+func insertProjectRow(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (project, stage uuid.UUID, err error) {
+	var party uuid.UUID
+	if err = tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
+		VALUES ($1, 'Fixture project customer', 'fixture project customer', 'person') RETURNING id`, tenantID).Scan(&party); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO app.party_roles (tenant_id, party_id, role) VALUES ($1, $2, 'customer')`, tenantID, party); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.stages (tenant_id, name, type, color, position)
+		VALUES ($1, 'Fixture project stage ' || gen_random_uuid()::text, 'open', 'blue', 1) RETURNING id`, tenantID).Scan(&stage); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.projects (tenant_id, number, name, search_name, customer_id, stage_id, currency, origin, revision,
+			request_id, request_actor_id, request_hash)
+		VALUES ($1, (SELECT coalesce(max(number), 0) + 1 FROM app.projects WHERE tenant_id = $1), 'Fixture project', 'fixture project',
+			$2, $3, 'ARS', 'normal', 1, gen_random_uuid(), $4, repeat('0', 64)) RETURNING id`, tenantID, party, stage, userID).Scan(&project)
+	return project, stage, err
 }
