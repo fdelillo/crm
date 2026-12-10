@@ -137,6 +137,203 @@ describe('texts with the markers of the terminology', () => {
   })
 })
 
+// T-004-F301 review 2 (004/ui.md §3.1, INV-F11): every text of ProjectLabels with its three forms, and a guard
+// that a new text cannot be added without its expected words. The third naming has a feminine customer, so
+// the agreement of "archivado/archivada", "fijo/fija" and "el/la" is exercised, and the fixed "rol retirado" is not.
+describe('every text of the labels, in three namings', () => {
+  const feminineCustomer = projectLabels(
+    terminologyFrom(
+      buildLabels({
+        project: { singular: 'Obra', plural: 'Obras', gender: 'feminine' },
+        customer: {
+          singular: 'Clienta',
+          plural: 'Clientas',
+          gender: 'feminine',
+        },
+        quote: {
+          singular: 'Cotización',
+          plural: 'Cotizaciones',
+          gender: 'feminine',
+        },
+      }),
+    ),
+  )
+  const identity = (project: string, quote: string, customer: string) =>
+    `Se pueden corregir antes de comprometer ${project}. Desde ${quote} enviad${quote.startsWith('el') ? 'o' : 'a'}, ${customer} queda ${customer.startsWith('el') ? 'fijo' : 'fija'}. Los importes y planes guardados pueden impedir ambas correcciones.`
+  const currency = (quotes: string, those: string, other: string) =>
+    `No convierte precios ni movimientos. Los borradores deben revisarse; ${quotes} anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no ${those} rehabilita. Si necesitás cotizar de nuevo, emití ${other} con fechas nuevas.`
+  const notesHelp = (project: string) =>
+    `La ven quienes trabajan en ${project}. Una vez guardada se corrige agregando otra nota.`
+  const waiting = (project: string) =>
+    `Hay otro cambio de ${project} en curso. Esperá a que termine.`
+  const expected: Array<[string, typeof defaults, Record<string, string>]> = [
+    [
+      'default',
+      defaults,
+      {
+        singular: 'Proyecto',
+        plural: 'Proyectos',
+        lowerSingular: 'proyecto',
+        lowerPlural: 'proyectos',
+        newLabel: 'Nuevo proyecto',
+        created: 'Creaste el proyecto.',
+        notFound: 'No encontramos este proyecto.',
+        emptyList: 'Todavía no hay proyectos.',
+        backToList: 'Volver a proyectos',
+        archivedBadge: 'Archivado',
+        customer: 'Cliente',
+        customerLower: 'cliente',
+        customerPlural: 'Clientes',
+        chooseCustomer: 'Elegí un cliente.',
+        customerArchived: 'Cliente archivado',
+        customerRoleRetired: 'Rol de cliente retirado',
+        searchHelp: 'Para buscar por cliente, usá el filtro de cliente.',
+        statusAll: 'Todos',
+        statusOpen: 'Abiertos',
+        statusClosed: 'Cerrados',
+        archiveExclude: 'Sin archivados',
+        archiveInclude: 'Incluir archivados',
+        archiveOnly: 'Solo archivados',
+        searchAlsoArchived: 'Buscar también en archivados',
+        sentQuotesInvalidated:
+          'Los presupuestos enviados anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití uno nuevo con sus propias fechas.',
+        identityHelp: identity(
+          'el proyecto',
+          'el primer presupuesto',
+          'el cliente',
+        ),
+        customerThe: 'el',
+        writeInProgress: waiting('este proyecto'),
+        customerArchivedWord: 'esté archivado',
+        currencyChangeNotice: currency(
+          'los presupuestos enviados',
+          'los',
+          'otro presupuesto',
+        ),
+        notesHelp: notesHelp('este proyecto'),
+        nameLabel: 'Nombre del proyecto',
+        nameRequired: 'Escribí el nombre del proyecto.',
+        noteConflict:
+          'Revisá el estado del proyecto antes de volver a intentar.',
+        emptyColumn: 'No hay proyectos en esta etapa.',
+        reopenNotice: 'Vuelve a quedar abierto.',
+        originOngoing: 'Cargado en curso',
+      },
+    ],
+    [
+      'Obra, Comitente, Cotización',
+      renamed,
+      {
+        singular: 'Obra',
+        plural: 'Obras',
+        lowerSingular: 'obra',
+        lowerPlural: 'obras',
+        newLabel: 'Nueva obra',
+        created: 'Creaste la obra.',
+        notFound: 'No encontramos esta obra.',
+        emptyList: 'Todavía no hay obras.',
+        backToList: 'Volver a obras',
+        archivedBadge: 'Archivada',
+        customer: 'Comitente',
+        customerLower: 'comitente',
+        customerPlural: 'Comitentes',
+        chooseCustomer: 'Elegí un comitente.',
+        customerArchived: 'Comitente archivado',
+        customerRoleRetired: 'Rol de comitente retirado',
+        searchHelp: 'Para buscar por comitente, usá el filtro de comitente.',
+        statusAll: 'Todas',
+        statusOpen: 'Abiertas',
+        statusClosed: 'Cerradas',
+        archiveExclude: 'Sin archivadas',
+        archiveInclude: 'Incluir archivadas',
+        archiveOnly: 'Solo archivadas',
+        searchAlsoArchived: 'Buscar también en archivadas',
+        sentQuotesInvalidated:
+          'Las cotizaciones enviadas anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití una nueva con sus propias fechas.',
+        identityHelp: identity(
+          'la obra',
+          'la primera cotización',
+          'el comitente',
+        ),
+        customerThe: 'el',
+        writeInProgress: waiting('esta obra'),
+        customerArchivedWord: 'esté archivado',
+        currencyChangeNotice: currency(
+          'las cotizaciones enviadas',
+          'las',
+          'otra cotización',
+        ),
+        notesHelp: notesHelp('esta obra'),
+        nameLabel: 'Nombre de la obra',
+        nameRequired: 'Escribí el nombre de la obra.',
+        noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
+        emptyColumn: 'No hay obras en esta etapa.',
+        reopenNotice: 'Vuelve a quedar abierta.',
+        originOngoing: 'Cargada en curso',
+      },
+    ],
+    [
+      'Obra, Clienta, Cotización',
+      feminineCustomer,
+      {
+        singular: 'Obra',
+        plural: 'Obras',
+        lowerSingular: 'obra',
+        lowerPlural: 'obras',
+        newLabel: 'Nueva obra',
+        created: 'Creaste la obra.',
+        notFound: 'No encontramos esta obra.',
+        emptyList: 'Todavía no hay obras.',
+        backToList: 'Volver a obras',
+        archivedBadge: 'Archivada',
+        customer: 'Clienta',
+        customerLower: 'clienta',
+        customerPlural: 'Clientas',
+        chooseCustomer: 'Elegí una clienta.',
+        customerArchived: 'Clienta archivada',
+        customerRoleRetired: 'Rol de clienta retirado',
+        searchHelp: 'Para buscar por clienta, usá el filtro de clienta.',
+        statusAll: 'Todas',
+        statusOpen: 'Abiertas',
+        statusClosed: 'Cerradas',
+        archiveExclude: 'Sin archivadas',
+        archiveInclude: 'Incluir archivadas',
+        archiveOnly: 'Solo archivadas',
+        searchAlsoArchived: 'Buscar también en archivadas',
+        sentQuotesInvalidated:
+          'Las cotizaciones enviadas anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití una nueva con sus propias fechas.',
+        identityHelp: identity(
+          'la obra',
+          'la primera cotización',
+          'la clienta',
+        ),
+        customerThe: 'la',
+        writeInProgress: waiting('esta obra'),
+        customerArchivedWord: 'esté archivada',
+        currencyChangeNotice: currency(
+          'las cotizaciones enviadas',
+          'las',
+          'otra cotización',
+        ),
+        notesHelp: notesHelp('esta obra'),
+        nameLabel: 'Nombre de la obra',
+        nameRequired: 'Escribí el nombre de la obra.',
+        noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
+        emptyColumn: 'No hay obras en esta etapa.',
+        reopenNotice: 'Vuelve a quedar abierta.',
+        originOngoing: 'Cargada en curso',
+      },
+    ],
+  ]
+
+  it.each(expected)('words each text for %s', (_name, labels, words) => {
+    const texts = Object.fromEntries(
+      Object.entries(labels).filter(([, value]) => typeof value === 'string'),
+    )
+    expect(texts).toEqual(words)
+  })
+})
+
 describe('customer picker texts', () => {
   it('speaks of the configured customer name', () => {
     expect(customerPickerTexts(renamed)).toMatchObject({

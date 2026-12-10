@@ -6,7 +6,7 @@ import { queryKeys } from '@/api/queryKeys'
 import type { Project } from '@/api/types'
 import { base, problemResponse } from '@/test/company'
 import { genericStages } from '@/test/configuration'
-import { buildRenamedLabels } from '@/test/fixtures'
+import { buildLabels, buildRenamedLabels } from '@/test/fixtures'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import { juan } from '@/test/parties'
@@ -412,6 +412,50 @@ describe('change the stage of a project', () => {
         expected_revision: 1,
         stage_id: stages[2]!.id,
       })
+    })
+
+    // T-004-F301 review 2 (004/ui.md §3.1): the refusal agrees with the gender of the configured customer.
+    it('says the refusal with a feminine archived customer', async () => {
+      const user = userEvent.setup()
+      const archived = buildProject({
+        stage: stageReference(finished),
+        closed: true,
+        customer: {
+          id: juan().id,
+          name: juan().name,
+          archived: true,
+          role_active: true,
+        },
+      })
+      serveProjects({ projects: [archived] })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(
+            buildLabels({
+              project: {
+                singular: 'Obra',
+                plural: 'Obras',
+                gender: 'feminine',
+              },
+              customer: {
+                singular: 'Clienta',
+                plural: 'Clientas',
+                gender: 'feminine',
+              },
+            }),
+          ),
+        ),
+      )
+      renderApp([`/projects/${archived.id}`])
+      await heading(/Cocina integral/u)
+      const dialog = await openDialog(user)
+      await choose(user, dialog, /En curso/u)
+      expect(
+        within(dialog).getByText(
+          'No se puede reabrir mientras la clienta esté archivada.',
+        ),
+      ).toBeVisible()
+      expect(within(dialog).getByText('Vuelve a quedar abierta.')).toBeVisible()
     })
 
     it('does not offer to reopen with an inactive customer, and points to the Agenda', async () => {

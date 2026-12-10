@@ -442,6 +442,37 @@ describe('project notes', () => {
       expect(server_.notes[project.id]).toHaveLength(1)
     })
 
+    it('says the wait with the gender of the configured project', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      serveProjects({
+        projects: [project],
+        holdNotes: async (kind) => {
+          if (kind === 'create') await held.opened
+        },
+      })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp([`/projects/${project.id}`])
+      await openNotes(user)
+      await writeNote(user, 'Texto')
+      try {
+        await user.click(addButton())
+        await screen.findByRole('button', { name: 'Agregando…' })
+        expect(
+          screen.getByRole('link', { name: 'Editar' }),
+        ).toHaveAccessibleDescription(
+          'Hay otro cambio de esta obra en curso. Esperá a que termine.',
+        )
+      } finally {
+        held.open()
+      }
+      await screen.findByText('Agregaste la nota.')
+    })
+
     it('freezes the text while it is sent and blocks the other writes of the project', async () => {
       const user = userEvent.setup()
       const held = gate()
