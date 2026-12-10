@@ -260,19 +260,21 @@ export function ProjectPage() {
               >
                 Cambiar etapa
               </Button>
-              <Link
-                className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
-                to={`/projects/${project.id}/edit`}
-                state={back.carry}
-                // The same element while it waits, so a focus that rests on it is not lost (INV-F9).
-                aria-disabled={writesBlocked || undefined}
-                aria-describedby={writesBlocked ? blockedBy : undefined}
-                onClick={(event) => {
-                  if (writesBlocked) event.preventDefault()
-                }}
-              >
-                Editar
-              </Link>
+              {/* The look of a waiting button is the shared one: a plain link would look usable. */}
+              <Button asChild variant="outline" className="min-h-11">
+                <Link
+                  to={`/projects/${project.id}/edit`}
+                  state={back.carry}
+                  // The same element while it waits, so a focus that rests on it is not lost (INV-F9).
+                  aria-disabled={writesBlocked || undefined}
+                  aria-describedby={writesBlocked ? blockedBy : undefined}
+                  onClick={(event) => {
+                    if (writesBlocked) event.preventDefault()
+                  }}
+                >
+                  Editar
+                </Link>
+              </Button>
               {writesBlocked && !syncFailed && (
                 <span id={blockedId} className="sr-only">
                   {labels.writeInProgress}

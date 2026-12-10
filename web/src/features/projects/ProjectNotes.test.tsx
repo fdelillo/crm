@@ -463,6 +463,14 @@ describe('project notes', () => {
         expect(screen.queryByRole('dialog')).toBeNull()
         const edit = screen.getByRole('link', { name: 'Editar' })
         expect(edit).toHaveAttribute('aria-disabled', 'true')
+        // jsdom has no stylesheet: the look is the one of the shared Button, the same as the stage button.
+        for (const control of [stage, edit]) {
+          expect(control).toHaveAttribute('data-slot', 'button')
+          expect(control.className).toContain('aria-disabled:bg-muted')
+          expect(control.className).toContain(
+            'aria-disabled:text-muted-foreground',
+          )
+        }
         expect(edit).toHaveAccessibleDescription(
           'Hay otro cambio de este proyecto en curso. Esperá a que termine.',
         )
