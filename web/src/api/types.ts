@@ -109,3 +109,8 @@ export interface ProjectFilters {
   archived: 'exclude' | 'include' | 'only'
   overdue: boolean
 }
+// T-004-F401/F402 (004/ui.md §12.1, ADR-036): the private files of a project. Metadata only: no key,
+// digest or original name; the bytes are read through the authenticated content route.
+export type Attachment = S4['Attachment']
+export type AttachmentList = S4['AttachmentList']
+export type AttachmentResult = S4['AttachmentResult']

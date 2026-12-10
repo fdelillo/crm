@@ -549,7 +549,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: original privado con validación útil, resultado incierto recuperable y retirada sin fuga de acceso.
 **Prueba independiente**: subir JPEG/PNG/PDF desde selector, descargar bytes con sesión, retirar como autor/admin y comprobar que otro Operador no lo retira ni otro tenant lo descarga.
 
-- [ ] **T-004-F401 [T] — Selección/subida/listado y resultado incierto.** · US-6.2/6.3/6.5/6.6, FR-006/012/013, SC-004, ADR-036, INV-F4/5/6/14/15, NFR-F11.
+- [x] **T-004-F401 [T] — Selección/subida/listado y resultado incierto.** · US-6.2/6.3/6.5/6.6, FR-006/012/013, SC-004, ADR-036, INV-F4/5/6/14/15, NFR-F11.
 
   **Red**:
 
@@ -568,7 +568,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: C-24 con carga cancelable y hooks reales, sin cuota comercial/timeouts/porcentaje inventados. **Refactor**: aislar intento de File y liberar referencias; no reutilizar pipeline de logo que cambia bytes.
 
-- [ ] **T-004-F402 [T] — Descarga autenticada, retiro y limpieza administrativa.** · US-6.4/6.6, US-7.2, FR-006/012, SC-004, INV-F9/14/15, ui.md §14.6.
+- [x] **T-004-F402 [T] — Descarga autenticada, retiro y limpieza administrativa.** · US-6.4/6.6, US-7.2, FR-006/012, SC-004, INV-F9/14/15, ui.md §14.6.
 
   **Red**:
 

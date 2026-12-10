@@ -168,6 +168,7 @@ describe('project record', () => {
         'Etapas',
         'Moneda',
         'Notas',
+        'Archivos',
         'Comercial',
         'Cuotas',
         'Costos',
@@ -210,7 +211,15 @@ describe('project record', () => {
         within(sections)
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Notas', 'Comercial', 'Cuotas'])
+      ).toEqual([
+        'Datos',
+        'Etapas',
+        'Moneda',
+        'Notas',
+        'Archivos',
+        'Comercial',
+        'Cuotas',
+      ])
       // Reached by the URL, the region only says there is no permission.
       expect(
         screen.getByRole('heading', { level: 2, name: 'Costos' }),
@@ -237,7 +246,7 @@ describe('project record', () => {
         within(screen.getByRole('navigation', { name: 'Secciones' }))
           .getAllByRole('link')
           .map((link) => link.textContent),
-      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Notas'])
+      ).toEqual(['Datos', 'Etapas', 'Moneda', 'Notas', 'Archivos'])
       expect(server_.forbiddenRequests).toEqual([])
     })
   })

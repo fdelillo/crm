@@ -16,6 +16,7 @@ import { ProjectData } from './components/ProjectData'
 import { ProjectSummary } from './components/ProjectSummary'
 import { returnLocation } from './returnContext'
 import { ProjectCurrencyHistory, ProjectStageHistory } from './ProjectHistory'
+import { ProjectAttachments } from './ProjectAttachments'
 import { ProjectNotes } from './ProjectNotes'
 import { ProjectStageChanger } from './ProjectStageChanger'
 import { useProjectWritePending } from './api'
@@ -26,12 +27,20 @@ import {
 } from './labels'
 
 type SectionId =
-  'data' | 'stages' | 'currency' | 'notes' | 'commercial' | 'schedule' | 'costs'
+  | 'data'
+  | 'stages'
+  | 'currency'
+  | 'notes'
+  | 'files'
+  | 'commercial'
+  | 'schedule'
+  | 'costs'
 const sectionTitles: Record<SectionId, string> = {
   data: 'Datos',
   stages: 'Etapas',
   currency: 'Moneda',
   notes: 'Notas',
+  files: 'Archivos',
   commercial: 'Comercial',
   schedule: 'Cuotas',
   costs: 'Costos',
@@ -46,6 +55,7 @@ const requestable: readonly SectionId[] = [
   'stages',
   'currency',
   'notes',
+  'files',
   'commercial',
   'schedule',
   'costs',
@@ -200,6 +210,7 @@ export function ProjectPage() {
     'stages',
     'currency',
     'notes',
+    'files',
     ...(canViewBalances && !capabilities.financial_summary
       ? (['commercial'] as const)
       : []),
@@ -217,6 +228,7 @@ export function ProjectPage() {
     stages: true,
     currency: true,
     notes: true,
+    files: true,
     commercial: canViewBalances,
     schedule: canViewBalances,
     costs: canViewCosts,
@@ -371,6 +383,14 @@ export function ProjectPage() {
         />
       ) : section === 'notes' ? (
         <ProjectNotes
+          key={project.id}
+          project={project}
+          timeZone={timeZone}
+          headingRef={sectionHeading}
+          onRevisionConfirmed={(revision) => void readRevision(revision, false)}
+        />
+      ) : section === 'files' ? (
+        <ProjectAttachments
           key={project.id}
           project={project}
           timeZone={timeZone}

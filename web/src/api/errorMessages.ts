@@ -37,6 +37,7 @@ export type ErrorContext =
   | 'partyArchive'
   | 'partyRestore'
   | 'partyDuplicates'
+  | 'projectAttachment'
   | 'project'
   | 'projectCreate'
   | 'projectUpdate'
@@ -77,7 +78,23 @@ function isPartyContext(context: ErrorContext) {
     context,
   )
 }
+// T-004-F401/F402 (004/ui.md §13.1): what a refused file says. The server reads the content; the text
+// only tells the person what to do next.
+export const attachmentRefusals = {
+  size: {
+    title: 'El archivo supera 15 MiB. Elegí uno más chico.',
+    retryable: false,
+  },
+  type: { title: 'Elegí una imagen JPEG o PNG, o un PDF.', retryable: false },
+  content: {
+    title:
+      'No pudimos aceptar este archivo. Revisá que sea válido y cumpla los límites indicados.',
+    retryable: false,
+  },
+} satisfies Record<string, UserMessage>
 function notFoundTitle(context: ErrorContext) {
+  if (context === 'projectAttachment')
+    return 'Este archivo ya no está disponible.'
   // T-004-F103 (004/§14.2): a create that names a customer the server does not accept says nothing more.
   if (context === 'projectCreate') return 'No pudimos guardar los datos.'
   if (isPartyContext(context)) return 'No encontramos a esta persona o empresa.'
@@ -100,7 +117,9 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
           title: 'El logo tiene que ser una imagen PNG o JPG.',
           retryable: false,
         }
-      : malformed(error, 'generic'),
+      : context === 'projectAttachment'
+        ? attachmentRefusals.type
+        : malformed(error, 'generic'),
   payload_too_large: (error, context) =>
     context === 'logo'
       ? {
@@ -108,11 +127,16 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
             'La imagen sigue pesando más de lo permitido. Probá con otra imagen del logo.',
           retryable: false,
         }
-      : malformed(error, 'generic'),
-  validation_failed: () => ({
-    title: 'Revisá los datos marcados.',
-    retryable: false,
-  }),
+      : context === 'projectAttachment'
+        ? attachmentRefusals.size
+        : malformed(error, 'generic'),
+  validation_failed: (_error, context) =>
+    context === 'projectAttachment'
+      ? attachmentRefusals.content
+      : {
+          title: 'Revisá los datos marcados.',
+          retryable: false,
+        },
   unauthenticated: () => ({
     title: 'Tu sesión se cerró. Ingresá de nuevo para seguir.',
     description:
@@ -189,6 +213,13 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     retryable: false,
   }),
   invalid_state: (_error, context) => {
+    // T-004-F401 (004/ui.md §13.1, H-F1): a refused upload names no cause; the record is read again.
+    if (context === 'projectAttachment')
+      return {
+        title: 'No pudimos agregar el archivo.',
+        description: 'Revisá el estado del trabajo antes de volver a intentar.',
+        retryable: false,
+      }
     // T-004-F101 (004/ui.md §13.1, H-F1): the code carries no reason, so the text claims none.
     // T-004-F202/F203 (004/ui.md §13.1): a 409 on an edit or a stage move names no cause (H-F1).
     if (context === 'projectUpdate')
