@@ -32,6 +32,12 @@ Las alternativas de frontend están en §22, siguiendo 003. No se abre una secci
 |---|---|---|
 | 2026-12-10 | Revisión 1 de Codex del diseño frontend de 004, corrección autorizada por el usuario | H-F6 distingue las integraciones de 005 del alta en curso: S-28/F703 depende de la fase 7 backend y de 006/007 según ADR-035, sin depender de 005 |
 
+**Aclaraciones de diseño posteriores a la aprobación** (no cambian decisiones de producto aprobadas):
+
+| Fecha | Origen | Aclaración |
+|---|---|---|
+| 2026-12-10 | Revisión 1 de Codex del PR #130 (F3, notas), tercer hallazgo: textos literales que chocaban con la terminología configurable. Aclaración de diseño pedida por esa revisión | Nueva §3.1 con la regla de terminología en textos visibles y sus marcadores: Proyecto/Cliente/Presupuesto siempre con el nombre configurado; ningún sinónimo fijo (“trabajo”, “obra”, “comitente”…) en texto visible; “ficha”, “etapa”, “nota” y demás conceptos de interfaz quedan fijos. INV-F11 la referencia. Se reescriben con marcadores los textos de §§11.3, 13.1 (nueva fila “409 nota”), 14.1 a 14.8, 14.10 y 17; el aviso de sincronización conserva su texto porque “ficha” es un concepto fijo |
+
 ## 0. Contexto y validación del stack
 
 **Brownfield: SPA con sesión y panel operativo.** El código real de 001, 002 y 003 existe; 004 tiene diseño backend aprobado y no tiene feature frontend. README todavía describe solo 001 y pantallas provisorias: está desactualizado respecto de los archivos abiertos y se reporta en §25, sin corregirlo dentro de este cambio.
@@ -88,7 +94,7 @@ Preserva las invariantes de 001/002/003. Solo amplía las superficies que las ej
 | Administrador | Seguimiento en escritorio | Visión por etapas, filtros combinables; gestión comercial dependiente sin mezclar caja |
 | Operador | Consulta del acuerdo comercial | Puede ver todos los campos de ajustes P-6 A, nunca costos/sueldos/caja ni botones de crear/anular ajuste |
 
-Los textos de ejemplo usan nombres por defecto para ser legibles. **Todo** sustantivo configurable y su género se resuelve con ADR-030: Nuevo/Nueva, archivado/archivada, atrasado/atrasada, Cliente/Comitente, Proyecto/Obra, Presupuesto/Cotización. Los nombres escritos de etapas, trabajos y personas son datos: no se traducen ni se recortan en el servidor para hacerlos caber.
+Los textos de este documento escriben los términos configurables con los marcadores de §3.1 (`{proyecto}`, `{Cliente}`, `{Nuevo/Nueva:proyecto}`…); los wireframes y algunas descripciones abrevian con los nombres por defecto para ser legibles, y la regla se aplica igual. **Todo** sustantivo configurable y su género se resuelve con ADR-030: Nuevo/Nueva, archivado/archivada, atrasado/atrasada, Cliente/Comitente, Proyecto/Obra, Presupuesto/Cotización. Los nombres escritos de etapas, trabajos y personas son datos: no se traducen ni se recortan en el servidor para hacerlos caber.
 
 | Concepto | Texto UI | Semántica |
 |---|---|---|
@@ -102,6 +108,36 @@ Los textos de ejemplo usan nombres por defecto para ser legibles. **Todo** susta
 | Historia | Historial de etapas / Historial de moneda | Dos listas separadas con orden propio, sin inventar cronología unificada |
 | Finanzas ausentes | Todavía no disponible | Nunca `ARS 0,00`, guion interpretado como cero ni porcentaje cero |
 | Saldo negativo conocido | Saldo a favor | Magnitud absoluta formateada con moneda; se conserva el valor firmado del contrato |
+
+### 3.1 Terminología en los textos visibles
+
+*Aclaración de diseño del 2026-12-10, pedida por la revisión del PR #130 (registro al inicio). Aplica ADR-030, BR-F21 e INV-F11 tal como fueron aprobados; no agrega términos configurables ni cambia el alcance de 002.*
+
+**Regla: cada entidad configurable tiene un solo nombre visible, el que configuró la empresa en 002.** Rige en todo texto visible o accesible: títulos, labels, ayudas, avisos, errores, toasts, nombres accesibles y anuncios de LiveRegion. Las palabras de un texto caen en una de tres clases:
+
+| Clase | Palabras | Tratamiento |
+|---|---|---|
+| Término configurable | Proyecto, Cliente y Presupuesto: las tres entidades de ADR-030 (`project`, `customer`, `quote`) | Siempre con marcador. Se resuelven con el singular/plural, la minúscula de mitad de frase y el género configurados |
+| Sinónimo de un término configurable | “trabajo”, “obra”, “comitente”, “cotización” u otro sustantivo que nombre a esas entidades | **No se usa en texto visible**: se reemplaza por el marcador de su entidad. Con la terminología por defecto, “el trabajo” se muestra “el proyecto”; con Obra, “la obra”. En la prosa de este documento “trabajo” sigue siendo un sinónimo descriptivo |
+| Concepto fijo de interfaz o de dominio no configurable | ficha, etapa, nota, archivo, Agenda, tablero, lista, sección, datos, moneda, motivo, cobro, cuota, ajuste, saldo, deuda, borrador, empresa, rol, Administrador, Operador | Literal, sin marcador. “Ficha” es la pantalla de un registro (glosario: Ficha, Ficha de proyecto), no un nombre de entidad. Los verbos (“trabajan”, “cotizar”) tampoco son términos |
+
+Los nombres escritos por la empresa o las personas (etapas, nombres de proyecto, terceros) son datos y no se tocan.
+
+**Marcadores.** Son un conjunto cerrado; cualquier otro `{…}` del documento (`{importe}`, `{número}`, `{n}`, `{to.name}`, `{etapa inicial}`, `{id}`) es un dato.
+
+| Marcador | Se resuelve con (`lib/terminology.ts`) | Por defecto | Con Obra (f.), Comitente (m.) y Cotización (f.) |
+|---|---|---|---|
+| `{proyecto}` / `{proyectos}` | `lower.singular` / `lower.plural` | proyecto / proyectos | obra / obras |
+| `{Proyecto}` / `{Proyectos}` | `singular` / `plural` tal como se configuraron; para inicio de frase, títulos, labels y navegación | Proyecto / Proyectos | Obra / Obras |
+| `{el proyecto}`, `{los proyectos}`, `{un proyecto}`, `{del proyecto}`, `{al proyecto}` | `article.the` / `theP` / `a` / `ofThe` / `toThe` + minúscula | del proyecto | de la obra |
+| `{este proyecto}` | `byGender` este/esta + minúscula | este proyecto | esta obra |
+| `{masculino/femenino:entidad}` | `byGender` con el género de la entidad nombrada | `{Nuevo/Nueva:proyecto}` → Nuevo | Nueva |
+
+Los mismos marcadores existen para `cliente` y `presupuesto` (`{Cliente}`, `{clientes}`, `{del cliente}`, `{este cliente}`, `{los presupuestos}`, `{enviado/enviada:presupuesto}`…). Al inicio de frase el marcador se escribe con mayúscula (`{El proyecto}`) y se capitaliza solo la primera letra del resultado. La concordancia **siempre nombra su entidad**, aunque esté al lado, y solo se usa cuando la palabra concuerda con un término configurable: si concuerda con un sustantivo fijo, se escribe literal (“Rol de {cliente} retirado” concuerda con “rol”).
+
+**Dónde se resuelve.** Los textos con marcador se arman en `projectLabels(t)` (§16.3), junto a los que ya tiene `ProjectLabels`; los componentes de presentación reciben el texto resuelto. `messageForError` conserva su firma `(error, context)` sin terminología: el contexto de 004 cuyo texto lleva un marcador toma ese texto de `ProjectLabels`, como ya ocurre con “No encontramos {este proyecto}.”. No se agrega un Context, otra librería de i18n ni frases armadas por el servidor (002/DD-F3).
+
+**Verificación.** Cada texto con marcador se prueba también con una terminología no predeterminada que ejercite ambos géneros (por ejemplo Obra, Comitente y Cotización), además de la predeterminada (INV-F11).
 
 ## 4. Inventario de pantallas
 
@@ -311,7 +347,7 @@ Las lecturas compartidas de terceros/etapas se extraen a `api/parties.ts` y `api
 | INV-F8 | Archivar/cerrar no llama endpoints de anulación/caja/deuda. No borrar notas/historia/versiones; F203/F501/F801 |
 | INV-F9 | Toda acción que quita su disparador entrega foco a un destino conectado y estable; nunca body por accidente. Ver más sin nuevas filas termina en el encabezado de esa lista, sin robar foco si la persona ya se movió; F201/F203/F401/F501 |
 | INV-F10 | Inicio/retorno a pantalla usa RootLayout/useInitialFocus, no efectos competidores. Modal devuelve al disparador o fallback explícito; F103/F202/F603 |
-| INV-F11 | Nombre/género configurables en todas las superficies y mensajes; datos de etapas no reescritos; F101/F602 |
+| INV-F11 | Nombre/género configurables en todas las superficies y mensajes, con la regla de §3.1: ningún sinónimo fijo de Proyecto/Cliente/Presupuesto en texto visible y conceptos fijos de interfaz (ficha, etapa, nota…) literales; datos de etapas no reescritos. Los textos con marcador se prueban también con terminología no predeterminada de ambos géneros; F101/F602 |
 | INV-F12 | Selector de etapa no envía destinos desde lista no confirmada; la UI no calcula permisos de identidad con historia paginada; F202/F203 |
 | INV-F13 | Cálculos financieros y cobertura/proyección de cuotas son del servidor, sin float ni suma multimoneda; F701/F801/F901 |
 | INV-F14 | Descargar autoriza por API de mismo origen; no URL pública/S3, ni caché SW o visor PDF. Retirado no tiene enlace aunque su limpieza esté pendiente; F401/F402 |
@@ -381,7 +417,7 @@ Se centralizan en queryKeys.ts. Reusar las claves existentes parties/stages, no 
 | Anular apertura | ProjectResult; invalidar finance/cobros/ajustes/plan/costos/margen y listas; conservar ficha archivada |
 | Cambio en 002/003 | Invalidación compartida de etapa/cliente; al refocus se releen detail/listas de 004. No reescribir snapshots históricos con el nombre nuevo |
 
-Las escrituras con respuesta parcial mantienen la pantalla pendiente de sincronización hasta leer la revisión nueva. Si la lectura falla: “El cambio se guardó, pero no pudimos actualizar la ficha. Reintentar actualización”; se bloquean comandos que requieren revisión, se conserva contenido consultable y no se reenvía el comando ya confirmado. Retirar adjunto es la excepción sin expected_revision; aun así comparte cola y no debe dejar falsa revisión actual. Todo aviso desaparecido entrega foco según INV-F9.
+Las escrituras con respuesta parcial mantienen la pantalla pendiente de sincronización hasta leer la revisión nueva. Si la lectura falla: aviso “El cambio se guardó, pero no pudimos actualizar la ficha.” con la acción “Reintentar actualización”. El texto no lleva marcador: “ficha” es un concepto fijo de interfaz (§3.1). Se bloquean comandos que requieren revisión, se conserva contenido consultable y no se reenvía el comando ya confirmado. Retirar adjunto es la excepción sin expected_revision; aun así comparte cola y no debe dejar falsa revisión actual. Todo aviso desaparecido entrega foco según INV-F9.
 
 ### 11.4 Concurrencia y resultados inciertos
 
@@ -483,14 +519,15 @@ Usar ApiError, messageForError, fieldErrorMessage/applyServerFieldErrors y el ma
 | Sin conexión | Banner existente “Sin conexión”; al enviar se informa “No pudimos confirmar el envío. Revisá tu conexión.” | Conservar local; no queue/retry al reconectar; estado incierto si el envío salió |
 | 401 | Manejo global y login “Tu sesión venció” según 001 | Salida central, no conservar borrador entre usuarios ni diálogo bloqueante |
 | 403 base | “Sin permiso” después de /me releído | Sin inventar que el recurso no existe; si es solo una acción, aviso contextual con foco al reemplazo |
-| 404 proyecto/ruta/ajeno | “No encontramos este proyecto.” · “Volver a proyectos” | Mismo mensaje con género; no mostrar nombre de caché tras confirmación de pérdida de acceso |
+| 404 proyecto/ruta/ajeno | “No encontramos {este proyecto}.” · “Volver a {proyectos}” | Mismo mensaje con género; no mostrar nombre de caché tras confirmación de pérdida de acceso |
 | 404 adjunto | “Este archivo ya no está disponible.” · Actualizar archivos | Quitar enlace anterior, lista/ficha conservadas; no decir que era de otra empresa |
 | 404 vigente del plan | “Sin plan de cobros vigente.” | Solo si Project sigue accesible y capability vigente; revisar historia separada; no página inexistente global |
 | 400/415 en JSON | “No pudimos enviar los datos. Actualizá la aplicación y probá de nuevo.” | No mostrar body ni detalle de código; conservar formulario; tratar como defecto/incompatibilidad |
 | 422 | Error por campo en español y resumen enlazado si hay varios | Abrir Más datos si oculta error; foco al resumen/primer inválido |
 | 409 edición | “No pudimos guardar el cambio. El estado puede haber cambiado o esta corrección puede no estar permitida.” · Actualizar datos para revisar | Conservar borrador; nunca “Ya fue modificado por otra persona” como certeza |
 | 409 etapa | “No pudimos cambiar la etapa. Revisá la etapa y el estado actual antes de volver a intentar.” | Mantener elección; releer proyecto/etapas; no repetir comando |
-| 409 archivo/restauración | “No pudimos completar esta acción. Revisá el estado del trabajo y de su cliente.” · Actualizar datos | No afirmar causa precisa; con customer inactivo conocido explicar ese dato por separado |
+| 409 nota | “No pudimos agregar la nota.” “Revisá el estado {del proyecto} antes de volver a intentar.” | Borrador intacto y sin reenvío; releer el estado según BR-F14; si quedó archivado, compositor de solo consulta con el texto visible (§14.5, INV-F16) |
+| 409 archivar/restaurar | “No pudimos completar esta acción. Revisá el estado {del proyecto} y de su {cliente}.” · Actualizar datos | No afirmar causa precisa; con customer inactivo conocido explicar ese dato por separado |
 | 409 capacidad y Project releído con false | “Todavía no disponible.” | Conservar operativa; quitar formulario de acción, foco al aviso; no persistir trabajo pendiente |
 | 413 subida | “El archivo supera 15 MiB. Elegí uno más chico.” | Selección intacta para inspeccionar/cambiar; foco a error asociado |
 | 415 subida | “Elegí una imagen JPEG o PNG, o un PDF.” | No confiar en extensión; selector disponible |
@@ -498,7 +535,7 @@ Usar ApiError, messageForError, fieldErrorMessage/applyServerFieldErrors y el ma
 | Red/503 de comando enviado | “No pudimos confirmar si se guardó.” · Reintentar el mismo envío / Revisar ficha | No afirmar fracaso. Mismo request y payload si disponible; sin request, releer antes |
 | Retiro 204 y limpieza pendiente | “Retiraste el archivo.” | Enlace removido; pendiente solo vista administrativa, no error de acceso |
 
-Las interpolaciones en esta tabla usan terminología configurable; los textos son el contenido previsto, no literales para pegar ignorando género. Un requestId **técnico** puede mostrarse como Código para soporte; no se muestra command request_id como secreto ni como prueba de autorización. Toast para éxito breve; advertencias importantes del cambio permanecen en FormAlert de ficha y se anuncian una vez.
+Los textos entre comillas son el texto previsto: las palabras configurables aparecen como marcadores de §3.1 y todo lo demás es fijo, incluidos “ficha”, “etapa” y “nota”. Al implementar no se reemplaza un marcador por una palabra fija ni una palabra fija por un sinónimo. Un requestId **técnico** puede mostrarse como Código para soporte; no se muestra command request_id como secreto ni como prueba de autorización. Toast para éxito breve; advertencias importantes del cambio permanecen en FormAlert de ficha y se anuncian una vez.
 
 ### 13.2 Contextos y campos
 
@@ -512,9 +549,9 @@ Cada bloque de red distingue primera carga de refetch; los errores hijos no desm
 
 ### 14.1 S-24 Tablero/lista (US-1.4/1.5/1.8, FR-007/014)
 
-Orden: PageHeader con título configurable y Nuevo; búsqueda; selector Tablero/Lista; filtros; estado de actualización; resultados. Búsqueda rotulada **“Buscar por nombre, número o dirección”**, ayuda **“Para buscar por cliente, usá el filtro de cliente.”** No se promete buscar nombres de terceros con q de proyectos. Máximo 120 code points; Enter/blur asienta la consulta, sin submit de alta. Buscar no mueve foco a resultados. Resultado anunciado al asentarse, no por tecla.
+Orden: PageHeader con título configurable y Nuevo; búsqueda; selector Tablero/Lista; filtros; estado de actualización; resultados. Búsqueda rotulada **“Buscar por nombre, número o dirección”**, ayuda **“Para buscar por {cliente}, usá el filtro de {cliente}.”** No se promete buscar nombres de terceros con q de proyectos. Máximo 120 code points; Enter/blur asienta la consulta, sin submit de alta. Buscar no mueve foco a resultados. Resultado anunciado al asentarse, no por tecla.
 
-Filtros: Cliente (C-17), Etapa (Todas + etapas activas), Estado (Todos/Abiertos/Cerrados), Archivo (Sin archivados/Incluir archivados/Solo archivados) y casilla Solo entregas atrasadas. Valores por defecto: all/exclude/overdue false; no se cambia a solo abiertos silenciosamente. “Limpiar filtros” limpia filtros y búsqueda y reinicia páginas. Filtros se despliegan con botón aria-expanded en celular; cantidad de filtros activos es dato local, no número de proyectos. Una etapa con tipo cierre y overdue puede dar vacío válido; no se elimina el filtro sin explicación.
+Filtros: {Cliente} (C-17), Etapa (Todas + etapas activas), Estado ({Todos/Todas:proyecto} · {Abiertos/Abiertas:proyecto} · {Cerrados/Cerradas:proyecto}), Archivo ({Sin archivados/Sin archivadas:proyecto} · {Incluir archivados/Incluir archivadas:proyecto} · {Solo archivados/Solo archivadas:proyecto}) y casilla Solo entregas atrasadas. Valores por defecto: all/exclude/overdue false; no se cambia a solo abiertos silenciosamente. “Limpiar filtros” limpia filtros y búsqueda y reinicia páginas. Filtros se despliegan con botón aria-expanded en celular; cantidad de filtros activos es dato local, no número de proyectos. Una etapa con tipo cierre y overdue puede dar vacío válido; no se elimina el filtro sin explicación.
 
 Decisiones P-F1/P-F2 A aprobadas: escritorio tablero, celular una etapa por vez; Lista disponible siempre. Cambio de viewport adapta presentación sin modificar URL/filtros ni perder búsqueda. Si view=list fue elegido explícitamente no se cambia por ancho. La elección “Etapa del tablero” en celular es presentación local (mobileStageId), distinta del filtro compartible stage_id. Con stage_id explícito muestra esa única etapa; sin él elige inicialmente la primera activa y permite recorrer las demás sin modificar URL ni filtros. Al ensanchar vuelve al tablero de todas las etapas del mismo filtro. Se anuncia la etapa mostrada y se ofrece Lista para ver todos los resultados de los filtros; no se deduce “abierta” a partir de etiquetas.
 
@@ -524,7 +561,7 @@ Celular 320–639 px                       Escritorio (estructura, no aspecto fi
 [ Buscar por nombre/número/dirección ]  [ Buscar...                     Tablero | Lista ]
 [ Tablero | Lista ] [Filtros (n)]        [ Cliente | Etapa | Estado | Archivo | Atraso ]
 [ Etapa: nombre seleccionado       v ]  [ Etapa A ]        [ Etapa B ]       [ Etapa C ]
-[ 20 cargados · Hay más ]               [ 20 cargados ]    [ Sin trabajos ]  [ Cargar etapa ]
+[ 20 cargados · Hay más ]               [ 20 cargados ]    [ Sin proyectos ]  [ Cargar etapa ]
 [ P-0001 · Nombre del trabajo        ]  [ Tarjeta... ]     [ + Nuevo ]
 [ Cliente · Entrega estimada         ]  [ Ver más ]
 [ Etapa · tipo · Entrega atrasada    ]
@@ -540,10 +577,10 @@ Tablero por etapas: encabezados h2, listas ul/li; ningún role=application/grid 
 | Estado | Lista | Tablero |
 |---|---|---|
 | Idle | Filtros de URL normalizados; caché autorizada puede mostrarse | Etapas sin pedir trabajos todavía; encabezados y Cargar etapa |
-| Primera carga | 5 skeletons con nombre accesible Cargando proyectos, sin número total | Skeleton de etapas; luego skeleton en cada columna solicitada; no simular etapas por rubro |
+| Primera carga | 5 skeletons con nombre accesible “Cargando {proyectos}”, sin número total | Skeleton de etapas; luego skeleton en cada columna solicitada; no simular etapas por rubro |
 | Refetch / búsqueda pendiente | Conservar filas, aria-busy y “Actualizando resultados…”; sin acciones de cambio sobre placeholder | Solo columna afectada marcada; filtros nuevos no conservan tarjetas como si fueran del nuevo filtro |
-| Empty sin filtros | “Todavía no hay proyectos.” · Nuevo proyecto | “No hay trabajos en esta etapa.”; Nuevo crea en la etapa inicial, ayuda visible si la columna no es inicial |
-| Empty filtrado | “No encontramos resultados con estos filtros.” · Limpiar filtros; Buscar también en archivados si exclude | Igual por columna/filtro; no etiqueta de total cero no verificado |
+| Empty sin filtros | “Todavía no hay {proyectos}.” · “{Nuevo/Nueva:proyecto} {proyecto}” | “No hay {proyectos} en esta etapa.”; Nuevo crea en la etapa inicial, ayuda visible si la columna no es inicial |
+| Empty filtrado | “No encontramos resultados con estos filtros.” · Limpiar filtros; “Buscar también en {archivados/archivadas:proyecto}” si exclude | Igual por columna/filtro; no etiqueta de total cero no verificado |
 | Error inicial | ErrorState con Reintentar; filtros intactos | Error de etapas bloquea tablero/selector; Lista sigue disponible porque sus Project traen stage. Error de columna tiene Reintentar propio |
 | Error Ver más | Filas conservadas y error debajo | Igual por columna |
 | Success | Orden number DESC/id DESC, deduplicado, {n} cargados; botón si has_more | Mismo orden dentro de cada etapa; orden de columnas de configuración |
@@ -555,7 +592,7 @@ Tablero por etapas: encabezados h2, listas ul/li; ningún role=application/grid 
 ```text
 [ ← Proyectos ]
 Nuevo proyecto
-[ Nombre del trabajo *                    ]
+[ Nombre del proyecto *                   ]
 [ Cliente * · Buscar y elegir              ]
 [ Moneda *          ARS | USD              ]
 [ Entrega estimada (opcional)              ]
@@ -568,20 +605,20 @@ Comienza en «{etapa inicial}». El número se asigna al guardar.
 
 Nombre/Cliente/Moneda visibles, entrega visible opcional, dirección/descripción en Más datos. Default moneda base de /me (ARS/USD), sin equivalente, monto ni etapa editable. Nombre vacío salvo prefill explícito en state desde búsqueda; no prellenar automáticamente una dirección como nombre. Cliente preseleccionado desde S-22 se relee por UUID; un archivado/rol inactivo no se conserva como selección válida. Si falla validación remota, conservar nombre/moneda y pedir elegir; no guardar con referencia incierta. La etapa inicial es informativa: primera etapa de la lista confirmada; el servidor la decide al confirmar. Si faltan etapas por error de lectura, “La etapa inicial se asigna al guardar” y alta sigue posible; no una etapa ficticia.
 
-El único propósito de S-25 es cargar. Declara foco inicial al nombre con useInitialFocus; si llegó nombre prellenado, al selector de cliente. RootLayout decide foco de llegada; form tiene nombre accesible Nuevo proyecto. Edición S-27 usa h1. No prometer que Safari abre el teclado al enfocar programáticamente.
+El único propósito de S-25 es cargar. Declara foco inicial al nombre con useInitialFocus; si llegó nombre prellenado, al selector de cliente. RootLayout decide foco de llegada; form tiene nombre accesible “{Nuevo/Nueva:proyecto} {proyecto}”. Edición S-27 usa h1. No prometer que Safari abre el teclado al enfocar programáticamente.
 
-**C-17** es selección en el lugar: input de búsqueda con label, 300 ms, resultados como lista de botones/radios nativos con nombre y contacto principal permitido por 003 para desambiguar; no combobox ARIA improvisado. Al elegir se muestra un resumen con nombre y “Cambiar cliente”. La búsqueda del selector usa q ≤ 100 y role=customer/include_archived=false. El filtro rol excluye roles retirados; validar de nuevo al POST. Ver más por 20, con foco como §14.1. No necesita descargar todos los clientes ni acceder a empleados/proveedores ocultos.
+**C-17** es selección en el lugar: input de búsqueda con label, 300 ms, resultados como lista de botones/radios nativos con nombre y contacto principal permitido por 003 para desambiguar; no combobox ARIA improvisado. Al elegir se muestra un resumen con nombre y “Cambiar {cliente}”. La búsqueda del selector usa q ≤ 100 y role=customer/include_archived=false. El filtro rol excluye roles retirados; validar de nuevo al POST. Ver más por 20, con foco como §14.1. No necesita descargar todos los clientes ni acceder a empleados/proveedores ocultos.
 
-Si no existe el cliente, enlace explícito “Cargar cliente en Agenda (otra pestaña)” a /parties/new?role=customer. Conserva el formulario actual en su pestaña; al volver, “Actualizar clientes” relee resultados. No se inventa un callback de creación, ni se duplica el formulario de 003. No se envían datos personales en el enlace. Si el navegador no conserva la pestaña, el guard de salida protege cambios; no se promete restauración tras recarga.
+Si no existe el cliente, enlace explícito “Cargar {cliente} en Agenda (otra pestaña)” a /parties/new?role=customer. Conserva el formulario actual en su pestaña; al volver, “Actualizar {clientes}” relee resultados. No se inventa un callback de creación, ni se duplica el formulario de 003. No se envían datos personales en el enlace. Si el navegador no conserva la pestaña, el guard de salida protege cambios; no se promete restauración tras recarga.
 
 | Estado | S-25 / guardado | C-17 |
 |---|---|---|
 | Idle | Formulario editable; sin number provisional ni pedido POST | Sin selección, primera página al abrir selector; placeholder no sustituye label |
-| Loading inicial | Solo preselección/labels si faltan, resto conservado | Skeleton “Cargando clientes”; no lista vacía silenciosa |
+| Loading inicial | Solo preselección/labels si faltan, resto conservado | Skeleton “Cargando {clientes}”; no lista vacía silenciosa |
 | Loading envío / refetch | Guardando…; campos congelados, no doble click; no guardar offline | Búsqueda anterior marcada; elegir deshabilitado para término no confirmado |
-| Empty | No aplica a formulario; no cliente elegido es campo requerido | “No encontramos clientes.” · Cargar en Agenda / cambiar búsqueda |
+| Empty | No aplica a formulario; no cliente elegido es campo requerido | “No encontramos {clientes}.” · Cargar en Agenda / cambiar búsqueda |
 | Error | 422 campo/resumen, 404/409 referencia genérica, error incierto con mismo request | Error local Reintentar; no desmontar el formulario |
-| Success | 201 siembra ficha y replace; toast “Creaste el proyecto.”, warnings en ficha | Selección confirmada cierra resultados y devuelve foco al resumen/Cambiar cliente |
+| Success | 201 siembra ficha y replace; toast “Creaste {el proyecto}.”, warnings en ficha | Selección confirmada cierra resultados y devuelve foco al resumen/Cambiar cliente |
 
 El submit congela ProjectCreate y request_id nuevo. Reintento explícito idéntico conserva ambos; 201 reenvío abre el mismo número. No ofrecer “Guardar de nuevo” con id distinto frente a timeout. Recarga pierde borrador: guard beforeunload según patrón existente, no IndexedDB.
 
@@ -600,20 +637,20 @@ Datos | Etapas | Moneda | Notas | Archivos | Comercial | Cuotas | Costos*
 * Costos solo con permiso; Comercial/Cuotas explican su disponibilidad.
 ```
 
-El h1 incluye number y name y fija document.title con la empresa. El dato customer.name proviene de Project y preserva consulta histórica aunque el tercero ya no se vea en Agenda. Se muestran “Cliente archivado” / “Rol de cliente retirado” según sus flags, sin inferir otros roles. Datos: dirección, entrega, descripción, moneda, origen (“Cargado en curso” solo origin ongoing), creado/actualizado en zona de empresa. Nulos: “Sin dirección”, “Sin fecha de entrega”, “Sin descripción”; no cero ni fecha inventada.
+El h1 incluye number y name y fija document.title con la empresa. El dato customer.name proviene de Project y preserva consulta histórica aunque el tercero ya no se vea en Agenda. Se muestran “{Cliente} {archivado/archivada:cliente}” / “Rol de {cliente} retirado” según sus flags, sin inferir otros roles. Datos: dirección, entrega, descripción, moneda, origen (“{Cargado/Cargada:proyecto} en curso” solo origin ongoing), creado/actualizado en zona de empresa. Nulos: “Sin dirección”, “Sin fecha de entrega”, “Sin descripción”; no cero ni fecha inventada.
 
 La navegación de secciones es una lista de enlaces con aria-current, que envuelve a 320 px; no una hilera obligatoria horizontal. Activar section cambia query param y foco al h2 de sección como acción explícita; cargar/refrescar contenido no roba foco. Solo la sección seleccionada monta su query de listado; Project permanece para cabecera. Si se llega a section=costs sin permiso se informa Sin permiso en esa región y no se hace request. Si se llega a comercial/cuotas con capacidad false se muestra aviso estable; no se transforma en recurso vacío.
 
 | Estado | Cabecera/ficha | Sección remota |
 |---|---|---|
 | Idle | Entra con caché confirmada de alta o última consulta | Idle hasta elegir sección; no múltiples llamadas ocultas |
-| Primera carga | Skeleton de cabecera con Cargando proyecto | Skeleton de la sección, conserva navegación |
+| Primera carga | Skeleton de cabecera con “Cargando {proyecto}” | Skeleton de la sección, conserva navegación |
 | Refetch | Contenido anterior marcado actualizando; edición/etapa esperan revisión confirmada cuando invalidada | Solo lista hija aria-busy; error no derriba cabecera |
 | Empty | No existe ficha vacía válida; 404 es error neutral | Mensaje propio por sección, tabla abajo |
-| Error | ErrorState, 404/403 neutros; Volver a proyectos | Reintentar local, mantiene datos y navegación |
+| Error | ErrorState, 404/403 neutros; “Volver a {proyectos}” | Reintentar local, mantiene datos y navegación |
 | Success | Datos autorizados; flags/etapa de servidor | Lista/versión correspondiente con paginación y acciones permitidas |
 
-**C-21 Cambiar etapa**: FormDialog con todas las etapas activas, nombre/tipo textual, actual marcada, un destino seleccionado; cancelar/Esc antes de enviar. Etapa actual seleccionada no envía pedido, cierra sin éxito ficticio. Destino abierto permite corrección libre; si proyecto cerrado, explica “Vuelve a quedar abierto” y cliente debe estar activo. Si cliente inactivo conocido no se ofrece guardar reapertura; enlace resolver en Agenda, nunca restauración automática.
+**C-21 Cambiar etapa**: FormDialog con todas las etapas activas, nombre/tipo textual, actual marcada, un destino seleccionado; cancelar/Esc antes de enviar. Etapa actual seleccionada no envía pedido, cierra sin éxito ficticio. Destino abierto permite corrección libre; si proyecto cerrado, explica “Vuelve a quedar {abierto/abierta:proyecto}” y cliente debe estar activo. Si cliente inactivo conocido no se ofrece guardar reapertura; enlace resolver en Agenda, nunca restauración automática.
 
 Al elegir cierre, P-F4 A aprobada: aviso integrado dentro de “Cambiar etapa”, antes de guardar con el único botón confirmar. Con resumen vigente conocido: saldo positivo “Cerrar no cancela el saldo pendiente de {importe}”; saldo cero conocido “Cerrar no modifica los cobros ni la deuda”; saldo negativo “Hay saldo a favor de {importe}; el cierre no lo modifica”. Sin resumen disponible/actualizado: “Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.” El cierre sigue permitido; no hacer una consulta de costos. Pasar a perdido explica conservar deuda, sin enlazar una ruta de corrección de 007 aún no diseñada. Tras 200, warnings pending_balance/financial_unavailable se muestran en ficha, incluso si no hubo aviso previo, con estos textos aprobados el 2026-12-10: pending_balance → “Cerrar no cancela el saldo pendiente.”; financial_unavailable → “Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.”
 
@@ -621,7 +658,7 @@ Lista de etapas no confirmada por isListUnconfirmed: mantener selector visible p
 
 **Foco al mover desde tarjeta**: cuando el movimiento confirmado saca la tarjeta de su columna o filtro, el contenedor fija returnFocusRef al h2 estable de la columna de origen **antes de cerrar** C-21; si esa columna ya no existe, al h2 Resultados del tablero/lista, que permanece montado fuera de las filas. No se espera que useOpenerFocus invente un fallback: el hook real solo enfoca un destino conectado. Si la fila sigue visible y el trigger está conectado, vuelve a él. Si el usuario ya llevó el foco fuera durante una actualización no modal, no se lo roba. Cancelar/no-op conserva el disparador original.
 
-**C-22 historias**: Etapas y Moneda separadas, más reciente primero; páginas de 20. Primer StageChange con from=null se muestra “Creado en {to.name}”; otros “De {from.name} a {to.name}”, autor/fecha/tipo **snapshots**, no nombre actual de configuración. Moneda muestra anterior → nueva, motivo completo texto plano, autor y fecha; sin evento inicial ni equivalencia calculada. Ambos roles leen también archivados. Cero cambios de moneda: “La moneda no cambió desde el alta.”; historia de etapas vacía: “No hay cambios de etapa para mostrar” sin inventar evento; se registra como caso anómalo si falta inicial prometida, sin falsificarla.
+**C-22 historias**: Etapas y Moneda separadas, más reciente primero; páginas de 20. Primer StageChange con from=null se muestra “{Creado/Creada:proyecto} en {to.name}”; otros “De {from.name} a {to.name}”, autor/fecha/tipo **snapshots**, no nombre actual de configuración. Moneda muestra anterior → nueva, motivo completo texto plano, autor y fecha; sin evento inicial ni equivalencia calculada. Ambos roles leen también archivados. Cero cambios de moneda: “La moneda no cambió desde el alta.”; historia de etapas vacía: “No hay cambios de etapa para mostrar” sin inventar evento; se registra como caso anómalo si falta inicial prometida, sin falsificarla.
 
 | Estado C-21/C-22 | Presentación |
 |---|---|
@@ -635,11 +672,11 @@ Lista de etapas no confirmada por isListUnconfirmed: mantener selector visible p
 
 Mismo C-18 de alta, todos los campos opcionales desplegados; h1 “Editar datos”. Carga ProjectResult y guarda una base/revisión. Refetch con dirty no resetea campos; si cambió revisión, aviso “Hay datos nuevos para revisar” con acción de comparar/descartar explícita. No enviar PATCH vacío: si nada cambió, Guardar vuelve a ficha sin request ni toast de edición.
 
-Cliente/moneda incluyen ayuda permanente: **“Se pueden corregir antes de comprometer el trabajo. Desde el primer presupuesto enviado, el cliente queda fijo. Los importes y planes guardados pueden impedir ambas correcciones.”** No se usan origin normal, history vacía ni capability false como prueba de corregibilidad. Cambiar otros datos sigue posible con cliente archivado si proyecto no archivado.
+Cliente/moneda incluyen ayuda permanente: **“Se pueden corregir antes de comprometer {el proyecto}. Desde {el primer/la primera:presupuesto} {presupuesto} {enviado/enviada:presupuesto}, {el cliente} queda {fijo/fija:cliente}. Los importes y planes guardados pueden impedir ambas correcciones.”** No se usan origin normal, history vacía ni capability false como prueba de corregibilidad. Cambiar otros datos sigue posible con cliente archivado si proyecto no archivado.
 
-Moneda distinta de base muestra textarea obligatorio “Motivo del cambio de moneda” y aviso: **“No convierte precios ni movimientos. Los borradores deben revisarse; los presupuestos enviados anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no los rehabilita. Si necesitás cotizar de nuevo, emití otro presupuesto con fechas nuevas.”** Guardar cambio de moneda abre ConfirmDialog de confirmación con este resumen; el motivo se carga en el formulario, nunca dentro de ConfirmDialog ni en URL. Cancelar devuelve foco a Moneda, conserva motivo. Confirmar congela ProjectUpdate/revisión y envía un solo PATCH; falla deja todo el formulario, sin cambiar cabecera optimistamente.
+Moneda distinta de base muestra textarea obligatorio “Motivo del cambio de moneda” y aviso: **“No convierte precios ni movimientos. Los borradores deben revisarse; {los presupuestos} {enviados/enviadas:presupuesto} anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no {los/las:presupuesto} rehabilita. Si necesitás cotizar de nuevo, emití {otro/otra:presupuesto} {presupuesto} con fechas nuevas.”** Guardar cambio de moneda abre ConfirmDialog de confirmación con este resumen; el motivo se carga en el formulario, nunca dentro de ConfirmDialog ni en URL. Cancelar devuelve foco a Moneda, conserva motivo. Confirmar congela ProjectUpdate/revisión y envía un solo PATCH; falla deja todo el formulario, sin cambiar cabecera optimistamente.
 
-Warnings: draft_quotes_currency_changed → “Se actualizó la moneda de los borradores. Revisá sus precios.”; sent_quotes_invalidated → “Los presupuestos enviados anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití uno nuevo con sus propias fechas.” Ambos persistentes en ficha tras replace, con lectura de historial disponible. No mostrar warnings por anticipación como hecho consumado.
+Warnings: draft_quotes_currency_changed → “Se actualizó la moneda de los borradores. Revisá sus precios.”; sent_quotes_invalidated → “{Los presupuestos} {enviados/enviadas:presupuesto} anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití {uno nuevo/una nueva:presupuesto} con sus propias fechas.” Ambos persistentes en ficha tras replace, con lectura de historial disponible. No mostrar warnings por anticipación como hecho consumado.
 
 | Estado | Qué ve / acción |
 |---|---|
@@ -654,7 +691,7 @@ Error de cliente después de primer envío: explicar regla conocida como posibil
 
 ### 14.5 C-23 Notas (US-6.1, FR-006)
 
-Texto plano hasta 2.000 code points; textarea rotulada Nota, ayuda **“La ven quienes trabajan en este proyecto. Una vez guardada se corrige agregando otra nota.”** Botón “Agregar nota”; más reciente primero con autor/fecha incluso desactivado, espacios/saltos preservados. No enlace Editar/Borrar. En cerrado se permite; archivado muestra solo lectura y Restaurar en el aviso común, sin duplicar acción si cliente impide.
+Texto plano hasta 2.000 code points; textarea rotulada Nota, ayuda **“La ven quienes trabajan en {este proyecto}. Una vez guardada se corrige agregando otra nota.”** Botón “Agregar nota”; más reciente primero con autor/fecha incluso desactivado, espacios/saltos preservados. No enlace Editar/Borrar. En cerrado se permite; archivado muestra solo lectura y Restaurar en el aviso común, sin duplicar acción si cliente impide.
 
 | Estado | Lista / compositor |
 |---|---|
@@ -663,7 +700,7 @@ Texto plano hasta 2.000 code points; textarea rotulada Nota, ayuda **“La ven q
 | Refetch/envío | Lista anterior marcada; Agregando…; texto congelado del intento |
 | Empty | “Todavía no hay notas.” · “Agregá la primera nota.” si permitido; en archivado no invita a escribir |
 | Error lectura | Reintentar lista; borrador intacto |
-| Error escritura | 422 junto al body; 409 pide revisar estado; red/503 incierto mantiene mismo texto/request_id |
+| Error escritura | 422 junto al body; 409 con el texto “409 nota” de §13.1; red/503 incierto mantiene mismo texto/request_id |
 | Success | 201 nota confirmada, refresca primera página y Project; limpiar texto solo ese intento; foco vuelve a Nota y anuncio “Agregaste la nota.” |
 
 Si la persona modificó texto después de un fallo conocido, el siguiente intento válido es nuevo comando. Si el resultado es incierto el texto enviado se conserva congelado y se ofrece el mismo envío; consultar la lista no prueba por similitud que sea ese request. Un autor/nombre/texto malicioso se renderiza escapado, sin HTML ni auto-link que modifique contenido.
@@ -678,7 +715,7 @@ La UI puede rechazar bytes cero/exceso y avisar tipo declarado; el servidor veri
 
 Subida multipart file/request_id, indicador indeterminado **“Subiendo archivo…”**, sin porcentaje inventado por fetch. Se puede cancelar el pedido; **“Dejamos de esperar la carga. Puede haberse guardado: actualizá los archivos o reintentá el mismo envío.”** No decir “No se guardó” por AbortError. File/request_id siguen en memoria para reenvío idéntico; cambiar archivo después de resultado incierto requiere resolver ese intento. No cola offline ni nuevos timeouts/slots. Elegir de a uno es forma del request, no cuota de archivos del proyecto.
 
-Retirar: ConfirmDialog “¿Retirar este archivo?” / “Deja de estar disponible en el proyecto. Se conserva la referencia de su retiro.”; confirmar solo si can_remove; 204 quita enlace/fila activa y entrega foco a siguiente archivo, anterior o h2 Archivos, en ese orden. Con 403 acción específica desaparece a aviso sin revelar autorías ajenas, foco al aviso; 404 actualiza lista y mismo fallback. Retirar de archivado sigue permitido.
+Retirar: ConfirmDialog “¿Retirar este archivo?” / “Deja de estar disponible en {el proyecto}. Se conserva la referencia de su retiro.”; confirmar solo si can_remove; 204 quita enlace/fila activa y entrega foco a siguiente archivo, anterior o h2 Archivos, en ese orden. Con 403 acción específica desaparece a aviso sin revelar autorías ajenas, foco al aviso; 404 actualiza lista y mismo fallback. Retirar de archivado sigue permitido.
 
 Administrador: control “Mostrar retirados” envía include_removed=true y solo muestra metadatos, removed_at y cleanup_pending. Retirado nunca tiene Abrir/Descargar. Pendiente muestra **“Retirado; limpieza pendiente”**, botón “Reintentar limpieza” ejecuta DELETE del mismo id; 204 se informa “La solicitud de limpieza terminó; actualizá para comprobar su estado” hasta releer cleanup_pending. El servidor puede retornar 204 aun si falla borrado físico: no prometer “Eliminado de S3”. Sin pendiente solo “Retirado”; no restaurar archivo.
 
@@ -693,9 +730,9 @@ Administrador: control “Mostrar retirados” envía include_removed=true y sol
 
 ### 14.7 C-25 Archivo/restauración (US-7, FR-011)
 
-Archivar en ficha, separado de Editar/Cambiar etapa: ConfirmDialog con **“¿Archivar este proyecto?”** y **“Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela presupuestos ni deuda.”** Sin campo de motivo obligatorio inventado. Puede estar abierto o cerrado y tener saldo; no bloquea por dinero ni invoca anulación.
+Archivar en ficha, separado de Editar/Cambiar etapa: ConfirmDialog con **“¿Archivar {este proyecto}?”** y **“Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela {presupuestos} ni deuda.”** Sin campo de motivo obligatorio inventado. Puede estar abierto o cerrado y tener saldo; no bloquea por dinero ni invoca anulación.
 
-200 ProjectResult mantiene ficha, muestra aviso “Archivado: solo consulta. Para agregar o editar, restauralo.” y Restaurar; Editar/Cambiar etapa/Agregar desaparecen. Foco al aviso con tabIndex -1, no al botón retirado ni body. Botón Volver conserva archived=exclude del origen: puede salir de la lista y sigue teniendo ficha. Restore no cambia etapa ni número. Cliente conocido inactivo: explicar “Para restaurar, primero debe estar activo el cliente y su rol” con Ver en Agenda. No cambiarle cliente a un archivado para esquivar la regla.
+200 ProjectResult mantiene ficha, muestra aviso “{Archivado/Archivada:proyecto}: solo consulta. Para agregar o editar, {restauralo/restaurala:proyecto}.” y Restaurar; Editar/Cambiar etapa/Agregar desaparecen. Foco al aviso con tabIndex -1, no al botón retirado ni body. Botón Volver conserva archived=exclude del origen: puede salir de la lista y sigue teniendo ficha. Restore no cambia etapa ni número. Cliente conocido inactivo: explicar “Para restaurar, primero debe estar {activo/activa:cliente} {el cliente} y su rol” con Ver en Agenda. No cambiarle cliente a un archivado para esquivar la regla.
 
 | Estado | Acción/aviso |
 |---|---|
@@ -709,9 +746,9 @@ Repetir estado ya alcanzado es no-op servidor incluso con revisión vieja en arc
 
 ### 14.8 S-22 de 003: proyectos de un cliente (US-1.8, FR-014)
 
-Sección nueva con h2 configurable y misma query listProjects customer_id, archived=exclude, status=all, limit 20. Solo si rol customer está visible/activo o se consulta una relación histórica accesible; no se usa que “es un proveedor” para deducir existencia de proyectos. En un tercero archivado puede consultarse relación histórica; “Nuevo proyecto” se omite mientras archived o rol no activo. Si la ficha visible ya no tiene customer pero la sección se abrió con un enlace histórico, no se fuerza otro permiso ni se muestra la sección a todos los proveedores: Ver todos queda accesible desde S-24 por filtro UUID autorizado.
+Sección nueva con h2 configurable y misma query listProjects customer_id, archived=exclude, status=all, limit 20. Solo si rol customer está visible/activo o se consulta una relación histórica accesible; no se usa que “es un proveedor” para deducir existencia de proyectos. En un tercero archivado puede consultarse relación histórica; “{Nuevo/Nueva:proyecto} {proyecto}” se omite mientras archived o rol no activo. Si la ficha visible ya no tiene customer pero la sección se abrió con un enlace histórico, no se fuerza otro permiso ni se muestra la sección a todos los proveedores: Ver todos queda accesible desde S-24 por filtro UUID autorizado.
 
-Idle/carga/success/empty/error/refetch y Ver más como S-24, con encabezado de esta sección como fallback. Mensaje vacío “No hay proyectos para este cliente.”; botón “Ver todos” va a /projects?customer_id={id}; “Nuevo” a /projects/new?customer_id={id}. No incrustar Project[]/saldos/costos en el tipo Party ni crear otro endpoint de terceros. No importar una feature desde otra: lectura compartida api/projects.ts y componente de presentación por props (§10).
+Idle/carga/success/empty/error/refetch y Ver más como S-24, con encabezado de esta sección como fallback. Mensaje vacío “No hay {proyectos} para {este cliente}.”; botón “Ver {todos/todas:proyecto}” va a /projects?customer_id={id}; “{Nuevo/Nueva:proyecto}” a /projects/new?customer_id={id}. No incrustar Project[]/saldos/costos en el tipo Party ni crear otro endpoint de terceros. No importar una feature desde otra: lectura compartida api/projects.ts y componente de presentación por props (§10).
 
 ### 14.9 C-26 Resumen comercial y ajustes (US-2, P-6 A; F7 dependiente)
 
@@ -729,7 +766,7 @@ Cobros: fecha, received y applied con monedas explícitas, active/voided/compens
 
 ### 14.10 S-28 Alta en curso y C-28 anulación (US-4; F7/007 dependiente)
 
-Alta en una pantalla: mismos datos operativos, fecha efectiva no futura, monto acordado positivo, cobrado antes del sistema entre 0 y monto, moneda fija para ambos ARS/USD, equivalente de referencia opcional positivo en otra moneda. Ayuda **“Registra el acuerdo y lo cobrado antes de usar el sistema. No mueve la caja. No lo cargues también como saldo inicial general del cliente.”** Sin selección de cuenta ni factura/presupuesto ficticio. Un solo POST ongoing atómico; creación normal no se usa como primer paso reparable.
+Alta en una pantalla: mismos datos operativos, fecha efectiva no futura, monto acordado positivo, cobrado antes del sistema entre 0 y monto, moneda fija para ambos ARS/USD, equivalente de referencia opcional positivo en otra moneda. Ayuda **“Registra el acuerdo y lo cobrado antes de usar el sistema. No mueve la caja. No lo cargues también como saldo inicial general {del cliente}.”** Sin selección de cuenta ni factura/presupuesto ficticio. Un solo POST ongoing atómico; creación normal no se usa como primer paso reparable.
 
 No se ofrece durante F1–F6; permiso insuficiente se revalida con patrón de §6.2. Disponibilidad global no conocida se maneja al enviar, con explicación de dependencia y sin borrador persistido. Anular alta inicial en ficha ongoing, solo con movements.void, formulario de motivo y confirmación “Anular alta inicial y archivar”; se advierte que no queda restaurable ni crea caja. El servidor decide si hay posteriores; 409 informa revisar operaciones, sin anulaciones en cascada automáticas.
 
@@ -1151,7 +1188,7 @@ La validación del cliente es UX; **la validación del servidor es la autoridad*
 
 | Formulario/campo | Regla inmediata y presentación | Autoridad adicional del servidor |
 |---|---|---|
-| name | 1–120; whitespace inválido; label Nombre del trabajo | Normalización/rango final |
+| name | 1–120; whitespace inválido; label “Nombre {del proyecto}” | Normalización/rango final |
 | customer_id | UUID seleccionado, requerido; no texto libre como id | Activo/rol/pertenencia, carreras |
 | currency | ARS/USD, default base | Vínculos/moneda histórica y coordinación 005 |
 | address/description | Opcionales 300/2.000; vacío → null al limpiar | Texto válido/estado/revisión |
@@ -1364,7 +1401,7 @@ No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjus
 | Cliente/rol/archivo de tercero | Selector y S-22, referencias históricas, guardas ADR-034 y regresión 003 |
 | Revisión/solicitud/resultado incierto | Modelo de estado/colas/invariantes, diagramas y tests de respuesta tardía/reenvío/salida de sesión |
 | Archivo/límite/descarga/retiro | Spec/contrato/backend por aprobación, C-24, helpers API, UX/a11y, D-3 y E2E bytes/permiso/ETag |
-| Texto/token/navegación | Glosario, ADR-030, tabla visual y matriz foco/táctil, escenarios 320 px/zoom/renombrado |
+| Texto/token/navegación | Glosario, ADR-030, regla y marcadores de §3.1, tabla visual y matriz foco/táctil, escenarios 320 px/zoom/renombrado |
 | Dinero/plan/versiones/margen | Contrato/autoridad backend, estados y firma frontend, helper firmado, fases dependientes y evidencia del libro real |
 | P-F resuelta por el usuario | Registro de aprobación de ui.md/tasks, supuestos, preguntas/reportes y tests esperados; no convertir recomendación en aprobación automática |
 | Resultado de a11y/performance/manual | NFR/estado/checkpoints, evidencia reproducible o limitación explícita, reporte; no cambiar umbral para hacer pasar una corrida |
