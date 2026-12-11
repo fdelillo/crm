@@ -90,6 +90,7 @@ export type CustomerReference = S4['CustomerReference']
 // T-004-F202/F203 (004/ui.md §12.1): identity corrections, stage moves, their histories and the balance.
 export type ProjectUpdate = S4['ProjectUpdate']
 export type StageMove = S4['StageMove']
+export type RevisionRequest = S4['RevisionRequest']
 export type StageChange = S4['StageChange']
 export type StageChangeList = S4['StageChangeList']
 export type CurrencyChange = S4['CurrencyChange']

@@ -2,6 +2,7 @@ import { memo, useId, useState, type Ref } from 'react'
 import { Link } from 'react-router'
 import type { Project, StageColor } from '@/api/types'
 import { formatCalendarDate } from '@/lib/format'
+import { isReadOnly } from '../archive'
 import { stageTypeLabels, type ProjectLabels } from '../labels'
 
 // Whole class names so Tailwind finds them; the color decorates, the words carry the meaning.
@@ -81,7 +82,7 @@ export const ProjectCard = memo(function ProjectCard({
         )}
         <span className="text-muted-foreground">{project.currency}</span>
       </p>
-      {onChangeStage && !project.archived && (
+      {onChangeStage && !isReadOnly(project) && (
         <button
           type="button"
           className="mr-3 min-h-11 text-primary underline"

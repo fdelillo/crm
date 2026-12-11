@@ -14,6 +14,7 @@ import { useListPaging } from '@/lib/useListPaging'
 import { trimSpace } from '@/lib/trimSpace'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useCreateProjectNote, useProjectWritePending } from './api'
+import { isReadOnly } from './archive'
 import { ProjectNotes as ProjectNotesView } from './components/ProjectNotes'
 import { projectLabels } from './labels'
 import { listReadState, moreError, useJoinedHeading } from './listReading'
@@ -157,7 +158,7 @@ export function ProjectNotes({
           setServerError(null)
           setJustAdded(false)
         }}
-        readOnly={project.archived}
+        readOnly={isReadOnly(project)}
         pending={create.isPending}
         blockedReason={
           writeBusy && !create.isPending ? labels.writeInProgress : null

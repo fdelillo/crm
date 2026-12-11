@@ -12,6 +12,12 @@ import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
 import { Button } from '@/components/ui/button'
+import {
+  ProjectArchivedNotice,
+  ProjectArchiveDialog,
+  ProjectArchiveFailure,
+  ProjectArchiveTrigger,
+} from './components/ProjectArchiveActions'
 import { ProjectData } from './components/ProjectData'
 import { ProjectSummary } from './components/ProjectSummary'
 import { returnLocation } from './returnContext'
@@ -20,6 +26,8 @@ import { ProjectAttachments } from './ProjectAttachments'
 import { ProjectNotes } from './ProjectNotes'
 import { ProjectStageChanger } from './ProjectStageChanger'
 import { useProjectWritePending } from './api'
+import { isReadOnly, restoreBlockedBy } from './archive'
+import { useProjectArchive } from './useProjectArchive'
 import {
   closingWarningTexts,
   projectLabels,
@@ -105,6 +113,18 @@ export function ProjectPage() {
   } | null>(null)
   const writePending = useProjectWritePending(projectId)
   const syncRetry = useRef<HTMLButtonElement>(null)
+  // T-004-F501 (004/C-25): archive and restore, owned by one hook so no button decides on its own.
+  const archiving = useProjectArchive({
+    projectId,
+    project: query.data?.project,
+    labels,
+    reread: () => query.refetch(),
+  })
+  // T-004-F501 (004/ui.md §13.1, 403 archivar/restaurar): a refused action is not offered again while
+  // this record stays open.
+  const refused = (operation: 'archive' | 'restore') =>
+    archiving.failure?.denied === true &&
+    archiving.failure.operation === operation
 
   // Choosing a section is an explicit act: the heading of that section receives the focus. Loading or
   // refreshing its content never does.
@@ -171,8 +191,10 @@ export function ProjectPage() {
         </section>
       </>
     )
-  if (query.isError && !query.data) {
-    if (isApiError(query.error) && query.error.code === 'not_found')
+  // A project that stopped being there (a read or a write answered 404) is not shown from the cache.
+  const gone = isApiError(query.error) && query.error.code === 'not_found'
+  if (query.isError && (!query.data || gone)) {
+    if (gone)
       return (
         <>
           <PageHeader title={labels.notFound} />
@@ -201,6 +223,7 @@ export function ProjectPage() {
   if (!query.data) return null
 
   const { project, warnings } = query.data
+  const readOnly = isReadOnly(project)
   const timeZone = session?.tenant.timezone ?? 'America/Argentina/Buenos_Aires'
   const { capabilities } = project
   // A section is offered only while it has something to say: "not available yet" for a capability
@@ -257,7 +280,7 @@ export function ProjectPage() {
           state: back.state,
         }}
         actions={
-          project.archived ? undefined : (
+          readOnly ? undefined : (
             <>
               <Button
                 ref={stageTrigger}
@@ -287,15 +310,15 @@ export function ProjectPage() {
                   Editar
                 </Link>
               </Button>
-              {writesBlocked && !syncFailed && (
-                <span id={blockedId} className="sr-only">
-                  {labels.writeInProgress}
-                </span>
-              )}
             </>
           )
         }
       />
+      {writesBlocked && !syncFailed && (
+        <span id={blockedId} className="sr-only">
+          {labels.writeInProgress}
+        </span>
+      )}
       {syncFailed && (
         <div className="mb-4">
           <FormAlert
@@ -325,15 +348,27 @@ export function ProjectPage() {
           />
         </div>
       )}
-      {project.archived && (
-        <div className="mb-4">
-          <FormAlert
-            variant="warning"
-            announce={false}
-            title={labels.archivedBadge}
-            description="Solo se puede consultar."
-          />
-        </div>
+      {archiving.failure && (
+        <ProjectArchiveFailure
+          noticeRef={archiving.refs.failureNotice}
+          failure={archiving.failure}
+          rereading={archiving.rereading}
+          onRefresh={() => void archiving.refresh()}
+        />
+      )}
+      {readOnly && (
+        <ProjectArchivedNotice
+          noticeRef={archiving.refs.notice}
+          buttonRef={archiving.refs.restoreButton}
+          labels={labels}
+          restoring={archiving.pending === 'restore'}
+          customerId={project.customer.id}
+          customerInactive={restoreBlockedBy(project)}
+          restoreOffered={!refused('restore')}
+          waiting={writesBlocked}
+          waitingReason={blockedBy}
+          onRestore={archiving.restore}
+        />
       )}
       {shown.map(({ code, text }) => (
         <div key={code} className="mb-4">
@@ -413,7 +448,23 @@ export function ProjectPage() {
           <p>{allowed[section] ? unavailable : 'Sin permiso.'}</p>
         </section>
       )}
-      {!project.archived && (
+      {!readOnly && !refused('archive') && (
+        <ProjectArchiveTrigger
+          buttonRef={archiving.refs.archiveButton}
+          waiting={writesBlocked}
+          waitingReason={blockedBy}
+          onAsk={archiving.ask}
+        />
+      )}
+      <ProjectArchiveDialog
+        open={archiving.confirming}
+        pending={archiving.pending === 'archive'}
+        labels={labels}
+        returnFocusRef={archiving.refs.returnFocus}
+        onOpenChange={archiving.setConfirming}
+        onConfirm={archiving.confirmArchive}
+      />
+      {!readOnly && (
         <ProjectStageChanger
           project={project}
           open={stageOpen}

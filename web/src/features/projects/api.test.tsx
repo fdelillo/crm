@@ -13,6 +13,7 @@ import {
   serveProjects,
 } from '@/test/projects'
 import {
+  useArchiveProject,
   useCreateProjectNote,
   useMoveProjectStage,
   useProjectWritePending,
@@ -31,6 +32,7 @@ function Harness({ id, label }: { id: string; label: string }) {
   const detail = useProject(id)
   const update = useUpdateProject(id)
   const move = useMoveProjectStage(id)
+  const archive = useArchiveProject(id)
   const note = useCreateProjectNote(id)
   const notes = useProjectNotes(id)
   const pending = useProjectWritePending(id)
@@ -69,6 +71,20 @@ function Harness({ id, label }: { id: string; label: string }) {
         }
       >
         Guardar {label}
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          archive.mutate(
+            { expected_revision: 1 },
+            {
+              onSuccess: () => setOutcome('archivado'),
+              onError: (error) => setOutcome(`error ${error.code}`),
+            },
+          )
+        }
+      >
+        Archivar {label}
       </button>
       <button
         type="button"
@@ -125,6 +141,30 @@ describe('project writes', () => {
     ])
     await screen.findByText('error invalid_state')
     await waitFor(() => expect(screen.getByText('Sin escritura')).toBeVisible())
+  })
+
+  // T-004-F501 (004/INV-F4, C-25): an archive is one more write of the same queue.
+  it('queues an archive behind a write of the same project and keeps the revision it was given', async () => {
+    const user = userEvent.setup()
+    const held = gate()
+    const server_ = serveProjects({
+      projects: [first],
+      holdWrite: async (kind) => {
+        if (kind === 'update') await held.opened
+      },
+    })
+    renderHarness([[first.id, 'A']])
+    await screen.findByText('Primero r1')
+    await user.click(screen.getByRole('button', { name: 'Guardar A' }))
+    await waitFor(() => expect(server_.updates).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Archivar A' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(server_.archives).toEqual([])
+    held.open()
+    await waitFor(() => expect(server_.archives).toHaveLength(1))
+    // The update moved the record to revision 2: the archive still carries the 1 it was given.
+    expect(server_.archives[0]?.body.expected_revision).toBe(1)
+    await screen.findByText('error invalid_state')
   })
 
   it('does not block another project while one write is pending', async () => {

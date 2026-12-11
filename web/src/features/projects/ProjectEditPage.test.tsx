@@ -130,6 +130,33 @@ describe('edit project', () => {
       ).toHaveAttribute('href', '/projects')
     })
 
+    // T-004-F501 (004/ui.md §13.1, 404 de una escritura): a write that answers 404 is the confirmation
+    // that access was lost, so the cached record is not shown even if the reread also answers 404.
+    it('leaves the form for the not found screen when the save answers 404 and the reread does too', async () => {
+      const user = userEvent.setup()
+      let gone = false
+      serveProjects({
+        projects: [project],
+        updateAnswer: () => {
+          gone = true
+          return problemResponse('not_found', 404)
+        },
+        detailAnswer: () =>
+          gone ? problemResponse('not_found', 404) : undefined,
+      })
+      renderApp([editPath()])
+      const name = await nameField()
+      await user.clear(name)
+      await user.type(name, 'Cocina y comedor')
+      await user.click(save())
+      expect(
+        await screen.findByText('No encontramos este proyecto.'),
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('textbox', { name: 'Nombre del proyecto' }),
+      ).toBeNull()
+    })
+
     it('retries a failed read and shows no empty form meanwhile', async () => {
       const user = userEvent.setup()
       let failing = true

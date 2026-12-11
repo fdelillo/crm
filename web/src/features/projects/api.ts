@@ -16,6 +16,7 @@ import type {
   ProjectCreate,
   ProjectResult,
   ProjectUpdate,
+  RevisionRequest,
   StageMove,
 } from '@/api/types'
 
@@ -55,6 +56,8 @@ async function reconcileFailedWrite(
   error: ApiError,
 ) {
   if (error.code === 'not_found') {
+    // T-004-F501 (004/ui.md §13.1, 404): the 404 of a write confirms the access is gone, so the cached
+    // record leaves at once; if the reread fails too the screen shows the load error, never its name.
     client.removeQueries({
       queryKey: queryKeys.projects.detail(id),
       exact: true,
@@ -127,6 +130,58 @@ export function useMoveProjectStage(id: string) {
     },
     onError: (error) => reconcileFailedWrite(client, id, error),
   })
+}
+
+// T-004-F501 (004/C-25, INV-F4, INV-F8, §11.3): archive (PUT) and restore (DELETE, which carries the
+// revision in its body like the archive) share the queue of the project's other writes. Neither looks at
+// money: they replace the record, mark every list stale and mark stale what an archive turns read-only,
+// without touching the notes, the files or the commercial caches they leave in place.
+function useProjectArchiveCommand(
+  id: string,
+  operation: 'archive' | 'restore',
+) {
+  const client = useQueryClient()
+  return useMutation<ProjectResult, ApiError, RevisionRequest>({
+    scope: { id: `project:${id}` },
+    mutationKey: queryKeys.projects.write(id),
+    meta: { suppressForbiddenToast: true },
+    mutationFn: async (body) =>
+      unwrap(
+        operation === 'archive'
+          ? await api.PUT('/projects/{projectId}/archive', {
+              params: { path: { projectId: id } },
+              body,
+            })
+          : await api.DELETE('/projects/{projectId}/archive', {
+              params: { path: { projectId: id } },
+              body,
+            }),
+      ),
+    onSuccess: async (result) => {
+      await applyConfirmedProject(client, result)
+      void client.invalidateQueries({ queryKey: queryKeys.projects.notes(id) })
+      void client.invalidateQueries({
+        queryKey: queryKeys.projects.attachmentsAll(id),
+      })
+    },
+    onError: async (error) => {
+      await reconcileFailedWrite(client, id, error)
+      // A refusal does not say why: the next decision starts from the record as it is now.
+      if (error.code === 'invalid_state')
+        void client.invalidateQueries({
+          queryKey: queryKeys.projects.detail(id),
+          exact: true,
+        })
+    },
+  })
+}
+
+export function useArchiveProject(id: string) {
+  return useProjectArchiveCommand(id, 'archive')
+}
+
+export function useRestoreProject(id: string) {
+  return useProjectArchiveCommand(id, 'restore')
 }
 
 // T-004-F301 (004/INV-F4, INV-F5, INV-F6, §11.3): a note shares the queue of the project's other writes.

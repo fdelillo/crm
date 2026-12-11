@@ -91,10 +91,15 @@ describe('project record', () => {
     await h1(title(odd))
     expect(screen.getByText('Ganado · Cerrado · Perdido')).toBeVisible()
     expect(screen.getByText('Entrega atrasada')).toBeVisible()
-    expect(screen.getByText('Archivado')).toBeVisible()
+    expect(
+      screen.getByText(
+        'Archivado: solo consulta. Para agregar o editar, restauralo.',
+      ),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Restaurar' })).toBeVisible()
     expect(
       screen.queryByRole('button', {
-        name: /Restaurar|Archivar|Editar|Cambiar etapa/u,
+        name: /Archivar|Editar|Cambiar etapa/u,
       }),
     ).toBeNull()
     expect(screen.queryByRole('link', { name: 'Editar' })).toBeNull()

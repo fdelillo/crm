@@ -1,39 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { extractEmailLink, waitForEmail } from './support'
+import {
+  listFiles,
+  origin,
+  password,
+  registerVerifiedAdmin,
+} from './projectsSupport'
 import {
   expectNoHorizontalScroll,
   expectTargetsAtLeast44,
 } from './touchTargets'
-
-const origin = process.env.E2E_BASE_URL ?? 'https://localhost:8443'
-const password = 'Fictional project e2e password 123!'
-
-async function registerVerifiedAdmin(page: Page) {
-  const email = `project-admin-${randomUUID()}@example.test`
-  const name = 'Administradora de obras'
-  await page.goto('/signup')
-  await page.getByLabel('Tu nombre').fill(name)
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Contraseña').fill(password)
-  await page.getByLabel('Nombre de la empresa').fill(`Empresa ${randomUUID()}`)
-  await page.getByRole('radio', { name: 'Genérico' }).check()
-  await page.getByRole('button', { name: 'Crear cuenta' }).click()
-  await expect(
-    page.getByRole('heading', { level: 1, name: `Hola, ${name}` }),
-  ).toBeVisible()
-  const verification = await page.context().newPage()
-  await verification.goto(
-    extractEmailLink(await waitForEmail('Verificá tu email', email)).toString(),
-  )
-  await verification.getByRole('button', { name: 'Confirmar mi email' }).click()
-  await expect(
-    verification.getByText('¡Listo! Tu email quedó confirmado.'),
-  ).toBeVisible()
-  await verification.close()
-}
 
 // T-004-F103 (004/SC-001, NFR-F3, NFR-F4): create a project from the phone against the real binary.
 // Written together with the frontend and NOT run against the real backend yet: it needs the 004 API
@@ -326,28 +305,17 @@ test('add notes to an open and a closed project, read them as the operator and p
   )
   expect(archived.status(), await archived.text()).toBe(200)
   await page.reload()
-  await expect(page.getByText('Solo se puede consultar.')).toBeVisible()
+  await expect(
+    page.getByText(
+      'Archivado: solo consulta. Para agregar o editar, restauralo.',
+    ),
+  ).toBeVisible()
   await expect(log).toHaveCount(20)
   await expect(page.getByRole('textbox', { name: 'Nota' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Agregar nota' })).toHaveCount(
     0,
   )
 })
-
-interface AttachmentRow {
-  id: string
-  content_type: string
-  download_name: string
-  can_remove: boolean
-}
-
-async function listFiles(page: Page, projectId: string) {
-  const response = await page.request.get(
-    `/api/v1/projects/${projectId}/attachments`,
-  )
-  expect(response.status()).toBe(200)
-  return ((await response.json()) as { items: AttachmentRow[] }).items
-}
 
 // T-004-F401/F402 (004/US-6.2 to US-6.6, SC-004, NFR-F11, INV-F14, ADR-036): private originals against
 // the real binary and its S3: upload from the picker at 320 px, the exact limit and one byte more, open
@@ -370,11 +338,12 @@ test('upload, open, download and retire the private files of a project at 320 px
     headers: { Origin: origin },
   })
   expect(customer.status(), await customer.text()).toBe(201)
+  const customerId = ((await customer.json()) as { id: string }).id
   const created = await page.request.post('/api/v1/projects', {
     data: {
       request_id: randomUUID(),
       name: 'Cocina integral',
-      customer_id: ((await customer.json()) as { id: string }).id,
+      customer_id: customerId,
       currency: 'ARS',
     },
     headers: { Origin: origin },

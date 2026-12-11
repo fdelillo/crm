@@ -170,7 +170,11 @@ describe('project notes', () => {
       expect(await screen.findByText('Nota número 1')).toBeVisible()
       expect(screen.queryByRole('textbox', { name: 'Nota' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Agregar nota' })).toBeNull()
-      expect(screen.getByText('Solo se puede consultar.')).toBeVisible()
+      expect(
+        screen.getByText(
+          'Archivado: solo consulta. Para agregar o editar, restauralo.',
+        ),
+      ).toBeVisible()
       void user
     })
 
@@ -621,7 +625,11 @@ describe('project notes', () => {
       expect(
         await screen.findByText('No pudimos agregar la nota.'),
       ).toBeVisible()
-      expect(await screen.findByText('Solo se puede consultar.')).toBeVisible()
+      expect(
+        await screen.findByText(
+          'Archivado: solo consulta. Para agregar o editar, restauralo.',
+        ),
+      ).toBeVisible()
       const field = await composer()
       expect(field).toHaveValue('Texto que no quiero perder')
       expect(field).toHaveAttribute('readonly')

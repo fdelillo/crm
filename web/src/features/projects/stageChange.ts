@@ -1,5 +1,6 @@
 import type { Project, SignedMoney, Stage, StageType } from '@/api/types'
 import { formatMoney } from '@/lib/money'
+import { customerInactiveReason } from './archive'
 import { stageTypeLabels } from './labels'
 
 // T-004-F203 (004/BR-F9, BR-F10, P-F4 A): what the person is told before a stage is saved. Pure text
@@ -47,9 +48,7 @@ export function reopeningBlockedBy(
   target: StageType,
 ): 'archived' | 'role' | null {
   if (!project.closed || target !== 'open') return null
-  if (project.customer.archived) return 'archived'
-  if (!project.customer.role_active) return 'role'
-  return null
+  return customerInactiveReason(project)
 }
 
 export function stageOptionLabel(stage: Stage, current: boolean): string {

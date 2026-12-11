@@ -6,6 +6,7 @@ import { base } from '@/test/company'
 import { server } from '@/test/msw/server'
 import { renderApp } from '@/test/renderApp'
 import { gate } from '@/test/gate'
+import { buildRenamedLabels } from '@/test/fixtures'
 import {
   adminPartySession,
   buildParty,
@@ -772,6 +773,81 @@ describe('roles en la ficha', () => {
         ).toBe(0),
       )
     }
+  })
+
+  // T-004-F501 (004/ui.md §13.1, "409 quitar rol de {cliente}", P-3): the 409 of removing the customer
+  // role can also be caused by unarchived projects, so it no longer claims it was the only role.
+  describe('409 al quitar un rol', () => {
+    const refuseRemoval = () =>
+      server.use(
+        http.delete(rolePath, () =>
+          HttpResponse.json(
+            {
+              type: '/problems/invalid-state',
+              status: 409,
+              title: 'Conflict',
+              code: 'invalid_state',
+            },
+            {
+              status: 409,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          ),
+        ),
+      )
+    const removeRole = async (name: string) => {
+      const user = userEvent.setup()
+      renderApp([`/parties/${partyId}`])
+      await screen.findByRole('heading', { name: 'Juan Pérez' })
+      await user.click(screen.getByRole('button', { name }))
+      await user.click(
+        await screen.findByRole('button', { name: 'Quitar rol' }),
+      )
+    }
+
+    it('says the customer may have unarchived projects, with the default terms', async () => {
+      serveRoleParty(['customer', 'supplier'])
+      refuseRemoval()
+      await removeRole('Quitar rol de Cliente')
+      expect(
+        await screen.findByText('No pudimos quitar el rol de cliente.'),
+      ).toBeVisible()
+      expect(
+        screen.getByText(
+          'Puede que sea su único rol o que tenga proyectos sin archivar.',
+        ),
+      ).toBeVisible()
+      expect(screen.queryByText('No se puede quitar el único rol.')).toBeNull()
+    })
+
+    it('uses the configured terms for the customer and the project', async () => {
+      serveRoleParty(['customer', 'supplier'])
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      refuseRemoval()
+      await removeRole('Quitar rol de Comitente')
+      expect(
+        await screen.findByText('No pudimos quitar el rol de comitente.'),
+      ).toBeVisible()
+      expect(
+        screen.getByText(
+          'Puede que sea su único rol o que tenga obras sin archivar.',
+        ),
+      ).toBeVisible()
+    })
+
+    it('keeps the only-role text for any other role', async () => {
+      serveRoleParty(['customer', 'supplier'])
+      refuseRemoval()
+      await removeRole('Quitar rol de Proveedor')
+      expect(
+        await screen.findByText('No se puede quitar el único rol.'),
+      ).toBeVisible()
+      expect(screen.getByText('Para darlo de baja, archivalo.')).toBeVisible()
+    })
   })
 
   // T-003-F401 (003/INV-F9): no close, 409, or refetch ordering may leave focus on the removed trigger or body.

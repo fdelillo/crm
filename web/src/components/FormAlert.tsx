@@ -12,6 +12,8 @@ export interface FormAlertProps {
     disabled?: boolean
     // For a button that waits while it keeps the focus: `disabled` would take it away (002/DD-F17).
     ariaDisabled?: boolean
+    // The id of the text that says why it waits.
+    describedBy?: string
   }
   // The button of `action`, to move the focus to it.
   actionRef?: React.Ref<HTMLButtonElement>
@@ -56,6 +58,7 @@ export function FormAlert({
               onClick={action.onClick}
               disabled={action.disabled}
               aria-disabled={action.ariaDisabled || undefined}
+              aria-describedby={action.describedBy}
             >
               {action.label}
             </Button>

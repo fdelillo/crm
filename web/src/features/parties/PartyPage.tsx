@@ -317,7 +317,15 @@ export function PartyPage() {
         },
         onError: (error) => {
           if (error.code !== 'not_found') {
-            const message = messageForError(error, 'partyRole')
+            // T-004-F501 (004/ui.md §13.1, "409 quitar rol de {cliente}", P-3): for the customer role a
+            // 409 can also mean unarchived projects, so it is worded here with the configured terms.
+            const message =
+              role === 'customer' && error.code === 'invalid_state'
+                ? {
+                    title: `No pudimos quitar el rol de ${roleLabels.customer.lower}.`,
+                    description: `Puede que sea su único rol o que tenga ${terminology.project.lower.plural} sin archivar.`,
+                  }
+                : messageForError(error, 'partyRole')
             toast(
               message.title,
               message.description
