@@ -110,6 +110,15 @@ func markClientCanceled(r *http.Request) {
 	clientCanceledTotal.Add(1)
 }
 
+// ClientCanceled reports whether the request was marked as abandoned by its client: the same mark that makes Logging write the
+// line as 499 / client_canceled (WriteDBError with db.ErrCanceled and the request context canceled). It only reads; the mark is
+// written only here in httpx. It is false outside Logging. Modules read it to classify their own counters the way the request
+// line does (004 plan §12.1, T-004-B608).
+func ClientCanceled(r *http.Request) bool {
+	h, ok := r.Context().Value(routeKey).(*requestState)
+	return ok && h.canceled
+}
+
 // SetLogLevel overrides the level of this request's log line (by default INFO, or ERROR for 5xx).
 // For responses that are expected even though they are 5xx, such as a placeholder answering 503.
 // A panic still logs at ERROR. It is a no-op outside Logging.
@@ -186,9 +195,10 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 				if holder.canceled {
 					status = 499
 				}
-				if !completed {
+				if !completed && !holder.canceled {
 					// A panic is in flight: Recover answers 500 or, if the response had started, cuts
-					// the connection. Either way 200 would be a lie.
+					// the connection. Either way 200 would be a lie. A client that already left keeps its
+					// 499: client canceled > panic (001 plan §9.2; 004 plan §12.1, T-004-B608).
 					status = http.StatusInternalServerError
 				}
 				route := holder.label

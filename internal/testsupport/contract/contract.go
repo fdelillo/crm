@@ -403,3 +403,33 @@ func (d *document) operations() []Operation {
 	}
 	return result
 }
+
+// DeclaredStatuses lists, sorted, the response codes an operation declares ("200", "503", "default"...) and whether the
+// operation exists. libopenapi-validator accepts a status the contract does not declare, so a test that wants to know whether
+// an operation declares one asks here. Paths are the ones of Operations.
+func (v *Validator) DeclaredStatuses(method, path string) ([]string, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, d := range v.docs {
+		item, ok := d.model.Paths.PathItems.Get(path)
+		if !ok {
+			continue
+		}
+		op, ok := item.GetOperations().Get(strings.ToLower(method))
+		if !ok {
+			continue
+		}
+		var codes []string
+		if op.Responses != nil {
+			for code := range op.Responses.Codes.KeysFromOldest() {
+				codes = append(codes, code)
+			}
+			if op.Responses.Default != nil {
+				codes = append(codes, "default")
+			}
+		}
+		slices.Sort(codes)
+		return codes, true
+	}
+	return nil, false
+}

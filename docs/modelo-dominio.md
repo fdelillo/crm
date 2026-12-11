@@ -177,3 +177,27 @@ cliente, proveedor, empleado o socio (spec 003).
 - **Quitar un rol con saldo** (desde la spec 007): si el tercero tiene saldo en la cuenta corriente de ese
   rol, no se puede quitar. Hasta 007 no hay cuentas corrientes, así que el puerto existe y no encuentra
   saldos.
+
+### Proyectos
+
+Un `Project` es un trabajo para un cliente de la agenda (spec 004). Hoy existe su **núcleo operativo**; lo que tiene
+importes (monto acordado, cobros, ajustes, cuotas, costos y margen) espera a los módulos que los llevan.
+
+- **Identidad**: cada proyecto tiene un número propio de su empresa (`P-0001`, `P-0002`…), correlativo y sin
+  reutilizar. El cliente es un tercero con rol `customer`; la moneda (ARS o USD) se elige al crear.
+- **Comandos repetibles**: el alta, la nota y la subida de un archivo llevan un `request_id` del cliente; repetir el
+  mismo pedido (por ejemplo, tras una respuesta perdida) devuelve lo ya hecho, nunca un segundo proyecto, nota o archivo.
+- **Revisión**: cada cambio del proyecto avanza su `revision`; corregir, mover de etapa, archivar o restaurar piden la
+  revisión que el usuario vio, y si cambió en el medio responde conflicto en lugar de pisar el cambio ajeno.
+- **Etapas e historia**: el proyecto está en una etapa del pipeline de la empresa (spec 002); cada movimiento queda en
+  su historial con quién y cuándo. Cerrar (etapa ganada o perdida) no lo bloquea.
+- **Correcciones**: nombre, dirección, descripción y fecha estimada de entrega se corrigen. El cliente y la moneda,
+  solo mientras no haya vínculos de dinero comprometidos (spec 004, P-3); cada cambio efectivo de moneda pide motivo y
+  queda en su propio historial.
+- **Notas y archivos**: las notas son inmutables (hasta 2.000 caracteres). Los archivos (PDF, JPEG o PNG, hasta 15 MiB)
+  son privados: se leen solo por la API, con la sesión de la empresa, y retirarlos los oculta sin perder quién y cuándo.
+- **Archivo**: archivar saca al proyecto del tablero y de la lista por defecto sin borrar nada; archivado se lee pero
+  no acepta cambios, notas ni archivos nuevos. Se restaura. El dinero no decide ni cambia el archivo.
+- **Sin importes inventados**: mientras no estén instalados 007 (cuentas corrientes) y los costos, el proyecto no muestra
+  monto, saldo ni margen, sus `capabilities` dicen `false` y las rutas financieras responden que la capacidad no está
+  disponible. El Operador nunca ve costos ni margen.

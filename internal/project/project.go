@@ -111,6 +111,12 @@ func NewService(d Deps) *Service {
 	if _, never := d.Links.(NoCommercialLinks); never && d.Finance.Available() {
 		panic("project: the financial provider is installed but the commercial links guard is not")
 	}
+	if _, traced := d.Runner.(tracedRunner); !traced {
+		d.Runner = tracedRunner{d.Runner} // every transaction is a step of the trace of its request (plan §12.1)
+	}
+	if _, metered := d.Storage.(meteredStorage); !metered {
+		d.Storage = meteredStorage{d.Storage} // every transfer with the store is counted (plan §12.1)
+	}
 	return &Service{d: d}
 }
 
@@ -161,8 +167,9 @@ type Capabilities struct {
 }
 
 // CapabilityGuard is the check of every financial route once the project is known to be the company's: it is the single
-// place that turns an unavailable provider into ErrCapabilityUnavailable.
-func (s *Service) CapabilityGuard(kind Kind) error {
+// place that turns an unavailable provider into ErrCapabilityUnavailable, and the one that counts and logs it (plan §12.1).
+// T-004-B106, T-004-B602 (004/FR-012, INV-8, plan §12.1)
+func (s *Service) CapabilityGuard(ctx context.Context, kind Kind) error {
 	available := s.d.Finance.Available()
 	if kind == KindCosts {
 		available = s.d.Costs.Available()
@@ -170,6 +177,10 @@ func (s *Service) CapabilityGuard(kind Kind) error {
 	if available {
 		return nil
 	}
+	capabilityRejections.Add(kind.capabilityName(), 1)
+	traceStep(ctx, "provider_"+kind.capabilityName(), "unavailable", 0)
+	s.d.Logger.InfoContext(ctx, "capability not installed", "event", "capability_unavailable", "capability", kind.capabilityName(),
+		"request_id", requestIDOf(ctx))
 	return ErrCapabilityUnavailable
 }
 

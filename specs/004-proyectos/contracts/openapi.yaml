@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 004 Proyectos
-  version: 0.2.0
+  version: 0.2.1
   summary: Proyectos, etapas, bitácora, adjuntos y fronteras financieras.
   description: >-
     Contrato canónico aprobado de 004 (2026-12-09), P-1 a P-6 A y precisiones de revisión 2. Los tipos del cliente se derivan
@@ -56,6 +56,18 @@ info:
     ErrorCode. 409 invalid_state abarca capacidad ausente, revisión vieja, archivo, vínculos que bloquean
     cambio, etapa no válida, request_id incompatible o precondición financiera. El texto
     detail es seguro, sin valores personales; se remite a plan §9 para tabla por operación.
+    Toda operación declara 503 service_unavailable con la respuesta ServiceUnavailable: base no
+    disponible o cancelación interna (también al resolver la sesión, antes del módulo), S3 o proveedor
+    instalado. Es recuperable; tras un COMMIT incierto se reenvía el mismo request_id o se relee.
+
+
+    Historial: 0.2.0 es la versión aprobada el 2026-12-09. 0.2.1 (2026-12-10, revisión 1 de Codex del
+    PR #132): 503 declarado en las 28 operaciones con components/responses/ServiceUnavailable, que
+    reemplaza las copias en línea; faltaba en listProjects, createProject, getProject,
+    listProjectStageHistory, listProjectCurrencyHistory, listProjectNotes, createProjectNote y
+    listProjectAttachments aunque el servidor ya lo devolvía (httpx.WriteDBError, plan §9). Es patch,
+    como 0.4.1 de 001: declara una respuesta existente cuyo code ya está en ErrorCode, sin cambiar
+    esquemas ni enums.
 servers:
   - url: /api/v1
     description: Mismo origen de la SPA.
@@ -196,6 +208,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
       operationId: createProject
       x-delivery-phase: 1
@@ -243,6 +257,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/ongoing:
     post:
       operationId: createOngoingProject
@@ -295,18 +311,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}:
     get:
       operationId: getProject
@@ -345,6 +350,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     patch:
       operationId: updateProject
       x-delivery-phase: 2
@@ -408,18 +415,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/stage:
     put:
       operationId: moveProjectStage
@@ -478,18 +474,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/stage-history:
     get:
       operationId: listProjectStageHistory
@@ -546,6 +531,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/currency-history:
     get:
       operationId: listProjectCurrencyHistory
@@ -603,6 +590,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/archive:
     put:
       operationId: archiveProject
@@ -660,18 +649,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
     delete:
       operationId: restoreProject
       x-delivery-phase: 5
@@ -728,18 +706,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/notes:
     get:
       operationId: listProjectNotes
@@ -796,6 +763,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
       operationId: createProjectNote
       x-delivery-phase: 3
@@ -851,6 +820,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/attachments:
     get:
       operationId: listProjectAttachments
@@ -913,6 +884,8 @@ paths:
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
       operationId: uploadProjectAttachment
       x-delivery-phase: 4
@@ -973,18 +946,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/attachments/{attachmentId}:
     delete:
       operationId: removeProjectAttachment
@@ -1025,18 +987,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/attachments/{attachmentId}/content:
     get:
       operationId: getProjectAttachmentContent
@@ -1126,18 +1077,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/finance:
     get:
       operationId: getProjectFinance
@@ -1186,18 +1126,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/receipts:
     get:
       operationId: listProjectReceipts
@@ -1262,18 +1191,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/adjustments:
     get:
       operationId: listProjectAdjustments
@@ -1337,18 +1255,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
       operationId: createProjectAdjustment
       x-delivery-phase: 7
@@ -1407,18 +1314,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/adjustments/{adjustmentId}/void:
     post:
       operationId: voidProjectAdjustment
@@ -1485,18 +1381,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/payment-schedule/history:
     get:
       operationId: listProjectPaymentScheduleHistory
@@ -1558,11 +1443,7 @@ paths:
         '409':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict
         '503':
-          description: Proveedor instalado temporalmente no disponible; code service_unavailable.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
   /projects/{projectId}/payment-schedule:
@@ -1613,18 +1494,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
     put:
       operationId: replaceProjectPaymentSchedule
       x-delivery-phase: 8
@@ -1687,18 +1557,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
     delete:
       operationId: removeProjectPaymentSchedule
       x-delivery-phase: 8
@@ -1749,18 +1608,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/opening/void:
     post:
       operationId: voidProjectOpening
@@ -1821,18 +1669,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/costs:
     get:
       operationId: getProjectCosts
@@ -1899,18 +1736,7 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
   /projects/{projectId}/margin-query:
     post:
       operationId: queryProjectMargin
@@ -1972,22 +1798,29 @@ paths:
         '500':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError
         '503':
-          description: >-
-            Falla transitoria del almacenamiento o proveedor instalado. code service_unavailable; no se
-            sustituye por cero.
-          headers:
-            Retry-After:
-              schema:
-                type: integer
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     sessionCookie:
       $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie
+  responses:
+    ServiceUnavailable:
+      description: >-
+        Falla transitoria recuperable, code service_unavailable: base de datos no disponible o
+        cancelación interna (también al resolver la sesión en el middleware común), almacenamiento de
+        archivos o proveedor instalado. El estado se conserva; un comando con COMMIT incierto se resuelve
+        reenviando el mismo request_id o releyendo la revisión. Nunca se sustituye por cero ni por una
+        lista vacía.
+      headers:
+        Retry-After:
+          description: Opcional; solo cuando el servidor sabe cuánto esperar (regla de 001).
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     Currency:
       $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency

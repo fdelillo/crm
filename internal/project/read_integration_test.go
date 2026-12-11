@@ -274,7 +274,7 @@ func TestCapabilitiesAreFalseWithoutProviders(t *testing.T) {
 		}
 	}
 	for _, kind := range []project.Kind{project.KindFinance, project.KindCosts} {
-		if err := e.svc.CapabilityGuard(kind); !errors.Is(err, project.ErrCapabilityUnavailable) {
+		if err := e.svc.CapabilityGuard(context.Background(), kind); !errors.Is(err, project.ErrCapabilityUnavailable) {
 			t.Fatalf("guard(%v) = %v, want ErrCapabilityUnavailable", kind, err)
 		}
 	}

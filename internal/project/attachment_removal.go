@@ -105,7 +105,7 @@ func (s *Service) reconcileRemoval(ctx context.Context, p authz.Principal, proje
 		}
 	}
 	s.d.Logger.WarnContext(reconcile, "project commit result uncertain", "event", "project_commit_uncertain", "outcome", string(outcome),
-		"operation", "attachment_removal", "tenant_id", p.TenantID.String(), "project_id", projectID.String())
+		"operation", "attachment_removal", "tenant_id", p.TenantID.String(), "project_id", projectID.String(), "request_id", requestIDOf(reconcile))
 	switch outcome {
 	case outcomeCommitted:
 		return row, now, nil
@@ -131,7 +131,7 @@ func (s *Service) finishCleanup(ctx context.Context, tenantID uuid.UUID, row sto
 	})
 	if err != nil {
 		s.d.Logger.WarnContext(mark, "attachment cleanup could not be recorded", "event", "attachment_cleanup_failed", "phase", "record",
-			"tenant_id", tenantID.String(), "project_id", row.ProjectID.String(), "attachment_id", row.ID.String())
+			"tenant_id", tenantID.String(), "project_id", row.ProjectID.String(), "attachment_id", row.ID.String(), "request_id", requestIDOf(mark))
 	}
 }
 

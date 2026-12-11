@@ -109,6 +109,45 @@ func TestFourthContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
+// T-004-B607 (004/plan §9, §19; ADR-014): libopenapi-validator accepts a status the contract does not declare, so the declaration of
+// the 500 and the 503 is checked on the document itself: every one of the 28 operations of 004 declares both (001 to 003 do not,
+// by the global rule of 001, and are out of this check).
+func TestEveryOperationOfTheFourthContractDeclaresServerErrorAndUnavailable(t *testing.T) {
+	v := Default(t)
+	checked := 0
+	for _, op := range v.Operations() {
+		if op.Document != Documents[3] {
+			continue
+		}
+		checked++
+		statuses, found := v.DeclaredStatuses(op.Method, op.Path)
+		if !found {
+			t.Errorf("%s %s (%s): DeclaredStatuses does not find an operation that Operations lists", op.Method, op.Path, op.ID)
+			continue
+		}
+		for _, want := range []string{"500", "503"} {
+			if !slices.Contains(statuses, want) {
+				t.Errorf("%s %s (%s) does not declare %s; it declares %v", op.Method, op.Path, op.ID, want, statuses)
+			}
+		}
+	}
+	if checked != 28 {
+		t.Errorf("checked %d operations of 004, want 28", checked)
+	}
+}
+
+// T-004-B607: DeclaredStatuses answers the codes of a known operation, sorted, and says so for one that does not exist.
+func TestDeclaredStatusesOfKnownAndUnknownOperations(t *testing.T) {
+	v := Default(t)
+	statuses, found := v.DeclaredStatuses("get", "/projects")
+	if !found || !slices.Contains(statuses, "200") || !slices.IsSorted(statuses) {
+		t.Errorf("GET /projects: statuses=%v found=%v, want a sorted list with 200", statuses, found)
+	}
+	if statuses, found := v.DeclaredStatuses("DELETE", "/projects"); found || statuses != nil {
+		t.Errorf("DELETE /projects: statuses=%v found=%v, want none", statuses, found)
+	}
+}
+
 // T-004-B103 (004/DD-13): the references of the fourth contract resolve, including the ones into 001.
 func TestEveryReferenceOfTheFourthContractResolves(t *testing.T) {
 	v := Default(t)

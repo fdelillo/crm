@@ -212,7 +212,7 @@ func (s *Service) reconcileUpload(ctx context.Context, p authz.Principal, projec
 		}
 	}
 	s.d.Logger.WarnContext(reconcile, "project commit result uncertain", "event", "project_commit_uncertain", "outcome", string(outcome),
-		"operation", "attachment_upload", "tenant_id", p.TenantID.String(), "project_id", projectID.String())
+		"operation", "attachment_upload", "tenant_id", p.TenantID.String(), "project_id", projectID.String(), "request_id", requestIDOf(reconcile))
 	switch outcome {
 	case outcomeCommitted:
 		if row.ID != id {
@@ -255,7 +255,7 @@ func (s *Service) deleteObject(ctx context.Context, key string, tenantID, projec
 			reason = "unavailable"
 		}
 		s.d.Logger.WarnContext(cleanup, "attachment object cleanup failed", "event", "attachment_cleanup_failed", "phase", phase, "reason", reason,
-			"tenant_id", tenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String())
+			"tenant_id", tenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String(), "request_id", requestIDOf(cleanup))
 		return false
 	}
 	return true

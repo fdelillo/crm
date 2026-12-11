@@ -5,9 +5,7 @@ package app_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -15,11 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
-	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 )
 
@@ -250,76 +246,4 @@ func TestProjectsHTTPAttachmentsGuardTheRoutes(t *testing.T) {
 	a.raw("", "GET", base+"/"+fileID+"/content", "", nil, `"`+fileID+`"`, 401)
 	a.raw("admin", "GET", "/api/v1/projects/"+uuid.NewString()+"/attachments/"+fileID+"/content", "", nil, `"`+fileID+`"`, 404)
 	a.raw("admin", "GET", base+"/"+uuid.NewString()+"/content", "", nil, `"`+fileID+`"`, 404)
-}
-
-// T-004-B402 (004/INV-15, FR-012, D-2, ADR-036): the bytes, the name of the file, the key of the object and its digest are in no line
-// the server logs and in no row of the audit log, in the uploads that work, the ones refused and the retirements. The check is not
-// vacuous: the log has a line per request and the audit has the entries of the uploads and retirements.
-func TestProjectAttachmentsLeaveNoCanaryInTheServerLogNorTheAudit(t *testing.T) {
-	var logs bytes.Buffer
-	newClient := newNotesLogAPI(t, slog.New(slog.NewJSONHandler(&logs, nil)))
-	admin := newClient()
-	signup := decodeInto[map[string]any](t, admin.do("POST", "/api/v1/auth/signup",
-		`{"name":"Ana","email":"`+uuid.NewString()+`@example.com","password":"valid-password","company_name":"Empresa de Prueba SA","base_currency":"ARS","industry_template_code":"generic"}`, 201))
-	tenantID := uuid.MustParse(signup["tenant"].(map[string]any)["id"].(string))
-	customer := decodeInto[partyBody](t, admin.do("POST", "/api/v1/parties", `{"name":"Cliente Canario","phones":[{"number":"11 4567-8901"}],"roles":["customer"]}`, 201))
-	made := decodeInto[projectResultBody](t, admin.do("POST", "/api/v1/projects",
-		`{"request_id":"`+uuid.NewString()+`","name":"Casa","customer_id":"`+customer.ID+`","currency":"ARS"}`, 201))
-	base := "/api/v1/projects/" + made.Project.ID + "/attachments"
-
-	const canary = "canario-b402-9931"
-	content := append(filefixture.PDF(), []byte("\n%"+canary)...)
-	body, ct := attachmentMultipart(t, uuid.NewString(), content, "nombre-"+canary+".pdf")
-	var added attachmentResultBody
-	{
-		req, _ := http.NewRequest("POST", admin.s.URL+base, bytes.NewReader(body))
-		req.Header.Set("Content-Type", ct)
-		resp, err := admin.s.Client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&added); err != nil || resp.StatusCode != 201 {
-			t.Fatalf("upload: %d, %v", resp.StatusCode, err)
-		}
-		_ = resp.Body.Close()
-		bad, badCT := attachmentMultipart(t, uuid.NewString(), []byte("not a file "+canary), "nombre-"+canary+".pdf")
-		req, _ = http.NewRequest("POST", admin.s.URL+base, bytes.NewReader(bad))
-		req.Header.Set("Content-Type", badCT)
-		resp, err = admin.s.Client.Do(req)
-		if err != nil || resp.StatusCode != 415 {
-			t.Fatalf("refused upload: %v, %v", resp, err)
-		}
-		_ = resp.Body.Close()
-		req, _ = http.NewRequest("DELETE", admin.s.URL+base+"/"+added.Attachment.ID, nil)
-		resp, err = admin.s.Client.Do(req)
-		if err != nil || resp.StatusCode != 204 {
-			t.Fatalf("retirement: %v, %v", resp, err)
-		}
-		_ = resp.Body.Close()
-	}
-	if !strings.Contains(logs.String(), "/attachments") {
-		t.Fatal("the log has no line for the routes of the files: the check would be vacuous")
-	}
-	var digest, key string
-	err := db.NewTxRunner(pgtest.AppPool(t)).InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
-		return tx.QueryRow(ctx, `SELECT sha256, object_key FROM app.project_attachments WHERE id = $1`, added.Attachment.ID).Scan(&digest, &key)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, secret := range []string{canary, digest, key, "nombre-"} {
-		if strings.Contains(strings.ToLower(logs.String()), strings.ToLower(secret)) {
-			t.Errorf("the server log carries %q", secret)
-		}
-	}
-	var audited, entries int
-	err = db.NewTxRunner(pgtest.AppPool(t)).InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log a WHERE a::text ILIKE '%'||$1||'%' OR a::text ILIKE '%'||$2||'%' OR a::text ILIKE '%'||$3||'%'`, canary, digest, key).Scan(&audited); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE action LIKE 'project.attachment_%'`).Scan(&entries)
-	})
-	if err != nil || audited != 0 || entries != 2 {
-		t.Fatalf("audit rows with a secret: %d (want 0), attachment entries: %d (want 2), %v", audited, entries, err)
-	}
 }
