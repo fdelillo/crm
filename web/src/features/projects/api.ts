@@ -188,7 +188,8 @@ export function useUploadProjectAttachment(id: string) {
           bodySerializer: (body) => {
             const form = new FormData()
             form.append('request_id', body.request_id)
-            form.append('file', body.file as unknown as Blob)
+            // A neutral name: the server ignores it and the original one never leaves the device.
+            form.append('file', body.file as unknown as Blob, 'file')
             return form
           },
           signal,

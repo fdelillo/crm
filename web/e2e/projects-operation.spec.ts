@@ -465,6 +465,27 @@ test('upload, open, download and retire the private files of a project at 320 px
   expect(tab.url()).toMatch(/^blob:/u)
   await tab.close()
 
+  // Opened again, the original is read in full: the browser keeps no copy to revalidate (ui.md DD-F19).
+  const reads: Array<{ conditional: boolean; status: number }> = []
+  page.on('response', (response) => {
+    if (response.url().endsWith(contentUrl(photo.id)))
+      reads.push({
+        conditional: 'if-none-match' in response.request().headers(),
+        status: response.status(),
+      })
+  })
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const again = page.waitForEvent('popup')
+    await page
+      .getByRole('button', { name: `Abrir ${photo.download_name}` })
+      .click()
+    await (await again).close()
+  }
+  expect(reads).toEqual([
+    { conditional: false, status: 200 },
+    { conditional: false, status: 200 },
+  ])
+
   // The PDF is downloaded with the generated name, never shown in a viewer.
   const download = page.waitForEvent('download')
   await page

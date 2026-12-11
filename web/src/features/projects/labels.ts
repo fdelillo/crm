@@ -47,6 +47,8 @@ export interface ProjectLabels {
   nameRequired: string
   // The second sentence of a refused note (004/ui.md §13.1, "409 nota").
   noteConflict: string
+  // The second sentence of a refused new file (004/ui.md §13.1, "409 archivo nuevo").
+  attachmentConflict: string
   emptyColumn: string
   reopenNotice: string
   originOngoing: string
@@ -76,6 +78,7 @@ export function projectLabels(t: Terminology): ProjectLabels {
     nameLabel: `Nombre ${ofProject}`,
     nameRequired,
     noteConflict: `Revisá el estado ${ofProject} antes de volver a intentar.`,
+    attachmentConflict: `Revisá el estado ${ofProject} antes de volver a intentar.`,
     emptyColumn: `No hay ${project.lower.plural} en esta etapa.`,
     reopenNotice: `Vuelve a quedar ${byGender(project.gender, { masculine: 'abierto', feminine: 'abierta' })}.`,
     originOngoing: `${byGender(project.gender, { masculine: 'Cargado', feminine: 'Cargada' })} en curso`,

@@ -1,9 +1,9 @@
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { base, problemResponse } from '@/test/company'
 import { server } from '@/test/msw/server'
 import { isApiError } from './errors'
-import { messageForError } from './errorMessages'
+import { attachmentRefusals, messageForError } from './errorMessages'
 import { readProjectAttachment } from './projectAttachments'
 import { queryKeys } from './queryKeys'
 import { toApiError } from './errors'
@@ -48,6 +48,31 @@ describe('reading the content of a file', () => {
     expect(content.contentType).toBe('application/pdf')
     expect(content.downloadName).toBe(`attachment-${attachmentId}.pdf`)
     expect(new Uint8Array(await content.blob.arrayBuffer())).toEqual(bytes)
+  })
+
+  it('asks for the bytes without the HTTP cache of the browser', async () => {
+    server.use(
+      http.get(contentUrl, () =>
+        HttpResponse.arrayBuffer(new Uint8Array([1]).buffer, {
+          headers: { 'Content-Type': 'image/png' },
+        }),
+      ),
+    )
+    // The request as the browser receives it: the cache mode is set before the network layer.
+    const sent: Request[] = []
+    const real = globalThis.fetch
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        if (input instanceof Request) sent.push(input)
+        return real(input, init)
+      })
+    try {
+      await readProjectAttachment(projectId, attachmentId, signal())
+    } finally {
+      spy.mockRestore()
+    }
+    expect(sent.map((request) => request.cache)).toEqual(['no-store'])
   })
 
   it('reads a quoted name too', async () => {
@@ -123,6 +148,16 @@ describe('files of a project', () => {
 
   it('says what was wrong with a refused upload', () => {
     expect(
+      messageForError(apiError('validation_failed', 422), 'projectAttachment')
+        .title,
+    ).not.toBe(attachmentRefusals.empty.title)
+    expect(attachmentRefusals.empty.title).toBe(
+      'El archivo está vacío. Elegí otro.',
+    )
+    expect(attachmentRefusals.typeWarning.title).toBe(
+      'Este archivo no parece ser JPEG, PNG ni PDF; puede que no lo aceptemos.',
+    )
+    expect(
       messageForError(apiError('payload_too_large', 413), 'projectAttachment')
         .title,
     ).toBe('El archivo supera 15 MiB. Elegí uno más chico.')
@@ -149,9 +184,9 @@ describe('files of a project', () => {
       apiError('invalid_state', 409),
       'projectAttachment',
     )
+    // The second sentence names the project, so the screen adds it from the terminology.
     expect(conflict).toEqual({
       title: 'No pudimos agregar el archivo.',
-      description: 'Revisá el estado del trabajo antes de volver a intentar.',
       retryable: false,
     })
     expect(

@@ -34,7 +34,11 @@ const cancelledTitle = 'Dejamos de esperar la carga.'
 const cancelledText =
   'Puede haberse guardado: actualizá los archivos o reintentá el mismo envío.'
 const tooLarge = 'El archivo supera 15 MiB. Elegí uno más chico.'
-const wrongType = 'Elegí una imagen JPEG o PNG, o un PDF.'
+const wrongType =
+  'Este archivo no parece ser JPEG, PNG ni PDF; puede que no lo aceptemos.'
+const refusedType = 'Elegí una imagen JPEG o PNG, o un PDF.'
+const emptyFile = 'El archivo está vacío. Elegí otro.'
+const blockedTab = 'El navegador no abrió una pestaña nueva.'
 const invalidFile =
   'No pudimos aceptar este archivo. Revisá que sea válido y cumpla los límites indicados.'
 const syncNotice = 'El cambio se guardó, pero no pudimos actualizar la ficha.'
@@ -169,7 +173,7 @@ describe('project files', () => {
     const [first, second] = rows()
     expect(first).toHaveTextContent(jpeg.download_name)
     expect(first).toHaveTextContent('Imagen JPEG')
-    expect(first).toHaveTextContent('2,3 MiB')
+    expect(first).toHaveTextContent('2,4 MiB')
     expect(first).toHaveTextContent('4.000 × 3.000 px')
     expect(first).toHaveTextContent('Ana Gómez')
     expect(first).toHaveTextContent(/5\/11(\/2026)?, 12:00/u)
@@ -256,8 +260,9 @@ describe('project files', () => {
       nodeFile(new Uint8Array(0), 'vacio.pdf', 'application/pdf'),
     )
     expect(picker()).toHaveAccessibleDescription(
-      expect.stringContaining(invalidFile),
+      expect.stringContaining(emptyFile),
     )
+    expect(picker()).toHaveAttribute('aria-invalid', 'true')
     expect(addButton()).toBeDisabled()
     await user.upload(picker(), sized(15_728_641))
     expect(picker()).toHaveAccessibleDescription(
@@ -292,7 +297,9 @@ describe('project files', () => {
     expect(addButton()).toBeEnabled()
     await user.click(addButton())
     await waitFor(() => expect(files.uploads).toHaveLength(1))
-    await waitFor(() => expect(screen.getAllByText(wrongType)).toHaveLength(1))
+    // The server decides: its refusal replaces the warning and says what to do next.
+    expect(await screen.findByText(refusedType)).toBeVisible()
+    expect(screen.queryByText(wrongType)).toBeNull()
     // The selection stays so it can be inspected or changed.
     expect(screen.getByText(/notas\.txt/u)).toBeVisible()
   })
@@ -339,6 +346,8 @@ describe('project files', () => {
     const [upload] = files.uploads
     expect([...(upload?.parts ?? [])].sort()).toEqual(['file', 'request_id'])
     expect(upload?.requestId).toMatch(uuid)
+    // The original name stays on the device; the type of the file is kept.
+    expect(upload?.fileName).toBe('file')
     expect(upload?.contentType).toMatch(/^multipart\/form-data; boundary=/u)
     expect(sameBytes(upload!.bytes, photoBytes())).toBe(true)
     // The answer carries only a revision: the record and the list are read again.
@@ -455,6 +464,10 @@ describe('project files', () => {
     await user.click(addButton())
     await screen.findByText(uncertainText)
     expect(picker()).toBeDisabled()
+    // The warning describes the way out, so it is read with it (ui.md §18).
+    expect(
+      screen.getByRole('button', { name: 'Elegir otro archivo' }),
+    ).toHaveAccessibleDescription(expect.stringContaining(cancelledText))
     await user.click(
       screen.getByRole('button', { name: 'Elegir otro archivo' }),
     )
@@ -466,6 +479,49 @@ describe('project files', () => {
     expect(await screen.findByText('Agregaste el archivo.')).toBeVisible()
     expect(files.uploads).toHaveLength(2)
     expect(files.uploads[1]?.requestId).not.toBe(files.uploads[0]?.requestId)
+  })
+
+  it('asks before leaving with an unconfirmed attempt, in its own words, and not for a file that was only chosen', async () => {
+    const user = userEvent.setup()
+    setup({
+      uploadAnswer: (_upload, attempt) =>
+        attempt === 1 ? HttpResponse.error() : undefined,
+    })
+    await openFiles(user)
+    const sections = () => screen.getByRole('navigation', { name: 'Secciones' })
+    // Chosen but not sent: nothing is lost by leaving.
+    await user.upload(picker(), photo())
+    await user.click(within(sections()).getByRole('link', { name: 'Datos' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Datos' }),
+    ).toBeVisible()
+    await user.click(within(sections()).getByRole('link', { name: 'Archivos' }))
+    await screen.findByRole('heading', { level: 2, name: 'Archivos' })
+    await user.upload(picker(), photo())
+    await user.click(addButton())
+    await screen.findByText(uncertainText)
+    await user.click(within(sections()).getByRole('link', { name: 'Datos' }))
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'El archivo todavía no está confirmado. ¿Salir igual?',
+    })
+    expect(dialog).toHaveTextContent(
+      'Puede guardarse o haberse guardado. Si salís, no vas a poder reintentar el mismo envío: al volver, revisá los archivos antes de agregarlo de nuevo.',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Quedarme' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Archivos' }),
+    ).toBeVisible()
+    await user.click(within(sections()).getByRole('link', { name: 'Datos' }))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Salir',
+      }),
+    )
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Datos' }),
+    ).toBeVisible()
   })
 
   it('a confirmed file whose record cannot be read again warns once and is not uploaded again', async () => {
@@ -511,13 +567,43 @@ describe('project files', () => {
     ).toBeVisible()
     expect(
       screen.getByText(
-        'Revisá el estado del trabajo antes de volver a intentar.',
+        'Revisá el estado del proyecto antes de volver a intentar.',
       ),
     ).toBeVisible()
     await waitFor(() =>
       expect(screen.queryByLabelText('Elegir archivo')).toBeNull(),
     )
     expect(files.uploads).toHaveLength(1)
+  })
+
+  it('names the configured project in the refusal of a new file and never says "trabajo"', async () => {
+    const user = userEvent.setup()
+    setup()
+    server.use(
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    await openFiles(user)
+    await user.upload(picker(), photo())
+    // Archived after the screen was read: the server refuses with a 409.
+    server.use(
+      http.post(`${base}/projects/:projectId/attachments`, () =>
+        problemResponse('invalid_state', 409),
+      ),
+    )
+    await user.click(addButton())
+    expect(
+      await screen.findByText('No pudimos agregar el archivo.'),
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        'Revisá el estado de la obra antes de volver a intentar.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByText(/trabajo/iu)).toBeNull()
+    // The selection stays intact for the next, separate command.
+    expect(screen.getByText(/foto de obra\.jpg/u)).toBeVisible()
   })
 
   it('an expired session leaves through the central exit and a late answer publishes nothing', async () => {
@@ -613,6 +699,7 @@ describe('opening and retiring project files', () => {
     expect(link).toHaveAttribute('href', 'blob:files/1')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveFocus()
+    expect(link).toHaveAccessibleDescription(blockedTab)
     expect(screen.getByRole('link', { name: 'Descargar' })).toHaveAttribute(
       'download',
       jpeg.download_name,
@@ -755,7 +842,7 @@ describe('opening and retiring project files', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:files/1')
   })
 
-  it('a read that began before a retirement may finish, and the retired file offers no other read', async () => {
+  it('a read that began before a retirement made in another session may finish, and the retired file offers no other read', async () => {
     const user = userEvent.setup()
     const opened = vi
       .spyOn(window, 'open')
@@ -764,6 +851,39 @@ describe('opening and retiring project files', () => {
     const { files } = setup({
       attachments: [jpeg, png],
       // The server authorized this read before the retirement: its bytes still arrive.
+      contentAnswer: async () => {
+        await held.opened
+        return attachmentContentResponse(jpeg)
+      },
+    })
+    try {
+      await openFiles(user)
+      await user.click(
+        await screen.findByRole('button', {
+          name: `Abrir ${jpeg.download_name}`,
+        }),
+      )
+      await waitFor(() => expect(files.contentRequests).toHaveLength(1))
+      // Someone else retires it; this screen only learns when it reads the list again.
+      files.attachments[project.id] = [
+        { ...jpeg, removed_at: '2026-11-07T09:00:00Z' },
+        png,
+      ]
+    } finally {
+      held.open()
+    }
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+    expect(files.contentRequests).toEqual([jpeg.id])
+  })
+
+  it('retiring a file in this screen cancels its read in progress: nothing opens afterwards', async () => {
+    const user = userEvent.setup()
+    const opened = vi
+      .spyOn(window, 'open')
+      .mockReturnValue({ opener: window } as unknown as Window)
+    const held = gate()
+    const { files } = setup({
+      attachments: [jpeg, png],
       contentAnswer: async () => {
         await held.opened
         return attachmentContentResponse(jpeg)
@@ -789,11 +909,41 @@ describe('opening and retiring project files', () => {
     } finally {
       held.open()
     }
-    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(opened).not.toHaveBeenCalled()
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link', { name: 'Abrir imagen' })).toBeNull()
     expect(
       screen.queryByRole('button', { name: `Abrir ${jpeg.download_name}` }),
     ).toBeNull()
-    expect(files.contentRequests).toEqual([jpeg.id])
+  })
+
+  it('releases the local copy of a blocked opening when the list shows the file retired', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const { files } = setup({ attachments: [jpeg, png] })
+    await openFiles(user)
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Abrir ${jpeg.download_name}`,
+      }),
+    )
+    expect(
+      await screen.findByRole('link', { name: 'Abrir imagen' }),
+    ).toBeVisible()
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    // Retired in another session: this screen finds out when the list is read again, here after a new file.
+    files.attachments[project.id] = [
+      { ...jpeg, removed_at: '2026-11-07T09:00:00Z' },
+      png,
+    ]
+    await user.upload(picker(), photo())
+    await user.click(addButton())
+    expect(await screen.findByText('Agregaste el archivo.')).toBeVisible()
+    await waitFor(() =>
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:files/1'),
+    )
+    expect(screen.queryByRole('link', { name: 'Abrir imagen' })).toBeNull()
   })
 
   it('shows Retirar only where the server allows it, asks first and hands the focus to the next file', async () => {

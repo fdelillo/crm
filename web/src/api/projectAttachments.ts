@@ -79,6 +79,8 @@ export async function readProjectAttachment(
     {
       params: { path: { projectId, attachmentId } },
       parseAs: 'blob',
+      // The original must not stay in the HTTP cache of the browser after the session (004/INV-F14, DD-F19).
+      cache: 'no-store',
       signal,
     },
   )

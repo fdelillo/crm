@@ -30,7 +30,10 @@ export type OpenOutcome =
 export function useAttachmentContent(projectId: string) {
   const client = useQueryClient()
   const live = useRef<{ attachmentId: string; url: string } | null>(null)
-  const reading = useRef<AbortController | null>(null)
+  const reading = useRef<{
+    attachmentId: string
+    controller: AbortController
+  } | null>(null)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [blocked, setBlocked] = useState<BlockedOpening | null>(null)
 
@@ -43,7 +46,7 @@ export function useAttachmentContent(projectId: string) {
   useEffect(
     () => () => {
       // A read still on its way is abandoned: nothing it brings is published after the record is gone.
-      reading.current?.abort()
+      reading.current?.controller.abort()
       reading.current = null
       if (live.current) URL.revokeObjectURL(live.current.url)
       live.current = null
@@ -51,9 +54,16 @@ export function useAttachmentContent(projectId: string) {
     [],
   )
 
+  // A retirement confirmed in this screen also cancels the read of that file still on its way, so
+  // nothing is opened afterwards (004/BR-F17, ui.md §14.6).
   const releaseFile = useCallback(
     (attachmentId: string) => {
       if (live.current?.attachmentId === attachmentId) release()
+      if (reading.current?.attachmentId === attachmentId) {
+        reading.current.controller.abort()
+        reading.current = null
+        setOpeningId(null)
+      }
     },
     [release],
   )
@@ -61,7 +71,7 @@ export function useAttachmentContent(projectId: string) {
   async function open(attachment: Attachment): Promise<OpenOutcome> {
     if (reading.current) return { kind: 'abandoned' }
     const controller = new AbortController()
-    reading.current = controller
+    reading.current = { attachmentId: attachment.id, controller }
     setOpeningId(attachment.id)
     try {
       const content = await readProjectAttachment(
@@ -118,7 +128,7 @@ export function useAttachmentContent(projectId: string) {
         gone,
       }
     } finally {
-      if (reading.current === controller) {
+      if (reading.current?.controller === controller) {
         reading.current = null
         setOpeningId(null)
       }

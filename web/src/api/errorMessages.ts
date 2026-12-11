@@ -86,6 +86,14 @@ export const attachmentRefusals = {
     retryable: false,
   },
   type: { title: 'Elegí una imagen JPEG o PNG, o un PDF.', retryable: false },
+  // Local checks when choosing (004/ui.md §13.1): an empty file is refused; a declared type outside the
+  // three only warns, because the server decides by content.
+  empty: { title: 'El archivo está vacío. Elegí otro.', retryable: false },
+  typeWarning: {
+    title:
+      'Este archivo no parece ser JPEG, PNG ni PDF; puede que no lo aceptemos.',
+    retryable: false,
+  },
   content: {
     title:
       'No pudimos aceptar este archivo. Revisá que sea válido y cumpla los límites indicados.',
@@ -213,11 +221,11 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     retryable: false,
   }),
   invalid_state: (_error, context) => {
-    // T-004-F401 (004/ui.md §13.1, H-F1): a refused upload names no cause; the record is read again.
+    // T-004-F401 (004/ui.md §13.1, H-F1): a refused upload names no cause; the record is read again. The
+    // second sentence names the project, so the screen adds it from ProjectLabels.attachmentConflict.
     if (context === 'projectAttachment')
       return {
         title: 'No pudimos agregar el archivo.',
-        description: 'Revisá el estado del trabajo antes de volver a intentar.',
         retryable: false,
       }
     // T-004-F101 (004/ui.md §13.1, H-F1): the code carries no reason, so the text claims none.

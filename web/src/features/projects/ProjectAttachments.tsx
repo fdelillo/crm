@@ -93,6 +93,7 @@ export function ProjectAttachments({
   const content = useAttachmentContent(project.id)
   const upload = useAttachmentUpload({
     projectId: project.id,
+    conflictDescription: labels.attachmentConflict,
     onConfirmed: onRevisionConfirmed,
     onFocus: (target) => requestFocus(target),
   })
@@ -271,6 +272,18 @@ export function ProjectAttachments({
     }
   }
 
+  // A local copy of a file the list no longer shows as active (retired elsewhere) is released and its
+  // links go away (004/INV-F14, BR-F17). Only a settled read decides: a read in progress shows no list.
+  const { blocked: blockedOpening, releaseFile } = content
+  const blockedId = blockedOpening?.attachmentId
+  useEffect(() => {
+    if (!blockedId || !query.isSuccess || query.isFetching) return
+    if (
+      !items.some((item) => item.id === blockedId && item.removed_at === null)
+    )
+      releaseFile(blockedId)
+  }, [blockedId, items, query.isSuccess, query.isFetching, releaseFile])
+
   const retiredLocallyIds = useMemo(
     () =>
       new Set(
@@ -343,7 +356,11 @@ export function ProjectAttachments({
         returnFocusRef={removalFocus}
         onConfirm={() => void confirmRemoval()}
       />
-      <LeaveWithoutSavingDialog blocker={blocker} />
+      <LeaveWithoutSavingDialog
+        blocker={blocker}
+        title="El archivo todavía no está confirmado. ¿Salir igual?"
+        description="Puede guardarse o haberse guardado. Si salís, no vas a poder reintentar el mismo envío: al volver, revisá los archivos antes de agregarlo de nuevo."
+      />
     </>
   )
 }

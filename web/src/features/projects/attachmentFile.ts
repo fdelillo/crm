@@ -26,11 +26,17 @@ export function isDeclaredTypeAccepted(type: string): boolean {
 const decimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 })
 const integer = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 
+// One decimal at most, rounded up: a file over the limit never reads as "15 MiB". Dividing by a power of
+// two and multiplying by ten is exact here, so no value lands a hair above its decimal.
+const roundUp = (value: number) => Math.ceil(value * 10) / 10
+
 // Binary units, the same ones the help uses for the limit (15 MiB).
 export function formatAttachmentSize(bytes: number): string {
-  if (bytes < 1024) return `${integer.format(bytes)} bytes`
-  if (bytes < 1024 * 1024) return `${decimal.format(bytes / 1024)} KiB`
-  return `${decimal.format(bytes / (1024 * 1024))} MiB`
+  if (bytes < 1024)
+    return `${integer.format(bytes)} ${bytes === 1 ? 'byte' : 'bytes'}`
+  const kib = roundUp(bytes / 1024)
+  if (kib < 1024) return `${decimal.format(kib)} KiB`
+  return `${decimal.format(roundUp(bytes / (1024 * 1024)))} MiB`
 }
 
 const typeLabels: Record<Attachment['content_type'], string> = {

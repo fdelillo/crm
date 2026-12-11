@@ -73,6 +73,12 @@ describe('texts with the markers of the terminology', () => {
       'Revisá el estado de la obra antes de volver a intentar.',
     ],
     [
+      'refused file',
+      'attachmentConflict',
+      'Revisá el estado del proyecto antes de volver a intentar.',
+      'Revisá el estado de la obra antes de volver a intentar.',
+    ],
+    [
       'empty column',
       'emptyColumn',
       'No hay proyectos en esta etapa.',
@@ -215,6 +221,8 @@ describe('every text of the labels, in three namings', () => {
         nameRequired: 'Escribí el nombre del proyecto.',
         noteConflict:
           'Revisá el estado del proyecto antes de volver a intentar.',
+        attachmentConflict:
+          'Revisá el estado del proyecto antes de volver a intentar.',
         emptyColumn: 'No hay proyectos en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierto.',
         originOngoing: 'Cargado en curso',
@@ -267,6 +275,8 @@ describe('every text of the labels, in three namings', () => {
         nameLabel: 'Nombre de la obra',
         nameRequired: 'Escribí el nombre de la obra.',
         noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
+        attachmentConflict:
+          'Revisá el estado de la obra antes de volver a intentar.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',
@@ -319,6 +329,8 @@ describe('every text of the labels, in three namings', () => {
         nameLabel: 'Nombre de la obra',
         nameRequired: 'Escribí el nombre de la obra.',
         noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
+        attachmentConflict:
+          'Revisá el estado de la obra antes de volver a intentar.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',

@@ -49,6 +49,8 @@ export interface UploadRecord {
   projectId: string
   parts: string[]
   requestId: string
+  /** The file name the multipart part carries: the original one must not leave the device. */
+  fileName: string | null
   bytes: Uint8Array
   contentType: string | null
 }
@@ -157,6 +159,7 @@ export function serveAttachments(
             ([key]) => key,
           ),
           requestId: String(form.get('request_id') ?? ''),
+          fileName: file?.name ?? null,
           bytes: file
             ? new Uint8Array(await file.arrayBuffer())
             : new Uint8Array(),

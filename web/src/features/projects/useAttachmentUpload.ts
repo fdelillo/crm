@@ -38,10 +38,13 @@ const fileRefusalCodes: readonly string[] = [
 // rejected attempt drops its File.
 export function useAttachmentUpload({
   projectId,
+  conflictDescription,
   onConfirmed,
   onFocus,
 }: {
   projectId: string
+  // The second sentence of a refused new file; it names the project with its configured name.
+  conflictDescription: string
   // The revision the server reports after the file.
   onConfirmed: (revision: number) => void
   onFocus: (target: 'picker' | 'retry') => void
@@ -111,7 +114,12 @@ export function useAttachmentUpload({
         fileRefusalCodes.includes(error.code)
       )
         setFileError(message.title)
-      else setUploadError(message)
+      else
+        setUploadError(
+          isApiError(error) && error.code === 'invalid_state'
+            ? { ...message, description: conflictDescription }
+            : message,
+        )
       onFocus('picker')
     } finally {
       sending.current = false
@@ -125,7 +133,7 @@ export function useAttachmentUpload({
     // The declared type is not one of the three: only a warning, the server reads the content.
     typeWarning:
       selected && !isDeclaredTypeAccepted(selected.type)
-        ? attachmentRefusals.type.title
+        ? attachmentRefusals.typeWarning.title
         : null,
     status,
     uncertainCause,
@@ -140,7 +148,7 @@ export function useAttachmentUpload({
         problem === 'too_large'
           ? attachmentRefusals.size.title
           : problem === 'empty'
-            ? attachmentRefusals.content.title
+            ? attachmentRefusals.empty.title
             : null,
       )
     },

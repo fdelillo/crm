@@ -134,6 +134,7 @@ export function ProjectAttachments(props: ProjectAttachmentsProps) {
   const errorId = `${id}-error`
   const reasonId = `${id}-reason`
   const removedId = `${id}-removed`
+  const uncertainId = `${id}-uncertain`
   const loading = state.status === 'loading'
   const sending = uploadStatus === 'sending'
   const uncertain = uploadStatus === 'uncertain'
@@ -220,6 +221,7 @@ export function ProjectAttachments(props: ProjectAttachmentsProps) {
           )}
           {uncertain ? (
             <FormAlert
+              id={uncertainId}
               variant="warning"
               title={
                 uncertainCause === 'cancelled'
@@ -266,6 +268,7 @@ export function ProjectAttachments(props: ProjectAttachmentsProps) {
               type="button"
               variant="outline"
               className="min-h-11"
+              aria-describedby={uncertainId}
               onClick={onChooseAnother}
             >
               Elegir otro archivo
@@ -450,12 +453,16 @@ export function ProjectAttachments(props: ProjectAttachmentsProps) {
                     </div>
                   )}
                   {!retired && blocked?.attachmentId === attachment.id && (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p id={`${id}-blocked`} className="w-full text-sm">
+                        El navegador no abrió una pestaña nueva.
+                      </p>
                       <a
                         ref={blockedLinkRef}
                         href={blocked.url}
                         target="_blank"
                         rel="noopener"
+                        aria-describedby={`${id}-blocked`}
                         className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
                       >
                         Abrir imagen
