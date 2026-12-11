@@ -250,8 +250,30 @@ jobs:
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/projects-archive \
             e2e/projects-archive.spec.ts || projects_archive_status=$?
-          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status projects=$projects_status projects_archive=$projects_archive_status"
-          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 || "$projects_status" -ne 0 || "$projects_archive_status" -ne 0 ]]; then exit 1; fi
+          node scripts/manage-e2e-server.mjs restart
+          projects_journey_status=0
+          # T-004-F601: this group spends 2 of 5 signups (the company of the journey and another one) and
+          #   2 of 20 invitation requests (one preview and one accept for its Operator).
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/projects-journey \
+            e2e/projects-journey.spec.ts || projects_journey_status=$?
+          node scripts/manage-e2e-server.mjs restart
+          projects_privacy_status=0
+          # T-004-F601: this group spends 4 of 5 signups (one in each of its first two tests, two in the
+          #   third) and 2 of 20 invitation requests (one preview and one accept for the Operator of the
+          #   second test). No margin left for another spec in it.
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/projects-privacy \
+            e2e/projects-privacy.spec.ts || projects_privacy_status=$?
+          node scripts/manage-e2e-server.mjs restart
+          projects_accessibility_status=0
+          # T-004-F602: this group spends 1 of 5 signups (one company, prepared once for all its serial
+          #   tests) and 2 of 20 invitation requests (one preview and one accept for its Operator).
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/projects-accessibility \
+            e2e/projects-accessibility.spec.ts || projects_accessibility_status=$?
+          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status projects=$projects_status projects_archive=$projects_archive_status projects_journey=$projects_journey_status projects_privacy=$projects_privacy_status projects_accessibility=$projects_accessibility_status"
+          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 || "$projects_status" -ne 0 || "$projects_archive_status" -ne 0 || "$projects_journey_status" -ne 0 || "$projects_privacy_status" -ne 0 || "$projects_accessibility_status" -ne 0 ]]; then exit 1; fi
       - name: Upload sanitized Playwright failure diagnostics
         if: always() && steps.playwright.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
