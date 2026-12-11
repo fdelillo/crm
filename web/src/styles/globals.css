@@ -87,7 +87,10 @@
     @apply border-border outline-ring;
   }
   html {
-    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(
+      --bottom-nav-height,
+      calc(5.5rem + env(safe-area-inset-bottom))
+    );
   }
   @media (min-width: 1024px) {
     html {

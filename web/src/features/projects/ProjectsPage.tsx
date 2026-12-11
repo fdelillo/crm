@@ -98,6 +98,9 @@ export function ProjectsPage() {
   const client = useQueryClient()
   const boardHeading = useRef<HTMLHeadingElement>(null)
   const resultsHeading = useRef<HTMLHeadingElement | null>(null)
+  // The heading of the list when a filter leaves it without rows: it replaces the one of the results.
+  const emptyHeading = useRef<HTMLHeadingElement>(null)
+  const focusEmptyHeading = useRef(false)
   // The heading of each column survives its cards: it is where the focus goes when a card leaves.
   const columnHeadings = useRef(new Map<string, HTMLHeadingElement>())
   const registerHeading = useCallback(
@@ -166,8 +169,23 @@ export function ProjectsPage() {
       (filters.status === 'open' && target.type !== 'open') ||
       (filters.status === 'closed' && target.type === 'open') ||
       (filters.overdue && target.type !== 'open')
-    if (leaves) focusReturn.current = resultsHeading.current
+    if (leaves) {
+      focusReturn.current = resultsHeading.current
+      focusEmptyHeading.current = true
+    }
   }
+  // T-004-F602 (INV-F9): if that move took the last row out of the list, the heading of the results is
+  // replaced by the one of the empty list, and the focus follows it instead of falling to the body.
+  useEffect(() => {
+    if (!focusEmptyHeading.current || query.isFetching) return
+    focusEmptyHeading.current = false
+    if (
+      emptyHeading.current &&
+      (document.activeElement === document.body ||
+        !document.activeElement?.isConnected)
+    )
+      emptyHeading.current.focus()
+  }, [query.isFetching, projects.length])
 
   useEffect(() => {
     void projectNewPageLazy().catch(() => {})
@@ -348,7 +366,11 @@ export function ProjectsPage() {
         ) : projects.length === 0 && !query.isFetchNextPageError ? (
           filtered ? (
             <section className="space-y-3 rounded-lg border bg-card p-6">
-              <h2 className="text-lg font-semibold">
+              <h2
+                ref={emptyHeading}
+                tabIndex={-1}
+                className="text-lg font-semibold"
+              >
                 No encontramos resultados con estos filtros.
               </h2>
               <div className="flex flex-wrap gap-3">

@@ -72,6 +72,18 @@ describe('edit project', () => {
       )
     })
 
+    // T-004-F602 (004/NFR-F2, ui.md §18/§19): the number and the name under the title are data of the
+    // person: a name of one long word wraps instead of widening the page at 320 px.
+    it('lets the number and the name under the title wrap, whatever the length of the word', async () => {
+      const longName = 'L'.repeat(120)
+      serveProjects({ projects: [buildProject({ name: longName })] })
+      renderApp([editPath()])
+      await heading()
+      expect(screen.getByText(`P-0001 · ${longName}`)).toHaveClass(
+        '[overflow-wrap:anywhere]',
+      )
+    })
+
     it('explains the permanent rule for customer and currency, with the configured names', async () => {
       serveProjects({ projects: [project] })
       renderApp([editPath()])

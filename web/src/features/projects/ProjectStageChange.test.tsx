@@ -607,6 +607,29 @@ describe('change the stage of a project', () => {
       expect(screen.queryByRole('link', { name: /Trabajo 002/u })).toBeNull()
     })
 
+    // T-004-F602 (004/INV-F9): the last row leaves the filtered list and the heading of the results leaves
+    // with it; the focus goes to the heading of what the list says now, never to the body.
+    it('hands the focus to the heading of the empty list when the last row leaves it', async () => {
+      const user = userEvent.setup()
+      serveProjects({ projects: [open] })
+      renderApp(['/projects?view=list&status=open'])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+    })
+
     it('returns the focus to the button when the row stays in the list, and also on cancel', async () => {
       const user = userEvent.setup()
       serveProjects({ projects: cards })
