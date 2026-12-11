@@ -70,6 +70,7 @@ Reglas:
 | [034](034-proyectos-ciclo-de-vida-y-referencias.md) | Proyectos referenciables, archivo, etapas en uso y guardas de cliente | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
+| [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -142,3 +143,9 @@ No cambia ADR-032, que fija la URL de la API (el término de `GET /api/v1/partie
 de despliegue D-1).
 
 ADR-034, ADR-035 y ADR-036 quedaron Accepted el 2026-12-09 con spec y plan 004: P-1…P-6 A, cliente fijo desde envío y moneda con historia/invalidez de propuestas anteriores, versiones preservadas de cuotas. StageUsage 002 y RoleUsage 003 forman parte de esa aprobación; se implementan en 004 fase 2. No se modifican ADR previamente aceptados ni se aprueban 005–010.
+
+ADR-037 (2026-12-10; `Accepted` por decisión del usuario, opción A de la revisión 2 del PR #132) agrega un barrido horario por
+empresa, tarea periódica del `Dispatcher` de `crm serve`, que limpia los objetos de los adjuntos retirados con limpieza pendiente y
+devuelve las *gauges* de pendientes. Lista las empresas con `ListTenantIDs` como `crm_worker` y limpia con el rol de cada una, sin
+permisos ni migraciones nuevos. Complementa ADR-036 sin reemplazarlo: el pendiente "identificable para reintento por tenant" ahora
+también se reintenta solo. Revierte la frase "sin worker" del plan de 004 §12.2.
