@@ -237,12 +237,21 @@ jobs:
             e2e/parties-agenda.spec.ts e2e/parties-accessibility.spec.ts || parties_status=$?
           node scripts/manage-e2e-server.mjs restart
           projects_status=0
-          # T-004-F103: this group spends 1 signup and 0 invitation requests, within signup 5 / invite 20.
+          # T-004-F103..F402: this group spends 5 of 5 signups (one per test, two in the files test: its
+          #   administrator and another company) and 4 of 20 invitation requests (one preview and one
+          #   accept for each of its two operators). No margin left: the next 004 spec has its own group.
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/projects \
             e2e/projects-operation.spec.ts || projects_status=$?
-          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status projects=$projects_status"
-          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 || "$projects_status" -ne 0 ]]; then exit 1; fi
+          node scripts/manage-e2e-server.mjs restart
+          projects_archive_status=0
+          # T-004-F501: this group spends 2 signups (one per test) and 0 invitation requests, within
+          #   signup 5 / invite 20.
+          npx playwright test --project="$E2E_BROWSER" \
+            --output=test-results/projects-archive \
+            e2e/projects-archive.spec.ts || projects_archive_status=$?
+          echo "Playwright exit codes: auxiliary=$auxiliary_status critical=$critical_status accessibility=$accessibility_status parties=$parties_status projects=$projects_status projects_archive=$projects_archive_status"
+          if [[ "$auxiliary_status" -ne 0 || "$critical_status" -ne 0 || "$accessibility_status" -ne 0 || "$parties_status" -ne 0 || "$projects_status" -ne 0 || "$projects_archive_status" -ne 0 ]]; then exit 1; fi
       - name: Upload sanitized Playwright failure diagnostics
         if: always() && steps.playwright.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
