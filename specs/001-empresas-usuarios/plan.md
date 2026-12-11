@@ -1598,9 +1598,13 @@ func Serve(ctx context.Context, srv *http.Server, ln net.Listener, logger *slog.
 func ReadinessHandler(runner db.TxRunner, expected int64, logger *slog.Logger) http.Handler
 const ReadinessTimeout = time.Second
 // PeriodicTasks: las tareas que el Dispatcher corre además de enviar (T-B902, T-B904; decimotercera
-// tanda): identity.Cleanup (1 h), outbox.Stats y tenant.RoleInventory (1 min). Es el único lugar que
-// decide cuáles corren; crm serve las pasa a outbox.NewDispatcher.
-func PeriodicTasks(runner db.TxRunner, c clock.Clock, logger *slog.Logger) []outbox.PeriodicTask
+// tanda): identity.Cleanup (1 h), outbox.Stats y tenant.RoleInventory (1 min) y, desde 004 (ADR-037,
+// T-004-B610), el barrido de limpieza de adjuntos retirados (1 h), que construye
+// projects.AttachmentCleanupSweep(companies). Es el único lugar que decide cuáles corren; crm serve
+// las pasa a outbox.NewDispatcher con el mismo *project.Service que atiende la API (mismo
+// ObjectStorage medido) y el *tenant.Service como directorio de empresas. projects y companies son
+// obligatorios: nil hace panic al construir, para que el barrido nunca quede afuera en silencio.
+func PeriodicTasks(runner db.TxRunner, c clock.Clock, logger *slog.Logger, projects *project.Service, companies project.CompanyDirectory) []outbox.PeriodicTask
 // LogServerVersion: al arrancar, InSystemTx(RoleAuth) con plazo ReadinessTimeout; log INFO
 // "database connected" con server_version (R-4). Si falla y no fue cancelación, WARN y el arranque sigue.
 func LogServerVersion(ctx context.Context, runner db.TxRunner, logger *slog.Logger)
@@ -1750,7 +1754,10 @@ type Handler interface { // lo implementa identity/emails (plantillas + Mailer)
 }
 // PeriodicTask es una tarea de sistema que el Dispatcher corre cada Every(). La declara outbox
 // (consumidor) y la satisfacen los módulos dueños de las tablas (p. ej. identity.Cleanup); las
-// registra internal/app. Cada Run abre su propia InSystemTx(RoleWorker).
+// registra internal/app. Cada Run abre sus propias transacciones: InSystemTx(RoleWorker) para lo
+// que ve todas las empresas por columnas de ruteo, e InTenantTx con el rol de una empresa para lo
+// que lee o escribe filas de esa empresa (el barrido de adjuntos de 004, ADR-037). Ninguna
+// transacción pasa de una empresa a otra ni queda abierta durante una llamada de red.
 type PeriodicTask interface {
     Name() string
     Every() time.Duration
@@ -1849,6 +1856,10 @@ type ReprovisionReport struct {
     Tenants int      // empresas recorridas
     Failed  []string // ids de las que fallaron (la reprovisión sigue con las demás)
 }
+// CompanyIDs devuelve los ids de todas las empresas, ordenados, con ListTenantIDs en una
+// InSystemTx(RoleWorker): solo tenants.id. Satisface project.CompanyDirectory (004, ADR-037) y lo
+// usa también Reprovision.
+func (s *Service) CompanyIDs(ctx context.Context) ([]uuid.UUID, error)
 
 // Logo con validador de caché (DD-23): el ETag es el UUID del objeto.
 type LogoResult struct {

@@ -137,11 +137,36 @@ func TestProjectMetricsCarryNoIdentifierNorContent(t *testing.T) {
 	if !strings.Contains(published.String(), "createProject/ok") {
 		t.Fatalf("the metrics of projects are not published: %s", published.String())
 	}
-	var parsed map[string]any
+	// The counters are JSON objects; the gauges of the cleanup sweep are plain numbers (T-004-B610, ADR-037 §8).
+	gauges := map[string]bool{"attachment_cleanup_pending": true, "attachment_cleanup_oldest_pending_seconds": true}
+	byName := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(published.String()), "\n") {
-		if err := json.Unmarshal([]byte(line[strings.Index(line, "=")+1:]), &parsed); err != nil {
-			t.Fatalf("%q is not a JSON object of counters: %v", line, err)
+		key, value, _ := strings.Cut(line, "=")
+		byName[key] = value
+		var parsed any
+		if err := json.Unmarshal([]byte(value), &parsed); err != nil {
+			t.Fatalf("%q is not JSON: %v", line, err)
 		}
+		if _, isNumber := parsed.(float64); isNumber != gauges[key] {
+			t.Errorf("%s = %s: gauge or counter? want a number only for the gauges", key, value)
+		}
+	}
+	for _, name := range []string{"attachment_cleanup_pending", "attachment_cleanup_oldest_pending_seconds", "attachment_cleanup_sweep_total"} {
+		if _, ok := byName[name]; !ok {
+			t.Errorf("%s is not published", name)
+		}
+	}
+	var sweepCounters map[string]float64
+	if err := json.Unmarshal([]byte(byName["attachment_cleanup_sweep_total"]), &sweepCounters); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"cleaned", "delete_failed", "record_failed", "company_failed"} {
+		if _, ok := sweepCounters[key]; !ok {
+			t.Errorf("attachment_cleanup_sweep_total has no %q key", key)
+		}
+	}
+	if len(sweepCounters) != 4 {
+		t.Errorf("attachment_cleanup_sweep_total = %v, want exactly its four keys", sweepCounters)
 	}
 	for _, secret := range []string{tenantID, customer.ID, made.Project.ID, canary, "P-0001", "Cliente"} {
 		if strings.Contains(published.String(), secret) {

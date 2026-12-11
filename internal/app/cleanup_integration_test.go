@@ -178,7 +178,7 @@ func TestCleanupDeletesOnlyExpiredRowsAsWorker(t *testing.T) {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	tasks := app.PeriodicTasks(observed, f.Clock, f.Logger)
+	tasks := app.PeriodicTasks(observed, f.Clock, f.Logger, f.Projects, f.Companies)
 	tasks = append(tasks, stopCleanup{cancel})
 	dispatcher := outbox.NewDispatcher(observed, cleanupDelivery{}, f.Clock, f.Logger, tasks...)
 	if err := dispatcher.Run(runCtx); err != nil {

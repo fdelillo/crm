@@ -91,7 +91,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
-	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger)...)
+	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger)
 	root := app.NewRootHandler(app.RootDeps{

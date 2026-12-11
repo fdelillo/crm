@@ -155,7 +155,7 @@ Append-only según P-5: sin UPDATE/DELETE. La huella cubre project_id, autor y b
 | object_deleted_at | timestamptz NULL; solo tras retiro y Delete confirmado |
 | created_at | timestamptz UTC |
 
-No se guarda nombre/ruta original ni URL S3. Se ofrece nombre generado `attachment-{id}.jpg|png|pdf`. Metadata, bytes, digest y prefijo son sensibles; object_key/sha256 jamás salen en DTO ni logs. La huella de solicitud incluye contenido SHA-256, tamaño, MIME, project_id y autor; dos archivos idénticos con distinta solicitud son dos adjuntos válidos. No se agrega cuota de cantidad por proyecto en el MVP; el lock protege estado y reenvíos, no un cupo. Índice `(tenant_id,project_id,created_at DESC,id DESC) WHERE removed_at IS NULL`; índice de retirados sin limpieza para operación por tenant. Solo se actualizan campos de retiro/limpieza. La fila no se borra; el blob sí puede retirarse tras COMMIT. Sin estado pending confirmado: Put precede la referencia.
+No se guarda nombre/ruta original ni URL S3. Se ofrece nombre generado `attachment-{id}.jpg|png|pdf`. Metadata, bytes, digest y prefijo son sensibles; object_key/sha256 jamás salen en DTO ni logs. La huella de solicitud incluye contenido SHA-256, tamaño, MIME, project_id y autor; dos archivos idénticos con distinta solicitud son dos adjuntos válidos. No se agrega cuota de cantidad por proyecto en el MVP; el lock protege estado y reenvíos, no un cupo. Índice `(tenant_id,project_id,created_at DESC,id DESC) WHERE removed_at IS NULL`; índice de retirados sin limpieza (`project_attachments_cleanup_idx`), que usan el barrido horario y su medición por empresa (ADR-037). Solo se actualizan campos de retiro/limpieza. La fila no se borra; el blob sí puede retirarse tras COMMIT. Sin estado pending confirmado: Put precede la referencia.
 
 ### 2.6 `app.project_currency_changes`
 
@@ -227,7 +227,7 @@ El listado de ajustes exige projects.manage + balances.view bajo P-6 A; el adapt
 
 ## 5. RLS y privilegios
 
-Por cada tabla nueva: ENABLE y FORCE ROW LEVEL SECURITY, policy tenant_isolation con USING y WITH CHECK `tenant_id = (SELECT app.current_tenant_id())`. Queries siempre filtran tenant además de RLS. `crm_app` no accede directamente; roles de tenant reciben permisos por `crm_tenant`. Ninguna query de worker/sistema nueva ni BYPASSRLS.
+Por cada tabla nueva: ENABLE y FORCE ROW LEVEL SECURITY, policy tenant_isolation con USING y WITH CHECK `tenant_id = (SELECT app.current_tenant_id())`. Queries siempre filtran tenant además de RLS. `crm_app` no accede directamente; roles de tenant reciben permisos por `crm_tenant`. Ninguna query de worker/sistema nueva ni BYPASSRLS. El barrido de limpieza de ADR-037 no agrega ninguna: reusa ListTenantIDs como crm_worker (solo tenants.id), y sus consultas nuevas sobre project_attachments corren con el rol de cada empresa, filtran `tenant_id = @tenant_id` y usan solo SELECT y UPDATE (object_deleted_at), que ya están otorgados.
 
 | Tabla | SELECT / INSERT | UPDATE permitido | DELETE |
 |---|---|---|---|
@@ -256,6 +256,10 @@ Los barridos de catálogo deben incorporar tablas sin UPDATE, incluidos cambios 
 | project/store | ListProjects | tenant + filtros + number DESC/id; limit+1; sin N+1 |
 | project/store | FindByRequest | Antes de mutar para reenvíos y tras COMMIT incierto bajo lock |
 | project/store | ListNotes/ListAttachments/ListStageChanges | tenant+project y paginación |
+| project/store | ListAttachmentCleanupCandidates (ADR-037) | tenant + removed_at ≤ corte + object_deleted_at IS NULL; ORDER BY removed_at, id; LIMIT; devuelve id, project_id, object_key, removed_at; índice project_attachments_cleanup_idx; sin lock |
+| project/store | AttachmentCleanupBacklog (ADR-037) | tenant + removed_at IS NOT NULL + object_deleted_at IS NULL; devuelve count (bigint) y min(removed_at) (timestamptz nullable); mismo índice; sin lock |
+| project/store | MarkProjectAttachmentObjectDeleted (existente) | UPDATE condicionado a removed_at IS NOT NULL AND object_deleted_at IS NULL, GREATEST(now, removed_at); lo usan el retiro y el barrido; único lock, el de fila implícito; sin LockProject |
+| tenant (satisface project.CompanyDirectory) | CompanyIDs(ctx) | InSystemTx(crm_worker) + ListTenantIDs existente; solo tenants.id; también lo usa Reprovision |
 | project (consume quote) | ApplyQuoteApprovalInTx | Misma db.Tx/tenant y LockProject ya tomado; verifica operación approved_quote en snapshot de 007; plan, revisión y auditoría sin COMMIT propio; fase 8 precede aprobación 005 |
 | finanzas | snapshot/guards/commands | db.Tx explícito; snapshot bajo LockProject, todos los escritores de hechos/costos usan el mismo lock; sin tx propia ni stores ajenos |
 

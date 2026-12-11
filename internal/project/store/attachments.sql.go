@@ -13,6 +13,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const attachmentCleanupBacklog = `-- name: AttachmentCleanupBacklog :one
+SELECT count(*)::bigint AS pending, min(removed_at) AS oldest_removed_at FROM app.project_attachments
+WHERE tenant_id = $1 AND removed_at IS NOT NULL AND object_deleted_at IS NULL
+`
+
+type AttachmentCleanupBacklogRow struct {
+	Pending         int64
+	OldestRemovedAt interface{}
+}
+
+// How many retired files of the company still have their cleanup pending, and since when the oldest does (ADR-037). The oldest is
+// null when there are none. Served by project_attachments_cleanup_idx. No lock.
+func (q *Queries) AttachmentCleanupBacklog(ctx context.Context, tenantID uuid.UUID) (AttachmentCleanupBacklogRow, error) {
+	row := q.db.QueryRow(ctx, attachmentCleanupBacklog, tenantID)
+	var i AttachmentCleanupBacklogRow
+	err := row.Scan(&i.Pending, &i.OldestRemovedAt)
+	return i, err
+}
+
 const findProjectAttachmentByRequest = `-- name: FindProjectAttachmentByRequest :one
 
 SELECT id, tenant_id, project_id, author_user_id, object_key, content_type, size_bytes, sha256, width, height, request_id, request_hash, removed_at, removed_by_user_id, object_deleted_at, created_at FROM app.project_attachments WHERE tenant_id = $1 AND request_id = $2
@@ -145,6 +164,53 @@ func (q *Queries) InsertProjectAttachment(ctx context.Context, arg InsertProject
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAttachmentCleanupCandidates = `-- name: ListAttachmentCleanupCandidates :many
+SELECT id, project_id, object_key, removed_at FROM app.project_attachments
+WHERE tenant_id = $1 AND removed_at IS NOT NULL AND removed_at <= $2 AND object_deleted_at IS NULL
+ORDER BY removed_at, id
+LIMIT $3
+`
+
+type ListAttachmentCleanupCandidatesParams struct {
+	TenantID uuid.UUID
+	Cutoff   *time.Time
+	RowLimit int32
+}
+
+type ListAttachmentCleanupCandidatesRow struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	ObjectKey string
+	RemovedAt *time.Time
+}
+
+// The retired files whose object is still in the store and whose retirement is old enough that its own Delete is over, oldest
+// retirement first (ADR-037). A file that is not retired never matches. Served by project_attachments_cleanup_idx. No lock.
+func (q *Queries) ListAttachmentCleanupCandidates(ctx context.Context, arg ListAttachmentCleanupCandidatesParams) ([]ListAttachmentCleanupCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listAttachmentCleanupCandidates, arg.TenantID, arg.Cutoff, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAttachmentCleanupCandidatesRow
+	for rows.Next() {
+		var i ListAttachmentCleanupCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.ObjectKey,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectAttachments = `-- name: ListProjectAttachments :many

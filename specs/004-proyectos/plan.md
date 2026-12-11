@@ -1,13 +1,13 @@
 # Plan técnico (backend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-09 · **Autor**: backend-architect
-**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Aclaraciones del 2026-12-10 (revisión del PR #132) en §19. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
+**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Aclaraciones del 2026-12-10 (revisión del PR #132) y barrido horario de limpieza de adjuntos (ADR-037, decisión del usuario del 2026-12-10) en §19. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
 
 ## 1. Constitution Check
 
 | Principio | Estado | Evidencia / condición |
 |---|:---:|---|
-| I. Simplicidad | ✅ | Un módulo project, proveedores existentes y S3 existente. Núcleo usable sin libro; sin colas nuevas, CQRS, caché ni microservicios. Alta normal es un pedido, archivo un concepto único. |
+| I. Simplicidad | ✅ | Un módulo project, proveedores existentes y S3 existente. Núcleo usable sin libro; sin colas nuevas, CQRS, caché ni microservicios. La limpieza horaria de adjuntos retirados (ADR-037) es una tarea más del Dispatcher que ya corre en crm serve, no un proceso ni una cola nuevos. Alta normal es un pedido, archivo un concepto único. |
 | II. Configuración genérica | ✅ | Reusa stages y labels por tenant de 002; no etapas/nombres codificados por rubro. |
 | III. Aislamiento | ✅ | tenant_id y filtros en todas las tablas/queries, FK compuestas, RLS FORCE; barridos DB/HTTP y objetos privados con prefijo autorizado. |
 | IV. Dinero | ✅ | Money de ADR-029, int64/ARS/USD, rangos seguros y operaciones transaccionales con proveedor de 007. No float, no cambio persistido, no saldos duplicados, no movimiento editable. |
@@ -187,6 +187,7 @@ sequenceDiagram
     P->>D: autorizar autor o administrador retirar referencia y audit COMMIT
     P->>O: Delete despues de confirmar
     Note over P,O: Falla de Delete deja pendiente privado sin restaurar acceso
+    Note over P,O: El barrido horario de 4.8 reintenta el pendiente sin intervencion
     P-->>U: 204
 ```
 
@@ -279,6 +280,44 @@ sequenceDiagram
 
 **Orden sin ciclo de entrega**: 006/007 → fase 7 de 004 (fuente `ongoing` y libro real) → fase 8 de 004 (plan y frontera InTx) → fase de aprobación de 005. Las fases 7/8 se prueban sin requerir una aprobación de 005 implementada: usan el alta en curso real y verifican el proveedor de la frontera en sus pruebas. Al diseñar `tasks.md` de 005 se debe agregar como dependencia bloqueante fase 8 de 004 y el test real de rollback/reenvío/concurrencia de los tres módulos. Ese test final pertenece a la aprobación de 005 y no se declara cumplido con sustitutos. Hasta entonces `approved_quote` es una variante de contrato futura: no hay aprobación habilitada ni monto aprobado ficticio. La preparación/PDF de 005 puede entregarse antes; su aprobación financiera espera esta frontera. Solo se anota en el borrador de 005 el requisito de integración autorizado; no se diseña ni implementa 005.
 
+### 4.8 Barrido horario de limpieza de adjuntos retirados (ADR-037)
+
+Tarea periódica `attachment_cleanup_sweep` del Dispatcher de crm serve: corre al arrancar y después cada hora. Pide los ids de empresa a `CompanyDirectory` (lo satisface `*tenant.Service` con `ListTenantIDs` como crm_worker) y procesa cada empresa con su propio rol en transacciones cortas. Por cada fila retirada sin limpieza y de más de 15 min, hace Delete por clave conocida (5 s, sin cancelación) y, solo si el almacén lo confirma, la marca condicionada. Ninguna conexión queda abierta durante el almacén. Límites y fallas en ADR-037 §6–§7. Valores en §14 S-6.
+
+```mermaid
+sequenceDiagram
+    participant W as Dispatcher de crm serve
+    participant S as project AttachmentCleanupSweep
+    participant T as tenant CompanyIDs
+    participant D as PostgreSQL
+    participant O as ObjectStorage
+    W->>S: Run al arrancar y cada 1 h
+    S->>T: CompanyIDs
+    T->>D: InSystemTx crm_worker y ListTenantIDs
+    alt inventario falla
+        D-->>T: error
+        T-->>S: error
+        S-->>W: ErrAttachmentCleanupSweepIncomplete y gauges en -1
+    else ids de empresa
+        loop cada empresa desde el cursor
+            S->>D: InTenantTx con el rol de la empresa, backlog y candidatas de mas de 15 min
+            loop cada candidata, hasta 50 y dentro de 60 s
+                S->>O: Delete por clave conocida, 5 s sin cancelacion
+                alt Delete confirmado
+                    S->>D: InTenantTx corta con Mark condicionado
+                    D-->>S: 1 fila cleaned o 0 filas porque otro ya limpio
+                else Delete falla
+                    O-->>S: error
+                    S->>S: attachment_cleanup_failed phase sweep y la fila sigue pendiente
+                end
+            end
+            S->>D: InTenantTx que relee el backlog si limpio algo
+        end
+        Note over S,D: Privilegio o error de una empresa queda aislado, base no disponible corta la corrida, en ambos casos gauges en -1
+        S-->>W: nil y gauges con la muestra de todas las empresas
+    end
+```
+
 ## 5. Invariantes
 
 ### 5.1 Código existente que debe preservarse
@@ -316,6 +355,7 @@ sequenceDiagram
 | INV-15 | Logs/audit no contienen nota/dirección/nombre/filename/key/digest/importes ni referencia de conversión | B601/B602 |
 | INV-16 | Sin borrado de proyectos/historial/versiones de plan; cuotas anteriores e importes conservados; movimientos no referencian cuotas | B101/B501/B801 |
 | INV-17 | Cliente fijo desde primer envío; cambio de moneda permitido por P-3 deja historial e invalida enviados/revoca enlaces en misma tx, sin conversión monetaria | B201/B202 y B501/B502; integración real pendiente de 005 |
+| INV-18 | El barrido de limpieza (ADR-037) solo borra el objeto de filas ya retiradas de la empresa en curso, bajo el rol de esa empresa; escribe object_deleted_at solo tras un Delete confirmado y una vez; no retiene conexión durante el almacén; sus gauges publican la muestra de todas las empresas o -1 | B609/B610 |
 
 Se alteran deliberadamente dos reglas de casos de uso existentes: 002 ahora consulta uso antes de borrar/cambiar tipo, y 003 bloquea retiro customer por proyectos no archivados (P-2/P-3). Se mantienen mecanismo, RLS, locks y dinero aceptados. No se edita un ADR Accepted para hacer coincidir el texto.
 
@@ -508,6 +548,22 @@ type StageUsage interface {
 type RoleUsage interface {
     HasUnarchivedProjects(context.Context, db.Tx, uuid.UUID, uuid.UUID) (bool, error)
 }
+// Barrido de limpieza de adjuntos retirados (ADR-037). CompanyDirectory la declara project (consumidor)
+// y la satisface *tenant.Service; project no importa tenant.
+type CompanyDirectory interface {
+    // Todas las empresas, ordenadas por id. InSystemTx(crm_worker) + ListTenantIDs: solo tenants.id.
+    CompanyIDs(ctx context.Context) ([]uuid.UUID, error)
+}
+// AttachmentCleanupSweep satisface outbox.PeriodicTask. Se construye desde el Service para usar su Runner,
+// su ObjectStorage medido, su Clock y su Logger; publica su instancia como fuente de las gauges.
+// companies nil hace panic.
+func (s *Service) AttachmentCleanupSweep(companies CompanyDirectory) *AttachmentCleanupSweep
+func (*AttachmentCleanupSweep) Name() string         // "attachment_cleanup_sweep"
+func (*AttachmentCleanupSweep) Every() time.Duration // time.Hour
+// Run devuelve nil, context.Canceled o ErrAttachmentCleanupSweepIncomplete (texto fijo: el Dispatcher
+// registra el error tal cual, así que nunca lleva texto de la base ni ids).
+func (w *AttachmentCleanupSweep) Run(ctx context.Context) error
+var ErrAttachmentCleanupSweepIncomplete = errors.New("project: attachment cleanup sweep incomplete")
 ```
 
 settings.StageReference/party.CustomerReference son tipos nuevos propuestos de proveedor, sin stores públicos; este archivo no afirma que existen. RoleUsage se llama solo para customer; proveedor project devuelve EXISTS de su propia tabla. Finanzas también necesita un método de referencia de proyecto que **declara el consumidor ledger/quote** y satisface project: LockCommercialProjectInTx(ctx,tx,principal,id) → ProjectCommercialReference{id,customer,currency,revision,archived,origin}; solo NO KEY UPDATE. El llamador ya tomó locks superiores en orden; el método no abre tx ni toma role después. CostSnapshot debe incluir totalidad por moneda y página de items de una misma foto, nunca calcular total solo con la página. Lecturas por lote evitan N+1. Todos los tipos monetarios siguen las tablas de data-model §4 y los esquemas de OpenAPI.
@@ -608,6 +664,7 @@ internal/project/
   archive.go          archivo/restauración
   notes.go            bitácora append-only
   attachments.go      protocolo S3 y referencia
+  attachment_cleanup_sweep.go  barrido horario de retirados, CompanyDirectory y sus métricas (ADR-037)
   schedule.go         acuerdo/cobertura/proyección (fase dependiente)
   finance.go          coordinación y DTO de proveedor (fase dependiente)
   costs.go            lectura autorizada y margen (fase dependiente)
@@ -625,7 +682,7 @@ Cambios controlados en settings/party para puertos InTx y guardas; no nuevos paq
 
 Reusar request logging con request_id técnico, route patrón, method/status, duración, tenant/user autorizados. No confundir request_id técnico de observabilidad con command request_id de idempotencia; este último no se etiqueta en métricas. No capturar URL/query/body, Content-Disposition recibido, firma/digest ni errores crudos S3. Nuevos eventos seguros: project_commit_uncertain{outcome=committed|rolled_back|unknown}, attachment_cleanup_failed{phase}, attachment_object_missing, project_finance_invariant_failed{kind}, capability_unavailable{capability}; ids tenant/project/attachment solo en logs operativos restringidos, nunca contenidos/key/importe.
 
-Contadores: project_operations_total{operation,outcome}, attachment_transfer_total{direction,outcome}, project_capability_rejections_total{capability}, project_integrity_failures_total{kind}. Histograma/medición duración por operación y bytes agregados sin labels de tenant/UUID. Clases de outcome de project_operations_total y de project_trace (aclaración del 2026-12-10, revisión 2 del PR #132, §19): ok (2xx y 304), rejected (4xx salvo 409), conflict (409), unavailable (503), error (500 y pánico) y client_canceled. client_canceled sale de la misma marca con la que la línea de pedido común escribe 499 (httpx.WriteDBError ante db.ErrCanceled con el contexto del pedido cancelado, también cuando una descarga ya había enviado su 200), leída con httpx.ClientCanceled; tiene la misma precedencia que en la línea de pedido (antes que el pánico y el status: si el pánico llega después de la marca, aunque Recover aborte la respuesta, la línea conserva status=499 y event=client_canceled; solo un pánico sin marca previa es 500) y nunca se cuenta como ok ni como unavailable. Invariante: cada pedido del módulo suma exactamente una clave y su clase coincide con el status de su línea de pedido (499 ↔ client_canceled, 503 ↔ unavailable), unidas por request_id. El pedido cancelado sigue sumando a su tramo de duración, porque excluirlo ocultaría la lentitud que hace que el cliente se vaya (runbook de 001). Reusar exposición expvar/ops existente; no instalar OTel ni Prometheus adicional. Traza lógica por request **del módulo** en logs (evento project_trace; aclaración del 2026-12-10, §19): pasos db (uno por transacción; las llamadas a proveedores InTx cuentan dentro de su transacción), store_upload/store_download/store_delete y provider_<capacidad>:unavailable cuando la capacidad no está instalada, con resultado y duración seguros, sin SQL/textos. La autenticación ocurre antes, en el middleware común de 001, y no es un paso de la traza: su costo es la diferencia entre duration_ms de la línea de pedido común y la de project_trace, unidas por request_id; un 401/503 al resolver la sesión queda en la línea de pedido y en http_requests_total, no en project_trace ni en project_operations_total. No se instrumenta la autenticación por módulo. **Sin gauge de limpieza pendiente** (aclaración del 2026-12-10, §19): contar los retiros pendientes de todas las empresas exige una lectura de sistema o un grant nuevo a crm_worker sobre project_attachments, que data-model §5 excluye; la limpieza fallida se observa con attachment_transfer_total{delete,failed}, el evento attachment_cleanup_failed (ids restringidos y hora, inicio del plazo de 7 días de NFR-004) y la revisión por empresa de §12.2. Healthz sigue vida del proceso; readyz sigue dependencias/esquema de 001. No volver inválida toda operativa porque S3 de adjuntos está caído; medición de fallo sirve para alertar la capacidad.
+Contadores: project_operations_total{operation,outcome}, attachment_transfer_total{direction,outcome}, project_capability_rejections_total{capability}, project_integrity_failures_total{kind}. Histograma/medición duración por operación y bytes agregados sin labels de tenant/UUID. Clases de outcome de project_operations_total y de project_trace (aclaración del 2026-12-10, revisión 2 del PR #132, §19): ok (2xx y 304), rejected (4xx salvo 409), conflict (409), unavailable (503), error (500 y pánico) y client_canceled. client_canceled sale de la misma marca con la que la línea de pedido común escribe 499 (httpx.WriteDBError ante db.ErrCanceled con el contexto del pedido cancelado, también cuando una descarga ya había enviado su 200), leída con httpx.ClientCanceled; tiene la misma precedencia que en la línea de pedido (antes que el pánico y el status: si el pánico llega después de la marca, aunque Recover aborte la respuesta, la línea conserva status=499 y event=client_canceled; solo un pánico sin marca previa es 500) y nunca se cuenta como ok ni como unavailable. Invariante: cada pedido del módulo suma exactamente una clave y su clase coincide con el status de su línea de pedido (499 ↔ client_canceled, 503 ↔ unavailable), unidas por request_id. El pedido cancelado sigue sumando a su tramo de duración, porque excluirlo ocultaría la lentitud que hace que el cliente se vaya (runbook de 001). Reusar exposición expvar/ops existente; no instalar OTel ni Prometheus adicional. Traza lógica por request **del módulo** en logs (evento project_trace; aclaración del 2026-12-10, §19): pasos db (uno por transacción; las llamadas a proveedores InTx cuentan dentro de su transacción), store_upload/store_download/store_delete y provider_<capacidad>:unavailable cuando la capacidad no está instalada, con resultado y duración seguros, sin SQL/textos. La autenticación ocurre antes, en el middleware común de 001, y no es un paso de la traza: su costo es la diferencia entre duration_ms de la línea de pedido común y la de project_trace, unidas por request_id; un 401/503 al resolver la sesión queda en la línea de pedido y en http_requests_total, no en project_trace ni en project_operations_total. No se instrumenta la autenticación por módulo. **Limpieza pendiente** (ADR-037, decisión del usuario del 2026-12-10; reemplaza la aclaración "sin gauge" del mismo día, §19): el barrido horario de §4.8 muestrea attachment_cleanup_pending (filas retiradas sin object_deleted_at en todas las empresas, contadas después de la limpieza de cada una, incluidas las que están dentro de la gracia) y attachment_cleanup_oldest_pending_seconds (ahora − removed_at más viejo, calculada al leer la métrica; 0 sin pendientes). Las dos valen -1 si la última corrida no midió todas las empresas. No necesitan un grant a crm_worker porque se leen con el rol de cada empresa. Contador attachment_cleanup_sweep_total{cleaned|delete_failed|record_failed|company_failed}; cleaned sube solo cuando la marca afectó una fila. Eventos del barrido: attachment_cleanup_sweep (resumen por corrida, sin ids), attachment_cleanup_failed{phase=sweep|sweep_record} y outcome=company_failed con tenant_id y reason cerrada; sin request_id ni project_trace. attachment_transfer_total{delete,…} cuenta también los Delete del barrido. El plazo de 7 días de NFR-004 se mide desde removed_at (la gauge de antigüedad), que nunca es posterior al primer attachment_cleanup_failed de ese archivo. Healthz sigue vida del proceso; readyz sigue dependencias/esquema de 001. No volver inválida toda operativa porque S3 de adjuntos está caído; medición de fallo sirve para alertar la capacidad.
 
 ### 12.2 Runbook
 
@@ -634,13 +691,16 @@ Contadores: project_operations_total{operation,outcome}, attachment_transfer_tot
 | 409 de finanzas y capabilities false | Composición/dependencias aprobadas e instaladas; no crear movimientos manuales para rellenar Project |
 | 503 instalado | Disponibilidad DB/S3 y deadlines; comprobar operación por request/revisión antes de reenviar |
 | commit_uncertain unknown | Releer estado autorizado por mismo request; conservar blob; nunca borrar por presunción de rollback |
-| attachment_cleanup_failed (cualquiera) o delete/failed en attachment_transfer_total; más de 10 fallos en 1h | Revisar credenciales/bucket; el mismo día, en cada tenant de los eventos, reintentar Delete por filas retiradas y registrar object_deleted_at solo al confirmar; el plazo de 7d corre desde el primer evento de cada adjunto; escalar si lo supera |
+| attachment_cleanup_failed o delete/failed en attachment_transfer_total; más de 10 fallos en 1h | Revisar credenciales/bucket. El barrido (ADR-037) reintenta solo en la corrida siguiente: no hace falta reenviar DELETE por cada evento. Mismo attachment_id repetido con phase=sweep mientras otros se limpian: falla propia de esa clave (retención u object lock del proveedor), revisar con el proveedor |
+| attachment_cleanup_oldest_pending_seconds > 86400 (24 h) | El barrido no logra limpiar: estado del almacén, eventos phase=sweep, stopped en attachment_cleanup_sweep. Con el almacén sano, respaldo manual del párrafo siguiente en la empresa de los eventos |
+| attachment_cleanup_oldest_pending_seconds > 518400 (6 días) | Escalar: está por vencer el plazo de 7 días de NFR-004 |
+| gauges de limpieza en -1 por más de 2 h | El barrido no completa: company_failed (reason), tenant_roles_missing, disponibilidad de PostgreSQL y periodic task failed con task=attachment_cleanup_sweep |
 | object_missing con referencia activa | Verificar política externa de borrado/versionado y restauración desde respaldo/inventario; no borrar fila para tapar el incidente |
 | lock wait/409 suben | Verificar orden de locks, transacciones largas y ninguna conexión retenida durante S3; revisar planes con volumen del tenant |
 | cuota/proyección no cuadra | Revisar snapshot monto/cobrado neto vigente y compensaciones; comparar orden/fecha local, no editar saldo cacheado |
 | Operador recibe dato sensible | Incidente crítico; bloquear liberación, pruebas de JSON/permisos y revisar DTO/guard del endpoint |
 
-La primera versión limpia por referencias conocidas, sin worker ni privilegio global nuevo. El Administrador consulta GET /projects/{id}/attachments?include_removed=true (settings.manage adicional), revisa cleanup_pending y reenvía DELETE del id retirado para reintentar Delete; 204 mantiene idempotencia y la fila registra object_deleted_at solo al confirmarse. Revisar pendientes cada día y resolver antes de 7 días es un procedimiento de operación verificable. No se pone una limpieza de todos los tenants en un scheduler sin diseñar su inventario/autorización. Los huérfanos de Put sin fila requieren inventario del proveedor fuera de este puerto y no se promete detectarlos automáticamente. Límite (2026-12-10): un retiro confirmado cuyo proceso termina antes de intentar Delete (caída abrupta, o apagado que corta el pedido al vencer ShutdownTimeout, entre COMMIT y Delete) no emite evento ni contador; solo se ve en la lista administrativa **de su proyecto** (GET /projects/{id}/attachments?include_removed=true, cleanup_pending). No hay una lista por empresa ni un evento que indique qué proyecto mirar. **Brecha abierta con NFR-004** (revisión 2 del PR #132, §19): en este caso hoy nada garantiza que la limpieza se haga dentro de los 7 días. Queda pendiente de que el usuario elija entre tres caminos: barrido periódico por empresa con la autorización existente, gauge global con grant a crm_worker, o acotar NFR-004. Una gauge global muestreada como crm_worker (patrón de los gauges de 001) requeriría grant y policy nuevos sobre project_attachments y cambiar data-model §5; se reabre solo con decisión explícita.
+La limpieza de objetos retirados tiene dos caminos (ADR-037). (1) El retiro HTTP borra el objeto después del COMMIT y registra object_deleted_at solo al confirmarse. (2) El barrido horario por empresa de §4.8 toma, con el rol de cada empresa, los retirados sin limpieza de más de 15 min, borra por clave conocida y marca; también muestrea las gauges de §12.1. No agrega privilegio, grant, policy ni migración: la lista de empresas sale de ListTenantIDs como crm_worker (solo tenants.id). Cubre la caída entre COMMIT y Delete (caída abrupta, o apagado que corta el pedido al vencer ShutdownTimeout), que no deja evento ni contador, y reintenta solos los Delete fallidos. Con el proceso corriendo, el almacén disponible y los pendientes dentro de los límites por corrida, un pendiente se limpia dentro de los 75 min posteriores al retiro, o en la primera corrida después de un arranque si el proceso estuvo caído más tiempo; más de 50 pendientes en una empresa se vacían a razón de al menos 50 por hora. Si el almacén sigue fallando, el plazo de 7 días de NFR-004 queda vigilado por la gauge de antigüedad: 24 h investigar, 6 días escalar. Mientras no haya alertas desplegadas, la revisión diaria es leer esas gauges. Respaldo manual: el Administrador consulta GET /projects/{id}/attachments?include_removed=true (settings.manage adicional), revisa cleanup_pending y reenvía DELETE del id retirado; 204 mantiene idempotencia y la fila registra object_deleted_at solo al confirmarse. Los huérfanos de Put sin fila requieren inventario del proveedor fuera de este puerto y no se promete detectarlos automáticamente. Hasta el 2026-12-10 este párrafo decía "sin worker ni privilegio global nuevo" y "no se pone una limpieza de todos los tenants en un scheduler sin diseñar su inventario/autorización": ADR-037 es ese diseño y revierte las dos frases (§19). Una gauge global como crm_worker (opción B) sigue descartada: pediría grant y policy nuevos sobre project_attachments.
 
 ### 12.3 Requisitos de despliegue propios
 
@@ -671,6 +731,7 @@ Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenid
 | S-3 | Motivo obligatorio para todo cambio efectivo de moneda | Regla simple de trazabilidad; texto interno compartido, sin logs/audit |
 | S-4 | Moneda ajustable preservando P-3 A sin historia de hechos financieros ni versiones de cuotas; sin conversión de historia financiera | Una conversión posterior necesitaría diseño financiero y aprobación propios |
 | S-5 | Adaptadores futuros respetarán tx/locks y su aprobación propia | Bloquea fases dependientes hasta entrega real, sin mocks en producción |
+| S-6 | Valores operativos del barrido de limpieza (ADR-037): período 1 h, gracia 15 min, 50 filas por empresa y corrida, 60 s de presupuesto de borrado, corte tras 3 Delete fallidos seguidos. Umbrales de operación: antigüedad > 86400 s investigar, > 518400 s escalar, -1 por más de 2 h | Son ajustes operativos sin ADR nuevo: cambian la constante, esta fila, el runbook y los tests que fijan el valor. Una gracia menor acerca el barrido al retiro en curso (sin riesgo de corrección, con más Delete duplicados). Un período mayor o un límite menor alargan la cobertura de 75 min. Ningún valor puede llevar la cobertura cerca de 7 días. **Aceptados por el usuario el 2026-12-11** tal como están, como parte de la opción A. Hasta tener alertas desplegadas, la revisión diaria lee las gauges en /debug/vars; las alertas reales se configuran antes de habilitar adjuntos con datos reales |
 
 **Preguntas bloqueantes de producto:** ninguna. Spec/plan y ADR-034…036 aprobados el 2026-12-09; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde. 005 continúa Borrador con requisito de integración, no se aprueba aquí.
 
@@ -682,7 +743,8 @@ Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenid
 | Guard de proveedores altera casos ya aprobados | P-2/P-3 aprobadas, ADR-034 Accepted, fase con regresión 002/003 y revisión independiente |
 | Deadlocks por nuevas llamadas InTx | Orden global, no locks superiores desde snapshot, tests concurrentes y barrido de locks |
 | PDF/EXIF compartido contiene contenido/ubicación sensibles | P-5, originales declarados, PDF descarga, comprobantes fuera de sección compartida; alternativa B si se requiere análisis |
-| Huérfanos de S3 y COMMIT incierto | Relectura bajo lock, Delete solo probado, pendiente observable, procedimiento 7d; sin List no prometer detección completa |
+| Huérfanos de S3 y COMMIT incierto | Relectura bajo lock y Delete solo probado. Los retirados con fila los limpia el barrido horario (ADR-037), con gauges de pendientes y antigüedad; sin List no se promete detectar huérfanos de Put |
+| Barrido de limpieza: pausa del outbox, costo por empresa, claves que fallan siempre | Presupuesto de 60 s y corte tras 3 fallas seguidas; una sola InTenantTx por empresa sin pendientes; rotación tras un corte; revisar junto con los disparadores de ADR-005 sobre tenant_roles_total |
 | Libro/costo parcial por despliegue o adaptador vacío | Available explícito, composición fail closed con datos instalados, error 503 sin cero |
 | Redondeo/desbordes/IVA/múltiples monedas | Enteros comprobados, casos de borde y totales inclusivos sin sumar monedas |
 | Reenvío tras cambios de normalización | Huella versionada/estable y retención por recurso, tests replays y no-op |
@@ -699,11 +761,11 @@ Usar índices de data-model, lecturas por lote y limit+1. Búsqueda por contenid
 | Puerto o autoridad financiera | ADR nuevo si estructural, interfaces, contratos dependientes y coordinación de tx |
 | Tipo/límite/servicio de archivo | spec P-5, contrato multipart/headers, ADR nuevo si cambia acceso, D-3 y pruebas S3 |
 | Logs o infraestructura de despliegue | D-1/D-2/D-3, docs/operacion-despliegue y evidencia de cada entorno |
-| Operación de limpieza | Runbook, tarea/checkpoint y métricas; no prometer List si no existe en puerto |
+| Operación de limpieza (barrido de ADR-037, valores S-6, gauges, contador o eventos) | Runbook de docs/operacion-despliegue.md, §4.8/§12.1/§12.2/§14, tests que fijan los valores y, si cambia el registro de la tarea, 001 plan §11.1. Reactivar retirados, leer contenido o dar un permiso nuevo al barrido requiere ADR nuevo. No prometer List si no existe en puerto |
 
 ## 17. Glosario e impacto documental
 
-Se agregan StageChange, ProjectNumber, ProjectRevision, ProjectCapabilities, OpeningOperation y definiciones de cobertura/proyección al glosario como términos aprobados de 004, con historial de moneda y versiones de cuotas. No se cambia modelo-dominio ni visión en este diseño; describen el destino y sus efectos siguen iguales. El índice ADR registra 034–036 Accepted por aprobación del usuario; no se editan ADR previamente aceptados.
+Se agregan StageChange, ProjectNumber, ProjectRevision, ProjectCapabilities, OpeningOperation y definiciones de cobertura/proyección al glosario como términos aprobados de 004, con historial de moneda y versiones de cuotas. No se cambia modelo-dominio ni visión en este diseño; describen el destino y sus efectos siguen iguales. El índice ADR registra 034–036 Accepted por aprobación del usuario y 037 Accepted (decisión del usuario del 2026-12-10, opción A de la revisión 2 del PR #132); no se editan ADR previamente aceptados.
 
 ## 18. Hallazgos y validación del diseño
 
@@ -714,6 +776,7 @@ Se agregan StageChange, ProjectNumber, ProjectRevision, ProjectCapabilities, Ope
 - make lint y Redocly se ejecutan por el orquestador con resultados exactos en el reporte externo; este documento no atribuye al diseño tests financieros/S3 aún inexistentes. Ningún test ejecutable, fuente, configuración o dependencia cambió.
 - (2026-12-10) Los contratos de 001–003 tampoco declaran 503 por operación: dependen de la regla global de 001 ("cualquier operación puede responder 503") y de la descripción de ServerError. libopenapi-validator no rechaza un código no declarado (los tests de 001 que reciben 503 en /tenant/logo pasan sin que 001 lo declare), así que la validación por respuesta no detecta esta omisión. Se reporta; no se corrige fuera de 004.
 - (2026-12-10, revisión 2 del PR #132) La "revisión por empresa" de §12.2 y del runbook se hace en realidad proyecto por proyecto: GET /projects/{id}/attachments?include_removed=true es la única lista de retirados y no existe una vista por empresa. El índice project_attachments_cleanup_idx (tenant_id, removed_at, id) ya permite consultar por empresa, pero ninguna consulta lo usa todavía. Con un evento attachment_cleanup_failed (lleva project_id) la revisión funciona. Sin evento (una caída entre COMMIT y Delete), el pendiente no se puede ubicar en la práctica.
+- (2026-12-11, ADR-037) Resuelto: el barrido horario consulta project_attachments_cleanup_idx por empresa y encuentra los pendientes sin evento; el respaldo manual sigue siendo por proyecto. Hallazgo de documentación: 001 plan §11.1 decía que cada PeriodicTask abre "su propia InSystemTx(RoleWorker)", y el barrido abre InTenantTx por empresa. Ese texto se corrige en el mismo cambio.
 
 ## 19. Registro de cambios posteriores a la aprobación
 
@@ -724,3 +787,4 @@ Se agregan StageChange, ProjectNumber, ProjectRevision, ProjectCapabilities, Ope
 | 2026-12-10 | Cierre de la fase 6 (PR #132) | §12.1 y §12.2: se retira la gauge attachment_cleanup_pending. Señales: delete/failed, attachment_cleanup_failed y revisión por tenant; límite aceptado de caída entre COMMIT y Delete | Resuelve una contradicción interna a favor de data-model §5 (sin consulta de sistema nueva). Corregido en la revisión 2: NFR-004 queda cubierto solo para los Delete fallidos con evento, no para la caída entre COMMIT y Delete (fila siguiente) |
 | 2026-12-10 | Revisión 2 de Codex del PR #132, hallazgo P2 1 | §12.2, §18 y runbook: la caída entre COMMIT y Delete no deja evento ni contador, y el pendiente solo aparece en la lista de su proyecto, así que en ese caso no se garantiza el plazo de 7 días de NFR-004. Se corrige "NFR-004 sigue cubierto" de la fila anterior. Opciones planteadas al usuario: barrido periódico por empresa con la autorización existente (recomendada), gauge global con grant a crm_worker o acotar NFR-004 | Corrección de una afirmación; brecha abierta hasta que decida el usuario. Sin código |
 | 2026-12-10 | Revisión 2 de Codex del PR #132, hallazgo P2 2 | §12.1: clase client_canceled en project_operations_total y project_trace, tomada de la misma marca que pone la línea de pedido en 499 (lectura nueva httpx.ClientCanceled, sin cambiar el comportamiento de 001); nunca ok ni unavailable. Cobertura: T-004-B608 | Aclaración de observabilidad: corrige una clasificación engañosa. Sin cambios de contrato ni de producto |
+| 2026-12-10/11 | Decisión del usuario sobre el hallazgo P2 1 de la revisión 2 de Codex del PR #132 (opción A) | ADR-037 Accepted: barrido horario por empresa como tarea periódica del Dispatcher, inventario con ListTenantIDs como crm_worker y limpieza con el rol de cada empresa. Vuelven las gauges attachment_cleanup_pending y attachment_cleanup_oldest_pending_seconds y se suma attachment_cleanup_sweep_total. Cambian §1, §4.4, §4.8 (nueva), §5.2 (INV-18), §7, §11, §12.1, §12.2 (se revierte "sin worker"), §14 (S-6), §15, §16, §17 y §18; data-model §2.5, §5 y §6; 001 plan §11.1; runbook. **Cierra la brecha con NFR-004** registrada en la fila de la revisión 2 (hallazgo P2 1). Cobertura: T-004-B609 y T-004-B610 | Decisión estructural del usuario. Sin cambios de spec, contrato, permisos ni migraciones |
