@@ -60,6 +60,7 @@ type faultStorage struct {
 	puts, gets, deletes []string
 	putErr, getErr      error
 	deleteErr           error
+	deleteFail          func(key string) error // a failure for some keys only
 	beforePut, afterPut func(ctx context.Context, key string)
 	beforeGet           func(ctx context.Context, key string)
 	beforeDelete        func(ctx context.Context, key string)
@@ -113,10 +114,13 @@ func (f *faultStorage) Get(ctx context.Context, key string) (io.ReadCloser, obje
 func (f *faultStorage) Delete(ctx context.Context, key string) error {
 	f.mu.Lock()
 	f.deletes = append(f.deletes, key)
-	err, before := f.deleteErr, f.beforeDelete
+	err, before, failFor := f.deleteErr, f.beforeDelete, f.deleteFail
 	f.mu.Unlock()
 	if before != nil {
 		before(ctx, key)
+	}
+	if err == nil && failFor != nil {
+		err = failFor(key)
 	}
 	if err != nil {
 		return err

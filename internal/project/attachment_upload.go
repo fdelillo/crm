@@ -254,8 +254,8 @@ func (s *Service) deleteObject(ctx context.Context, key string, tenantID, projec
 		if errors.Is(err, objectstore.ErrUnavailable) {
 			reason = "unavailable"
 		}
-		s.d.Logger.WarnContext(cleanup, "attachment object cleanup failed", "event", "attachment_cleanup_failed", "phase", phase, "reason", reason,
-			"tenant_id", tenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String(), "request_id", requestIDOf(cleanup))
+		s.d.Logger.WarnContext(cleanup, "attachment object cleanup failed", withRequestID(cleanup, "event", "attachment_cleanup_failed", "phase", phase, "reason", reason,
+			"tenant_id", tenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String())...)
 		return false
 	}
 	return true

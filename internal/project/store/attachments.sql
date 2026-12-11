@@ -41,3 +41,17 @@ RETURNING *;
 -- itself, whatever the clocks of two instances say.
 UPDATE app.project_attachments SET object_deleted_at = GREATEST(@now::timestamptz, removed_at)
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id AND removed_at IS NOT NULL AND object_deleted_at IS NULL;
+
+-- name: ListAttachmentCleanupCandidates :many
+-- The retired files whose object is still in the store and whose retirement is old enough that its own Delete is over, oldest
+-- retirement first (ADR-037). A file that is not retired never matches. Served by project_attachments_cleanup_idx. No lock.
+SELECT id, project_id, object_key, removed_at FROM app.project_attachments
+WHERE tenant_id = @tenant_id AND removed_at IS NOT NULL AND removed_at <= @cutoff AND object_deleted_at IS NULL
+ORDER BY removed_at, id
+LIMIT @row_limit;
+
+-- name: AttachmentCleanupBacklog :one
+-- How many retired files of the company still have their cleanup pending, and since when the oldest does (ADR-037). The oldest is
+-- null when there are none. Served by project_attachments_cleanup_idx. No lock.
+SELECT count(*)::bigint AS pending, min(removed_at) AS oldest_removed_at FROM app.project_attachments
+WHERE tenant_id = @tenant_id AND removed_at IS NOT NULL AND object_deleted_at IS NULL;

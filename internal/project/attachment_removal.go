@@ -120,19 +120,53 @@ func (s *Service) reconcileRemoval(ctx context.Context, p authz.Principal, proje
 // is committed and independent of the request that asked for it: a canceled request still leaves the object cleaned up or the
 // cleanup pending, never half-recorded. A failure of either step is logged and leaves the cleanup pending for the next try.
 func (s *Service) finishCleanup(ctx context.Context, tenantID uuid.UUID, row store.AppProjectAttachment, now time.Time) {
-	if !s.deleteObject(ctx, row.ObjectKey, tenantID, row.ProjectID, row.ID, "retirement") {
-		return
+	s.cleanUpObject(ctx, tenantID, row.ProjectID, row.ID, row.ObjectKey, now, "retirement", "record")
+}
+
+// cleanupResult is how far the cleanup of one retired file got.
+type cleanupResult int
+
+const (
+	cleanupDeleteFailed    cleanupResult = iota // the store did not confirm the Delete: nothing was recorded
+	cleanupRecordFailed                         // the store confirmed the Delete and the record could not be written
+	cleanupRecorded                             // the Delete is confirmed and this call recorded it
+	cleanupAlreadyRecorded                      // the Delete is confirmed and somebody else had recorded it
+)
+
+// cleanUpObject is the one step "Delete, and only if the store confirmed it, record" that the retirement of a file and the hourly
+// sweep share (ADR-037); the phases only say which of them logs. Both parts are bounded and survive the cancellation of ctx. The Delete
+// does not hold a connection, and the record is its own short transaction without the project lock: the condition of the UPDATE is
+// what makes the record happen once.
+// T-004-B404, T-004-B609 (ADR-036, ADR-037 §5, INV-14, INV-18)
+func (s *Service) cleanUpObject(ctx context.Context, tenantID, projectID, attachmentID uuid.UUID, key string, now time.Time, deletePhase, recordPhase string) cleanupResult {
+	if !s.deleteObject(ctx, key, tenantID, projectID, attachmentID, deletePhase) {
+		return cleanupDeleteFailed
 	}
 	mark, cancel := context.WithTimeout(context.WithoutCancel(ctx), reconcileTimeout)
 	defer cancel()
+	var affected int64
 	err := s.d.Runner.InTenantTx(mark, tenantID, func(ctx context.Context, tx db.Tx) error {
-		_, err := store.New(tx).MarkProjectAttachmentObjectDeleted(ctx, store.MarkProjectAttachmentObjectDeletedParams{TenantID: tenantID, ProjectID: row.ProjectID, ID: row.ID, Now: now})
+		var err error
+		affected, err = store.New(tx).MarkProjectAttachmentObjectDeleted(ctx, store.MarkProjectAttachmentObjectDeletedParams{TenantID: tenantID, ProjectID: projectID, ID: attachmentID, Now: now})
 		return err
 	})
 	if err != nil {
-		s.d.Logger.WarnContext(mark, "attachment cleanup could not be recorded", "event", "attachment_cleanup_failed", "phase", "record",
-			"tenant_id", tenantID.String(), "project_id", row.ProjectID.String(), "attachment_id", row.ID.String(), "request_id", requestIDOf(mark))
+		s.d.Logger.WarnContext(mark, "attachment cleanup could not be recorded", withRequestID(mark, "event", "attachment_cleanup_failed", "phase", recordPhase,
+			"tenant_id", tenantID.String(), "project_id", projectID.String(), "attachment_id", attachmentID.String())...)
+		return cleanupRecordFailed
 	}
+	if affected == 0 {
+		return cleanupAlreadyRecorded
+	}
+	return cleanupRecorded
+}
+
+// withRequestID adds the id of the request to a log event when there is one: the work that nobody asked for (the sweep) has none.
+func withRequestID(ctx context.Context, args ...any) []any {
+	if id := requestIDOf(ctx); id != "" {
+		return append(args, "request_id", id)
+	}
+	return args
 }
 
 // projectAttachment reads a file of a project, with no lock: ErrNotFound for one that does not exist, is of another project or of
