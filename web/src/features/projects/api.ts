@@ -2,12 +2,15 @@ import {
   useIsMutating,
   useMutation,
   useQueryClient,
+  type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { unwrap, type ApiError } from '@/api/errors'
 import { queryKeys } from '@/api/queryKeys'
 import type {
+  AttachmentList,
+  AttachmentResult,
   NoteCreate,
   NoteResult,
   ProjectCreate,
@@ -159,6 +162,124 @@ export function useCreateProjectNote(id: string) {
           queryKey: queryKeys.projects.detail(id),
           exact: true,
         })
+    },
+  })
+}
+
+// T-004-F401 (004/INV-F4, INV-F5, INV-F6, ADR-036, §11.3): one file per request, with its request_id, in the
+// queue of the project's other writes. The body is multipart with only those two parts; the browser
+// writes the boundary. The answer carries a revision and no Project, so nothing is written to the cache:
+// the record, the lists and the files are read again. The library never repeats the request; the screen
+// resends the same request_id and File by its own decision.
+export function useUploadProjectAttachment(id: string) {
+  const client = useQueryClient()
+  return useMutation<AttachmentResult, ApiError, AttachmentUploadAttempt>({
+    scope: { id: `project:${id}` },
+    mutationKey: queryKeys.projects.write(id),
+    meta: { suppressForbiddenToast: true },
+    // The attempt holds the File: once settled and unobserved it leaves the mutation cache at once.
+    gcTime: 0,
+    mutationFn: async ({ request_id, file, signal }) =>
+      unwrap(
+        await api.POST('/projects/{projectId}/attachments', {
+          params: { path: { projectId: id } },
+          // The generated type models the binary part as a string; the serializer sends the File.
+          body: { request_id, file: file as unknown as string },
+          bodySerializer: (body) => {
+            const form = new FormData()
+            form.append('request_id', body.request_id)
+            // A neutral name: the server ignores it and the original one never leaves the device.
+            form.append('file', body.file as unknown as Blob, 'file')
+            return form
+          },
+          signal,
+        }),
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: queryKeys.projects.detail(id),
+        exact: true,
+      })
+      void client.invalidateQueries({
+        queryKey: queryKeys.projects.attachmentsAll(id),
+      })
+      void client.invalidateQueries({ queryKey: queryKeys.projects.lists })
+    },
+    onError: async (error) => {
+      await reconcileFailedWrite(client, id, error)
+      // A refusal does not say why: the next decision starts from the record as it is now.
+      if (error.code === 'invalid_state')
+        void client.invalidateQueries({
+          queryKey: queryKeys.projects.detail(id),
+          exact: true,
+        })
+    },
+  })
+}
+
+export interface AttachmentUploadAttempt {
+  request_id: string
+  file: File
+  signal?: AbortSignal
+}
+
+// A confirmed retirement (or a file that is gone) leaves the active list at once; the view with the
+// retired files keeps its row until it is read again, because a 204 says nothing about removed_at or
+// cleanup_pending.
+function dropActiveAttachment(
+  client: QueryClient,
+  id: string,
+  attachmentId: string,
+) {
+  client.setQueryData<InfiniteData<AttachmentList>>(
+    queryKeys.projects.attachments(id, false),
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          items: page.items.filter((item) => item.id !== attachmentId),
+        })),
+      },
+  )
+}
+
+// T-004-F402 (004/US-6.4, US-7.2, INV-F4, BR-F17, §11.3): retiring a file has no revision to send, but it
+// shares the queue of the project's writes. A 204 removes the active row and marks the files, the record
+// and the lists stale; it is also the answer to a repeated cleanup of a file already retired.
+export function useRemoveProjectAttachment(id: string) {
+  const client = useQueryClient()
+  const stale = () => {
+    void client.invalidateQueries({
+      queryKey: queryKeys.projects.attachmentsAll(id),
+    })
+    void client.invalidateQueries({
+      queryKey: queryKeys.projects.detail(id),
+      exact: true,
+    })
+  }
+  return useMutation<void, ApiError, { attachmentId: string }>({
+    scope: { id: `project:${id}` },
+    mutationKey: queryKeys.projects.write(id),
+    meta: { suppressForbiddenToast: true },
+    mutationFn: async ({ attachmentId }) => {
+      unwrap<void>(
+        await api.DELETE('/projects/{projectId}/attachments/{attachmentId}', {
+          params: { path: { projectId: id, attachmentId } },
+        }),
+      )
+    },
+    onSuccess: (_result, { attachmentId }) => {
+      dropActiveAttachment(client, id, attachmentId)
+      stale()
+      void client.invalidateQueries({ queryKey: queryKeys.projects.lists })
+    },
+    // A 404 may be the file or the project: the record read again tells which. Any other failure
+    // (refused, lost, store down) is resolved by reading again, never by repeating the command.
+    onError: (error, { attachmentId }) => {
+      if (error.code === 'not_found')
+        dropActiveAttachment(client, id, attachmentId)
+      stale()
     },
   })
 }
