@@ -326,7 +326,11 @@ test('add notes to an open and a closed project, read them as the operator and p
   )
   expect(archived.status(), await archived.text()).toBe(200)
   await page.reload()
-  await expect(page.getByText('Solo se puede consultar.')).toBeVisible()
+  await expect(
+    page.getByText(
+      'Archivado: solo consulta. Para agregar o editar, restauralo.',
+    ),
+  ).toBeVisible()
   await expect(log).toHaveCount(20)
   await expect(page.getByRole('textbox', { name: 'Nota' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Agregar nota' })).toHaveCount(
@@ -370,11 +374,12 @@ test('upload, open, download and retire the private files of a project at 320 px
     headers: { Origin: origin },
   })
   expect(customer.status(), await customer.text()).toBe(201)
+  const customerId = ((await customer.json()) as { id: string }).id
   const created = await page.request.post('/api/v1/projects', {
     data: {
       request_id: randomUUID(),
       name: 'Cocina integral',
-      customer_id: ((await customer.json()) as { id: string }).id,
+      customer_id: customerId,
       currency: 'ARS',
     },
     headers: { Origin: origin },
@@ -587,4 +592,148 @@ test('upload, open, download and retire the private files of a project at 320 px
   await expect(retired).toContainText('Retirado')
   await expect(retired.getByRole('button', { name: /^Abrir / })).toHaveCount(0)
   await expectNoHorizontalScroll(page, 320)
+
+  await archiveRestoreAndRetireFromArchived(page, { projectId, customerId })
 })
+
+// T-004-F501 (004/US-7.1 to US-7.3, FR-011, FR-013, INV-F8, INV-F9, ADR-034): archive a project that has a
+// note and files, see it leave the lists and enter the archived ones, retire a file from the archived
+// record, restore it with the same number and stage, and meet the server's refusal when the customer was
+// archived meanwhile. Against the real binary: no mock of the API. It runs at the end of the files test
+// because the registration burst of the group (5 signups) is already spent by the other tests.
+async function archiveRestoreAndRetireFromArchived(
+  page: Page,
+  { projectId, customerId }: { projectId: string; customerId: string },
+) {
+  const note = await page.request.post(`/api/v1/projects/${projectId}/notes`, {
+    data: { request_id: randomUUID(), body: 'Se midió el vano.' },
+    headers: { Origin: origin },
+  })
+  expect(note.status(), await note.text()).toBe(201)
+  // The files of the project: the photo was retired above, the PDF and the PNG are active.
+  const fileName = (await listFiles(page, projectId)).find(
+    (file) => file.content_type === 'application/pdf',
+  )!.download_name
+
+  const archiveWrites: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/archive'))
+      archiveWrites.push(request.method())
+  })
+  const commercial = /\/(finance|receipts|adjustments|costs|payment-schedule)/u
+  const moneyReads: string[] = []
+  page.on('request', (request) => {
+    if (commercial.test(new URL(request.url()).pathname))
+      moneyReads.push(request.url())
+  })
+
+  await page.goto(`/projects/${projectId}`)
+  const title = page.getByRole('heading', {
+    level: 1,
+    name: /Cocina integral/u,
+  })
+  await expect(title).toBeVisible()
+  await page.getByRole('button', { name: 'Archivar' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog.getByText('¿Archivar este proyecto?')).toBeVisible()
+  await expectNoHorizontalScroll(page, 320)
+  await dialog.getByRole('button', { name: 'Archivar' }).click()
+  const noticeText =
+    'Archivado: solo consulta. Para agregar o editar, restauralo.'
+  const notice = page.locator('main div[tabindex="-1"]', {
+    hasText: noticeText,
+  })
+  await expect(notice).toBeFocused()
+  await expect(title).toBeVisible()
+  await expect(page.getByText('Presupuesto · Abierta')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: /^(Archivar|Cambiar etapa)$/u }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Editar' })).toHaveCount(0)
+  await expectNoHorizontalScroll(page, 320)
+  await expectTargetsAtLeast44(page.getByRole('main'))
+
+  // It leaves the usual list, enters the archived ones and keeps its record.
+  await page.getByRole('link', { name: '← Proyectos' }).click()
+  await page.goto('/projects?view=list')
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Proyectos' }),
+  ).toBeVisible()
+  await expect(page.getByText('Todavía no hay proyectos.')).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: /Cocina integral/u }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Filtros' }).click()
+  await page
+    .getByLabel('Archivo', { exact: true })
+    .selectOption({ label: 'Solo archivados' })
+  await page.getByRole('link', { name: /Cocina integral/u }).click()
+  await expect(notice).toBeVisible()
+
+  // The log stays readable, nothing can be added, and the file can still be retired.
+  await page.getByRole('link', { name: 'Notas' }).click()
+  await expect(page.getByText('Se midió el vano.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Nota' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Archivos' }).click()
+  await expect(page.getByLabel('Elegir archivo')).toHaveCount(0)
+  await page.getByRole('button', { name: `Retirar ${fileName}` }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Retirar' })
+    .click()
+  await expect(page.getByText('Retiraste el archivo.')).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Archivos' }).getByRole('listitem'),
+  ).toHaveCount(1)
+  await expect(notice).toBeVisible()
+
+  // Restoring keeps the number and the stage, and brings the actions back with the focus on Archivar.
+  await page.getByRole('button', { name: 'Restaurar' }).click()
+  await expect(page.getByRole('button', { name: 'Archivar' })).toBeFocused()
+  await expect(
+    page.getByRole('heading', { level: 1, name: /P-0001 · Cocina integral/u }),
+  ).toBeVisible()
+  await expect(page.getByText('Presupuesto · Abierta')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Cambiar etapa' }),
+  ).toBeVisible()
+  await page.goto('/projects?view=list')
+  await expect(
+    page.getByRole('link', { name: /Cocina integral/u }),
+  ).toBeVisible()
+
+  // With the customer archived meanwhile the server refuses to restore, and the customer is left alone.
+  await page.goto(`/projects/${projectId}`)
+  await page.getByRole('button', { name: 'Archivar' }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Archivar' })
+    .click()
+  await expect(notice).toBeFocused()
+  const customerArchived = await page.request.post(
+    `/api/v1/parties/${customerId}/archive`,
+    { headers: { Origin: origin } },
+  )
+  expect(customerArchived.status(), await customerArchived.text()).toBe(200)
+  await page.reload()
+  await expect(
+    page.getByText(
+      'Para restaurar, primero debe estar activo el cliente y su rol.',
+    ),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Ver en Agenda' })).toBeVisible()
+  await page.getByRole('button', { name: 'Restaurar' }).click()
+  await expect(
+    page.getByText('No pudimos completar esta acción.'),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Revisá el estado del proyecto y de su cliente.'),
+  ).toBeVisible()
+  await expect(notice).toBeVisible()
+  const party = await page.request.get(`/api/v1/parties/${customerId}`)
+  expect(((await party.json()) as { archived: boolean }).archived).toBe(true)
+
+  // Two archives and two restores at most: every command left once, and none looked at money.
+  expect(archiveWrites).toEqual(['PUT', 'DELETE', 'PUT', 'DELETE'])
+  expect(moneyReads).toEqual([])
+}
