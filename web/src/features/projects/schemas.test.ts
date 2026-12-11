@@ -58,8 +58,9 @@ describe('project form schema', () => {
   })
 
   it("requires a customer chosen from the list, and lets the message be the company's word", () => {
+    // Without the company's word the text names nothing: no fixed "cliente" (004/ui.md §3.1).
     expect(issues({ customer_id: '' })).toEqual([
-      'customer_id: Elegí un cliente.',
+      'customer_id: Completá este campo.',
     ])
     expect(
       projectFormSchema({ customerRequired: 'Elegí un comitente.' }).safeParse({
@@ -67,6 +68,15 @@ describe('project form schema', () => {
         customer_id: '',
       }).error?.issues[0]?.message,
     ).toBe('Elegí un comitente.')
+  })
+
+  it("lets the required message of the name be the company's word", () => {
+    expect(issues({ name: '' })).toEqual(['name: Escribí un nombre.'])
+    expect(
+      projectFormSchema({
+        nameRequired: 'Escribí el nombre de la obra.',
+      }).safeParse({ ...valid, name: ' ' }).error?.issues[0]?.message,
+    ).toBe('Escribí el nombre de la obra.')
   })
 
   it.each([
@@ -189,12 +199,12 @@ describe('project changes', () => {
         saved,
         { ...same, name: 'Mi nombre', address: '' },
         'Juan Pérez',
-        { customer: 'Cliente' },
+        { customer: 'Cliente', nameLabel: 'Nombre de la obra' },
       ),
     ).toEqual([
       {
         field: 'name',
-        label: 'Nombre del trabajo',
+        label: 'Nombre de la obra',
         saved: saved.name,
         mine: 'Mi nombre',
       },

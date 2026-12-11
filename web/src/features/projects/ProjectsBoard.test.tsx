@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Project, Stage } from '@/api/types'
 import { base, problemResponse } from '@/test/company'
 import { genericStages } from '@/test/configuration'
+import { buildRenamedLabels } from '@/test/fixtures'
 import { gate } from '@/test/gate'
 import { server } from '@/test/msw/server'
 import {
@@ -53,7 +54,7 @@ describe('projects board', () => {
     const server_ = serveProjects({ stages: deceptive, projects: [] })
     renderApp(['/projects'])
     await heading()
-    await screen.findAllByText('No hay trabajos en esta etapa.')
+    await screen.findAllByText('No hay proyectos en esta etapa.')
     const names = screen
       .getAllByRole('heading', { level: 2 })
       .map((item) => item.textContent)
@@ -78,7 +79,7 @@ describe('projects board', () => {
     const server_ = serveProjects({ projects: inStage(3, 2) })
     renderApp(['/projects'])
     await heading()
-    await screen.findAllByText('No hay trabajos en esta etapa.')
+    await screen.findAllByText('No hay proyectos en esta etapa.')
     const idle = within(await column('Finalizado'))
     expect(idle.queryByText(/cargados|0/u)).toBeNull()
     expect(
@@ -185,12 +186,12 @@ describe('projects board', () => {
       broken = false
       await user.click(failed.getByRole('button', { name: 'Reintentar' }))
       expect(
-        await failed.findByText('No hay trabajos en esta etapa.'),
+        await failed.findByText('No hay proyectos en esta etapa.'),
       ).toBeVisible()
       held.open()
       expect(
         await within(await column('Aprobado')).findByText(
-          'No hay trabajos en esta etapa.',
+          'No hay proyectos en esta etapa.',
         ),
       ).toBeVisible()
       expect(
@@ -198,11 +199,24 @@ describe('projects board', () => {
       ).toHaveLength(2)
     })
 
+    it('says an empty column with the configured name of the projects', async () => {
+      serveProjects({ projects: [] })
+      server.use(
+        http.get(`${base}/settings/labels`, () =>
+          HttpResponse.json(buildRenamedLabels()),
+        ),
+      )
+      renderApp(['/projects'])
+      expect(
+        (await screen.findAllByText('No hay obras en esta etapa.')).length,
+      ).toBeGreaterThan(0)
+    })
+
     it('invites to create in an empty column and explains where the new one starts', async () => {
       serveProjects({ projects: [] })
       renderApp(['/projects'])
       await heading()
-      await screen.findAllByText('No hay trabajos en esta etapa.')
+      await screen.findAllByText('No hay proyectos en esta etapa.')
       expect(
         within(await column('Presupuesto')).getByRole('link', {
           name: 'Nuevo proyecto',
@@ -467,7 +481,7 @@ describe('projects board', () => {
       })
       await user.selectOptions(picker, stages[2]!.id)
       await within(await column('En curso')).findByText(
-        'No hay trabajos en esta etapa.',
+        'No hay proyectos en esta etapa.',
       )
       list.splice(2, 1)
       list.forEach((stage, index) => {

@@ -16,7 +16,9 @@ import { ProjectData } from './components/ProjectData'
 import { ProjectSummary } from './components/ProjectSummary'
 import { returnLocation } from './returnContext'
 import { ProjectCurrencyHistory, ProjectStageHistory } from './ProjectHistory'
+import { ProjectNotes } from './ProjectNotes'
 import { ProjectStageChanger } from './ProjectStageChanger'
+import { useProjectWritePending } from './api'
 import {
   closingWarningTexts,
   projectLabels,
@@ -24,17 +26,33 @@ import {
 } from './labels'
 
 type SectionId =
-  'data' | 'stages' | 'currency' | 'commercial' | 'schedule' | 'costs'
+  'data' | 'stages' | 'currency' | 'notes' | 'commercial' | 'schedule' | 'costs'
 const sectionTitles: Record<SectionId, string> = {
   data: 'Datos',
   stages: 'Etapas',
   currency: 'Moneda',
+  notes: 'Notas',
   commercial: 'Comercial',
   schedule: 'Cuotas',
   costs: 'Costos',
 }
+const syncNotice = 'El cambio se guardó, pero no pudimos actualizar la ficha.'
+const blockedId = 'project-writes-blocked'
+const syncNoticeId = 'project-sync-notice'
 const unavailable =
   'Todavía no disponible. Podés seguir usando los datos, las etapas, las notas y los archivos.'
+
+const requestable: readonly SectionId[] = [
+  'stages',
+  'currency',
+  'notes',
+  'commercial',
+  'schedule',
+  'costs',
+]
+function requestedSection(value: string | null): SectionId | null {
+  return requestable.find((id) => id === value) ?? null
+}
 
 // Only warnings whose text the design defines are shown; the others arrive with the screens that produce them.
 function warningText(
@@ -66,14 +84,17 @@ export function ProjectPage() {
   const focusSection = useRef(false)
   const [stageOpen, setStageOpen] = useState(false)
   const stageTrigger = useRef<HTMLButtonElement>(null)
-  const requested: SectionId | null =
-    searchParams.get('section') === 'stages' ||
-    searchParams.get('section') === 'currency' ||
-    searchParams.get('section') === 'commercial' ||
-    searchParams.get('section') === 'schedule' ||
-    searchParams.get('section') === 'costs'
-      ? (searchParams.get('section') as SectionId)
-      : null
+  const requested = requestedSection(searchParams.get('section'))
+  // T-004-F301 (004/§11.3, §15.6): a confirmed answer that carries only a revision (a note) leaves the
+  // record waiting for a read that reaches that revision. Until then the writes that send a revision wait.
+  const [sync, setSync] = useState<{
+    id: string
+    revision: number
+    failed: boolean
+    reading: boolean
+  } | null>(null)
+  const writePending = useProjectWritePending(projectId)
+  const syncRetry = useRef<HTMLButtonElement>(null)
 
   // Choosing a section is an explicit act: the heading of that section receives the focus. Loading or
   // refreshing its content never does.
@@ -86,6 +107,26 @@ export function ProjectPage() {
   useEffect(() => {
     focusSection.current = false
   }, [projectId])
+
+  // The read that the write already started is joined, not repeated; a read that still shows an older
+  // revision does not count as the confirmed one (INV-F5). A retry keeps the notice, and its button keeps
+  // the focus, until the answer arrives.
+  async function readRevision(revision: number, retrying: boolean) {
+    setSync({ id: projectId, revision, failed: retrying, reading: true })
+    const result = await query.refetch({ cancelRefetch: retrying })
+    const reached =
+      result.data !== undefined && result.data.project.revision >= revision
+    setSync((current) =>
+      current?.id === projectId && current.revision === revision
+        ? reached
+          ? null
+          : { ...current, failed: true, reading: false }
+        : current,
+    )
+    // The notice leaves with its button: the focus goes to the section, never to the page body.
+    if (reached && document.activeElement === syncRetry.current)
+      sectionHeading.current?.focus()
+  }
 
   if (
     query.error &&
@@ -158,6 +199,7 @@ export function ProjectPage() {
     'data',
     'stages',
     'currency',
+    'notes',
     ...(canViewBalances && !capabilities.financial_summary
       ? (['commercial'] as const)
       : []),
@@ -174,6 +216,7 @@ export function ProjectPage() {
     data: true,
     stages: true,
     currency: true,
+    notes: true,
     commercial: canViewBalances,
     schedule: canViewBalances,
     costs: canViewCosts,
@@ -184,6 +227,14 @@ export function ProjectPage() {
     requested && (!allowed[requested] || sections.includes(requested))
       ? requested
       : 'data'
+  const awaiting =
+    sync !== null && sync.id === project.id && project.revision < sync.revision
+  const syncFailed = awaiting && sync.failed
+  // While another write is on its way, or the record has not reached the revision a note left, the
+  // commands that send a revision wait: they would leave with an old one (INV-F4, §11.3).
+  const writesBlocked = writePending || awaiting
+  // What the waiting commands point to: the notice itself when the read failed, a hidden reason otherwise.
+  const blockedBy = syncFailed ? syncNoticeId : blockedId
   return (
     <>
       <PageHeader
@@ -201,22 +252,56 @@ export function ProjectPage() {
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                onClick={() => setStageOpen(true)}
+                aria-disabled={writesBlocked || undefined}
+                aria-describedby={writesBlocked ? blockedBy : undefined}
+                onClick={() => {
+                  if (!writesBlocked) setStageOpen(true)
+                }}
               >
                 Cambiar etapa
               </Button>
-              <Link
-                className="inline-flex min-h-11 items-center rounded-md border px-4 text-primary underline"
-                to={`/projects/${project.id}/edit`}
-                state={back.carry}
-              >
-                Editar
-              </Link>
+              {/* The look of a waiting button is the shared one: a plain link would look usable. */}
+              <Button asChild variant="outline" className="min-h-11">
+                <Link
+                  to={`/projects/${project.id}/edit`}
+                  state={back.carry}
+                  // The same element while it waits, so a focus that rests on it is not lost (INV-F9).
+                  aria-disabled={writesBlocked || undefined}
+                  aria-describedby={writesBlocked ? blockedBy : undefined}
+                  onClick={(event) => {
+                    if (writesBlocked) event.preventDefault()
+                  }}
+                >
+                  Editar
+                </Link>
+              </Button>
+              {writesBlocked && !syncFailed && (
+                <span id={blockedId} className="sr-only">
+                  {labels.writeInProgress}
+                </span>
+              )}
             </>
           )
         }
       />
-      {query.isRefetchError && (
+      {syncFailed && (
+        <div className="mb-4">
+          <FormAlert
+            id={syncNoticeId}
+            variant="warning"
+            title={syncNotice}
+            action={{
+              label: 'Reintentar actualización',
+              ariaDisabled: sync.reading,
+              onClick: () => {
+                if (!sync.reading) void readRevision(sync.revision, true)
+              },
+            }}
+            actionRef={syncRetry}
+          />
+        </div>
+      )}
+      {query.isRefetchError && !syncFailed && (
         <div className="mb-4">
           <FormAlert
             variant="warning"
@@ -268,6 +353,7 @@ export function ProjectPage() {
       {section === 'data' ? (
         <ProjectData
           project={project}
+          originOngoing={labels.originOngoing}
           timeZone={timeZone}
           headingRef={sectionHeading}
         />
@@ -282,6 +368,14 @@ export function ProjectPage() {
           projectId={project.id}
           timeZone={timeZone}
           headingRef={sectionHeading}
+        />
+      ) : section === 'notes' ? (
+        <ProjectNotes
+          key={project.id}
+          project={project}
+          timeZone={timeZone}
+          headingRef={sectionHeading}
+          onRevisionConfirmed={(revision) => void readRevision(revision, false)}
         />
       ) : (
         <section

@@ -11,6 +11,8 @@ import type {
   CurrencyChange,
   CurrencyChangeList,
   FinanceSummary,
+  Note,
+  NoteList,
   Project,
   ProjectFilters,
   ProjectList,
@@ -185,6 +187,36 @@ export function useProjectFinance(
           signal,
         }),
       ),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+export function flattenNotes(pages: readonly NoteList[] | undefined): Note[] {
+  return flattenById(pages)
+}
+
+// T-004-F301 (004/C-23, §11.2): the log of one project, newest first, pages of 20 and an offset of
+// pages received. A note confirmed by the server is not inserted by hand: the first page is read again.
+export function useProjectNotes(
+  id: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useInfiniteQuery<NoteList, ApiError>({
+    queryKey: queryKeys.projects.notes(id),
+    queryFn: async ({ pageParam, signal }) =>
+      unwrap(
+        await api.GET('/projects/{projectId}/notes', {
+          params: {
+            path: { projectId: id },
+            query: { limit: PAGE_SIZE, offset: pageParam as number },
+          },
+          signal,
+        }),
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.has_more ? pages.length * PAGE_SIZE : undefined,
     enabled,
     staleTime: 30_000,
   })

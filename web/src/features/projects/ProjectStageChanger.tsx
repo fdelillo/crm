@@ -162,9 +162,7 @@ export function ProjectStageChanger({
       retryLabel={unconfirmed && !loadError ? 'Reintentar' : null}
       onRetry={retry}
       reopenNotice={
-        current.closed && target?.type === 'open'
-          ? 'Vuelve a quedar abierto.'
-          : null
+        current.closed && target?.type === 'open' ? labels.reopenNotice : null
       }
       reopenLink={
         blockedBy

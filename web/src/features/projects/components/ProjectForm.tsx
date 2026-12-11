@@ -28,6 +28,8 @@ export interface ProjectFormProps {
   // Editing shows every field, takes no arrival focus (the heading does) and may ask for a reason.
   mode?: 'create' | 'edit'
   formLabel: string
+  // "Nombre {del proyecto}", with the company's own word.
+  nameLabel: string
   form: UseFormReturn<ProjectFormValues>
   customerPicker: ReactNode
   onFocusCustomer: () => void
@@ -65,6 +67,7 @@ const fieldOrder = [
 export function ProjectForm({
   mode = 'create',
   formLabel,
+  nameLabel,
   form,
   customerPicker,
   onFocusCustomer,
@@ -119,7 +122,7 @@ export function ProjectForm({
       >
         <Field data-invalid={Boolean(errors.name)}>
           <FieldLabel htmlFor="project-name">
-            Nombre del trabajo <span aria-hidden="true">*</span>
+            {nameLabel} <span aria-hidden="true">*</span>
           </FieldLabel>
           <Input
             id="project-name"

@@ -1,10 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { problemResponse } from '@/test/company'
+import { base, problemResponse } from '@/test/company'
 import { genericStages } from '@/test/configuration'
+import { buildRenamedLabels } from '@/test/fixtures'
 import { gate } from '@/test/gate'
+import { server } from '@/test/msw/server'
 import {
   buildCurrencyChange,
   buildProject,
@@ -95,6 +97,25 @@ describe('project histories', () => {
     expect(rows[0]).toHaveTextContent(/3\/11(\/2026)?, 22:30/u)
     expect(rows[2]).toHaveTextContent('Creado en Presupuesto inicial')
     expect(rows[2]).not.toHaveTextContent(/De .* a /u)
+  })
+
+  it('says the creation in the gender of the configured project', async () => {
+    const user = userEvent.setup()
+    serveProjects({
+      projects: [project],
+      stageChanges: { [project.id]: stageHistory },
+    })
+    server.use(
+      http.get(`${base}/settings/labels`, () =>
+        HttpResponse.json(buildRenamedLabels()),
+      ),
+    )
+    renderApp([`/projects/${project.id}`])
+    await open(user, 'Etapas')
+    const rows = within(await section('Historial de etapas')).getAllByRole(
+      'listitem',
+    )
+    expect(rows[2]).toHaveTextContent('Creada en Presupuesto inicial')
   })
 
   it('writes the currency changes literally, with the reason as it was typed and no conversion', async () => {

@@ -42,6 +42,17 @@ export interface ProjectLabels {
   writeInProgress: string
   customerArchivedWord: string
   currencyChangeNotice: string
+  notesHelp: string
+  nameLabel: string
+  nameRequired: string
+  // The second sentence of a refused note (004/ui.md §13.1, "409 nota").
+  noteConflict: string
+  emptyColumn: string
+  reopenNotice: string
+  originOngoing: string
+  createdIn: (stageName: string) => string
+  // The text of a server field error that names the project or the customer; undefined for the others.
+  fieldText: (field: string, code: string) => string | undefined
 }
 
 export function projectLabels(t: Terminology): ProjectLabels {
@@ -53,16 +64,37 @@ export function projectLabels(t: Terminology): ProjectLabels {
     masculine: 'el primer',
     feminine: 'la primera',
   })
+  const thisProject = `${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular}`
+  const ofProject = `${project.article.ofThe} ${project.lower.singular}`
+  const nameRequired = `Escribí el nombre ${ofProject}.`
+  const chooseCustomer = `Elegí ${customer.article.a} ${customer.lower.singular}.`
   const fixed = byGender(customer.gender, {
     masculine: 'fijo',
     feminine: 'fija',
   })
   return {
+    nameLabel: `Nombre ${ofProject}`,
+    nameRequired,
+    noteConflict: `Revisá el estado ${ofProject} antes de volver a intentar.`,
+    emptyColumn: `No hay ${project.lower.plural} en esta etapa.`,
+    reopenNotice: `Vuelve a quedar ${byGender(project.gender, { masculine: 'abierto', feminine: 'abierta' })}.`,
+    originOngoing: `${byGender(project.gender, { masculine: 'Cargado', feminine: 'Cargada' })} en curso`,
+    createdIn: (stageName) =>
+      `${byGender(project.gender, { masculine: 'Creado', feminine: 'Creada' })} en ${stageName}`,
+    fieldText: (field, code) =>
+      code !== 'required'
+        ? undefined
+        : field === 'name'
+          ? nameRequired
+          : field === 'customer_id'
+            ? chooseCustomer
+            : undefined,
+    notesHelp: `La ven quienes trabajan en ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular}. Una vez guardada se corrige agregando otra nota.`,
     customerThe: customer.article.the,
     writeInProgress: `Hay otro cambio de ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular} en curso. Esperá a que termine.`,
     customerArchivedWord: `esté ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}`,
-    identityHelp: `Se pueden corregir antes de comprometer el trabajo. Desde ${firstQuote} ${quote.lower.singular} enviad${quoteEnding}, ${customer.article.the} ${customer.lower.singular} queda ${fixed}. Los importes y planes guardados pueden impedir ambas correcciones.`,
-    currencyChangeNotice: `No convierte precios ni movimientos. Los borradores deben revisarse; ${quote.article.theP} ${quote.lower.plural} enviad${quoteEnding}s anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no los rehabilita. Si necesitás cotizar de nuevo, emití ${byGender(quote.gender, { masculine: 'otro', feminine: 'otra' })} ${quote.lower.singular} con fechas nuevas.`,
+    identityHelp: `Se pueden corregir antes de comprometer ${project.article.the} ${project.lower.singular}. Desde ${firstQuote} ${quote.lower.singular} enviad${quoteEnding}, ${customer.article.the} ${customer.lower.singular} queda ${fixed}. Los importes y planes guardados pueden impedir ambas correcciones.`,
+    currencyChangeNotice: `No convierte precios ni movimientos. Los borradores deben revisarse; ${quote.article.theP} ${quote.lower.plural} enviad${quoteEnding}s anteriores dejan de poder aprobarse y sus enlaces se revocan. Volver a la moneda anterior no ${byGender(quote.gender, { masculine: 'los', feminine: 'las' })} rehabilita. Si necesitás cotizar de nuevo, emití ${byGender(quote.gender, { masculine: 'otro', feminine: 'otra' })} ${quote.lower.singular} con fechas nuevas.`,
     sentQuotesInvalidated: `${quoteThe} ${quote.lower.plural} enviad${quoteEnding}s anteriores ya no se pueden aprobar y sus enlaces se revocaron. Emití ${byGender(quote.gender, { masculine: 'uno nuevo', feminine: 'una nueva' })} con sus propias fechas.`,
     singular: project.singular,
     plural: project.plural,
@@ -70,7 +102,7 @@ export function projectLabels(t: Terminology): ProjectLabels {
     lowerPlural: project.lower.plural,
     newLabel: `${byGender(project.gender, { masculine: 'Nuevo', feminine: 'Nueva' })} ${project.lower.singular}`,
     created: `Creaste ${project.article.the} ${project.lower.singular}.`,
-    notFound: `No encontramos ${byGender(project.gender, { masculine: 'este', feminine: 'esta' })} ${project.lower.singular}.`,
+    notFound: `No encontramos ${thisProject}.`,
     emptyList: `Todavía no hay ${project.lower.plural}.`,
     backToList: `Volver a ${project.lower.plural}`,
     archivedBadge: byGender(project.gender, {
@@ -80,9 +112,9 @@ export function projectLabels(t: Terminology): ProjectLabels {
     customer: customer.singular,
     customerLower: customer.lower.singular,
     customerPlural: customer.plural,
-    chooseCustomer: `Elegí ${customer.article.a} ${customer.lower.singular}.`,
+    chooseCustomer,
     customerArchived: `${customer.singular} ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}`,
-    customerRoleRetired: `Rol de ${customer.lower.singular} ${byGender(customerGender, { masculine: 'retirado', feminine: 'retirada' })}`,
+    customerRoleRetired: `Rol de ${customer.lower.singular} retirado`,
     searchHelp: `Para buscar por ${customer.lower.singular}, usá el filtro de ${customer.lower.singular}.`,
     statusAll: byGender(project.gender, {
       masculine: 'Todos',

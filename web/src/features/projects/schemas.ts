@@ -73,6 +73,8 @@ function isCalendarDay(value: string): boolean {
 export function projectFormSchema(
   messages: {
     customerRequired?: string
+    // The company's own word for the project in "Escribí el nombre {del proyecto}." (004/ui.md §3.1).
+    nameRequired?: string
     // Editing: the currency the project has today. Another one needs a reason (004/BR-F12).
     savedCurrency?: Currency
   } = {},
@@ -91,7 +93,12 @@ export function projectFormSchema(
       const add = (path: string, message: string) =>
         context.addIssue({ code: 'custom', path: [path], message })
       const name = trimSpace(values.name)
-      if (!name) add('name', fieldErrorMessage('name', 'required', 'project'))
+      if (!name)
+        add(
+          'name',
+          messages.nameRequired ??
+            fieldErrorMessage('name', 'required', 'project'),
+        )
       else if (
         countCodePoints(name) > (fieldMaximum('project', 'name') ?? Infinity)
       )
@@ -207,12 +214,12 @@ export function compareWithSaved(
   saved: Project,
   values: ProjectFormValues,
   customerName: string,
-  labels: { customer: string },
+  labels: { customer: string; nameLabel: string },
 ): FieldComparison[] {
   const rows: FieldComparison[] = [
     {
       field: 'name',
-      label: 'Nombre del trabajo',
+      label: labels.nameLabel,
       saved: saved.name,
       mine: trimSpace(values.name),
     },

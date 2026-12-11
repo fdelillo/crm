@@ -8,6 +8,8 @@ import { api } from '@/api/client'
 import { unwrap, type ApiError } from '@/api/errors'
 import { queryKeys } from '@/api/queryKeys'
 import type {
+  NoteCreate,
+  NoteResult,
   ProjectCreate,
   ProjectResult,
   ProjectUpdate,
@@ -121,5 +123,42 @@ export function useMoveProjectStage(id: string) {
       })
     },
     onError: (error) => reconcileFailedWrite(client, id, error),
+  })
+}
+
+// T-004-F301 (004/INV-F4, INV-F5, INV-F6, §11.3): a note shares the queue of the project's other writes.
+// Its answer carries a revision and no Project, so nothing is written to the cache: the record, the
+// lists and the log are marked stale and read again. The library never repeats the request; the
+// screen resends the same request_id by its own decision.
+export function useCreateProjectNote(id: string) {
+  const client = useQueryClient()
+  return useMutation<NoteResult, ApiError, NoteCreate>({
+    scope: { id: `project:${id}` },
+    mutationKey: queryKeys.projects.write(id),
+    meta: { suppressForbiddenToast: true },
+    mutationFn: async (body) =>
+      unwrap(
+        await api.POST('/projects/{projectId}/notes', {
+          params: { path: { projectId: id } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: queryKeys.projects.detail(id),
+        exact: true,
+      })
+      void client.invalidateQueries({ queryKey: queryKeys.projects.notes(id) })
+      void client.invalidateQueries({ queryKey: queryKeys.projects.lists })
+    },
+    onError: async (error) => {
+      await reconcileFailedWrite(client, id, error)
+      // A refusal does not say why: the next decision starts from the record as it is now.
+      if (error.code === 'invalid_state')
+        void client.invalidateQueries({
+          queryKey: queryKeys.projects.detail(id),
+          exact: true,
+        })
+    },
   })
 }

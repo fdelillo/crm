@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { useProject } from '@/api/projects'
+import { flattenNotes, useProject, useProjectNotes } from '@/api/projects'
 import { gate } from '@/test/gate'
 import { createTestQueryClient } from '@/test/queryClient'
 import {
@@ -13,6 +13,7 @@ import {
   serveProjects,
 } from '@/test/projects'
 import {
+  useCreateProjectNote,
   useMoveProjectStage,
   useProjectWritePending,
   useUpdateProject,
@@ -30,6 +31,8 @@ function Harness({ id, label }: { id: string; label: string }) {
   const detail = useProject(id)
   const update = useUpdateProject(id)
   const move = useMoveProjectStage(id)
+  const note = useCreateProjectNote(id)
+  const notes = useProjectNotes(id)
   const pending = useProjectWritePending(id)
   const [outcome, setOutcome] = useState('sin resultado')
   return (
@@ -40,6 +43,7 @@ function Harness({ id, label }: { id: string; label: string }) {
           : 'Cargando'}
       </p>
       <p>{pending ? 'Escritura en curso' : 'Sin escritura'}</p>
+      <p>{`${flattenNotes(notes.data?.pages).length} notas`}</p>
       <p>{outcome}</p>
       <button
         type="button"
@@ -65,6 +69,17 @@ function Harness({ id, label }: { id: string; label: string }) {
         }
       >
         Guardar {label}
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          note.mutate(
+            { request_id: projectUuid(900), body: `Nota de ${label}` },
+            { onSuccess: () => setOutcome('anotado') },
+          )
+        }
+      >
+        Anotar {label}
       </button>
     </section>
   )
@@ -191,5 +206,63 @@ describe('project writes', () => {
     await waitFor(() => expect(server_.moves).toHaveLength(1))
     // The move was queued with the revision it had; the server judged it, not the client.
     expect(server_.moves[0]?.body.expected_revision).toBe(1)
+  })
+
+  // T-004-F301 (004/INV-F4, INV-F5, §11.3): a note waits behind the other writes of its project and,
+  // with only a revision in its answer, has the record and the log read again.
+  it('sends a note only after a pending stage move answered, then reads the record and the log again', async () => {
+    const user = userEvent.setup()
+    const held = gate()
+    const server_ = serveProjects({
+      projects: [first],
+      holdWrite: async (kind) => {
+        if (kind === 'move') await held.opened
+      },
+    })
+    renderHarness([[first.id, 'A']])
+    await screen.findByText('Primero r1')
+    await screen.findByText('0 notas')
+    await user.click(screen.getByRole('button', { name: 'Mover A' }))
+    await waitFor(() => expect(server_.moves).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Anotar A' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(server_.noteCreates).toEqual([])
+    held.open()
+    await waitFor(() => expect(server_.noteCreates).toHaveLength(1))
+    await screen.findByText('anotado')
+    // The move left r2, the note r3: the record shows the second without having been sent a Project.
+    await screen.findByText('Primero r3')
+    await screen.findByText('1 notas')
+  })
+
+  it('does not let a read older than the note bring the old revision back', async () => {
+    const user = userEvent.setup()
+    const slow = gate()
+    let reads = 0
+    serveProjects({
+      projects: [first],
+      detailAnswer: async () => {
+        reads += 1
+        if (reads === 2) {
+          // Started before the note and answered after it, with the record of before.
+          await slow.opened
+          return Response.json(projectResult(first))
+        }
+        return undefined
+      },
+    })
+    const queryClient = renderHarness([[first.id, 'A']])
+    await screen.findByText('Primero r1')
+    void queryClient.refetchQueries({
+      queryKey: ['projects', 'detail', first.id],
+    })
+    await waitFor(() => expect(reads).toBe(2))
+    await user.click(screen.getByRole('button', { name: 'Anotar A' }))
+    await screen.findByText('anotado')
+    await screen.findByText('Primero r2')
+    slow.open()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByText('Primero r2')).toBeVisible()
+    expect(screen.queryByText('Primero r1')).toBeNull()
   })
 })

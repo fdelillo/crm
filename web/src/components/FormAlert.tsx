@@ -16,6 +16,8 @@ export interface FormAlertProps {
   // The button of `action`, to move the focus to it.
   actionRef?: React.Ref<HTMLButtonElement>
   secondaryAction?: { label: string; onClick: () => void; disabled?: boolean }
+  // Further outline buttons after `secondaryAction`, in order.
+  moreActions?: ReadonlyArray<{ label: string; onClick: () => void }>
 }
 const tones = {
   error: 'border-destructive text-destructive',
@@ -33,6 +35,7 @@ export function FormAlert({
   action,
   actionRef,
   secondaryAction,
+  moreActions,
 }: FormAlertProps) {
   return (
     <div
@@ -43,7 +46,7 @@ export function FormAlert({
       <p className="font-semibold">{title}</p>
       {description && <p>{description}</p>}
       {requestId && <p className="break-all text-sm">Código: {requestId}</p>}
-      {(action || secondaryAction) && (
+      {(action || secondaryAction || moreActions?.length) && (
         <div className="flex flex-wrap gap-2">
           {action && (
             <Button
@@ -68,6 +71,17 @@ export function FormAlert({
               {secondaryAction.label}
             </Button>
           )}
+          {moreActions?.map((more) => (
+            <Button
+              key={more.label}
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={more.onClick}
+            >
+              {more.label}
+            </Button>
+          ))}
         </div>
       )}
     </div>

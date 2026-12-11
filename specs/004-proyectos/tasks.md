@@ -525,7 +525,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: bitácora compartida con autor/fecha sin editar/borrar y recuperación segura de envío.
 **Prueba independiente**: agregar nota a abierto y cerrado, verla como otro rol, volver al proyecto y consultar paginación. Archivado se ensaya con fixture hasta backend fase 5 real, luego regresión F5.
 
-- [ ] **T-004-F301 [T] — Compositor y lectura de notas.** · US-6.1/6.5, FR-006/013, P-5, INV-F4/5/6/8/9/15, ui.md §14.5.
+- [x] **T-004-F301 [T] — Compositor y lectura de notas.** · US-6.1/6.5, FR-006/013, P-5, INV-F4/5/6/8/9/15, ui.md §14.5.
 
   **Red**:
 

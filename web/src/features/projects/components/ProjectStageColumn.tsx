@@ -120,7 +120,7 @@ export function ProjectStageColumn({
           </div>
         ) : (
           <div className="space-y-3">
-            <p>No hay trabajos en esta etapa.</p>
+            <p>{labels.emptyColumn}</p>
             <Button asChild className="min-h-11">
               <Link to="/projects/new" state={linkState}>
                 {labels.newLabel}

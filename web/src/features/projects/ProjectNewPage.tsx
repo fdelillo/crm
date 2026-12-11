@@ -65,7 +65,10 @@ export function ProjectNewPage() {
   const baseCurrency = session?.tenant.base_currency ?? 'ARS'
   const form = useForm<ProjectFormValues>({
     resolver: zodResolver(
-      projectFormSchema({ customerRequired: labels.chooseCustomer }),
+      projectFormSchema({
+        customerRequired: labels.chooseCustomer,
+        nameRequired: labels.nameRequired,
+      }),
     ),
     mode: 'onSubmit',
     reValidateMode: 'onChange',
@@ -153,6 +156,7 @@ export function ProjectNewPage() {
           error.fieldErrors,
           formFields,
           'project',
+          labels.fieldText,
         )
         if (error.fieldErrors.some(({ field }) => field === 'customer_id')) {
           setPicked(null)
@@ -200,6 +204,7 @@ export function ProjectNewPage() {
       />
       <ProjectForm
         formLabel={labels.newLabel}
+        nameLabel={labels.nameLabel}
         form={form}
         onFocusCustomer={() =>
           customerBox.current
