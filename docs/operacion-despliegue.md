@@ -166,6 +166,9 @@ usuario, proyecto, archivo ni contenido:
 | `project_operation_duration_ms` | `<operationId>/<le_100ms\|le_300ms\|le_500ms\|gt_500ms>` (pedidos por tramo) |
 | `attachment_transfer_total` | `<upload\|download\|delete>/<ok\|missing\|canceled\|failed>` |
 | `attachment_transfer_bytes_total` | `<upload\|download>` |
+| `attachment_cleanup_sweep_total` | `<cleaned\|delete_failed\|record_failed\|company_failed>` (barrido horario, ADR-037) |
+| `attachment_cleanup_pending` | *Gauge* sin claves: archivos retirados con la limpieza pendiente en todas las empresas, muestreada por el barrido cada hora; `-1` sin dato |
+| `attachment_cleanup_oldest_pending_seconds` | *Gauge* sin claves: antigüedad del pendiente más viejo, que avanza en cada lectura; `0` sin pendientes; `-1` sin dato |
 | `project_capability_rejections_total` | `<finance\|costs>` |
 | `project_integrity_failures_total` | `attachment_object_missing` |
 
@@ -180,13 +183,17 @@ La autenticación corre antes, en el middleware común: su tiempo es la diferenc
 `project_trace` (mismo `request_id`). Un `401` o `503` al resolver la sesión aparece en la línea de pedido y en
 `http_requests_total`, no en `project_trace` ni en `project_operations_total` (plan §12.1).
 
-**Sin *gauge* de limpieza pendiente** (decisión del 2026-12-10, plan §12.1 y §19): contar los retiros pendientes de todas las
-empresas exigiría una lectura de sistema o un permiso nuevo de `crm_worker` sobre los adjuntos, y el modelo de datos lo excluye
-(§5). La limpieza fallida se observa con `attachment_transfer_total` en `delete/failed`, el evento `attachment_cleanup_failed`
-(con los ids y la hora, que inicia el plazo de 7 días) y la revisión por empresa de abajo. Límite abierto: si el proceso cae
-entre la confirmación del retiro y el borrado del objeto, no hay evento ni contador; ese pendiente solo se ve en la lista
-administrativa de su proyecto (`cleanup_pending: true`). No hay una lista por empresa ni un evento que indique qué proyecto mirar,
-así que hoy nada garantiza que se limpie dentro de 7 días. Es una brecha con NFR-004, pendiente de decisión (plan §12.2 y §19). `project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
+**Limpieza de archivos retirados: barrido horario** (ADR-037, decisión del usuario del 2026-12-10; plan §4.8, §12.1 y §12.2). Una
+tarea periódica del proceso (`attachment_cleanup_sweep`, al arrancar y después cada hora) recorre las empresas. Con el rol de cada
+una, borra el objeto de los archivos retirados hace más de 15 minutos que siguen con la limpieza pendiente, y lo registra. No usa
+permisos nuevos: la lista de empresas sale de la consulta de la reprovisión, que solo ve sus ids. Así se limpian también los
+pendientes que no dejaron evento (el proceso cayó entre la confirmación del retiro y el borrado), y los borrados fallidos se
+reintentan solos. Cada corrida deja una línea `event=attachment_cleanup_sweep`, sin ids, con `outcome`, `cleaned`, `failed`,
+`pending` y `stopped`. Un borrado fallido del barrido es `attachment_cleanup_failed` con `phase=sweep` (o `sweep_record` si falló
+el registro), y una empresa que no se pudo procesar es `outcome=company_failed` con `tenant_id` y `reason`. Las *gauges*
+`attachment_cleanup_pending` y `attachment_cleanup_oldest_pending_seconds` valen `-1` si la última corrida no pudo medir todas las
+empresas. El plazo de 7 días de NFR-004 se mide desde el retiro, que es lo que muestra la *gauge* de antigüedad.
+`project_finance_invariant_failed` se activa con el libro de 007 (fase 7).
 
 | Señal | Primera revisión / acción |
 |---|---|
@@ -194,16 +201,21 @@ así que hoy nada garantiza que se limpie dentro de 7 días. Es una brecha con N
 | `503` o `unavailable` en `project_operations_total` (los `503` al resolver la sesión están solo en `http_requests_total` y la línea de pedido) | Disponibilidad de PostgreSQL o del almacén y plazos; comprobar el estado por el mismo `request_id` antes de reenviar |
 | `client_canceled` en `project_operations_total` | El cliente cortó antes de recibir la respuesta (línea `499`, `http_client_canceled_total`); no es una falla del servidor ni del almacén. En poca cantidad es normal (igual que en 001). Si crece junto con `gt_500ms`, los clientes se van porque el servidor tarda: ver la fila de duración |
 | `project_commit_uncertain` con `outcome: unknown` | Releer el estado por el mismo pedido; conservar el objeto; nunca borrar por presunción de *rollback* |
-| `attachment_cleanup_failed` (cualquiera) o `delete/failed` crece; más de 10 fallos en 1 h | El procedimiento de abajo, el mismo día, en cada empresa de los eventos; más de 10 en 1 h apunta a credenciales o *bucket* |
+| `attachment_cleanup_failed` o `delete/failed` crece; más de 10 fallos en 1 h | Más de 10 en 1 h apunta a credenciales o *bucket*. No hace falta actuar por cada evento: el barrido reintenta en la corrida siguiente. Si el mismo `attachment_id` se repite con `phase=sweep` mientras otros se limpian, la falla es de esa clave (retención u *object lock* del proveedor): revisarla con el proveedor |
+| `attachment_cleanup_oldest_pending_seconds` mayor que 86400 (24 h) | El barrido no logra limpiar: estado del almacén, eventos `phase=sweep` y `stopped` en `attachment_cleanup_sweep`. Con el almacén sano, el procedimiento de abajo en la empresa de los eventos |
+| `attachment_cleanup_oldest_pending_seconds` mayor que 518400 (6 días) | Escalar: está por vencer el plazo de 7 días de NFR-004 |
+| `attachment_cleanup_pending` en `-1` por más de 2 h | El barrido no completa: líneas `company_failed` (`reason`), `tenant_roles_missing`, disponibilidad de PostgreSQL y `periodic task failed` con `task=attachment_cleanup_sweep` |
 | `project_integrity_failures_total` crece (`attachment_object_missing`) | Incidente de datos: política de borrado o versionado del *bucket*, restaurar desde respaldo; no borrar la referencia |
 | Conflictos `409` o duración `gt_500ms` suben | Orden de locks, transacciones largas, pasos `db` lentos en `project_trace`; ninguna conexión retenida durante el almacén |
 | Un operador recibe un dato sensible | Incidente crítico: bloquear la liberación y revisar el DTO y el guard de la ruta |
 
 ### Retirar y reintentar la limpieza de un archivo por empresa
 
-Se revisa **cada día** en cada empresa con retiros fallidos (señal: `delete/failed` o `attachment_cleanup_failed`), y un pendiente se
-resuelve **antes de 7 días**; si se pasa de ese plazo, se escala (plan §12.2). No hay limpieza automática de todas las empresas. El plazo corre desde el primer `attachment_cleanup_failed` de cada archivo; el
-evento trae los ids de empresa, proyecto y archivo para saber dónde mirar.
+Es el **respaldo manual** del barrido horario. Se revisa **cada día** la *gauge* `attachment_cleanup_oldest_pending_seconds`
+(mientras no haya alertas desplegadas, leyéndola en `/debug/vars`), y un pendiente se resuelve **antes de 7 días** desde su retiro;
+si se pasa de ese plazo, se escala (plan §12.2). Este procedimiento hace falta cuando la *gauge* pasa de 24 h con el almacén sano, o
+para resolver ya un archivo concreto. Los eventos `attachment_cleanup_failed` traen los ids de empresa, proyecto y archivo para
+saber dónde mirar.
 
 El retiro de un archivo (`DELETE .../attachments/{attachmentId}`) confirma primero la referencia como retirada y después borra el
 objeto. Si el almacén falla en ese borrado, el archivo queda retirado (no se puede leer) y la limpieza queda pendiente: el servidor lo
@@ -228,6 +240,14 @@ y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO rea
 `TestProjectRoutesDoNotAnswerUnavailableWhenTheClientLeaves` y `TestProjectAttachmentDownloadCutAfterTheHeadersIsClientCanceled`
 (`internal/app`: `client_canceled` en el contador, la traza y la línea 499 con el mismo `request_id`).
 
+Del barrido horario de limpieza (ADR-037), también en cada `make check`: en `internal/project` (MinIO y PostgreSQL reales),
+`TestAttachmentCleanupSweepFinishesARetirementCutBeforeTheDelete` (la caída entre la confirmación del retiro y el borrado),
+`TestAttachmentCleanupSweepKeepsTheRowPendingWhenTheDeleteFails`, `TestAttachmentCleanupSweepFinishesTheRowInFlightWhenCanceled`
+(el apagado), `TestAttachmentCleanupSweepCleansEachRowOnceAcrossReplicas` (dos réplicas a la vez) y
+`TestAttachmentCleanupGaugesAreUnknownWhenACompanyFails` (las *gauges* en `-1`); en `internal/app`,
+`TestAttachmentCleanupGaugesAreSampledByTheSweep` (las *gauges* en `/debug/vars`) y `TestPeriodicTasksIncludeTheAttachmentCleanupSweep`
+(el barrido está entre las tareas de `crm serve`); y en `internal/tenant`, `TestCompanyIDsListsEveryCompanyAsWorker`.
+
 ### Registro de verificaciones
 
 | Fecha | Entorno | Componentes revisados | Resultado |
@@ -238,3 +258,4 @@ y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO rea
 | 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor, y límites de cuerpo de 15 MiB + 64 KiB en el proxy**: no existen ni hay un entorno desplegado. | **Pendiente**: se verifica antes de habilitar los adjuntos con datos reales. |
 | 2026-12-10 | Local de pruebas: PostgreSQL 18 y MinIO en contenedores de prueba, router y servicios reales de `internal/app`, logger JSON de `crm serve` y middleware de producción, Go 1.27.4. No se usó la base de desarrollo. | **Servidor de la aplicación** (núcleo de 004, D-1 y D-2): las 28 rutas de proyectos con canarios en la búsqueda, en cada cuerpo JSON (alta, corrección, etapa, notas, archivo, las 13 financieras y `margin-query`) y en los bytes y nombre de un archivo, con reenvíos y rechazos; log y auditoría. Métricas publicadas buscadas aparte por ids y contenido. | **Cero apariciones** en log y auditoría (`TestProjectRoutesLeaveNoCanaryInTheServerLogNorTheAudit`, 104 líneas revisadas, 28 rutas con su patrón) y en `/debug/vars` (`TestProjectMetricsCarryNoIdentifierNorContent`). |
 | 2026-12-10 | (sin entorno desplegado) | **Proxy inverso, CDN, *tracing* o APM, registros de acceso del proveedor** para D-1 y D-2 de proyectos; **alertas** sobre las métricas del módulo. | **Pendiente**: no existen esos componentes ni un entorno desplegado; el procedimiento está escrito y se ejecuta antes de habilitar proyectos con datos reales. La *gauge* `attachment_cleanup_pending` se retiró del diseño el 2026-12-10 (arriba) y ya no es un pendiente. |
+| 2026-12-11 | (sin entorno desplegado) | **Alertas** de `attachment_cleanup_oldest_pending_seconds` (24 h y 6 días) y de `-1` por más de 2 h en las *gauges* de limpieza, que ADR-037 devuelve al diseño. | **Pendiente**: no hay sistema de alertas ni entorno desplegado; hasta entonces la revisión diaria lee las *gauges* en `/debug/vars`. |

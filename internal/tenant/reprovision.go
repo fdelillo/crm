@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/tenant/store"
-	"github.com/google/uuid"
 	"strings"
 )
 
@@ -25,12 +24,8 @@ func (s *Service) Reprovision(ctx context.Context) (ReprovisionReport, error) {
 		return report, fmt.Errorf("tenant: runner does not support session locks")
 	}
 	acquired, err := locker.WithSessionLock(ctx, ReprovisionLockKey, func(ctx context.Context) error {
-		var ids []uuid.UUID
-		if err := s.runner.InSystemTx(ctx, db.RoleWorker, func(ctx context.Context, tx db.Tx) error {
-			var err error
-			ids, err = store.New(tx).ListTenantIDs(ctx)
-			return db.MapError(err)
-		}); err != nil {
+		ids, err := s.CompanyIDs(ctx)
+		if err != nil {
 			return err
 		}
 		for _, id := range ids {
