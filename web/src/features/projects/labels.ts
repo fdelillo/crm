@@ -49,6 +49,13 @@ export interface ProjectLabels {
   noteConflict: string
   // The second sentence of a refused new file (004/ui.md §13.1, "409 archivo nuevo").
   attachmentConflict: string
+  // The second sentence of a refused archive or restore (004/ui.md §13.1, "409 archivar/restaurar").
+  archiveConflict: string
+  archiveTitle: string
+  archiveDescription: string
+  // "Archivado: solo consulta. Para agregar o editar, restauralo." (004/ui.md §14.7)
+  archivedNotice: string
+  restoreBlocked: string
   emptyColumn: string
   reopenNotice: string
   originOngoing: string
@@ -79,6 +86,11 @@ export function projectLabels(t: Terminology): ProjectLabels {
     nameRequired,
     noteConflict: `Revisá el estado ${ofProject} antes de volver a intentar.`,
     attachmentConflict: `Revisá el estado ${ofProject} antes de volver a intentar.`,
+    archiveConflict: `Revisá el estado ${ofProject} y de su ${customer.lower.singular}.`,
+    archiveTitle: `¿Archivar ${thisProject}?`,
+    archiveDescription: `Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela ${quote.lower.plural} ni deuda.`,
+    archivedNotice: `${byGender(project.gender, { masculine: 'Archivado', feminine: 'Archivada' })}: solo consulta. Para agregar o editar, ${byGender(project.gender, { masculine: 'restauralo', feminine: 'restaurala' })}.`,
+    restoreBlocked: `Para restaurar, primero debe estar ${byGender(customerGender, { masculine: 'activo', feminine: 'activa' })} ${customer.article.the} ${customer.lower.singular} y su rol.`,
     emptyColumn: `No hay ${project.lower.plural} en esta etapa.`,
     reopenNotice: `Vuelve a quedar ${byGender(project.gender, { masculine: 'abierto', feminine: 'abierta' })}.`,
     originOngoing: `${byGender(project.gender, { masculine: 'Cargado', feminine: 'Cargada' })} en curso`,

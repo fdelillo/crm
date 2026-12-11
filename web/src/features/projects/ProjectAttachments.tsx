@@ -25,6 +25,7 @@ import { setRef } from '@/lib/setRef'
 import { useListPaging } from '@/lib/useListPaging'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useProjectWritePending, useRemoveProjectAttachment } from './api'
+import { isReadOnly } from './archive'
 import {
   ProjectAttachments as ProjectAttachmentsView,
   type ActionNotice,
@@ -302,7 +303,7 @@ export function ProjectAttachments({
         pages={paging}
         headingRef={joinedHeading}
         timeZone={timeZone}
-        readOnly={project.archived}
+        readOnly={isReadOnly(project)}
         selection={
           upload.selected
             ? { name: upload.selected.name, size: upload.selected.size }

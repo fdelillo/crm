@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/features/auth/session'
 import { useUnsavedChangesGuard } from '@/lib/unsavedChanges'
 import { useProjectWritePending, useUpdateProject } from './api'
+import { isReadOnly } from './archive'
 import { ProjectEditReview } from './components/ProjectEditReview'
 import { ProjectForm } from './components/ProjectForm'
 import { customerPickerTexts, projectLabels } from './labels'
@@ -117,7 +118,7 @@ export function ProjectEditPage() {
     )
   }
   if (!query.data) return null
-  if (query.data.project.archived)
+  if (isReadOnly(query.data.project))
     return (
       <>
         <PageHeader title="Editar datos" />

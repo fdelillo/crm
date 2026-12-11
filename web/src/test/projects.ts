@@ -10,6 +10,7 @@ import type {
   ProjectResult,
   ProjectUpdate,
   ProjectWarning,
+  RevisionRequest,
   SessionInfo,
   Stage,
   StageChange,
@@ -174,6 +175,8 @@ export function buildNote(overrides: Partial<Note> = {}): Note {
   }
 }
 
+export type ArchiveOperation = 'archive' | 'restore'
+
 export interface ProjectServerOptions {
   session?: SessionInfo
   projects?: Project[]
@@ -200,7 +203,10 @@ export interface ProjectServerOptions {
   updateWarnings?: ProjectWarning[]
   moveWarnings?: ProjectWarning[]
   /** Holds PATCH and PUT stage (the request already counted) until it resolves. */
-  holdWrite?: (kind: 'update' | 'move', id: string) => Promise<void> | void
+  holdWrite?: (
+    kind: 'update' | 'move' | ArchiveOperation,
+    id: string,
+  ) => Promise<void> | void
   /** Replaces the answer of PATCH /projects/:id / PUT /projects/:id/stage. */
   updateAnswer?: (
     id: string,
@@ -210,6 +216,13 @@ export interface ProjectServerOptions {
   moveAnswer?: (
     id: string,
     body: StageMove,
+    attempt: number,
+  ) => Response | Promise<Response | undefined> | undefined
+  /** Replaces the answer of PUT / DELETE /projects/:id/archive before the stored project is used. */
+  archiveAnswer?: (
+    id: string,
+    operation: ArchiveOperation,
+    body: RevisionRequest,
     attempt: number,
   ) => Response | Promise<Response | undefined> | undefined
   /** Histories by project id, newest first, as the server returns them. */
@@ -251,6 +264,11 @@ export interface ProjectServer {
   creates: ProjectCreate[]
   updates: Array<{ id: string; body: ProjectUpdate }>
   moves: Array<{ id: string; body: StageMove }>
+  archives: Array<{
+    id: string
+    operation: ArchiveOperation
+    body: RevisionRequest
+  }>
   historyRequests: string[]
   financeRequests: string[]
   stageChanges: Record<string, StageChange[]>
@@ -297,6 +315,7 @@ export function serveProjects(
     creates: [],
     updates: [],
     moves: [],
+    archives: [],
     historyRequests: [],
     financeRequests: [],
     stageChanges: { ...options.stageChanges },
@@ -494,6 +513,51 @@ export function serveProjects(
           projectResult(next, options.moveWarnings ?? []),
         )
       },
+    ),
+    // The rules of the real route, in its order: a project that is not there, a state already reached
+    // (answered as it is, whatever the revision), the revision and, to restore, an active customer.
+    ...(
+      [
+        ['PUT', 'archive'],
+        ['DELETE', 'restore'],
+      ] as const
+    ).map(([method, operation]) =>
+      http[method === 'PUT' ? 'put' : 'delete'](
+        `${base}/projects/:projectId/archive`,
+        async ({ params, request }) => {
+          const id = String(params.projectId)
+          const body = (await request.json()) as RevisionRequest
+          state.archives.push({ id, operation, body })
+          await options.holdWrite?.(operation, id)
+          const answer = await options.archiveAnswer?.(
+            id,
+            operation,
+            body,
+            state.archives.length,
+          )
+          if (answer) return answer
+          const index = state.projects.findIndex((item) => item.id === id)
+          const current = state.projects[index]
+          if (!current) return problemResponse('not_found', 404)
+          if (current.archived === (operation === 'archive'))
+            return HttpResponse.json(projectResult(current))
+          if (body.expected_revision !== current.revision)
+            return problemResponse('invalid_state', 409)
+          if (
+            operation === 'restore' &&
+            (current.customer.archived || !current.customer.role_active)
+          )
+            return problemResponse('invalid_state', 409)
+          const next: Project = {
+            ...current,
+            archived: operation === 'archive',
+            revision: current.revision + 1,
+            updated_at: '2026-11-03T12:00:00Z',
+          }
+          state.projects[index] = next
+          return HttpResponse.json(projectResult(next))
+        },
+      ),
     ),
     ...(['stage', 'currency'] as const).map((kind) =>
       http.get(

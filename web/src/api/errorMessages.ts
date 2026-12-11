@@ -43,6 +43,7 @@ export type ErrorContext =
   | 'projectUpdate'
   | 'projectStage'
   | 'projectNote'
+  | 'projectArchive'
   | 'generic'
 export type LogoRejectReason =
   | 'svg'
@@ -249,6 +250,13 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
     if (context === 'projectNote')
       return {
         title: 'No pudimos agregar la nota.',
+        retryable: false,
+      }
+    // T-004-F501 (004/ui.md §13.1 "409 archivar/restaurar"): no cause is claimed (H-F2). The second
+    // sentence names the project and the customer, so the screen adds it from ProjectLabels.archiveConflict.
+    if (context === 'projectArchive')
+      return {
+        title: 'No pudimos completar esta acción.',
         retryable: false,
       }
     if (context === 'project' || context === 'projectCreate')

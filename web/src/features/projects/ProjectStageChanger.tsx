@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { messageForError, type UserMessage } from '@/api/errorMessages'
-import { isApiError } from '@/api/errors'
 import { useTerminology } from '@/api/labels'
 import { useProject, useProjectFinance } from '@/api/projects'
 import { queryKeys } from '@/api/queryKeys'
@@ -9,6 +8,7 @@ import { useStages } from '@/api/stages'
 import type { Project, Stage } from '@/api/types'
 import { useListUnconfirmed } from '@/api/listConfirmation'
 import { useCan } from '@/features/auth/session'
+import { isUncertainWrite } from './archive'
 import { useMoveProjectStage } from './api'
 import { ProjectStageDialog } from './components/ProjectStageDialog'
 import { projectLabels } from './labels'
@@ -115,12 +115,8 @@ export function ProjectStageChanger({
       toast(`Cambiaste la etapa a «${target.name}».`)
       close()
     } catch (failure) {
-      const uncertain =
-        isApiError(failure) &&
-        (failure.kind === 'network' ||
-          (failure.status !== null && failure.status >= 500))
       setError(
-        uncertain
+        isUncertainWrite(failure)
           ? {
               title: 'No pudimos confirmar si se guardó.',
               description:

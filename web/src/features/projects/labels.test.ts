@@ -223,6 +223,14 @@ describe('every text of the labels, in three namings', () => {
           'Revisá el estado del proyecto antes de volver a intentar.',
         attachmentConflict:
           'Revisá el estado del proyecto antes de volver a intentar.',
+        archiveConflict: 'Revisá el estado del proyecto y de su cliente.',
+        archiveTitle: '¿Archivar este proyecto?',
+        archiveDescription:
+          'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela presupuestos ni deuda.',
+        archivedNotice:
+          'Archivado: solo consulta. Para agregar o editar, restauralo.',
+        restoreBlocked:
+          'Para restaurar, primero debe estar activo el cliente y su rol.',
         emptyColumn: 'No hay proyectos en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierto.',
         originOngoing: 'Cargado en curso',
@@ -277,6 +285,14 @@ describe('every text of the labels, in three namings', () => {
         noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
         attachmentConflict:
           'Revisá el estado de la obra antes de volver a intentar.',
+        archiveConflict: 'Revisá el estado de la obra y de su comitente.',
+        archiveTitle: '¿Archivar esta obra?',
+        archiveDescription:
+          'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela cotizaciones ni deuda.',
+        archivedNotice:
+          'Archivada: solo consulta. Para agregar o editar, restaurala.',
+        restoreBlocked:
+          'Para restaurar, primero debe estar activo el comitente y su rol.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',
@@ -331,6 +347,14 @@ describe('every text of the labels, in three namings', () => {
         noteConflict: 'Revisá el estado de la obra antes de volver a intentar.',
         attachmentConflict:
           'Revisá el estado de la obra antes de volver a intentar.',
+        archiveConflict: 'Revisá el estado de la obra y de su clienta.',
+        archiveTitle: '¿Archivar esta obra?',
+        archiveDescription:
+          'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela cotizaciones ni deuda.',
+        archivedNotice:
+          'Archivada: solo consulta. Para agregar o editar, restaurala.',
+        restoreBlocked:
+          'Para restaurar, primero debe estar activa la clienta y su rol.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',
