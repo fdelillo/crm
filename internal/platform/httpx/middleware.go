@@ -195,9 +195,10 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 				if holder.canceled {
 					status = 499
 				}
-				if !completed {
+				if !completed && !holder.canceled {
 					// A panic is in flight: Recover answers 500 or, if the response had started, cuts
-					// the connection. Either way 200 would be a lie.
+					// the connection. Either way 200 would be a lie. A client that already left keeps its
+					// 499: client canceled > panic (001 plan §9.2; 004 plan §12.1, T-004-B608).
 					status = http.StatusInternalServerError
 				}
 				route := holder.label

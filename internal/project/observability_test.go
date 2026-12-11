@@ -113,6 +113,51 @@ func TestObserveOperationsClassifiesAClientThatLeft(t *testing.T) {
 	}
 }
 
+// T-004-B608 (004/plan §12.1, §19; 001 plan §9.2): a client that left and then a panic stays client_canceled in the counter, the
+// trace and the request line (499), joined by request_id: cancellation > panic > status. The chain is the production one.
+func TestObserveOperationsClientCanceledWinsOverALaterPanic(t *testing.T) {
+	const op = "listProjects"
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	r := chi.NewRouter()
+	r.Use(observeOperations(logger))
+	r.Get("/api/v1/projects", func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		httpx.WriteDBError(w, req, db.ErrCanceled, logger)
+		panic("boom after the client left")
+	})
+	h := httpx.RequestID(httpx.Recover(logger)(httpx.Logging(logger)(r)))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := map[string]int64{}
+	for _, o := range []string{"client_canceled", "error", "ok"} {
+		before[o] = counterValue(operationsTotal, op+"/"+o)
+	}
+	rec := httptest.NewRecorder()
+	func() {
+		defer func() { _ = recover() }() // Recover re-panics http.ErrAbortHandler once the response has started
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/projects", nil))
+	}()
+	for o, want := range map[string]int64{"client_canceled": 1, "error": 0, "ok": 0} {
+		if got := counterValue(operationsTotal, op+"/"+o) - before[o]; got != want {
+			t.Errorf("%s/%s grew by %d, want %d", op, o, got, want)
+		}
+	}
+	id := rec.Header().Get("X-Request-Id")
+	var traced, requestLine bool
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var e map[string]any
+		if err := json.Unmarshal([]byte(line), &e); err != nil || e["request_id"] != id {
+			continue
+		}
+		traced = traced || (e["event"] == "project_trace" && e["outcome"] == "client_canceled")
+		requestLine = requestLine || (e["msg"] == "request" && e["status"] == float64(499) && e["event"] == "client_canceled")
+	}
+	if id == "" || !traced || !requestLine {
+		t.Errorf("request_id %q: trace client_canceled=%v, request line 499 client_canceled=%v; logs:\n%s", id, traced, requestLine, logs.String())
+	}
+}
+
 // counterValue reads one key of an expvar map of counters; an absent key is zero.
 func counterValue(m *expvar.Map, key string) int64 {
 	v, ok := m.Get(key).(*expvar.Int)

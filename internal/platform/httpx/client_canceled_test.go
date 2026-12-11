@@ -54,3 +54,34 @@ func TestClientCanceled(t *testing.T) {
 		})
 	}
 }
+
+// T-004-B608 (004 plan §12.1; 001 plan §9.2): precedence client canceled > panic. A client that left (the mark) and then a panic
+// that Recover turns into an abort: the line stays 499 / client_canceled, and ClientCanceled still reads true. The chain is the
+// production one: Recover outside Logging.
+func TestLoggingKeepsTheClientCanceledStatusWhenAPanicFollows(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	var canceled bool
+	h := Recover(logger)(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		WriteDBError(w, r, db.ErrCanceled, logger)
+		canceled = ClientCanceled(r)
+		panic("boom after the client left")
+	})))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	func() {
+		defer func() { _ = recover() }() // Recover re-panics http.ErrAbortHandler once the response has started
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/x", nil))
+	}()
+	line := requestLine(t, &logs)
+	if line["status"] != float64(499) || line["event"] != "client_canceled" {
+		t.Errorf("request line = status %v event %v, want 499 client_canceled", line["status"], line["event"])
+	}
+	if line["level"] == "ERROR" {
+		t.Errorf("a client that left logged the request at ERROR")
+	}
+	if !canceled {
+		t.Error("ClientCanceled = false after the mark")
+	}
+}
