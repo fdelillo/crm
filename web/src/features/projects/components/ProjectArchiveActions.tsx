@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Link } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
@@ -82,6 +83,7 @@ export function ProjectArchivedNotice({
   restoring,
   customerId,
   customerInactive,
+  restoreOffered,
   waiting,
   waitingReason,
   onRestore,
@@ -91,28 +93,47 @@ export function ProjectArchivedNotice({
   labels: ProjectLabels
   restoring: boolean
   customerId: string
-  customerInactive: boolean
+  // Why the customer is known to be inactive, if so; "Restaurar" is offered all the same (004/ui.md §14.7).
+  customerInactive: 'archived' | 'role' | null
+  // False after the server refused a restore (403): the action is not offered again.
+  restoreOffered: boolean
   onRestore: () => void
 }) {
+  const explanationId = useId()
+  const explanation =
+    customerInactive === 'archived'
+      ? labels.restoreNeedsCustomer
+      : labels.restoreNeedsCustomerRole
+  const describedBy =
+    [
+      customerInactive ? explanationId : null,
+      waiting && waitingReason ? waitingReason : null,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
   return (
     <div ref={noticeRef} tabIndex={-1} className="mb-4 space-y-3 outline-none">
       <FormAlert
         variant="warning"
         announce={false}
         title={labels.archivedNotice}
-        action={{
-          label: restoring ? 'Restaurando…' : 'Restaurar',
-          ariaDisabled: restoring || waiting,
-          ...(waiting && waitingReason ? { describedBy: waitingReason } : {}),
-          onClick: () => {
-            if (!restoring && !waiting) onRestore()
-          },
-        }}
-        actionRef={buttonRef}
+        {...(restoreOffered
+          ? {
+              action: {
+                label: restoring ? 'Restaurando…' : 'Restaurar',
+                ariaDisabled: restoring || waiting,
+                ...(describedBy ? { describedBy } : {}),
+                onClick: () => {
+                  if (!restoring && !waiting) onRestore()
+                },
+              },
+              actionRef: buttonRef,
+            }
+          : {})}
       />
       {customerInactive && (
         <p className="flex flex-wrap items-center gap-x-3">
-          <span>{labels.restoreBlocked}</span>
+          <span id={explanationId}>{explanation}</span>
           <Link
             className="inline-flex min-h-11 items-center text-primary underline"
             to={`/parties/${customerId}`}

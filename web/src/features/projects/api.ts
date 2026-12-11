@@ -56,8 +56,9 @@ async function reconcileFailedWrite(
   error: ApiError,
 ) {
   if (error.code === 'not_found') {
-    // The record is read again: its answer is the not found the screen shows, not a name from the cache.
-    void client.invalidateQueries({
+    // T-004-F501 (004/ui.md §13.1, 404): the 404 of a write confirms the access is gone, so the cached
+    // record leaves at once; if the reread fails too the screen shows the load error, never its name.
+    client.removeQueries({
       queryKey: queryKeys.projects.detail(id),
       exact: true,
     })

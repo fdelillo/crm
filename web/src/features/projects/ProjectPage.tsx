@@ -120,6 +120,11 @@ export function ProjectPage() {
     labels,
     reread: () => query.refetch(),
   })
+  // T-004-F501 (004/ui.md §13.1, 403 archivar/restaurar): a refused action is not offered again while
+  // this record stays open.
+  const refused = (operation: 'archive' | 'restore') =>
+    archiving.failure?.denied === true &&
+    archiving.failure.operation === operation
 
   // Choosing a section is an explicit act: the heading of that section receives the focus. Loading or
   // refreshing its content never does.
@@ -358,7 +363,8 @@ export function ProjectPage() {
           labels={labels}
           restoring={archiving.pending === 'restore'}
           customerId={project.customer.id}
-          customerInactive={restoreBlockedBy(project) !== null}
+          customerInactive={restoreBlockedBy(project)}
+          restoreOffered={!refused('restore')}
           waiting={writesBlocked}
           waitingReason={blockedBy}
           onRestore={archiving.restore}
@@ -442,7 +448,7 @@ export function ProjectPage() {
           <p>{allowed[section] ? unavailable : 'Sin permiso.'}</p>
         </section>
       )}
-      {!readOnly && (
+      {!readOnly && !refused('archive') && (
         <ProjectArchiveTrigger
           buttonRef={archiving.refs.archiveButton}
           waiting={writesBlocked}

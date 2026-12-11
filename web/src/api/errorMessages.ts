@@ -275,7 +275,7 @@ export const errorMessages: Record<ErrorCode, ErrorMessageResolver> = {
       return {
         title: 'No pudimos hacer ese cambio en las etapas.',
         description:
-          'La primera etapa tiene que ser abierta y tiene que quedar al menos una de cierre ganado. Puede que otra persona las haya cambiado: actualizamos la lista.',
+          'La primera etapa tiene que ser abierta, tiene que quedar al menos una de cierre ganado y una etapa en uso no se puede eliminar ni cambiar de tipo. Puede que otra persona las haya cambiado: actualizamos la lista.',
         retryable: false,
       }
     if (context === 'category')

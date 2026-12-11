@@ -229,8 +229,12 @@ describe('every text of the labels, in three namings', () => {
           'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela presupuestos ni deuda.',
         archivedNotice:
           'Archivado: solo consulta. Para agregar o editar, restauralo.',
-        restoreBlocked:
-          'Para restaurar, primero debe estar activo el cliente y su rol.',
+        restoreNeedsCustomer:
+          'Cliente archivado: para restaurar este proyecto, primero restauralo en Agenda.',
+        restoreNeedsCustomerRole:
+          'Rol de cliente retirado: para restaurar este proyecto, primero agregá ese rol en Agenda.',
+        archivedToast: 'Archivaste el proyecto.',
+        restoredToast: 'Restauraste el proyecto.',
         emptyColumn: 'No hay proyectos en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierto.',
         originOngoing: 'Cargado en curso',
@@ -291,8 +295,12 @@ describe('every text of the labels, in three namings', () => {
           'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela cotizaciones ni deuda.',
         archivedNotice:
           'Archivada: solo consulta. Para agregar o editar, restaurala.',
-        restoreBlocked:
-          'Para restaurar, primero debe estar activo el comitente y su rol.',
+        restoreNeedsCustomer:
+          'Comitente archivado: para restaurar esta obra, primero restauralo en Agenda.',
+        restoreNeedsCustomerRole:
+          'Rol de comitente retirado: para restaurar esta obra, primero agregá ese rol en Agenda.',
+        archivedToast: 'Archivaste la obra.',
+        restoredToast: 'Restauraste la obra.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',
@@ -353,8 +361,12 @@ describe('every text of the labels, in three namings', () => {
           'Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela cotizaciones ni deuda.',
         archivedNotice:
           'Archivada: solo consulta. Para agregar o editar, restaurala.',
-        restoreBlocked:
-          'Para restaurar, primero debe estar activa la clienta y su rol.',
+        restoreNeedsCustomer:
+          'Clienta archivada: para restaurar esta obra, primero restaurala en Agenda.',
+        restoreNeedsCustomerRole:
+          'Rol de clienta retirado: para restaurar esta obra, primero agregá ese rol en Agenda.',
+        archivedToast: 'Archivaste la obra.',
+        restoredToast: 'Restauraste la obra.',
         emptyColumn: 'No hay obras en esta etapa.',
         reopenNotice: 'Vuelve a quedar abierta.',
         originOngoing: 'Cargada en curso',

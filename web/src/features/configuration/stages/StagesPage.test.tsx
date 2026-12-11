@@ -459,6 +459,12 @@ describe('StagesPage', () => {
           /No pudimos hacer ese cambio en las etapas\. La primera etapa tiene que ser abierta/,
         ),
       ).toBeVisible()
+      // T-004-F501 (004/ui.md §13.1, "409 etapa en uso", P-2): a stage in use is not deleted or retyped.
+      expect(
+        screen.getByText(
+          /una etapa en uso no se puede eliminar ni cambiar de tipo/,
+        ),
+      ).toBeVisible()
       expect(screen.queryByRole('alertdialog')).toBeNull()
       await waitFor(() => expect(stages.reads).toBe(2))
     })
@@ -847,6 +853,11 @@ describe('StagesPage', () => {
       expect(
         await within(form).findByText(
           'No pudimos hacer ese cambio en las etapas.',
+        ),
+      ).toBeVisible()
+      expect(
+        within(form).getByText(
+          /una etapa en uso no se puede eliminar ni cambiar de tipo/,
         ),
       ).toBeVisible()
       await waitFor(() => expect(stages.reads).toBe(2))

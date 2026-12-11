@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { messageForError, type UserMessage } from '@/api/errorMessages'
 import { isApiError, isUnauthenticated } from '@/api/errors'
 import type { Project } from '@/api/types'
@@ -90,6 +91,10 @@ export function useProjectArchive({
     setFailure(null)
     try {
       await command.mutateAsync({ expected_revision: project.revision })
+      // T-004-F501 (004/ui.md §14.7): only a 200 that changed the state says so; a no-op never gets here.
+      toast(
+        operation === 'archive' ? labels.archivedToast : labels.restoredToast,
+      )
       // Archive: the notice takes the focus the dialog gives back. Restore: the control that replaces
       // the one just used.
       setHandoff(operation === 'archive' ? 'notice' : 'archive')

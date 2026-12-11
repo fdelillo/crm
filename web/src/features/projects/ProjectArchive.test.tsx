@@ -396,6 +396,50 @@ describe('archive a project', () => {
       ).toBeVisible()
     })
 
+    // T-004-F501 (004/ui.md §13.1, 404 de una escritura): the 404 of a write drops the cached record at
+    // once; if the reread fails too, the load error shows, never the name from the cache.
+    it('never shows the cached record after a 404 even when the reread fails', async () => {
+      const user = userEvent.setup()
+      let gone = false
+      open({
+        archiveAnswer: () => {
+          gone = true
+          return problemResponse('not_found', 404)
+        },
+        detailAnswer: () => (gone ? HttpResponse.error() : undefined),
+      })
+      await heading()
+      await user.click(await archiveButton())
+      await confirm(user)
+      expect(
+        await screen.findByText('No pudimos cargar esta información.'),
+      ).toBeVisible()
+      expect(screen.queryByText(/Cocina integral/u)).toBeNull()
+    })
+
+    // T-004-F501 (004/ui.md §13.1, 403 archivar/restaurar): the refused action is not offered again
+    // while the record stays open.
+    it('does not offer Archivar again after the server refuses it', async () => {
+      const user = userEvent.setup()
+      open({ archiveAnswer: () => problemResponse('forbidden', 403) })
+      await heading()
+      await user.click(await archiveButton())
+      await confirm(user)
+      await screen.findByRole('alert')
+      expect(screen.queryByRole('button', { name: 'Archivar' })).toBeNull()
+    })
+
+    it('does not offer Restaurar again after the server refuses it', async () => {
+      const user = userEvent.setup()
+      open({ archiveAnswer: () => problemResponse('forbidden', 403) }, archived)
+      await user.click(await restoreButton())
+      const alert = await screen.findByRole('alert')
+      expect(
+        within(alert).getByText('No tenés permiso para hacer esto.'),
+      ).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Restaurar' })).toBeNull()
+    })
+
     it.each([
       ['a lost answer', () => HttpResponse.error()],
       ['a server that failed', () => problemResponse('internal', 500)],
@@ -519,6 +563,37 @@ describe('restore a project', () => {
     expect(screen.getByRole('link', { name: 'Editar' })).toBeVisible()
   })
 
+  // T-004-F501 (004/ui.md §14.7): a toast after each 200 that changes the state, none otherwise.
+  it('says it in a toast after archiving and after restoring', async () => {
+    const user = userEvent.setup()
+    open({})
+    await heading()
+    await user.click(await archiveButton())
+    await confirm(user)
+    expect(await screen.findByText('Archivaste el proyecto.')).toBeVisible()
+    await user.click(await restoreButton())
+    expect(await screen.findByText('Restauraste el proyecto.')).toBeVisible()
+  })
+
+  it('words the toasts with the configured name and gender', async () => {
+    const user = userEvent.setup()
+    renamed()
+    open({})
+    await user.click(await archiveButton())
+    await confirm(user)
+    expect(await screen.findByText('Archivaste la obra.')).toBeVisible()
+  })
+
+  it('shows no toast when the command is refused', async () => {
+    const user = userEvent.setup()
+    open({ archiveAnswer: () => problemResponse('invalid_state', 409) })
+    await heading()
+    await user.click(await archiveButton())
+    await confirm(user)
+    await screen.findByText(conflictTitle)
+    expect(screen.queryByText('Archivaste el proyecto.')).toBeNull()
+  })
+
   it('restores with the keyboard', async () => {
     const user = userEvent.setup()
     open({}, archived)
@@ -556,12 +631,17 @@ describe('restore a project', () => {
     [
       'an archived customer',
       { archived: true, role_active: true },
-      'Para restaurar, primero debe estar activo el cliente y su rol.',
+      'Cliente archivado: para restaurar este proyecto, primero restauralo en Agenda.',
+    ],
+    [
+      'an archived customer whose role was also retired (archived rules)',
+      { archived: true, role_active: false },
+      'Cliente archivado: para restaurar este proyecto, primero restauralo en Agenda.',
     ],
     [
       'a customer whose role was retired',
       { archived: false, role_active: false },
-      'Para restaurar, primero debe estar activo el cliente y su rol.',
+      'Rol de cliente retirado: para restaurar este proyecto, primero agregá ese rol en Agenda.',
     ],
   ])(
     'explains %s next to Restaurar, links to the Agenda and lets the server decide',
@@ -574,6 +654,7 @@ describe('restore a project', () => {
       })
       const { server_ } = open({}, inactive)
       expect(await screen.findByText(text)).toBeVisible()
+      expect(await restoreButton()).toHaveAccessibleDescription(text)
       expect(
         screen.getByRole('link', { name: 'Ver en Agenda' }),
       ).toHaveAttribute('href', `/parties/${juan().id}`)
@@ -603,7 +684,7 @@ describe('restore a project', () => {
     open({}, inactive)
     expect(
       await screen.findByText(
-        'Para restaurar, primero debe estar activo el comitente y su rol.',
+        'Comitente archivado: para restaurar esta obra, primero restauralo en Agenda.',
       ),
     ).toBeVisible()
   })
@@ -634,7 +715,7 @@ describe('restore a project', () => {
     open({}, inactive)
     expect(
       await screen.findByText(
-        'Para restaurar, primero debe estar activa la clienta y su rol.',
+        'Clienta archivada: para restaurar este proyecto, primero restaurala en Agenda.',
       ),
     ).toBeVisible()
   })
@@ -707,6 +788,7 @@ describe('restore a project', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(await screen.findByText(noticeText)).toBeVisible()
     expect(server_.archives).toEqual([])
+    expect(screen.queryByText('Archivaste el proyecto.')).toBeNull()
   })
 
   it('keeps the commercial reads out: restoring is not a financial operation', async () => {

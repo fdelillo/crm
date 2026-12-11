@@ -55,7 +55,12 @@ export interface ProjectLabels {
   archiveDescription: string
   // "Archivado: solo consulta. Para agregar o editar, restauralo." (004/ui.md §14.7)
   archivedNotice: string
-  restoreBlocked: string
+  // Next to "Restaurar" when the customer is known to be inactive (004/ui.md §14.7), by cause.
+  restoreNeedsCustomer: string
+  restoreNeedsCustomerRole: string
+  // Toasts after a confirmed archive or restore (004/ui.md §14.7).
+  archivedToast: string
+  restoredToast: string
   emptyColumn: string
   reopenNotice: string
   originOngoing: string
@@ -90,7 +95,10 @@ export function projectLabels(t: Terminology): ProjectLabels {
     archiveTitle: `¿Archivar ${thisProject}?`,
     archiveDescription: `Deja de aparecer en las listas habituales. Conserva su etapa, notas, archivos y operaciones. No cancela ${quote.lower.plural} ni deuda.`,
     archivedNotice: `${byGender(project.gender, { masculine: 'Archivado', feminine: 'Archivada' })}: solo consulta. Para agregar o editar, ${byGender(project.gender, { masculine: 'restauralo', feminine: 'restaurala' })}.`,
-    restoreBlocked: `Para restaurar, primero debe estar ${byGender(customerGender, { masculine: 'activo', feminine: 'activa' })} ${customer.article.the} ${customer.lower.singular} y su rol.`,
+    restoreNeedsCustomer: `${customer.singular} ${byGender(customerGender, { masculine: 'archivado', feminine: 'archivada' })}: para restaurar ${thisProject}, primero ${byGender(customerGender, { masculine: 'restauralo', feminine: 'restaurala' })} en Agenda.`,
+    restoreNeedsCustomerRole: `Rol de ${customer.lower.singular} retirado: para restaurar ${thisProject}, primero agregá ese rol en Agenda.`,
+    archivedToast: `Archivaste ${project.article.the} ${project.lower.singular}.`,
+    restoredToast: `Restauraste ${project.article.the} ${project.lower.singular}.`,
     emptyColumn: `No hay ${project.lower.plural} en esta etapa.`,
     reopenNotice: `Vuelve a quedar ${byGender(project.gender, { masculine: 'abierto', feminine: 'abierta' })}.`,
     originOngoing: `${byGender(project.gender, { masculine: 'Cargado', feminine: 'Cargada' })} en curso`,
