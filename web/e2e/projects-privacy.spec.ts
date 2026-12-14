@@ -585,21 +585,64 @@ test('ending the session leaves nothing for the next account and an expired one 
     .getByRole('button', { name: `Abrir ${files[0]!.download_name}` })
     .click()
   await (await popup).close()
-  expect((await objectUrls(page)).created).toHaveLength(1)
+  const liveAtLogout = await objectUrls(page)
+  expect(liveAtLogout.created).toHaveLength(1)
+  expect(liveAtLogout.revoked).toEqual([])
+  // The desktop shell can log out without leaving the file section first. The URL must still be
+  // alive when logout starts, and the same document's tracker must observe its release.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page
+    .getByRole('button', { name: `${first.name} · Administrador` })
+    .click()
+  expect(await objectUrls(page)).toEqual(liveAtLogout)
+  await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(/\/login\?reason=logged_out$/u)
+  await expect
+    .poll(async () => (await objectUrls(page)).revoked)
+    .toEqual(liveAtLogout.created)
+  const releasedAtLogout = await objectUrls(page)
+  expect(releasedAtLogout.created).toEqual(liveAtLogout.created)
+  expect(releasedAtLogout.revoked).toEqual(liveAtLogout.created)
+  await login(page, first.email)
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Hola, ${first.name}` }),
+  ).toBeVisible()
+  await page.setViewportSize(phone)
   await page.goto('/projects?view=list')
   await expect(
     page.getByRole('link', { name: /Obra de la primera empresa/u }),
   ).toBeVisible()
-  let delayed = 0
+  let releaseResponse!: () => void
+  const heldResponse = new Promise<void>((resolve) => {
+    releaseResponse = resolve
+  })
+  let responseReady!: () => void
+  const delayedReady = new Promise<void>((resolve) => {
+    responseReady = resolve
+  })
+  let finishResponse!: () => void
+  const delayedFinished = new Promise<void>((resolve) => {
+    finishResponse = resolve
+  })
   await page.route(`**/api/v1/projects/${projectId}`, async (route) => {
-    delayed += 1
-    const response = await route.fetch()
-    await new Promise((resolve) => setTimeout(resolve, 4_000))
-    await route.fulfill({ response }).catch(() => undefined)
+    try {
+      const response = await route.fetch()
+      responseReady()
+      await heldResponse
+      // Logout cancels the old request in some browsers. Either way wait until fulfillment has
+      // actually settled before inspecting the next account, never just until the handler starts.
+      await route.fulfill({ response }).catch(() => undefined)
+    } finally {
+      finishResponse()
+    }
   })
   await page.getByRole('link', { name: /Obra de la primera empresa/u }).click()
-  await expect.poll(() => delayed).toBeGreaterThan(0)
-  await page.goto('/settings')
+  await delayedReady
+  // SPA navigation keeps this document and its pending response alive until logout.
+  await page
+    .getByRole('navigation', { name: 'Navegación principal' })
+    .getByRole('link', { name: 'Ajustes' })
+    .click()
   await page.getByRole('button', { name: 'Cerrar sesión' }).click()
   await expect(page).toHaveURL(/\/login\?reason=logged_out$/u)
   await login(page, second.email)
@@ -607,8 +650,12 @@ test('ending the session leaves nothing for the next account and an expired one 
     page.getByRole('heading', { level: 1, name: `Hola, ${second.name}` }),
   ).toBeVisible()
   // Wait for the late answer, then look at what the new account sees and what the browser kept.
-  await page.waitForTimeout(5_000)
-  await page.goto('/projects?view=list')
+  releaseResponse()
+  await delayedFinished
+  await page
+    .getByRole('navigation', { name: 'Navegación principal' })
+    .getByRole('link', { name: 'Proyectos', exact: true })
+    .click()
   await expect(
     page.getByRole('link', { name: /Obra de la segunda empresa/u }),
   ).toBeVisible()
@@ -617,8 +664,14 @@ test('ending the session leaves nothing for the next account and an expired one 
   )
   expect(await storedText(page)).not.toMatch(/primera empresa|Juan Pérez/u)
   await page.unroute(`**/api/v1/projects/${projectId}`)
-  // The record of the first account is not readable with the second.
-  await page.goto(`/projects/${projectId}`)
+  // Back through the SPA history reaches the first record without resetting this document or
+  // its query cache. A late old response must not make the first company's record readable.
+  await page.goBack()
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Hola, ${second.name}` }),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`, 'u'))
   await expect(page.getByText('No encontramos este proyecto.')).toBeVisible()
   await expect(page.locator('body')).not.toContainText('primera empresa')
 
@@ -653,14 +706,15 @@ test('ending the session leaves nothing for the next account and an expired one 
   await expect(page.getByLabel(/^Nombre del proyecto/u)).toHaveValue(
     'Obra de la segunda empresa',
   )
-  await page.waitForTimeout(1_500)
-  expect(writes, 'nada se reenvió después de entrar de nuevo').toEqual([
-    `PATCH /api/v1/projects/${otherProject}`,
-  ])
   const saved = await page.request.get(`/api/v1/projects/${otherProject}`)
   expect(
     ((await saved.json()) as { project: { name: string } }).project.name,
   ).toBe('Obra de la segunda empresa')
+  // The form has remounted with the confirmed server value and its read has completed: the
+  // expired command must not be replayed by that lifecycle (mutations have no automatic retry).
+  expect(writes, 'nada se reenvió después de entrar de nuevo').toEqual([
+    `PATCH /api/v1/projects/${otherProject}`,
+  ])
 
   // Expiry while opening a file with another one chosen and not sent: same exit, and the file is not read again.
   const secondFile = await page.request.post(
@@ -685,20 +739,34 @@ test('ending the session leaves nothing for the next account and an expired one 
       reads.push(request.url())
   })
   await page.goto(`/projects/${otherProject}?section=files`)
+  const opened = page.waitForEvent('popup')
+  await page
+    .getByRole('button', { name: `Abrir ${otherFiles[0]!.download_name}` })
+    .click()
+  await (await opened).close()
+  const liveAtExpiry = await objectUrls(page)
+  expect(liveAtExpiry.created).toHaveLength(1)
+  expect(liveAtExpiry.revoked).toEqual([])
   await page
     .getByLabel('Elegir archivo')
     .setInputFiles(fixture('small-800x400.png'))
   await expect(
     page.getByRole('button', { name: `Abrir ${otherFiles[0]!.download_name}` }),
   ).toBeVisible()
+  expect(await objectUrls(page)).toEqual(liveAtExpiry)
   await expireSession(context)
   await page
     .getByRole('button', { name: `Abrir ${otherFiles[0]!.download_name}` })
     .click()
   await expect(page).toHaveURL(/\/login\?next=.*&reason=session_expired$/u)
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  expect(reads).toHaveLength(1)
+  expect(reads).toHaveLength(2)
+  await expect
+    .poll(async () => (await objectUrls(page)).revoked)
+    .toEqual(liveAtExpiry.created)
   const released = await objectUrls(page)
+  expect(released.created).toEqual(liveAtExpiry.created)
+  expect(released.created.length).toBeGreaterThan(0)
   expect(released.revoked).toEqual(released.created)
   await login(page, second.email)
   await expect(
@@ -707,8 +775,17 @@ test('ending the session leaves nothing for the next account and an expired one 
       name: /Obra de la segunda empresa/u,
     }),
   ).toBeVisible()
-  await page.waitForTimeout(1_500)
-  expect(reads, 'el archivo no se volvió a leer solo').toHaveLength(1)
+  // The files section has remounted and its list is visible after login. That lifecycle must not
+  // reopen the previous content or restore the File that was only chosen locally.
+  await expect(
+    page.getByRole('button', { name: `Abrir ${otherFiles[0]!.download_name}` }),
+  ).toBeVisible()
+  expect(
+    await page
+      .getByLabel('Elegir archivo')
+      .evaluate((element: HTMLInputElement) => element.files?.length),
+  ).toBe(0)
+  expect(reads, 'el archivo no se volvió a leer solo').toHaveLength(2)
   expect(first.email).not.toBe(second.email)
 })
 
