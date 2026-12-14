@@ -351,9 +351,9 @@ async function expectFocusWithin(locator: Locator) {
 }
 
 async function expectFocusNotOnBody(page: Page) {
-  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe(
-    'BODY',
-  )
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName))
+    .not.toBe('BODY')
 }
 
 // The paging announcements are the text of the polite status of the screen: the exact words of §14.1.
@@ -828,7 +828,12 @@ test('moving a card out of its column or list hands the focus to a heading that 
   await expect(
     page.getByText('No encontramos resultados con estos filtros.'),
   ).toBeVisible()
-  await expectFocusNotOnBody(page)
+  await expect(
+    page.getByRole('heading', {
+      level: 2,
+      name: 'No encontramos resultados con estos filtros.',
+    }),
+  ).toBeFocused()
   await page.close()
 })
 
@@ -976,7 +981,9 @@ test('loading, empty, error, refetch, 404 and 403 are readable alerts with their
     .click()
   await expect(page.getByRole('alert')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Archivar' })).toHaveCount(0)
-  await expectFocusNotOnBody(page)
+  await expect(
+    page.locator('div[tabindex="-1"]').filter({ has: page.getByRole('alert') }),
+  ).toBeFocused()
   await expect(page.getByRole('alert')).toContainText(/permiso/iu)
   await scan(page)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
