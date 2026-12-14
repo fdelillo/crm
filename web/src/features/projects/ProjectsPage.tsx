@@ -237,12 +237,13 @@ export function ProjectsPage() {
         : null
     }
     const leaveFailedRetry = (event: FocusEvent) => {
-      // After failure the button survives. A later direct blur must also drop the results handoff,
-      // while preserving the destination if a subsequent read removes the last rows (INV-F9).
+      // T-004-F602 (INV-F9, DD-F22): system focus loss keeps activeElement on the retry.
+      // Only a real blur to body drops its results handoff, preserving the empty-list destination.
       if (
         focusListHeading.current === 'retry' &&
         event.target === refetchRetry.current &&
         event.relatedTarget === null &&
+        document.activeElement !== refetchRetry.current &&
         !query.isFetching &&
         query.isRefetchError
       )
