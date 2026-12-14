@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import {
+  errors,
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test'
 import {
   createCustomer,
   createProject,
@@ -710,8 +716,25 @@ test('ending the session leaves nothing for the next account and an expired one 
   expect(
     ((await saved.json()) as { project: { name: string } }).project.name,
   ).toBe('Obra de la segunda empresa')
-  // The form has remounted with the confirmed server value and its read has completed: the
-  // expired command must not be replayed by that lifecycle (mutations have no automatic retry).
+  // T-004-F601 (INV-F15): after the visible remount, observe two seconds for an automatic replay.
+  // Mutations have no configured retry/delay: this bounded window covers the remount effects;
+  // the APIRequestContext read above only verifies saved data and cannot close this window.
+  let replayWindowExpired = false
+  try {
+    await page.waitForRequest(
+      (request) =>
+        request.method() !== 'GET' &&
+        new URL(request.url()).pathname.startsWith('/api/v1/projects'),
+      { timeout: 2_000 },
+    )
+  } catch (error) {
+    expect(error).toBeInstanceOf(errors.TimeoutError)
+    replayWindowExpired = true
+  }
+  expect(
+    replayWindowExpired,
+    'no hubo reenvío durante la ventana de observación',
+  ).toBe(true)
   expect(writes, 'nada se reenvió después de entrar de nuevo').toEqual([
     `PATCH /api/v1/projects/${otherProject}`,
   ])
@@ -785,6 +808,22 @@ test('ending the session leaves nothing for the next account and an expired one 
       .getByLabel('Elegir archivo')
       .evaluate((element: HTMLInputElement) => element.files?.length),
   ).toBe(0)
+  // T-004-F601 (INV-F15): content is opened only by an explicit action, with no scheduled retry.
+  // Observe two seconds after the visible files remount to catch an automatic read from its effects.
+  let contentWindowExpired = false
+  try {
+    await page.waitForRequest(
+      (request) => new URL(request.url()).pathname.endsWith('/content'),
+      { timeout: 2_000 },
+    )
+  } catch (error) {
+    expect(error).toBeInstanceOf(errors.TimeoutError)
+    contentWindowExpired = true
+  }
+  expect(
+    contentWindowExpired,
+    'no hubo relectura durante la ventana de observación',
+  ).toBe(true)
   expect(reads, 'el archivo no se volvió a leer solo').toHaveLength(2)
   expect(first.email).not.toBe(second.email)
 })
