@@ -753,11 +753,13 @@ test('the customer picker is chosen and changed by keyboard with the focus on th
   const field = group.getByRole('searchbox', { name: 'Buscar cliente' })
   await field.focus()
   await field.fill('Juan')
-  await page.keyboard.press('Tab')
   const option = group.getByRole('button', { name: /Juan Pérez/u })
-  await expect(option).toBeFocused()
   // While the list is read again its options answer nothing (BR-F6): the person waits for the search.
+  await expect(option).toBeVisible()
   await expect(option).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(group.getByText('Buscando…', { exact: true })).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(option).toBeFocused()
   await page.keyboard.press('Enter')
   const change = group.getByRole('button', { name: 'Cambiar cliente' })
   await expect(change).toBeFocused()
@@ -1047,23 +1049,32 @@ async function expectFieldsAtLeast16(page: Page) {
 
 // What the end of the page leaves above the bottom bar: the last thing of the screen is not under it.
 async function expectContentAboveBottomNav(page: Page) {
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-  const gap = await page.evaluate(() => {
-    const nav = document.querySelector('nav[aria-label="Navegación principal"]')
-    const main = document.querySelector('main')
-    if (!nav || !main) return null
-    const navTop = nav.getBoundingClientRect().top
-    const bottoms = Array.from(main.querySelectorAll<HTMLElement>('*'))
-      .map((element) => element.getBoundingClientRect())
-      .filter((box) => box.width > 0 && box.height > 0)
-      .map((box) => box.bottom)
-    return navTop - Math.max(...bottoms)
-  })
-  expect(
-    gap,
-    'el contenido termina por encima de la barra inferior',
-  ).not.toBeNull()
-  expect(gap!).toBeGreaterThanOrEqual(0)
+  let previousScrollHeight: number | null = null
+  await expect(async () => {
+    const { scrollHeight, gap } = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+      const scrollHeight = document.documentElement.scrollHeight
+      const nav = document.querySelector(
+        'nav[aria-label="Navegación principal"]',
+      )
+      const main = document.querySelector('main')
+      if (!nav || !main) return { scrollHeight, gap: null }
+      const navTop = nav.getBoundingClientRect().top
+      const bottoms = Array.from(main.querySelectorAll<HTMLElement>('*'))
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => box.bottom)
+      return { scrollHeight, gap: navTop - Math.max(...bottoms) }
+    })
+    const stable = scrollHeight === previousScrollHeight
+    previousScrollHeight = scrollHeight
+    expect(stable, 'la altura del documento se estabiliza').toBe(true)
+    expect(
+      gap,
+      'el contenido termina por encima de la barra inferior',
+    ).not.toBeNull()
+    expect(gap!).toBeGreaterThanOrEqual(0)
+  }).toPass({ timeout: 5_000 })
 }
 
 const reflowScreens = () => [
@@ -1097,7 +1108,20 @@ test('the longest texts reflow at 320 px and at 400 % zoom, with targets of 44 p
         await expect(
           page.getByText('1 cargados', { exact: true }),
         ).toBeVisible()
+      } else if (path === '/projects/new') {
+        await expect(page.getByText(/^Comienza en «/u)).toBeVisible()
+      } else if (path.endsWith('?section=notes')) {
+        await expect(
+          page.getByText(unbroken(2000), { exact: true }),
+        ).toBeVisible()
+      } else if (path.endsWith('?section=files')) {
+        await expect(
+          page.getByText('Todavía no hay archivos.', { exact: true }),
+        ).toBeVisible()
       }
+      await expect(
+        page.getByRole('region', { name: /^Cargando/iu }),
+      ).toHaveCount(0)
       await expectNoHorizontalScroll(page, 320)
       await expectTargetsAtLeast44(page.getByRole('main'))
       await expectTargetsSeparated(page.getByRole('main'))
@@ -1187,6 +1211,8 @@ test('with another terminology of both genders the screens show only the configu
     await scan(page)
   }
   await page.goto('/projects?view=list')
+  await expect(loadedCount(page)).toBeVisible()
+  await expect(page.getByRole('region', { name: /^Cargando/iu })).toHaveCount(0)
   await expect(
     page.getByRole('heading', {
       level: 1,
@@ -1221,12 +1247,7 @@ async function obscuredFocusStops(page: Page, stops: number) {
   const seen = new Set<string>()
   for (let index = 0; index < stops; index += 1) {
     await page.keyboard.press('Tab')
-    const report = await page.evaluate(async () => {
-      // T-004-F602 (NFR-F7): Tab may resolve before the browser finishes focus scrolling and layout.
-      // Observe every stop after two frames, keeping the same visibility limits even with reduced motion.
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      )
+    const report = await page.evaluate(() => {
       const element = document.activeElement as HTMLElement | null
       if (!element || element === document.body) return null
       // The skip link of the shell slides in from above the page by design (001), and is not a stop of 004.
@@ -1264,6 +1285,73 @@ async function obscuredFocusStops(page: Page, stops: number) {
   expect(seen.size, 'paradas distintas recorridas').toBeGreaterThanOrEqual(12)
   return hidden
 }
+
+// T-004-F602 (NFR-F7, DD-F23): the caret is already visible before Tab, but the whole field is required.
+test('keyboard focus reveals the whole notes field when only its first line fits above the bottom bar', async () => {
+  const page = await admin.newPage()
+  await page.setViewportSize(phone)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`/projects/${seeds.notesId}?section=notes`)
+  const notes = page.getByRole('region', { name: 'Notas' })
+  await expect(notes.getByRole('listitem')).toHaveCount(20)
+  const field = notes.getByRole('textbox', { name: 'Nota', exact: true })
+  const previous = page.getByRole('link', { name: 'Costos', exact: true })
+  await previous.evaluate((element) => element.focus({ preventScroll: true }))
+  await expect(previous).toBeFocused()
+
+  // Use the actual font, padding and navigation height, not the position produced by another Tab walk.
+  const before = await field.evaluate((element) => {
+    const nav = document.querySelector(
+      'nav[aria-label="Navegación principal"]',
+    )!
+    const navTop = nav.getBoundingClientRect().top
+    const style = getComputedStyle(element)
+    const firstLine =
+      parseFloat(style.borderTopWidth) +
+      parseFloat(style.paddingTop) +
+      parseFloat(style.lineHeight)
+    const top = navTop - firstLine - 4
+    window.scrollTo(0, scrollY + element.getBoundingClientRect().top - top)
+    const box = element.getBoundingClientRect()
+    return {
+      top: box.top,
+      bottom: box.bottom,
+      firstLineBottom: box.top + firstLine,
+      navTop,
+    }
+  })
+  expect(
+    before.top,
+    'the first line starts inside the viewport',
+  ).toBeGreaterThanOrEqual(0)
+  expect(
+    before.firstLineBottom,
+    'the caret line is already above the bar',
+  ).toBeLessThan(before.navTop)
+  expect(
+    before.bottom,
+    'the bottom of the field starts under the bar',
+  ).toBeGreaterThan(before.navTop)
+  const previousBox = await previous.boundingBox()
+  expect(previousBox).not.toBeNull()
+  expect(previousBox!.y).toBeGreaterThanOrEqual(0)
+  expect(previousBox!.y + previousBox!.height).toBeLessThanOrEqual(
+    before.navTop,
+  )
+
+  await page.keyboard.press('Tab')
+  await expect(field).toBeFocused()
+  const after = await field.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const navTop = document
+      .querySelector('nav[aria-label="Navegación principal"]')!
+      .getBoundingClientRect().top
+    return { top: box.top, bottom: box.bottom, navTop }
+  })
+  expect(after.top).toBeGreaterThanOrEqual(0)
+  expect(after.bottom).toBeLessThanOrEqual(after.navTop + 0.5)
+  await page.close()
+})
 
 // T-004-F602 (NFR-F7, ui.md §18/§19): with reduced motion nothing animates; a long screen walked by keyboard never
 // leaves the focus under the bottom bar, at 320 px high as at 640; and a tall layer scrolls with its focus visible.
