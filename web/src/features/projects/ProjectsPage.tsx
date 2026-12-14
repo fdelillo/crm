@@ -101,6 +101,7 @@ export function ProjectsPage() {
   // The heading of the list when a filter leaves it without rows: it replaces the one of the results.
   const emptyHeading = useRef<HTMLHeadingElement>(null)
   const focusEmptyHeading = useRef(false)
+  const refetchRetry = useRef<HTMLButtonElement>(null)
   // The heading of each column survives its cards: it is where the focus goes when a card leaves.
   const columnHeadings = useRef(new Map<string, HTMLHeadingElement>())
   const registerHeading = useCallback(
@@ -174,18 +175,38 @@ export function ProjectsPage() {
       focusEmptyHeading.current = true
     }
   }
-  // T-004-F602 (INV-F9): if that move took the last row out of the list, the heading of the results is
-  // replaced by the one of the empty list, and the focus follows it instead of falling to the body.
+  // T-004-F602 (INV-F9): a failed refetch leaves the old rows mounted. Keep the handoff until a
+  // successful read either mounts the empty heading or confirms that rows still remain.
   useEffect(() => {
-    if (!focusEmptyHeading.current || query.isFetching) return
+    if (!focusEmptyHeading.current || query.isFetching || !query.isSuccess)
+      return
+    if (projects.length > 0) {
+      focusEmptyHeading.current = false
+      return
+    }
+    if (!emptyHeading.current) return
     focusEmptyHeading.current = false
     if (
-      emptyHeading.current &&
-      (document.activeElement === document.body ||
-        !document.activeElement?.isConnected)
+      document.activeElement === document.body ||
+      !document.activeElement?.isConnected
     )
       emptyHeading.current.focus()
-  }, [query.isFetching, projects.length])
+  }, [query.isFetching, query.isSuccess, projects.length])
+
+  // Reintentar continues the same handoff. Any other control chosen in the meantime cancels it,
+  // even if that control later disappears or loses focus before the empty response arrives.
+  useEffect(() => {
+    const cancelHandoff = (event: FocusEvent) => {
+      if (
+        focusEmptyHeading.current &&
+        event.target !== resultsHeading.current &&
+        event.target !== refetchRetry.current
+      )
+        focusEmptyHeading.current = false
+    }
+    document.addEventListener('focusin', cancelHandoff)
+    return () => document.removeEventListener('focusin', cancelHandoff)
+  }, [])
 
   useEffect(() => {
     void projectNewPageLazy().catch(() => {})
@@ -434,6 +455,7 @@ export function ProjectsPage() {
               <FormAlert
                 variant="error"
                 title="No pudimos actualizar esta información."
+                actionRef={refetchRetry}
                 action={{
                   label: 'Reintentar',
                   onClick: () => void query.refetch(),
