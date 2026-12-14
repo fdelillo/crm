@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { base } from '@/test/company'
 import { buildRenamedLabels } from '@/test/fixtures'
 import { server } from '@/test/msw/server'
@@ -66,5 +67,29 @@ describe('projects destination in the main navigation', () => {
     renderApp(['/'])
     await screen.findByRole('link', { name: 'Agenda' })
     expect(screen.queryByRole('link', { name: 'Proyectos' })).toBeNull()
+  })
+})
+
+// T-004-F602 (004/ui.md §18/§19, WCAG 2.4.11): the bar that names the four destinations may wrap into
+// several lines; the page keeps the focused control out from under it, so the real height is published
+// where the scrolling of the page can read it, not only where the content padding does.
+describe('height of the bottom bar', () => {
+  it('is published on the document and used as the scroll margin of the page', async () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(121)
+    try {
+      serveProjects()
+      renderApp(['/'])
+      await screen.findByRole('heading', { level: 1 })
+      expect(
+        document.documentElement.style.getPropertyValue('--bottom-nav-height'),
+      ).toBe('121px')
+    } finally {
+      height.mockRestore()
+    }
+    expect(readFileSync('src/styles/globals.css', 'utf8')).toMatch(
+      /scroll-padding-bottom:\s*var\(\s*--bottom-nav-height/u,
+    )
   })
 })

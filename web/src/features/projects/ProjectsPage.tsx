@@ -98,6 +98,11 @@ export function ProjectsPage() {
   const client = useQueryClient()
   const boardHeading = useRef<HTMLHeadingElement>(null)
   const resultsHeading = useRef<HTMLHeadingElement | null>(null)
+  const resultsSection = useRef<HTMLElement>(null)
+  // The heading of the list when a filter leaves it without rows: it replaces the one of the results.
+  const emptyHeading = useRef<HTMLHeadingElement>(null)
+  const focusListHeading = useRef<'empty' | 'retry' | null>(null)
+  const refetchRetry = useRef<HTMLButtonElement>(null)
   // The heading of each column survives its cards: it is where the focus goes when a card leaves.
   const columnHeadings = useRef(new Map<string, HTMLHeadingElement>())
   const registerHeading = useCallback(
@@ -114,8 +119,10 @@ export function ProjectsPage() {
     open: boolean
   } | null>(null)
   const focusReturn = useRef<HTMLElement | null>(null)
+  const closingFocusOrigin = useRef<HTMLElement | null>(null)
   const startChange = useCallback(
     (project: Project, trigger: HTMLButtonElement) => {
+      closingFocusOrigin.current = null
       focusReturn.current = trigger
       setChanging({ project, open: true })
     },
@@ -166,8 +173,89 @@ export function ProjectsPage() {
       (filters.status === 'open' && target.type !== 'open') ||
       (filters.status === 'closed' && target.type === 'open') ||
       (filters.overdue && target.type !== 'open')
-    if (leaves) focusReturn.current = resultsHeading.current
+    if (leaves) {
+      focusReturn.current = resultsHeading.current
+      focusListHeading.current = 'empty'
+    }
   }
+  // T-004-F602 (INV-F9, DD-F22): keep one handoff through failed reads; a recovered retry goes
+  // to the results heading if rows remain, otherwise to the heading of the empty list.
+  useEffect(() => {
+    if (
+      focusListHeading.current === 'retry' &&
+      !query.isFetching &&
+      query.isRefetchError &&
+      document.activeElement !== refetchRetry.current
+    )
+      focusListHeading.current = 'empty'
+    if (!focusListHeading.current || query.isFetching || !query.isSuccess)
+      return
+    if (projects.length > 0 && focusListHeading.current !== 'retry') {
+      focusListHeading.current = null
+      return
+    }
+    const target =
+      projects.length > 0 ? resultsHeading.current : emptyHeading.current
+    if (!target) return
+    focusListHeading.current = null
+    // The dialog of a confirmed move may still hold the focus and give it back to the heading this
+    // list just replaced: it gives it to the one that stays instead. Another dialog cancels the handoff
+    // through focusin below, and startChange resets both return refs before opening a stage dialog.
+    const closingDialog = document.activeElement?.closest('[role="dialog"]')
+    if (
+      focusReturn.current &&
+      !focusReturn.current.isConnected &&
+      closingDialog instanceof HTMLElement
+    ) {
+      focusReturn.current = target
+      closingFocusOrigin.current = closingDialog
+    }
+    if (
+      document.activeElement === document.body ||
+      !document.activeElement?.isConnected
+    )
+      target.focus()
+  }, [query.isFetching, query.isRefetchError, query.isSuccess, projects.length])
+
+  // T-004-F602 (INV-F9, DD-F22): another control cancels/degrades the retry handoff;
+  // a direct blur to body keeps it while pending. Controls inside results retain only an empty-list handoff.
+  useEffect(() => {
+    const cancelHandoff = (event: FocusEvent) => {
+      if (!(event.target instanceof Node)) return
+      // The closing dialog can return to the replacement heading only until focus leaves it.
+      if (
+        closingFocusOrigin.current &&
+        !closingFocusOrigin.current.contains(event.target)
+      ) {
+        focusReturn.current = null
+        closingFocusOrigin.current = null
+      }
+      if (!focusListHeading.current || event.target === refetchRetry.current)
+        return
+      focusListHeading.current = resultsSection.current?.contains(event.target)
+        ? 'empty'
+        : null
+    }
+    const leaveFailedRetry = (event: FocusEvent) => {
+      // T-004-F602 (INV-F9, DD-F22): system focus loss keeps activeElement on the retry.
+      // Only a real blur to body drops its results handoff, preserving the empty-list destination.
+      if (
+        focusListHeading.current === 'retry' &&
+        event.target === refetchRetry.current &&
+        event.relatedTarget === null &&
+        document.activeElement !== refetchRetry.current &&
+        !query.isFetching &&
+        query.isRefetchError
+      )
+        focusListHeading.current = 'empty'
+    }
+    document.addEventListener('focusin', cancelHandoff)
+    document.addEventListener('focusout', leaveFailedRetry)
+    return () => {
+      document.removeEventListener('focusin', cancelHandoff)
+      document.removeEventListener('focusout', leaveFailedRetry)
+    }
+  }, [query.isFetching, query.isRefetchError])
 
   useEffect(() => {
     void projectNewPageLazy().catch(() => {})
@@ -347,8 +435,15 @@ export function ProjectsPage() {
           />
         ) : projects.length === 0 && !query.isFetchNextPageError ? (
           filtered ? (
-            <section className="space-y-3 rounded-lg border bg-card p-6">
-              <h2 className="text-lg font-semibold">
+            <section
+              key="empty-filtered"
+              className="space-y-3 rounded-lg border bg-card p-6"
+            >
+              <h2
+                ref={emptyHeading}
+                tabIndex={-1}
+                className="text-lg font-semibold"
+              >
                 No encontramos resultados con estos filtros.
               </h2>
               <div className="flex flex-wrap gap-3">
@@ -369,11 +464,15 @@ export function ProjectsPage() {
           ) : (
             <EmptyState
               title={labels.emptyList}
+              headingRef={emptyHeading}
+              headingTabIndex={-1}
               action={{ label: labels.newLabel, to: '/projects/new' }}
             />
           )
         ) : (
           <section
+            key="results"
+            ref={resultsSection}
             aria-busy={
               updating || (query.isFetching && !!query.data) || undefined
             }
@@ -398,7 +497,11 @@ export function ProjectsPage() {
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                onClick={() => void query.refetch()}
+                onClick={() => {
+                  // T-004-F602 (INV-F9): refresh may remove its trigger along with the last row.
+                  focusListHeading.current = 'empty'
+                  void query.refetch()
+                }}
               >
                 Actualizar resultados
               </Button>
@@ -412,9 +515,14 @@ export function ProjectsPage() {
               <FormAlert
                 variant="error"
                 title="No pudimos actualizar esta información."
+                actionRef={refetchRetry}
                 action={{
                   label: 'Reintentar',
-                  onClick: () => void query.refetch(),
+                  onClick: () => {
+                    if (document.activeElement === refetchRetry.current)
+                      focusListHeading.current = 'retry'
+                    void query.refetch()
+                  },
                 }}
               />
             )}

@@ -607,6 +607,298 @@ describe('change the stage of a project', () => {
       expect(screen.queryByRole('link', { name: /Trabajo 002/u })).toBeNull()
     })
 
+    // T-004-F602 (004/INV-F9): the last row leaves the filtered list and the heading of the results leaves
+    // with it; the focus goes to the heading of what the list says now, never to the body.
+    it('hands the focus to the heading of the empty list when the last row leaves it', async () => {
+      const user = userEvent.setup()
+      serveProjects({ projects: [open] })
+      renderApp(['/projects?view=list&status=open'])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+    })
+
+    // T-004-F602 (004/INV-F9): a failed refetch must not consume the handoff to the empty heading.
+    it('hands the focus to the empty heading after a failed refetch and a successful retry', async () => {
+      const user = userEvent.setup()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+        },
+      })
+      renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await screen.findByText('No pudimos actualizar esta información.')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+    })
+
+    // T-004-F602 (004/INV-F9): tabbing through controls of the same results section continues the handoff.
+    it('hands the focus to the empty heading after tabbing through refresh to retry', async () => {
+      const user = userEvent.setup()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+        },
+      })
+      renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await screen.findByText('No pudimos actualizar esta información.')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+        ).toHaveFocus(),
+      )
+      await user.tab()
+      expect(
+        screen.getByRole('button', { name: 'Actualizar resultados' }),
+      ).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus()
+      await user.keyboard('{Enter}')
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+    })
+
+    // T-004-F602 (INV-F9, DD-F22): returning to refresh during retry keeps the handoff when results empty.
+    it('hands focus to the empty heading after retry and shift-tab to refresh', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+          if (reads === 3) await held.opened
+        },
+      })
+      try {
+        renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+        await user.click(
+          await screen.findByRole('button', {
+            name: 'Cambiar etapa de P-0001',
+          }),
+        )
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Cambiar etapa de P-0001',
+        })
+        await user.click(
+          await within(dialog).findByRole('radio', { name: /Finalizado/u }),
+        )
+        await user.click(
+          within(dialog).getByRole('button', { name: 'Guardar' }),
+        )
+        await screen.findByText('No pudimos actualizar esta información.')
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        await waitFor(() =>
+          expect(
+            screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+          ).toHaveFocus(),
+        )
+        await user.tab()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus()
+        await user.keyboard('{Enter}')
+        await waitFor(() => expect(reads).toBe(3))
+        await user.tab({ shift: true })
+        expect(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        ).toHaveFocus()
+        held.open()
+        const empty = await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+        })
+        await waitFor(() => expect(empty).toHaveFocus())
+      } finally {
+        held.open()
+      }
+    })
+
+    // T-004-F602 (INV-F9, DD-F22): tabbing to refresh during the move's reread preserves the empty-list handoff.
+    it('hands focus to the empty heading after tabbing to refresh during a move reread', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      const [from] = genericStages()
+      serveProjects({
+        projects: [buildProject()],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) await held.opened
+          return undefined
+        },
+      })
+      try {
+        renderApp([`/projects?view=list&stage_id=${from!.id}`])
+        await user.click(
+          await screen.findByRole('button', {
+            name: 'Cambiar etapa de P-0001',
+          }),
+        )
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Cambiar etapa de P-0001',
+        })
+        await user.click(
+          await within(dialog).findByRole('radio', { name: /Aprobado/u }),
+        )
+        await user.click(
+          within(dialog).getByRole('button', { name: 'Guardar' }),
+        )
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        await waitFor(() =>
+          expect(
+            screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+          ).toHaveFocus(),
+        )
+        await waitFor(() => expect(reads).toBe(2))
+        await user.tab()
+        expect(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        ).toHaveFocus()
+        held.open()
+        const empty = await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+        })
+        await waitFor(() => expect(empty).toHaveFocus())
+      } finally {
+        held.open()
+      }
+    })
+
+    // T-004-F602 (004/INV-F9): moving to another control cancels the handoff, even if that control later loses focus.
+    it('cancels the empty heading handoff when the person focuses another control during retry', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+          if (reads === 3) await held.opened
+        },
+      })
+      renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await screen.findByText('No pudimos actualizar esta información.')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await waitFor(() => expect(reads).toBe(3))
+      const search = screen.getByRole('searchbox', {
+        name: 'Buscar por nombre, número o dirección',
+      })
+      await user.click(search)
+      expect(search).toHaveFocus()
+      act(() => search.blur())
+      held.open()
+      const empty = await screen.findByRole('heading', {
+        level: 2,
+        name: 'No encontramos resultados con estos filtros.',
+      })
+      await waitFor(() =>
+        expect(screen.queryByText('Actualizando resultados…')).toBeNull(),
+      )
+      expect(empty).not.toHaveFocus()
+      expect(document.body).toHaveFocus()
+    })
+
+    // T-004-F602 (004/INV-F9): a successful nonempty read ends the move's handoff before unrelated later reads.
+    it('cancels the empty heading handoff when rows return before a later empty read', async () => {
+      const user = userEvent.setup()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+          if (reads === 3)
+            return HttpResponse.json({ items: [open], has_more: false })
+        },
+      })
+      const { queryClient } = renderApp([
+        `/projects?view=list&stage_id=${open.stage.id}`,
+      ])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await screen.findByText('No pudimos actualizar esta información.')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await waitFor(() =>
+        expect(
+          screen.queryByText('No pudimos actualizar esta información.'),
+        ).toBeNull(),
+      )
+      expect(
+        await screen.findByRole('link', { name: /Cocina integral/u }),
+      ).toBeVisible()
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.projects.lists,
+        })
+      })
+      expect(
+        await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+        }),
+      ).not.toHaveFocus()
+    })
+
     it('returns the focus to the button when the row stays in the list, and also on cancel', async () => {
       const user = userEvent.setup()
       serveProjects({ projects: cards })

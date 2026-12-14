@@ -98,7 +98,7 @@ export function CustomerPicker({
             ref={changeRef}
             type="button"
             variant="outline"
-            className="min-h-11"
+            className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
             disabled={disabled}
             onClick={() => {
               focusAfterChange.current = 'search'
@@ -200,7 +200,7 @@ export function CustomerPicker({
                   ref={buttonRef}
                   type="button"
                   variant="outline"
-                  className="min-h-11"
+                  className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
                   aria-disabled={pages.pending || undefined}
                   onClick={() => {
                     if (!pages.pending) pages.onMore()
@@ -233,7 +233,7 @@ export function CustomerPicker({
             <Button
               type="button"
               variant="outline"
-              className="min-h-11"
+              className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
               onClick={onRefresh}
             >
               {texts.refresh}

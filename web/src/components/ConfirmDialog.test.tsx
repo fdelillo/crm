@@ -164,4 +164,25 @@ describe('ConfirmDialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
     expect(menuButton).toHaveFocus()
   })
+
+  // T-004-F602 (004/ui.md §18, "diálogo alto"): on a screen as short as a phone at 400 % zoom the
+  // confirmation stays inside the viewport and its content scrolls, so "Cancelar" is never cut off.
+  it('fits a short viewport and scrolls its content instead of overflowing the screen', async () => {
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => undefined}
+        title="¿Archivar este proyecto?"
+        description="Deja de aparecer en las listas habituales."
+        confirmLabel="Archivar"
+        pendingLabel="Archivando…"
+        pending={false}
+        onConfirm={() => undefined}
+      />,
+    )
+    expect(await screen.findByRole('alertdialog')).toHaveClass(
+      'max-h-[calc(100dvh-2rem)]',
+      'overflow-y-auto',
+    )
+  })
 })

@@ -55,6 +55,50 @@ async function fill(
 
 // T-004-F103 (004/S-25, C-17, FR-001, BR-F3): the plain create form, with the customer chosen in place.
 describe('new project', () => {
+  // T-004-F602: jsdom cannot measure reflow; keep the wrapping rules for the configured picker
+  // actions, while projects-accessibility.spec.ts verifies the actual document width at 320 px.
+  it('lets customer actions wrap with a long configured plural before and after selection', async () => {
+    const user = userEvent.setup()
+    serveProjects({
+      projects: [],
+      customers: [juan(), ...generatedParties(21)],
+    })
+    const labels = buildRenamedLabels()
+    labels.project.plural = 'Obras de remodelación integral'
+    labels.customer.plural = 'Comitentes de remodelación'
+    server.use(
+      http.get(`${base}/settings/labels`, () => HttpResponse.json(labels)),
+    )
+    renderApp(['/projects/new'])
+    const group = await screen.findByRole('group', { name: 'Comitente' })
+    for (const name of [
+      'Actualizar comitentes de remodelación',
+      'Ver más comitentes de remodelación',
+    ]) {
+      expect(await within(group).findByRole('button', { name })).toHaveClass(
+        'h-auto',
+        'min-h-11',
+        'min-w-0',
+        'max-w-full',
+        'whitespace-normal',
+        '[overflow-wrap:anywhere]',
+      )
+    }
+    await user.click(within(group).getByRole('button', { name: /Juan Pérez/u }))
+    const change = within(group).getByRole('button', {
+      name: 'Cambiar comitente',
+    })
+    expect(change).toHaveFocus()
+    expect(change).toHaveClass(
+      'h-auto',
+      'min-h-11',
+      'min-w-0',
+      'max-w-full',
+      'whitespace-normal',
+      '[overflow-wrap:anywhere]',
+    )
+  })
+
   it('opens with the name focused, an informative first stage and no stage to choose', async () => {
     serveProjects({ projects: [] })
     renderApp(['/projects/new'])

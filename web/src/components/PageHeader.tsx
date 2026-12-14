@@ -38,7 +38,11 @@ export function PageHeader({
         </h1>
         {actions}
       </div>
-      {description && <p className="text-muted-foreground">{description}</p>}
+      {description && (
+        <p className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+          {description}
+        </p>
+      )}
     </header>
   )
 }

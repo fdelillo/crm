@@ -52,13 +52,13 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
     wasConfirming.current = confirming
   }, [confirming])
   // T-004-F101 (004/§18, S-F7): four labelled destinations may wrap into more lines; the content
-  // reserves the real height of the bar, not a fixed guess.
-  const shell = useRef<HTMLDivElement>(null)
+  // reserves the real height of the bar, not a fixed guess. T-004-F602: it is published on the document, so
+  // the scroll margin of the page (which keeps a focused control out from under the bar) reads it too.
   const bottomNav = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const nav = bottomNav.current
-    const root = shell.current
-    if (!nav || !root) return
+    const root = document.documentElement
+    if (!nav) return
     const reserve = () => {
       if (nav.offsetHeight > 0)
         root.style.setProperty('--bottom-nav-height', `${nav.offsetHeight}px`)
@@ -66,7 +66,10 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
     reserve()
     const observer = new ResizeObserver(reserve)
     observer.observe(nav)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--bottom-nav-height')
+    }
   }, [])
   const loggingOut = logout.isPending || (logoutStarted && !logout.isError)
   const { data: tenant } = useTenant({ enabled: !loggingOut })
@@ -84,7 +87,7 @@ function AuthenticatedShell({ session }: { session: SessionInfo }) {
   )
   const role = session.user.role === 'admin' ? 'Administrador' : 'Operador'
   return (
-    <div ref={shell} className="min-h-dvh lg:pl-60">
+    <div className="min-h-dvh lg:pl-60">
       <a
         href="#main"
         className="fixed left-4 top-4 z-[200] -translate-y-24 rounded-lg bg-primary px-4 py-3 text-primary-foreground focus:translate-y-0"
