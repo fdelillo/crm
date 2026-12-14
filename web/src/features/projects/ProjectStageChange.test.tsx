@@ -661,6 +661,48 @@ describe('change the stage of a project', () => {
       )
     })
 
+    // T-004-F602 (004/INV-F9): tabbing through controls of the same results section continues the handoff.
+    it('hands the focus to the empty heading after tabbing through refresh to retry', async () => {
+      const user = userEvent.setup()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+        },
+      })
+      renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+      await user.click(
+        await screen.findByRole('button', { name: 'Cambiar etapa de P-0001' }),
+      )
+      const dialog = await dialogOf()
+      await choose(user, dialog, /Finalizado/u)
+      await user.click(save(dialog))
+      await screen.findByText('No pudimos actualizar esta información.')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+        ).toHaveFocus(),
+      )
+      await user.tab()
+      expect(
+        screen.getByRole('button', { name: 'Actualizar resultados' }),
+      ).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus()
+      await user.keyboard('{Enter}')
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+    })
+
     // T-004-F602 (004/INV-F9): moving to another control cancels the handoff, even if that control later loses focus.
     it('cancels the empty heading handoff when the person focuses another control during retry', async () => {
       const user = userEvent.setup()

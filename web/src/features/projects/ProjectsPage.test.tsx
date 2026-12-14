@@ -272,6 +272,37 @@ describe('projects list', () => {
       )
     })
 
+    // T-004-F602 (004/INV-F9): refresh must not recycle its focused button as an unrelated empty-state action.
+    it('hands the focus to the empty heading when a refresh removes every filtered row', async () => {
+      const user = userEvent.setup()
+      let reads = 0
+      serveProjects({
+        projects: [buildProject()],
+        listAnswer: () => {
+          reads += 1
+          if (reads > 1)
+            return HttpResponse.json({ items: [], has_more: false })
+        },
+      })
+      renderApp(['/projects?view=list&status=open'])
+      await screen.findByRole('link', { name: /Cocina integral/u })
+      const refresh = screen.getByRole('button', {
+        name: 'Actualizar resultados',
+      })
+      await user.click(refresh)
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', {
+            level: 2,
+            name: 'No encontramos resultados con estos filtros.',
+          }),
+        ).toHaveFocus(),
+      )
+      expect(
+        screen.getByRole('button', { name: 'Buscar también en archivados' }),
+      ).not.toHaveFocus()
+    })
+
     it('keeps the previous rows and says so when a refresh fails', async () => {
       let attempts = 0
       const user = userEvent.setup()

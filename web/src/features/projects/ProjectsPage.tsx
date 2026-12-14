@@ -98,6 +98,7 @@ export function ProjectsPage() {
   const client = useQueryClient()
   const boardHeading = useRef<HTMLHeadingElement>(null)
   const resultsHeading = useRef<HTMLHeadingElement | null>(null)
+  const resultsSection = useRef<HTMLElement>(null)
   // The heading of the list when a filter leaves it without rows: it replaces the one of the results.
   const emptyHeading = useRef<HTMLHeadingElement>(null)
   const focusEmptyHeading = useRef(false)
@@ -193,14 +194,14 @@ export function ProjectsPage() {
       emptyHeading.current.focus()
   }, [query.isFetching, query.isSuccess, projects.length])
 
-  // Reintentar continues the same handoff. Any other control chosen in the meantime cancels it,
-  // even if that control later disappears or loses focus before the empty response arrives.
+  // T-004-F602 (INV-F9): tabbing within the results continues the handoff, including the refresh
+  // control before Reintentar. Leaving this section cancels it, even if that control later blurs.
   useEffect(() => {
     const cancelHandoff = (event: FocusEvent) => {
       if (
         focusEmptyHeading.current &&
-        event.target !== resultsHeading.current &&
-        event.target !== refetchRetry.current
+        event.target instanceof Node &&
+        !resultsSection.current?.contains(event.target)
       )
         focusEmptyHeading.current = false
     }
@@ -386,7 +387,10 @@ export function ProjectsPage() {
           />
         ) : projects.length === 0 && !query.isFetchNextPageError ? (
           filtered ? (
-            <section className="space-y-3 rounded-lg border bg-card p-6">
+            <section
+              key="empty-filtered"
+              className="space-y-3 rounded-lg border bg-card p-6"
+            >
               <h2
                 ref={emptyHeading}
                 tabIndex={-1}
@@ -417,6 +421,8 @@ export function ProjectsPage() {
           )
         ) : (
           <section
+            key="results"
+            ref={resultsSection}
             aria-busy={
               updating || (query.isFetching && !!query.data) || undefined
             }
@@ -441,7 +447,11 @@ export function ProjectsPage() {
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                onClick={() => void query.refetch()}
+                onClick={() => {
+                  // T-004-F602 (INV-F9): refresh may remove its trigger along with the last row.
+                  focusEmptyHeading.current = true
+                  void query.refetch()
+                }}
               >
                 Actualizar resultados
               </Button>
