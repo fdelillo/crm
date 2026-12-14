@@ -1096,10 +1096,29 @@ test('the longest texts reflow at 320 px and at 400 % zoom, with targets of 44 p
     // The layers over the record of the longest project fit the screen and do not overflow sideways.
     await page.goto(`/projects/${seeds.longId}`)
     await page.getByRole('button', { name: 'Cambiar etapa' }).click()
-    await expectInsideViewport(page.getByRole('dialog'))
+    const stageDialog = page.getByRole('dialog')
+    await expectInsideViewport(stageDialog)
+    await expect(stageDialog.getByRole('radio').first()).toBeVisible()
+    await expect(
+      stageDialog.getByRole('button', { name: 'Cancelar' }),
+    ).toBeVisible()
+    await expect(
+      stageDialog.getByRole('button', { name: 'Guardar' }),
+    ).toBeVisible()
+    await expectTargetsAtLeast44(stageDialog)
+    await expectTargetsSeparated(stageDialog)
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Archivar' }).click()
-    await expectInsideViewport(page.getByRole('alertdialog'))
+    const archiveDialog = page.getByRole('alertdialog')
+    await expectInsideViewport(archiveDialog)
+    await expect(
+      archiveDialog.getByRole('button', { name: 'Cancelar' }),
+    ).toBeVisible()
+    await expect(
+      archiveDialog.getByRole('button', { name: 'Archivar', exact: true }),
+    ).toBeVisible()
+    await expectTargetsAtLeast44(archiveDialog)
+    await expectTargetsSeparated(archiveDialog)
     await page.keyboard.press('Escape')
   }
   await page.close()
