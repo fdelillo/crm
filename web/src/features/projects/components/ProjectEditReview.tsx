@@ -74,7 +74,11 @@ export function ProjectEditReview({
             Volver a editar
           </Button>
         )}
-        <Button type="button" className="min-h-11" onClick={onDiscard}>
+        <Button
+          type="button"
+          className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
+          onClick={onDiscard}
+        >
           {dirty
             ? 'Descartar mis cambios y usar lo guardado'
             : 'Usar lo guardado'}

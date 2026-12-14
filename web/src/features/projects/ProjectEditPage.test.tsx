@@ -546,6 +546,19 @@ describe('edit project', () => {
         await screen.findByText('Hay datos nuevos para revisar.'),
       ).toBeVisible()
       expect(name).toHaveValue('Mi nombre')
+      // T-004-F602: the long recovery action wraps and grows instead of imposing a single line.
+      expect(
+        screen.getByRole('button', {
+          name: 'Descartar mis cambios y usar lo guardado',
+        }),
+      ).toHaveClass(
+        'h-auto',
+        'min-h-11',
+        'min-w-0',
+        'max-w-full',
+        'whitespace-normal',
+        '[overflow-wrap:anywhere]',
+      )
       await user.click(
         screen.getByRole('button', {
           name: 'Descartar mis cambios y usar lo guardado',
