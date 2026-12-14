@@ -1221,7 +1221,12 @@ async function obscuredFocusStops(page: Page, stops: number) {
   const seen = new Set<string>()
   for (let index = 0; index < stops; index += 1) {
     await page.keyboard.press('Tab')
-    const report = await page.evaluate(() => {
+    const report = await page.evaluate(async () => {
+      // T-004-F602 (NFR-F7): Tab may resolve before the browser finishes focus scrolling and layout.
+      // Observe every stop after two frames, keeping the same visibility limits even with reduced motion.
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
       const element = document.activeElement as HTMLElement | null
       if (!element || element === document.body) return null
       // The skip link of the shell slides in from above the page by design (001), and is not a stop of 004.
