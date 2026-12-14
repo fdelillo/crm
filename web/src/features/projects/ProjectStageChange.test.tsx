@@ -703,6 +703,114 @@ describe('change the stage of a project', () => {
       )
     })
 
+    // T-004-F602 (INV-F9, DD-F22): returning to refresh during retry keeps the handoff when results empty.
+    it('hands focus to the empty heading after retry and shift-tab to refresh', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      serveProjects({
+        projects: [open],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+          if (reads === 3) await held.opened
+        },
+      })
+      try {
+        renderApp([`/projects?view=list&stage_id=${open.stage.id}`])
+        await user.click(
+          await screen.findByRole('button', {
+            name: 'Cambiar etapa de P-0001',
+          }),
+        )
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Cambiar etapa de P-0001',
+        })
+        await user.click(
+          await within(dialog).findByRole('radio', { name: /Finalizado/u }),
+        )
+        await user.click(
+          within(dialog).getByRole('button', { name: 'Guardar' }),
+        )
+        await screen.findByText('No pudimos actualizar esta información.')
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        await waitFor(() =>
+          expect(
+            screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+          ).toHaveFocus(),
+        )
+        await user.tab()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Reintentar' })).toHaveFocus()
+        await user.keyboard('{Enter}')
+        await waitFor(() => expect(reads).toBe(3))
+        await user.tab({ shift: true })
+        expect(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        ).toHaveFocus()
+        held.open()
+        const empty = await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+        })
+        await waitFor(() => expect(empty).toHaveFocus())
+      } finally {
+        held.open()
+      }
+    })
+
+    // T-004-F602 (INV-F9, DD-F22): tabbing to refresh during the move's reread preserves the empty-list handoff.
+    it('hands focus to the empty heading after tabbing to refresh during a move reread', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      const [from] = genericStages()
+      serveProjects({
+        projects: [buildProject()],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) await held.opened
+          return undefined
+        },
+      })
+      try {
+        renderApp([`/projects?view=list&stage_id=${from!.id}`])
+        await user.click(
+          await screen.findByRole('button', {
+            name: 'Cambiar etapa de P-0001',
+          }),
+        )
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Cambiar etapa de P-0001',
+        })
+        await user.click(
+          await within(dialog).findByRole('radio', { name: /Aprobado/u }),
+        )
+        await user.click(
+          within(dialog).getByRole('button', { name: 'Guardar' }),
+        )
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        await waitFor(() =>
+          expect(
+            screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+          ).toHaveFocus(),
+        )
+        await waitFor(() => expect(reads).toBe(2))
+        await user.tab()
+        expect(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        ).toHaveFocus()
+        held.open()
+        const empty = await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+        })
+        await waitFor(() => expect(empty).toHaveFocus())
+      } finally {
+        held.open()
+      }
+    })
+
     // T-004-F602 (004/INV-F9): moving to another control cancels the handoff, even if that control later loses focus.
     it('cancels the empty heading handoff when the person focuses another control during retry', async () => {
       const user = userEvent.setup()

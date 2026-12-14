@@ -119,8 +119,10 @@ export function ProjectsPage() {
     open: boolean
   } | null>(null)
   const focusReturn = useRef<HTMLElement | null>(null)
+  const closingFocusOrigin = useRef<HTMLElement | null>(null)
   const startChange = useCallback(
     (project: Project, trigger: HTMLButtonElement) => {
+      closingFocusOrigin.current = null
       focusReturn.current = trigger
       setChanging({ project, open: true })
     },
@@ -191,8 +193,15 @@ export function ProjectsPage() {
     focusListHeading.current = null
     // The dialog of a confirmed move may still hold the focus and give it back to the heading this
     // list just replaced: it gives it to the one that stays instead.
-    if (focusReturn.current && !focusReturn.current.isConnected)
+    const closingDialog = document.activeElement?.closest('[role="dialog"]')
+    if (
+      focusReturn.current &&
+      !focusReturn.current.isConnected &&
+      closingDialog instanceof HTMLElement
+    ) {
       focusReturn.current = target
+      closingFocusOrigin.current = closingDialog
+    }
     if (
       document.activeElement === document.body ||
       !document.activeElement?.isConnected
@@ -200,18 +209,24 @@ export function ProjectsPage() {
       target.focus()
   }, [query.isFetching, query.isSuccess, projects.length])
 
-  // T-004-F602 (INV-F9, DD-F22): reaching retry through the results preserves an empty-list
-  // handoff; after activating retry, leaving its alert cancels it even if that control later blurs.
+  // T-004-F602 (INV-F9, DD-F22): another control cancels/degrades the retry handoff;
+  // a direct blur to body keeps it. Controls inside results retain only an empty-list handoff.
   useEffect(() => {
     const cancelHandoff = (event: FocusEvent) => {
+      if (!(event.target instanceof Node)) return
+      // The closing dialog can return to the replacement heading only until focus leaves it.
       if (
-        focusListHeading.current &&
-        event.target instanceof Node &&
-        (focusListHeading.current === 'retry'
-          ? event.target !== refetchRetry.current
-          : !resultsSection.current?.contains(event.target))
-      )
-        focusListHeading.current = null
+        closingFocusOrigin.current &&
+        !closingFocusOrigin.current.contains(event.target)
+      ) {
+        focusReturn.current = null
+        closingFocusOrigin.current = null
+      }
+      if (!focusListHeading.current || event.target === refetchRetry.current)
+        return
+      focusListHeading.current = resultsSection.current?.contains(event.target)
+        ? 'empty'
+        : null
     }
     document.addEventListener('focusin', cancelHandoff)
     return () => document.removeEventListener('focusin', cancelHandoff)
@@ -424,6 +439,8 @@ export function ProjectsPage() {
           ) : (
             <EmptyState
               title={labels.emptyList}
+              headingRef={emptyHeading}
+              headingTabIndex={-1}
               action={{ label: labels.newLabel, to: '/projects/new' }}
             />
           )

@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Link } from 'react-router'
 import { Button } from './ui/button'
 
@@ -21,11 +22,25 @@ export interface EmptyStateProps {
   title: string
   description?: string
   action?: EmptyStateAction
+  headingRef?: Ref<HTMLHeadingElement>
+  headingTabIndex?: number
 }
-export function EmptyState({ title, description, action }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  description,
+  action,
+  headingRef,
+  headingTabIndex,
+}: EmptyStateProps) {
   return (
     <section className="space-y-3 rounded-lg border bg-card p-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <h2
+        ref={headingRef}
+        tabIndex={headingTabIndex}
+        className="text-lg font-semibold"
+      >
+        {title}
+      </h2>
       {description && <p className="text-muted-foreground">{description}</p>}
       {action &&
         (action.to && !action.disabled ? (

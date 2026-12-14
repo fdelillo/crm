@@ -360,6 +360,83 @@ describe('projects list', () => {
       },
     )
 
+    // T-004-F602 (INV-F9, DD-F22): an unfiltered empty list has the same focus destination.
+    it.each([false, true])(
+      'hands focus to the unfiltered empty heading after refresh (retry: %s)',
+      async (retryFirst) => {
+        const user = userEvent.setup()
+        let reads = 0
+        serveProjects({
+          projects: [buildProject()],
+          listAnswer: () => {
+            reads += 1
+            if (retryFirst && reads === 2)
+              return problemResponse('internal', 500)
+            if (reads > 1)
+              return HttpResponse.json({ items: [], has_more: false })
+          },
+        })
+        renderApp(['/projects?view=list'])
+        await screen.findByRole('link', { name: /Cocina integral/u })
+        await user.click(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        )
+        if (retryFirst) {
+          await screen.findByText('No pudimos actualizar esta información.')
+          await user.tab()
+          expect(
+            screen.getByRole('button', { name: 'Reintentar' }),
+          ).toHaveFocus()
+          await user.keyboard('{Enter}')
+        }
+        await waitFor(() =>
+          expect(
+            screen.getByRole('heading', {
+              level: 2,
+              name: 'Todavía no hay proyectos.',
+            }),
+          ).toHaveFocus(),
+        )
+      },
+    )
+
+    // T-004-F602 (INV-F9, DD-F22): a direct blur to body preserves the pending retry handoff.
+    it('hands focus to results when keyboard retry blurs directly to body and rows return', async () => {
+      const user = userEvent.setup()
+      const held = gate()
+      let reads = 0
+      serveProjects({
+        projects: [buildProject()],
+        listAnswer: async () => {
+          reads += 1
+          if (reads === 2) return problemResponse('internal', 500)
+          if (reads === 3) await held.opened
+        },
+      })
+      try {
+        renderApp(['/projects?view=list'])
+        await screen.findByRole('link', { name: /Cocina integral/u })
+        await user.click(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        )
+        await screen.findByText('No pudimos actualizar esta información.')
+        const retry = screen.getByRole('button', { name: 'Reintentar' })
+        await user.tab()
+        expect(retry).toHaveFocus()
+        await user.keyboard('{Enter}')
+        await waitFor(() => expect(reads).toBe(3))
+        act(() => retry.blur())
+        expect(document.body).toHaveFocus()
+        held.open()
+        await waitFor(() => expect(retry).not.toBeInTheDocument())
+        expect(
+          screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+        ).toHaveFocus()
+      } finally {
+        held.open()
+      }
+    })
+
     // T-004-F602 (INV-F9): the list can empty while the closing dialog still holds the focus; the
     // dialog then gives it back to the heading that replaced the results, never to the body.
     it('hands the focus to the empty heading when the list empties before the stage dialog finishes closing', async () => {
@@ -428,9 +505,73 @@ describe('projects list', () => {
       )
     })
 
-    // T-004-F602 (INV-F9, DD-F22): leaving the alert cancels the handoff, including a later blur to body.
+    // T-004-F602 (INV-F9, DD-F22): choosing another control during the exit animation cancels
+    // the dialog's pending return to the replacement heading.
+    it('preserves another control focused while the empty list stage dialog is closing', async () => {
+      const user = userEvent.setup()
+      const [from] = genericStages()
+      serveProjects({ projects: [buildProject()] })
+      renderApp([`/projects?view=list&stage_id=${from!.id}`])
+      await screen.findByRole('link', { name: /Cocina integral/u })
+      const searchInput = search()
+      // The dialog stays in its exit animation: it keeps the focus while the list is already reread.
+      let leaving = false
+      const realStyle = window.getComputedStyle.bind(window)
+      const spy = vi
+        .spyOn(window, 'getComputedStyle')
+        .mockImplementation((element, pseudo) => {
+          const style = realStyle(element, pseudo)
+          // Radix reads the animation name when it mounts and when it closes: a live view serves both.
+          return element.getAttribute('role') === 'dialog'
+            ? new Proxy(style, {
+                get: (target, key) => {
+                  if (key === 'animationName') return leaving ? 'exit' : 'none'
+                  const value = Reflect.get(target, key) as unknown
+                  return typeof value === 'function'
+                    ? (value as () => unknown).bind(target)
+                    : value
+                },
+              })
+            : style
+        })
+      try {
+        await user.click(
+          screen.getByRole('button', { name: 'Cambiar etapa de P-0001' }),
+        )
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Cambiar etapa de P-0001',
+        })
+        await user.click(
+          await within(dialog).findByRole('radio', { name: /Aprobado/u }),
+        )
+        leaving = true
+        await user.click(
+          within(dialog).getByRole('button', { name: 'Guardar' }),
+        )
+        // The open modal hides the page from the accessibility tree.
+        await screen.findByRole('heading', {
+          level: 2,
+          name: 'No encontramos resultados con estos filtros.',
+          hidden: true,
+        })
+        expect(dialog).toBeInTheDocument()
+        act(() => searchInput.focus())
+        expect(searchInput).toHaveFocus()
+        const end = new Event('animationend', { bubbles: true })
+        Object.defineProperty(end, 'animationName', { value: 'exit' })
+        act(() => {
+          dialog.dispatchEvent(end)
+        })
+        await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      } finally {
+        spy.mockRestore()
+      }
+      expect(searchInput).toHaveFocus()
+    })
+
+    // T-004-F602 (INV-F9, DD-F22): choosing another control cancels/degrades the retry handoff, including a later blur to body.
     it.each([false, true])(
-      'preserves the focus decision after leaving refresh retry (blur: %s)',
+      'preserves focus chosen on a project link after refresh retry (then blur to body: %s)',
       async (blur) => {
         const user = userEvent.setup()
         const held = gate()
