@@ -101,7 +101,7 @@ export function ProjectsPage() {
   const resultsSection = useRef<HTMLElement>(null)
   // The heading of the list when a filter leaves it without rows: it replaces the one of the results.
   const emptyHeading = useRef<HTMLHeadingElement>(null)
-  const focusEmptyHeading = useRef(false)
+  const focusListHeading = useRef<'empty' | 'retry' | null>(null)
   const refetchRetry = useRef<HTMLButtonElement>(null)
   // The heading of each column survives its cards: it is where the focus goes when a card leaves.
   const columnHeadings = useRef(new Map<string, HTMLHeadingElement>())
@@ -173,37 +173,45 @@ export function ProjectsPage() {
       (filters.overdue && target.type !== 'open')
     if (leaves) {
       focusReturn.current = resultsHeading.current
-      focusEmptyHeading.current = true
+      focusListHeading.current = 'empty'
     }
   }
-  // T-004-F602 (INV-F9): a failed refetch leaves the old rows mounted. Keep the handoff until a
-  // successful read either mounts the empty heading or confirms that rows still remain.
+  // T-004-F602 (INV-F9, DD-F22): keep one handoff through failed reads; a recovered retry goes
+  // to the results heading if rows remain, otherwise to the heading of the empty list.
   useEffect(() => {
-    if (!focusEmptyHeading.current || query.isFetching || !query.isSuccess)
+    if (!focusListHeading.current || query.isFetching || !query.isSuccess)
       return
-    if (projects.length > 0) {
-      focusEmptyHeading.current = false
+    if (projects.length > 0 && focusListHeading.current !== 'retry') {
+      focusListHeading.current = null
       return
     }
-    if (!emptyHeading.current) return
-    focusEmptyHeading.current = false
+    const target =
+      projects.length > 0 ? resultsHeading.current : emptyHeading.current
+    if (!target) return
+    focusListHeading.current = null
+    // The dialog of a confirmed move may still hold the focus and give it back to the heading this
+    // list just replaced: it gives it to the one that stays instead.
+    if (focusReturn.current && !focusReturn.current.isConnected)
+      focusReturn.current = target
     if (
       document.activeElement === document.body ||
       !document.activeElement?.isConnected
     )
-      emptyHeading.current.focus()
+      target.focus()
   }, [query.isFetching, query.isSuccess, projects.length])
 
-  // T-004-F602 (INV-F9): tabbing within the results continues the handoff, including the refresh
-  // control before Reintentar. Leaving this section cancels it, even if that control later blurs.
+  // T-004-F602 (INV-F9, DD-F22): reaching retry through the results preserves an empty-list
+  // handoff; after activating retry, leaving its alert cancels it even if that control later blurs.
   useEffect(() => {
     const cancelHandoff = (event: FocusEvent) => {
       if (
-        focusEmptyHeading.current &&
+        focusListHeading.current &&
         event.target instanceof Node &&
-        !resultsSection.current?.contains(event.target)
+        (focusListHeading.current === 'retry'
+          ? event.target !== refetchRetry.current
+          : !resultsSection.current?.contains(event.target))
       )
-        focusEmptyHeading.current = false
+        focusListHeading.current = null
     }
     document.addEventListener('focusin', cancelHandoff)
     return () => document.removeEventListener('focusin', cancelHandoff)
@@ -449,7 +457,7 @@ export function ProjectsPage() {
                 className="min-h-11"
                 onClick={() => {
                   // T-004-F602 (INV-F9): refresh may remove its trigger along with the last row.
-                  focusEmptyHeading.current = true
+                  focusListHeading.current = 'empty'
                   void query.refetch()
                 }}
               >
@@ -468,7 +476,11 @@ export function ProjectsPage() {
                 actionRef={refetchRetry}
                 action={{
                   label: 'Reintentar',
-                  onClick: () => void query.refetch(),
+                  onClick: () => {
+                    if (document.activeElement === refetchRetry.current)
+                      focusListHeading.current = 'retry'
+                    void query.refetch()
+                  },
                 }}
               />
             )}
