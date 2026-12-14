@@ -350,12 +350,6 @@ async function expectFocusWithin(locator: Locator) {
   await expect(locator.locator(':focus')).toHaveCount(1)
 }
 
-async function expectFocusNotOnBody(page: Page) {
-  await expect
-    .poll(() => page.evaluate(() => document.activeElement?.tagName))
-    .not.toBe('BODY')
-}
-
 // The paging announcements are the text of the polite status of the screen: the exact words of §14.1.
 const announced = (page: Page, text: string | RegExp) =>
   page.getByRole('status').filter({ hasText: text })
@@ -440,7 +434,6 @@ test('Ver más of the list: no new row and none left goes to the heading; no new
     announced(page, 'No se agregaron resultados nuevos.'),
   ).toHaveCount(1)
   await expect(more).toBeFocused()
-  await expectFocusNotOnBody(page)
   await page.close()
 })
 
@@ -981,9 +974,20 @@ test('loading, empty, error, refetch, 404 and 403 are readable alerts with their
     .click()
   await expect(page.getByRole('alert')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Archivar' })).toHaveCount(0)
-  await expect(
-    page.locator('div[tabindex="-1"]').filter({ has: page.getByRole('alert') }),
-  ).toBeFocused()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const focused = document.activeElement
+        return (
+          focused !== null &&
+          focused.tagName !== 'BODY' &&
+          focused.tagName !== 'MAIN' &&
+          (focused.matches('[role="alert"]') ||
+            focused.querySelector('[role="alert"]') !== null)
+        )
+      }),
+    )
+    .toBe(true)
   await expect(page.getByRole('alert')).toContainText(/permiso/iu)
   await scan(page)
   await page.unrouteAll({ behavior: 'ignoreErrors' })

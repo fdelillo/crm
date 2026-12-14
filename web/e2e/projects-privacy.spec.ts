@@ -728,7 +728,7 @@ test('ending the session leaves nothing for the next account and an expired one 
       { timeout: 2_000 },
     )
   } catch (error) {
-    expect(error).toBeInstanceOf(errors.TimeoutError)
+    if (!(error instanceof errors.TimeoutError)) throw error
     replayWindowExpired = true
   }
   expect(
@@ -817,7 +817,7 @@ test('ending the session leaves nothing for the next account and an expired one 
       { timeout: 2_000 },
     )
   } catch (error) {
-    expect(error).toBeInstanceOf(errors.TimeoutError)
+    if (!(error instanceof errors.TimeoutError)) throw error
     contentWindowExpired = true
   }
   expect(
