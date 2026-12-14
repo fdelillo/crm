@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { focusManager } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from '@/api/types'
@@ -436,6 +437,77 @@ describe('projects list', () => {
         held.open()
       }
     })
+
+    // T-004-F602 (INV-F9, DD-F22): a failed retry only keeps a results handoff while its button keeps focus.
+    it.each([true, false])(
+      'preserves the focus after a failed retry and a later background recovery (blur after failure: %s)',
+      async (blur) => {
+        const user = userEvent.setup()
+        let reads = 0
+        const failedRetry = gate()
+        serveProjects({
+          projects: [buildProject()],
+          listAnswer: async () => {
+            reads += 1
+            if (reads === 3) await failedRetry.opened
+            if (reads === 2 || reads === 3)
+              return problemResponse('internal', 500)
+          },
+        })
+        renderApp(['/projects?view=list'])
+        await screen.findByRole('link', { name: /Cocina integral/u })
+        await user.click(
+          screen.getByRole('button', { name: 'Actualizar resultados' }),
+        )
+        await screen.findByText('No pudimos actualizar esta información.')
+        const retry = screen.getByRole('button', { name: 'Reintentar' })
+        await user.tab()
+        expect(retry).toHaveFocus()
+        const results = screen
+          .getByRole('heading', { level: 2, name: 'Resultados' })
+          .closest('section')
+        try {
+          await user.keyboard('{Enter}')
+          await waitFor(() =>
+            expect(results).toHaveAttribute('aria-busy', 'true'),
+          )
+        } finally {
+          failedRetry.open()
+        }
+        // The retained retry has now failed and the section has finished updating, before blur/refocus.
+        await waitFor(() => expect(results).not.toHaveAttribute('aria-busy'))
+        expect(reads).toBe(3)
+        expect(
+          screen.getByText('No pudimos actualizar esta información.'),
+        ).toBeVisible()
+        expect(retry).toHaveFocus()
+        if (blur) {
+          act(() => retry.blur())
+          expect(document.body).toHaveFocus()
+        }
+        // The stale query is read again when the window regains focus, without another retry activation.
+        const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000)
+        try {
+          act(() => {
+            focusManager.setFocused(false)
+            focusManager.setFocused(true)
+          })
+          await waitFor(() => expect(retry).not.toBeInTheDocument())
+          expect(reads).toBe(4)
+          expect(
+            screen.getByRole('link', { name: /Cocina integral/u }),
+          ).toBeVisible()
+          expect(
+            blur
+              ? document.body
+              : screen.getByRole('heading', { level: 2, name: 'Resultados' }),
+          ).toHaveFocus()
+        } finally {
+          now.mockRestore()
+          focusManager.setFocused(undefined)
+        }
+      },
+    )
 
     // T-004-F602 (INV-F9): the list can empty while the closing dialog still holds the focus; the
     // dialog then gives it back to the heading that replaced the results, never to the body.

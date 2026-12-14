@@ -181,6 +181,13 @@ export function ProjectsPage() {
   // T-004-F602 (INV-F9, DD-F22): keep one handoff through failed reads; a recovered retry goes
   // to the results heading if rows remain, otherwise to the heading of the empty list.
   useEffect(() => {
+    if (
+      focusListHeading.current === 'retry' &&
+      !query.isFetching &&
+      query.isRefetchError &&
+      document.activeElement !== refetchRetry.current
+    )
+      focusListHeading.current = 'empty'
     if (!focusListHeading.current || query.isFetching || !query.isSuccess)
       return
     if (projects.length > 0 && focusListHeading.current !== 'retry') {
@@ -192,7 +199,8 @@ export function ProjectsPage() {
     if (!target) return
     focusListHeading.current = null
     // The dialog of a confirmed move may still hold the focus and give it back to the heading this
-    // list just replaced: it gives it to the one that stays instead.
+    // list just replaced: it gives it to the one that stays instead. Another dialog cancels the handoff
+    // through focusin below, and startChange resets both return refs before opening a stage dialog.
     const closingDialog = document.activeElement?.closest('[role="dialog"]')
     if (
       focusReturn.current &&
@@ -207,10 +215,10 @@ export function ProjectsPage() {
       !document.activeElement?.isConnected
     )
       target.focus()
-  }, [query.isFetching, query.isSuccess, projects.length])
+  }, [query.isFetching, query.isRefetchError, query.isSuccess, projects.length])
 
   // T-004-F602 (INV-F9, DD-F22): another control cancels/degrades the retry handoff;
-  // a direct blur to body keeps it. Controls inside results retain only an empty-list handoff.
+  // a direct blur to body keeps it while pending. Controls inside results retain only an empty-list handoff.
   useEffect(() => {
     const cancelHandoff = (event: FocusEvent) => {
       if (!(event.target instanceof Node)) return
@@ -228,9 +236,25 @@ export function ProjectsPage() {
         ? 'empty'
         : null
     }
+    const leaveFailedRetry = (event: FocusEvent) => {
+      // After failure the button survives. A later direct blur must also drop the results handoff,
+      // while preserving the destination if a subsequent read removes the last rows (INV-F9).
+      if (
+        focusListHeading.current === 'retry' &&
+        event.target === refetchRetry.current &&
+        event.relatedTarget === null &&
+        !query.isFetching &&
+        query.isRefetchError
+      )
+        focusListHeading.current = 'empty'
+    }
     document.addEventListener('focusin', cancelHandoff)
-    return () => document.removeEventListener('focusin', cancelHandoff)
-  }, [])
+    document.addEventListener('focusout', leaveFailedRetry)
+    return () => {
+      document.removeEventListener('focusin', cancelHandoff)
+      document.removeEventListener('focusout', leaveFailedRetry)
+    }
+  }, [query.isFetching, query.isRefetchError])
 
   useEffect(() => {
     void projectNewPageLazy().catch(() => {})
