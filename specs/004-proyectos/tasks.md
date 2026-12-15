@@ -759,12 +759,12 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 | Fila Red | Evidencia / resultado |
 |---|---|
 | S-24…S-27, secciones y C-17/C-21/C-25, axe | `projects-accessibility.spec.ts`: escaneo por ambos roles de rutas, secciones y capas; reglas WCAG 2.2 AA sin excepciones. `src/test/projectTokenContrast.test.ts`: 14 pares de texto ≥4,5:1 y 4 de borde/ring ≥3:1 desde tokens reales |
-| Teclado, Esc/Cancelar y retorno | Casos de orden de lista/filtros, selector, etapa, archivo/retiro y confirmaciones; foco conectado. DD-F23 en `components/ui/textarea.tsx` y su test, modalidad por instancia, sin registro global |
+| Teclado, Esc/Cancelar y retorno | Casos de orden de lista/filtros, selector, etapa, archivo/retiro y confirmaciones; foco conectado. DD-F23 en `components/ui/textarea.tsx` y su test, con un registro único de la última entrada en `lib/inputModality.ts` |
 | Ver más, filas/no nuevas/error por superficie | Casos de lista, columna, historial de **etapas**, notas y archivos; anuncios/destinos de INV-F9, retiro de última fila; `lib/useListPaging.ts` compartido. El historial de **moneda** tiene su propio caso, igual al de etapas: página que falla, últimas filas y página de filas repetidas |
 | Cambio de etapa que retira tarjeta | E2E de movimiento y `ProjectStageChange.test.tsx`: h2 columna/Resultados/vacío, no body y sin recuperar foco tras salida del usuario; vacío con/sin filtros enfocable |
 | Carga/vacío/error/refetch y 403/404 | E2E y tests de pantalla cubren los estados/rechazos. DD-F22 en el aviso de recarga de ficha, notas y archivos: `components/RefreshErrorAlert.tsx` entrega el foco al h1 de la ficha o al h2 de la sección, también si la lista vuelve vacía; `ProjectRefreshFocus.test.tsx` cubre teclado, clic, reintento que vuelve a fallar, foco llevado a otro control y foco en body, y un E2E por superficie lo confirma en el navegador |
 | 320 px, zoom, largos/terminología y targets | E2E mide reflow a 320 px y viewport equivalente a 400 %, ambos géneros, objetivos ≥44×44/separación y campos ≥16 px, incluidos diálogos portaleados. **No acredita zoom real 200 %**: queda en F603 junto al entorno real |
-| Movimiento reducido, barra y diálogo alto | E2E camina controles a 320×640 y 320×256; diálogo alto scrollable, cero animaciones activas y textarea completo visible al Tab. Modalidad de teclado solo existe desde el montaje de cada instancia (límite de DD-F23, ui.md §22) |
+| Movimiento reducido, barra y diálogo alto | E2E camina controles a 320×640 y 320×256; diálogo alto scrollable, cero animaciones activas y textarea completo visible al Tab. |
 
 **Fuera del alcance de F602**: ensayos reales, en F603; WebKit previo a liberar no demostrado por los CI consultados. Axe/contrastes no certifican toda WCAG AA ni lector de pantalla.
 
