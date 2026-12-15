@@ -1,36 +1,38 @@
 {
-  "sourceSha": "b43b0fb4f93d611c7a2ee1ff78a9aa747b7e1755",
-  "worktreeStatus": [
-    "?? specs/004-proyectos/evidencia/t-004-f604/"
-  ],
+  "sourceSha": "64e576fbae15945c619ade9766c92a13c466158b",
+  "worktreeStatus": [],
   "trackedDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "scriptHashes": [
     {
       "name": "browser-observers.mjs",
-      "sha256": "a2d36c3a9ee553d71810f563111f67f65c32707b95e5e175d14213ff846f5c1b"
+      "sha256": "8e4cdd4179264c14bbe00024f06f3471ccb9f26f0c8b975c531274f83b8decf3"
+    },
+    {
+      "name": "build-identity.mjs",
+      "sha256": "12a7c367b83a249da9f2506df677b45de0d6afb1abb8a90e9c891563980d8e02"
     },
     {
       "name": "medir-chunks.mjs",
-      "sha256": "50d7211156129db1c5047339d68d9180e953a2eb21517067552f10c7ad3b819d"
+      "sha256": "5c31cd4b689dbee80239e1cb85aa422029a82c316aaa09a853bf9fb3a297fc1f"
     },
     {
       "name": "medir-proyectos.mjs",
-      "sha256": "e51c80fd78d94d60b5680775d88e80f34e9b701c07356bafa555e147d8f6356e"
+      "sha256": "5889ca6f0ba156bee7f4250efd05ef6ee97b55b98cd7184c00115c7f17abcb17"
     },
     {
       "name": "performance.mjs",
-      "sha256": "5fc0d41417f264ec5955af9f7aa817260a7b16246ca5f41121cea0cb7daca2ca"
+      "sha256": "8075200d96eaeb57cbade919c1993f1fdc6ec10350fc71bf6e129fbe5e553b71"
     },
     {
       "name": "performance.test.mjs",
-      "sha256": "b792ff3f5137c8c02e98506c200c2f78e2fe220500ca2035cb6455688e56854e"
+      "sha256": "bdc34e8b65a2db76824ca126bb3d4704deee823ccd4b41632e1eed1dc7249dfc"
     },
     {
       "name": "seed-projects.mjs",
       "sha256": "2cf21b89b22355489250c64f581d35f8a72f9ab7edefb804ed6930d26792641d"
     }
   ],
-  "binarySha256": "ca5757d3d3a01ab23d47e6791ccc095e13e20fa4442105076148a4a0fa60817e",
+  "binarySha256": "8758242cda33d1a4bc65f57fd6cb0294b6e9923d4099da9df41268cba0ed0df2",
   "node": "v26.8.1",
   "vite": "8.3.4",
   "dependencies": {
