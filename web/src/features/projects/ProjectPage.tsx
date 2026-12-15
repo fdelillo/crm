@@ -9,6 +9,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { FormAlert } from '@/components/FormAlert'
 import { ForbiddenState } from '@/components/ForbiddenState'
 import { PageHeader } from '@/components/PageHeader'
+import { RefreshErrorAlert } from '@/components/RefreshErrorAlert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCan, useSession } from '@/features/auth/session'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,7 @@ const sectionTitles: Record<SectionId, string> = {
 const syncNotice = 'El cambio se guardó, pero no pudimos actualizar la ficha.'
 const blockedId = 'project-writes-blocked'
 const syncNoticeId = 'project-sync-notice'
+const titleId = 'project-title'
 const unavailable =
   'Todavía no disponible. Podés seguir usando los datos, las etapas, las notas y los archivos.'
 
@@ -273,6 +275,7 @@ export function ProjectPage() {
   return (
     <>
       <PageHeader
+        titleId={titleId}
         title={`${project.number} · ${project.name}`}
         back={{
           to: back.to,
@@ -338,13 +341,11 @@ export function ProjectPage() {
       )}
       {query.isRefetchError && !syncFailed && (
         <div className="mb-4">
-          <FormAlert
-            variant="warning"
+          <RefreshErrorAlert
             title="No pudimos actualizar esta información."
-            action={{
-              label: 'Reintentar',
-              onClick: () => void query.refetch(),
-            }}
+            reading={query.isFetching}
+            onRetry={() => void query.refetch()}
+            headingId={titleId}
           />
         </div>
       )}

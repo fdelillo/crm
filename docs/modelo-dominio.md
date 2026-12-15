@@ -184,7 +184,7 @@ cliente, proveedor, empleado o socio (spec 003).
 Un `Project` es un trabajo para un cliente de la agenda (spec 004). Hoy existe su **núcleo operativo**; lo que tiene
 importes (monto acordado, cobros, ajustes, cuotas, costos y margen) espera a los módulos que los llevan.
 El [estado de implementación y verificación](../specs/004-proyectos/tasks.md) distingue el núcleo F1–F5
-implementado de los pendientes de F6: F601, F602/DD-F22 (ficha/notas/archivos, PR aparte), F603 manual,
+implementado de los pendientes de F6: F601, F603 manual,
 interacción en dispositivo real de F604 y checkpoint. F7–F9, SC-001 financiero y SC-002 siguen abiertos.
 El [atlas de proyectos](diagramas/28-proyectos.html) separa estos alcances.
 

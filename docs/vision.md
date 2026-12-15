@@ -67,8 +67,8 @@ dinero. Se opera en pesos y en dólares.
 | Cheques: cartera de terceros, cheques propios, endoso y rechazo | [010](../specs/010-cheques/spec.md) |
 
 Estado de 004: el núcleo operativo F1–F5 está implementado en backend/frontend (etapas, historias,
-notas, adjuntos y archivo/restauración), con automatización parcial de F6. F601, F602/DD-F22
-(ficha/notas/archivos, PR aparte), F603 manual, la interacción en dispositivo real de F604 y el
+notas, adjuntos y archivo/restauración), con automatización parcial de F6. F601,
+F603 manual, la interacción en dispositivo real de F604 y el
 checkpoint F6 siguen pendientes. F7–F9 dependen de los módulos financieros; SC-001 financiero y
 SC-002 siguen abiertos. La tabla incluye costos como objetivo del MVP, sin presentarlos como actuales.
 

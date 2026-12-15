@@ -1,7 +1,7 @@
 # UI (frontend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-10 · **Autor**: frontend-architect
-**Estado**: **Aprobado (2026-12-10); núcleo operativo implementado en `main` `c89a1db` (2026-12-15).** F1–F5 y la implementación automatizada de F6 están entregadas. F601 conserva acciones del recorrido del Operador sin acreditar, incluida la apertura de contenido de archivos; F602, DD-F22 de ficha/notas/archivos; F603 manual y la fila de dispositivo real de F604 siguen pendientes. El checkpoint F6 no está cerrado ni 004 completamente verificada. F7–F9 dependientes siguen sin implementar; SC-001 financiero y SC-002 abiertos. Detalle y evidencia por fila en [tasks.md §Frontend](tasks.md#frontend).
+**Estado**: **Aprobado (2026-12-10); núcleo operativo implementado en `main` `c89a1db` (2026-12-15).** F1–F5 y la implementación automatizada de F6 están entregadas. F601 conserva acciones del recorrido del Operador sin acreditar, incluida la apertura de contenido de archivos; F602 está completa; F603 manual y la fila de dispositivo real de F604 siguen pendientes. El checkpoint F6 no está cerrado ni 004 completamente verificada. F7–F9 dependientes siguen sin implementar; SC-001 financiero y SC-002 abiertos. Detalle y evidencia por fila en [tasks.md §Frontend](tasks.md#frontend).
 **Base del diseño**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador. **Corte de documentación viva**: `main` `c89a1db`, incluidos PR #135 (F5), #136 (F601/F602) y #137 (mediciones F604).
 **Contrato canónico**: [004 v0.2.1](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
 
@@ -262,7 +262,7 @@ Token de sesión: cookie `__Host-crm_session` HttpOnly/Secure de 001; ningún co
 
 ## 8. Requisitos no funcionales (NFR-F)
 
-Son **requisitos**, distintos de sus resultados de verificación. F601, F602 y la medición automatizada de F604 tienen evidencia histórica; F603, DD-F22 fuera de la lista y las interacciones en dispositivo real siguen pendientes (tasks.md). Los pisos de navegador y WCAG heredan 001; ni axe ni Chromium emulado acreditan todo el soporte declarado.
+Son **requisitos**, distintos de sus resultados de verificación. F601, F602 y la medición automatizada de F604 tienen evidencia histórica; F603 y las interacciones en dispositivo real siguen pendientes (tasks.md). Los pisos de navegador y WCAG heredan 001; ni axe ni Chromium emulado acreditan todo el soporte declarado.
 
 | ID | Objetivo cuantificado | Verificación |
 |---|---|---|
@@ -1368,7 +1368,7 @@ Sin offline: SW no intercepta API/adjuntos según 001. La reconexión permite re
 
 Estas son decisiones locales a 004; no cambian ADR Accepted ni marcan Accepted a ADR existentes con detalles Proposed. Si implementación necesita una dependencia/estructura no descrita, se frena y vuelve al arquitecto. La tabla contiene las alternativas frontend en lugar de editar research backend aprobado, igual que modelo 003.
 
-**Estado de las precisiones DD-F22/DD-F23**: DD-F22 y sus precisiones de foco (revisiones 2 y 3 de #136, decisión del usuario del 2026-12-14) están implementadas en `ProjectsPage`, incluidos los encabezados enfocables de vacío con/sin filtros. Su aplicación al aviso de recarga de **ficha, notas y archivos** queda pendiente para un PR aparte por decisión del usuario; no se atribuye al botón distinto “Reintentar actualización”, que ya tiene su propio handoff. DD-F23 está en `components/ui/textarea.tsx`: cada instancia mantiene su `useRef` de modalidad y sus listeners mientras está montada; no hay registro global. Una instancia montada después del último `keydown` parte de `false` hasta recibir otro evento. Se deja identificada esa limitación, sin cambiar la decisión ni afirmar cobertura de esa transición.
+**Estado de las precisiones DD-F22/DD-F23**: DD-F22 y sus precisiones de foco (revisiones 2 y 3 de #136, decisión del usuario del 2026-12-14) están implementadas en `ProjectsPage`, incluidos los encabezados enfocables de vacío con/sin filtros. En el aviso de recarga de **ficha, notas y archivos** las aplica `components/RefreshErrorAlert.tsx` (PR aparte, por decisión del usuario): el destino es el h1 de la ficha o el h2 de la sección, que permanecen. El vacío de notas y de archivos no tiene encabezado propio, así que también recibe el foco el h2 de su sección. No se atribuye al botón distinto “Reintentar actualización”, que ya tiene su propio handoff. DD-F23 está en `components/ui/textarea.tsx`: cada instancia mantiene su `useRef` de modalidad y sus listeners mientras está montada; no hay registro global. Una instancia montada después del último `keydown` parte de `false` hasta recibir otro evento. Se deja identificada esa limitación, sin cambiar la decisión ni afirmar cobertura de esa transición.
 
 ## 23. Supuestos (S-F)
 
@@ -1428,7 +1428,6 @@ No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjus
 | Poca holgura de rendimiento | Corrida F604 final: lista 146,3/150 ms, diálogo Event Timing 184/200 ms, entrada 199.100/200.000 B. DD-F24 acepta solo feedback modal, sin relajar otros gates; dispositivo físico pendiente |
 | Finanzas de 004 sin proveedores reales | API y UI operativas implementadas; F7–F9, SC-001 financiero y SC-002 siguen pendientes; no cerrar SC con MSW ni ceros de capacidad ausente |
 | Evidencia operativa incompleta por rol | F601 demuestra recorrido completo del Administrador y solo parte como Operador; faltan sus acciones listadas en tasks.md, incluida la apertura de contenido de archivos, sin deducirlas de permisos ni de un botón visible |
-| Foco tras recuperar una recarga fuera de la lista | DD-F22 pendiente en ficha/notas/archivos para PR aparte; F602 sigue abierta, aun con Chromium CI verde |
 | Modalidad de teclado de textarea por instancia | DD-F23 cubre eventos recibidos por la instancia montada; no hay memoria global previa al montaje. Limitación explícita, sin resolverla en este cierre documental |
 | Pestaña bloqueada tras una lectura lenta | Enlaces “Abrir imagen”/“Descargar” con aviso y foco (DD-F21); resultado manual en Safari/iOS real (T-004-F402) |
 | Releer originales sin caché HTTP consume datos móviles | Lectura solo por acción explícita, sin precarga (DD-F11, DD-F19); revisar con uso real antes de cambiar la decisión |

@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { FormAlert } from '@/components/FormAlert'
 import { LiveRegion } from '@/components/LiveRegion'
 import type { PageActions, ReadState } from '@/components/listState'
+import { RefreshErrorAlert } from '@/components/RefreshErrorAlert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -340,10 +341,11 @@ export function ProjectAttachments(props: ProjectAttachmentsProps) {
       {state.status === 'success' && (
         <>
           {state.refreshError && (
-            <FormAlert
-              variant="warning"
+            <RefreshErrorAlert
               title={state.refreshError.title}
-              action={{ label: 'Reintentar', onClick: onRefresh }}
+              reading={state.refreshing}
+              onRetry={onRefresh}
+              headingId={headingId}
             />
           )}
           <ul className="space-y-3">
