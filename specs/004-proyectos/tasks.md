@@ -381,14 +381,26 @@ No se agrega sección Frontend en este entregable. El frontend-architect escribi
 
 ## Frontend
 
-**Autor**: frontend-architect · **Fecha**: 2026-12-10 · **Estado**: Aprobado por el usuario el 2026-12-10 (P-F1 a P-F4, opción A). Sin implementación.
+**Autor**: frontend-architect · **Fecha del diseño**: 2026-12-10 · **Estado al 2026-12-15**: aprobado por el usuario el 2026-12-10 (P-F1 a P-F4, opción A); núcleo operativo implementado en `main` `c89a1db`. F1–F5 y la implementación automatizada de F6 están entregadas; F601–F604 conservan pendientes explícitos. Checkpoint F6 sin cerrar; F7–F9 dependientes sin implementar.
 **Diseño**: [ui.md](ui.md) · contrato 004 v0.2.1 canónico (v0.2.1 del 2026-12-10 solo declara el 503 en todas las operaciones) · ADR-030/033/034/035/036, y arquitectura frontend vigente de 001–003.
 
 La sección Backend anterior se conserva íntegra, incluido su cierre histórico que anunciaba este trabajo posterior. El usuario aprobó este frontend y P-F1 a P-F4, opción A, el 2026-12-10; el registro está en ui.md §24. No se cambia spec.md, plan.md, data-model.md, research.md ni OpenAPI.
 
 ### Estado, flujo y convenciones
 
-Todas las tareas están **pendientes**. F1–F6 entregan/verifican el núcleo operativo sin 005–010; F7–F9 son dependientes y no se cierran con capacidades false o fixtures. Una invocación de frontend-developer implementa **una fase** en modo completo según .claude/dev-mode. Cada cambio parte de main en rama con nombre de funcionalidad y un PR; merge por usuario. Toda fase pasa por code-reviewer antes de cerrarse. Un hueco de diseño vuelve al arquitecto, sin resolverlo editando spec/contrato o inventando lógica en código.
+F1–F5 están implementadas; F6 tiene recorrido, privacidad, accesibilidad automatizada y medición reproducible, con los faltantes de sus tablas conservados abiertos. F7–F9 son dependientes y no se cierran con capacidades false o fixtures. Una invocación de frontend-developer implementa **una fase** en modo completo según .claude/dev-mode. Cada cambio parte de main en rama con nombre de funcionalidad y un PR; merge por usuario. Toda fase pasa por code-reviewer antes de cerrarse. Un hueco de diseño vuelve al arquitecto, sin resolverlo editando spec/contrato o inventando lógica en código.
+
+| Entrega | Evidencia de implementación en main | Estado de aceptación |
+|---|---|---|
+| F1 | #122, `48898f1`: lista, alta y ficha | Tareas ya marcadas; conserva su checkpoint |
+| F2 | #124, `72de81e`: tablero, edición, etapas e historias; #128, `3659676`: textos aprobados de cierre | Tareas ya marcadas; enviados reales de 005 siguen dependientes |
+| F3 | #130, `72b9951`: notas append-only | Tarea ya marcada |
+| F4 | #131, `a00d646`: adjuntos privados | Tareas ya marcadas; Safari/dispositivo real pendiente en F603 |
+| F5 | #135, `342d938`: archivo/restauración y regresiones 002/003 | F501 marcada tras cotejo por fila abajo |
+| F6 | #136, `b43b0fb`: F601/F602; #137, `c89a1db`: arnés, arreglo de notas y evidencia F604 | F601 abierta por recorrido incompleto del Operador; F602 por DD-F22 fuera de lista y paginación de moneda sin ensayo dedicado; F603 manual pendiente; F604 por fila física; F605 documentada. Checkpoint pendiente |
+| F7–F9 | Sin implementación financiera ni S-28/S-29/C-26…C-29 | Pendientes sus dependencias, SC-001 financiero y SC-002 |
+
+**Evidencia histórica, sin repetir suites en este cierre documental**: CI de [#135](https://github.com/fdelillo/crm/actions/runs/48821347955), [#136](https://github.com/fdelillo/crm/actions/runs/49412487760) y [#137](https://github.com/fdelillo/crm/actions/runs/49588581211), consultado por la orquestación, terminó con `make check`, `make web-check`, `make build` y Playwright Chromium en verde. Los logs de #136/#137 registran los grupos `projects-operation` 4 passed, `projects-archive` 2, `projects-journey` 2, `projects-privacy` 3 y `projects-accessibility` 17. Esos resultados acreditan las corridas históricas de sus SHA, no una ejecución local actual, WebKit ni dispositivo físico. No se encontró evidencia de WebKit entre esas corridas consultadas. Los requisitos/checkpoints originales se conservan debajo y las notas de estado distinguen cobertura existente de aceptación pendiente.
 
 - Identificadores `T-004-Fnnn`; [T] significa Red antes de código. Cada tarea [T] incluye su implementación mínima Green y Refactor, en la misma rama, como el modelo de 003. Nombres funcionales en archivos/símbolos, ids solo en comentarios de trazabilidad: `// T-004-F201 (004/INV-F3): ...`.
 - Primera entrega F1 es un slice vertical real lista → alta → ficha, con contrato/cliente/ruta/API; no una biblioteca sin uso. F2 completa tablero/edición/etapas/historias y relación con terceros. No se muestran botones de acciones futuras antes de su entrega.
@@ -417,7 +429,7 @@ Todas las tareas están **pendientes**. F1–F6 entregan/verifican el núcleo op
 | `npx playwright test --project=webkit` | Verificación previa a liberar; navegador ya disponible, no instalar por reflejo |
 | `git diff --check` | Todos los cambios; no sustituye checks funcionales |
 
-`make web-check`/`make check-all` incluyen npm ci según Makefile. El checkpoint puede expresarse con `make check` + `npm run check` sobre dependencias existentes; ninguna tarea autoriza instalaciones ajenas a su fase. No afirmar éxito si falta Docker/certificados/navegador; registrar impedimento y dejar checkpoint pendiente. Diseño actual solo ejecuta lint/diff por orquestador, sin implementar ni generar tipos.
+`make web-check`/`make check-all` incluyen npm ci según Makefile. El checkpoint puede expresarse con `make check` + `npm run check` sobre dependencias existentes; ninguna tarea autoriza instalaciones ajenas a su fase. No afirmar éxito si falta Docker/certificados/navegador; registrar impedimento y dejar checkpoint pendiente. F605 es solo documentación: no ejecuta suites, compilaciones, generación de tipos ni instalaciones; el reporte distingue sus validaciones documentales de la evidencia histórica anterior.
 
 ### Dependencias y momentos de activación
 
@@ -634,7 +646,7 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 **Objetivo**: retirar de listas preservando consulta/historia, restaurar con referencias activas y aplicar solo lectura coherente.
 **Prueba independiente**: archivar abierto y cerrado con notas/archivos, volver a lista, incluir/solo archivados, consultar historia/retirar archivo y restaurar manteniendo número/etapa.
 
-- [ ] **T-004-F501 [T] — Archivo, restauración y guardas operativas.** · US-7.1 a 7.3, US-1.6/1.9/1.10, FR-011/013/016, ADR-034, INV-F4/8/9/16.
+- [x] **T-004-F501 [T] — Archivo, restauración y guardas operativas.** · US-7.1 a 7.3, US-1.6/1.9/1.10, FR-011/013/016, ADR-034, INV-F4/8/9/16.
 
   **Red**:
 
@@ -653,6 +665,24 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
   | Regresión de UI de 002 (StageUsage) y 003 (RoleUsage) | StagesPage.test.tsx: eliminar o cambiar el tipo de una etapa con 409 muestra la fila “409 etapa en uso” de §13.1. PartyRoles.test.tsx: quitar el rol de {cliente} con 409 muestra la fila “409 quitar rol de {cliente}”, con ambas terminologías; quitar otro rol con 409 conserva “No se puede quitar el único rol.” |
 
   **Green**: C-25 y política de solo consulta en todos los módulos operativos, actualización/invalidation de §11.3. **Refactor**: evitar condiciones divergentes por cada botón; compartir predicados derivados sin convertirlos en seguridad; no editar diseño de 003 para copiar sus reglas diferentes sobre archivados.
+
+**Verificación por fila de F501 (2026-12-15)**: código en `features/projects/useProjectArchive.ts`, `archive.ts`, `api.ts`, `ProjectPage.tsx` y `components/ProjectArchiveActions.tsx` bajo `web/src/`. Las referencias siguientes son pruebas existentes leídas, con CI histórico #135 y regresión #136/#137; no pruebas ejecutadas por F605.
+
+| Fila Red | Evidencia / resultado |
+|---|---|
+| Botón separado, cancelar/confirmar/pending y PUT con revisión | `ProjectArchive.test.tsx`: cancelar/Esc/teclado, cuerpo exacto, doble clic y controles pendientes; `projects-archive.spec.ts` primer recorrido real |
+| 200 abierto/cerrado, saldo conocido/no disponible | `ProjectArchive.test.tsx`: conserva identidad/etapa, foco al aviso y cero consultas financieras en ambos casos de saldo |
+| exclude/include/only y S-22 | `ProjectArchive.test.tsx`: invalida todas las claves/filtro de cliente y navega lista→archivo→ficha; E2E verifica desaparición y solo archivados |
+| Restauración cliente activo/archivado/rol retirado | `ProjectArchive.test.tsx`: DELETE con revisión, ayudas y géneros; `projects-archive.spec.ts` rechazos reales y vuelta a Agenda sin restauración automática |
+| 409 neutro, incluida apertura anulada sin flag | `ProjectArchive.test.tsx` cubre el rechazo genérico sin diagnosticar anulación ni reenviar. La anulación inicial **real** sigue pendiente de F7/007; no se acredita con este sustituto |
+| 403/401/404 y resultado incierto | `ProjectArchive.test.tsx`: retira acción 403, salida central 401, descarta caché ante 404 incluso si falla relectura; red/500 exige revisar sin reenvío |
+| No-op y cola | `archive.test.ts`, `ProjectArchive.test.tsx` y `api.test.tsx`: no-op sin toast/comando, cola común y revisión capturada tras/antes de otras escrituras |
+| Solo consulta y retiro permitido | `ProjectArchive.test.tsx` y `projects-archive.spec.ts`: historias/notas existentes y retiro reales, sin alta de contenido; plan/ajuste permanecen sin habilitar hasta F7/F8 |
+| Moneda temprana, errores/warnings y ausencia 005 | `ProjectEditPage.test.tsx`, `ProjectHistory.test.tsx` y `projects-operation.spec.ts`: motivo, confirmación, error, evento y warnings sin conversión. Enviados reales continúan esperando 005 |
+| Teclado/foco/toasts | `ProjectArchive.test.tsx` y `projects-accessibility.spec.ts`: aviso tras archivar, Archivar tras restaurar, retorno conectado y toast solo tras cambio confirmado |
+| StageUsage / RoleUsage 002/003 | `StagesPage.test.tsx`, `PartyRoles.test.tsx` y segundo E2E `projects-archive.spec.ts`: textos 409 y guardas reales; la lista API de abajo sigue siendo su referencia |
+
+**Estado del checkpoint F5**: alcance operativo acreditado por #135 y regresiones Chromium posteriores; no activa 005 ni cierra el escenario financiero de apertura anulada. La verificación WebKit/dispositivo real pendiente se mantiene en F6.
 
 **Checkpoint F5**: npm run check + make check + git diff --check; E2E `npm run e2e -- projects-archive.spec.ts` contra el binario real, con el servidor recién reiniciado (en CI, grupo `projects-archive`): archivar/restaurar, retirar desde archivado, restauración rechazada con cliente archivado y con rol retirado, y el tramo de regresión de abajo; code-reviewer. No declarar aprobada 005 por probar ausencia de vínculos.
 
@@ -684,6 +714,20 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: projects-operation.spec.ts real y captura saneada de consola/URL/requests/descarga. D-1/D-2/D-3 se remiten a evidencia backend/hosting concreto, con componentes no existentes como no aplicable, nunca verificados por suposición. **Refactor**: helpers de preparación entre suites con datos ficticios, sin ampliar E2E de cada variación ya cubierta por MSW; no filtrar canarios al reporte.
 
+**Verificación por fila de F601 (2026-12-15)**: el recorrido previsto se distribuyó entre `web/e2e/projects-operation.spec.ts`, `projects-journey.spec.ts` y `projects-privacy.spec.ts`, con preparación compartida en `projectsSupport.ts`. #136/#137 acreditan sus grupos Chromium reales. **La tarea sigue abierta**: el cuerpo del test no demuestra el recorrido completo para cada rol, aunque su título mencione ambos.
+
+| Fila Red | Evidencia / resultado |
+|---|---|
+| HTTPS, dos tenants y ambos roles, recorrido completo | Primer test de `projects-journey.spec.ts`: **Administrador** crea/busca/corrige/mueve/anota/adjunta/archiva/restaura; **Operador** lee lista/ficha/notas/metadata, agrega nota, crea otro y cambia etapa. `projects-operation.spec.ts` suma lectura de archivos y rechazo al retirar uno ajeno; privacidad visita edición sin guardar. Otra empresa no lee proyecto/nota/archivo, API y S3 reales. **Pendiente** búsqueda por término, corrección guardada, subida y archivo/restauración como Operador; no se deducen del permiso ni de probar esas acciones como Administrador |
+| Cliente→proyecto→Agenda y atrás | Segundo test de `projects-journey.spec.ts`: cliente y relación correctos, filtros/término conservados al volver |
+| Canarios de búsqueda/formularios/nota/motivo/archivo | Primer test de `projects-privacy.spec.ts`: URL/consola/storage limpios, recarga y vuelta; `history.state` documenta solo claves, sin volcar valores |
+| Requests y JSON del Operador | Segundo test de `projects-privacy.spec.ts`: cero rutas financieras/costos/margen/caja y cero campos/importe sensible en respuestas permitidas |
+| Storage/SW, cambio de cuenta y respuesta tardía, Object URL | `storedText`/`expectNothingStored` y tercer test de privacidad: local/session storage, IndexedDB, Cache Storage, cookie de sesión fuera de JS; respuesta liberada después del cambio de cuenta; URL viva antes de logout y revocada después |
+| Expiración al guardar/descargar con dirty | Tercer test de privacidad: salida central inmediata, URL viva revocada, sin guard de salida ni reenvío/relectura durante ventana observada tras login |
+| Sin 005–010 ni ceros ficticios | Segundo test de privacidad: Comercial/Cuotas/Costos sin capacidad, aviso, tarjeta sin importes, sin aprobación/cobro simulado; Operador no monta Costos |
+
+**Límite de F601**: demuestra el recorrido completo del Administrador, el tramo descrito del Operador y la privacidad del navegador; no completa su primera fila por ambos roles ni el tiempo de tarea del primer usuario (F603), SC-001 financiero o SC-002. D-1/D-2 del servidor y D-3 están documentados en [operación del despliegue](../../docs/operacion-despliegue.md#proyectos-spec-004-contenido-fuera-de-los-registros-d-1-y-d-2-y-adjuntos-privados-d-3): verificación local con PostgreSQL/MinIO en contenedores, servicios/logger reales; proxy/CDN/APM, registros del proveedor, límites del proxy y alertas siguen pendientes sin entorno desplegado. Backend fase 6 y barrido ADR-037 están implementados (#132/#134), sin sustituir esa verificación del hosting.
+
 - [ ] **T-004-F602 [T] — Axe y navegación por teclado/320 px automatizada.** · NFR-F1/2/7, INV-F9/10/11/12, ui.md §18/19.
 
   **Red**:
@@ -700,6 +744,20 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: projects-accessibility.spec.ts sobre pantallas/diálogos con estados reales o controlados en borde cuando sea imprescindible provocar fallo; las acciones críticas se verifican además en binario real. Contrastes de pares de tokens usados documentados, no “AA” por pasar axe. **Refactor**: assertions por semántica y rectángulos de objetivos, no clases CSS; reutilizar helper de foco sin ocultar fallos de primitivas.
 
+**Verificación por fila de F602 (2026-12-15)**: implementación automatizada de #136, 17 casos Chromium pasados en CI #136/#137. **La tarea sigue abierta**: esa corrida no cubre la aplicación pendiente de DD-F22 fuera de la lista.
+
+| Fila Red | Evidencia / resultado |
+|---|---|
+| S-24…S-27, secciones y C-17/C-21/C-25, axe | `projects-accessibility.spec.ts`: escaneo por ambos roles de rutas, secciones y capas; reglas WCAG 2.2 AA sin excepciones. `src/test/projectTokenContrast.test.ts`: 14 pares de texto ≥4,5:1 y 4 de borde/ring ≥3:1 desde tokens reales |
+| Teclado, Esc/Cancelar y retorno | Casos de orden de lista/filtros, selector, etapa, archivo/retiro y confirmaciones; foco conectado. DD-F23 en `components/ui/textarea.tsx` y su test, modalidad por instancia, sin registro global |
+| Ver más, filas/no nuevas/error por superficie | Casos de lista, columna, historial de **etapas**, notas y archivos; anuncios/destinos de INV-F9, retiro de última fila; `lib/useListPaging.ts` compartido. Moneda reutiliza `ProjectHistoryList`/paginación, pero **no hay ensayo dedicado de esas variantes de paginación en historial de moneda**: queda pendiente, no se infiere cobertura del componente compartido |
+| Cambio de etapa que retira tarjeta | E2E de movimiento y `ProjectStageChange.test.tsx`: h2 columna/Resultados/vacío, no body y sin recuperar foco tras salida del usuario; vacío con/sin filtros enfocable |
+| Carga/vacío/error/refetch y 403/404 | E2E y tests de pantalla cubren los estados/rechazos. **Pendiente**: DD-F22 en aviso de recarga con datos anteriores de `ProjectPage`, `ProjectNotes` y `ProjectAttachments`, para PR aparte por decisión del usuario; sus Reintentar todavía solo solicitan refetch y el aviso puede desaparecer sin handoff |
+| 320 px, zoom, largos/terminología y targets | E2E mide reflow a 320 px y viewport equivalente a 400 %, ambos géneros, objetivos ≥44×44/separación y campos ≥16 px, incluidos diálogos portaleados. **No acredita zoom real 200 %**: queda en F603 junto al entorno real |
+| Movimiento reducido, barra y diálogo alto | E2E camina controles a 320×640 y 320×256; diálogo alto scrollable, cero animaciones activas y textarea completo visible al Tab. Modalidad de teclado solo existe desde el montaje de cada instancia (límite de DD-F23, ui.md §22) |
+
+**Pendientes de aceptación**: completar DD-F22 fuera de lista, ensayo dedicado de paginación del historial de moneda y ensayos reales F603; WebKit previo a liberar no demostrado por los CI consultados. Axe/contrastes no certifican toda WCAG AA ni lector de pantalla.
+
 - [ ] **T-004-F603 [T/manual] — Accesibilidad real y prueba de tarea en celular.** · SC-001 operativo, NFR-F1/2/7/10/12, S-F4/7.
 
   **Red / protocolo antes de tocar implementación**:
@@ -713,6 +771,8 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
   | Atrás/adelante/recargar/duplicar pestaña con término sintético | Qué conserva history.state en cada navegador; no afirmar que una pestaña duplicada siempre empieza vacía |
 
   **Green**: cada fila verificada con resultado o limitación explícita; faltantes siguen pendientes y no se declara verificación completa. El usuario puede hacer parte manual como 002/003; se conserva tarea abierta hasta evidencia. **Refactor**: corregir solo problema demostrado, repetir la interacción afectada, sin rediseño visual fuera de aprobación.
+
+**Estado de F603 (2026-12-15)**: **pendiente en sus cinco filas**. No hay evidencia de primer cliente ≤10 s en celular real, lectores de pantalla, Safari/cámara/galería/PDF y teclado/barra reales, landscape/zoom real ni duplicación de pestaña en los navegadores requeridos. Las pruebas Chromium emuladas y Event Timing no sustituyen estos ensayos. SC-001 operativo no se declara aceptado por el recorrido automatizado.
 
 - [ ] **T-004-F604 [T/perf] — Presupuestos de carga/render y prueba de interacción.** · NFR-F3/4/5/6, ui.md §21, SC-001 operativo.
 
@@ -728,11 +788,27 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 
   **Green**: números, entorno y protocolo guardados; si falla, diagnosticar/corregir/repetir bloque afectado. Una excepción requiere decisión del usuario; la excepción de 003 no se traslada a 004. No cambiar umbral para aprobar la muestra. **Refactor**: usar profiler para corregir re-render costoso, no virtualización/librería por consejo genérico; no repetir toda batería con cada ajuste si no hay impacto.
 
-- [ ] **T-004-F605 — Cierre documental y trazabilidad del núcleo.** · ui.md §25/27, todas las tareas F1–F6, ADR-030/033/034/035/036.
+**Verificación por fila de F604 (2026-12-15)**: [informe y evidencia originales](evidencia/t-004-f604/README.md), corrida final `2026-12-15T15-41-33.005Z-7f2905ae`, commit medido `1d1a40e` incorporado por #137. `measurement-status.json`: completa, sin fallos/celdas ausentes, `verdict.pass:true`, dos excepciones `dialog/feedback` DD-F24, `approvesF604:false` y `physicalDevice:"pending F603"`. La tarea se conserva **abierta por su fila de dispositivo real**, aun con los bloques automatizados completos.
+
+| Fila Red | Evidencia / resultado |
+|---|---|
+| Gzip | `datos/build/screen-chunks.json`: entrada 199.100/200.000 B; panel 239.155/250.000 B; incremento operativo 36.146/80.000 B contando compartidos nuevos una vez; exclusivos S-24 6.876 B, S-25 2.091 B, S-26 12.367 B, S-27 3.513 B, todos ≤40.000 B. Identidad coincide con assets servidos y binario de la corrida |
+| LCP/CLS por ruta | `load.json`, cinco calentamientos +20 muestras/ruta y caché fría: /projects p75 1.367,9 ms / 0,0002586213644416498; ficha 1.364,5 ms / 0; CPU 4×, red/viewport/entorno registrados. Cumple sin mezclar rutas |
+| Render lista/columnas, 100/1.000 | `render.json`: lista 135,4/146,3 ms ≤150; móvil y tres columnas escritorio con series separadas, sin gate inventado para columnas; transferencia/latencia API excluidas. Feedback no modal ≤100 ms; diálogo 187,8/178,8 ms aceptado **solo** por DD-F24 |
+| Teclear/filtrar/diálogo/nota en dispositivo real | `interactions.json` sí mide en **Chromium emulado** veinte muestras/acción/dataset con Event Timing: teclear 40/40 ms, filtrar 24/24, diálogo 184/176, nota 80/80, ≤200. **Pendiente dispositivo físico/INP real** con F603; no se acredita con Lighthouse ni con ese proxy |
+| Requests/N+1/contenidos | `requests.json`: 18 escenarios (nueve por dataset), colección exacta por query/página/columna, sin extras/duplicados/ausencias/errores; cero requests y bytes de contenido de archivos al montar |
+
+**Condiciones y límites**: máquina local macOS x64, i7-1068NG7/8 hilos/16 GiB; Node v26.8.1 observado (el proyecto fija 24.22.0), Chromium 156.0.8078.4, Playwright 1.64.1 y Lighthouse 13.5.0; binario HTTPS con PostgreSQL/MinIO reales, CPU 4× y load gate ≤3 sin bypass. Se conservan las cinco corridas anteriores y sus fallos, sin recalcularlos. Márgenes estrechos: lista 1.000, 3,7 ms; Event Timing diálogo 100, 16 ms; entrada pública, 900 B. DD-F24 (usuario, 2026-12-15) no acepta Event Timing >200, feedback no modal >100 ni series incompletas; no se modificó ningún umbral. El arreglo de notas entrega `ProjectNoteItem` memoizado y reutilización de formateadores por zona sin cachear datos de negocio; su evidencia Red/Green y la corrida posterior están en el informe.
+
+- [x] **T-004-F605 — Cierre documental y trazabilidad del núcleo.** · ui.md §25/27, todas las tareas F1–F6, ADR-030/033/034/035/036.
 
   Actualizar estado implementado/pendiente de ui/tasks, glosario, lectura de docs/atlas si la convención del proyecto lo exige y reporte de evidencia; registrar aprobaciones P-F y decisiones manuales sin atribuirlas al agente. Confirmar backend fase 6/operación de archivos/logs con referencias de entorno. Mantener F7–F9 pendientes si no existen dependencias, SC-001 financiero/SC-002 separados. No editar spec/ADR Accepted ni agregar aprobado a 005–010. Checklist documental se verifica en diff; esta tarea reversible no necesita tests que copien texto.
 
+**Estado de T-004-F605 (2026-12-15)**: completado documentalmente sobre `main` `c89a1db`, siguiendo el precedente `5a7e671` de 003. ui.md conserva la historia del diseño y añade estado de rutas/componentes reales, límites DD-F22/DD-F23 y evidencia; esta sección verifica cada fila antes de marcar F501 y conserva F601–F604 abiertas por sus faltantes; glosario y docs/atlas distinguen núcleo operativo de finanzas dependientes. Backend operativo, logs y adjuntos se remiten a operación-despliegue y ADR-036/037 con su entorno local y hosting pendiente. P-F1 a P-F4 A y DD-F22/23/24 siguen atribuidas al usuario, sin duplicar aprobaciones. La revisión y validación del diff documental se registran en el reporte de F605; no se afirma una nueva corrida funcional ni se cierra aceptación completa de 004.
+
 **Checkpoint F6**: npm run check + make check + git diff --check, E2E operativo/accesibilidad Chromium y WebKit previo a liberar; F604 con números/protocolo/entorno y metas cumplidas, o excepción explícita del usuario registrada; si falta entorno o la medición no se corrió, el checkpoint sigue pendiente. F603 manual puede quedar pendiente identificada como 003, sin declarar verificación completa; code-reviewer sin hallazgos bloqueantes. El núcleo no se declara completamente verificado mientras falten pruebas manuales requeridas. SC-001 financiero y SC-002 no se cierran aquí.
+
+**Estado del checkpoint F6 (2026-12-15): pendiente.** CI histórico acredita backend/frontend/build y grupos Chromium; F604 acredita su matriz automatizada con DD-F24. Quedan el recorrido completo del Operador (primera fila de F601), DD-F22 en ficha/notas/archivos y paginación dedicada de moneda (F602), todas las filas manuales F603, la interacción de F604 en dispositivo real y evidencia WebKit previa a liberar. SC-001 operativo espera la tarea real del primer usuario; SC-001 financiero y SC-002, F7–F9 con fuentes reales. Cerrar F605 o tener Chromium verde no elimina esos requisitos.
 
 ### Fase F7 — Comercial y alta en curso, con libro real (dependiente)
 
@@ -888,6 +964,6 @@ Se puede preparar TDD con MSW según contrato antes de backend, pero no mergear 
 | Accesibilidad/320 px/foco | NFR-F1/2/7/10, 003/INV-F9, 004/INV-F9/10 | Cada fase y F602/F603; nuevas superficies F7–F9 |
 | Bundle/render/LCP/CLS/INP | NFR-F3/4/5/6, DD-F1/4/12 | F604, F902 solo lo afectado |
 | Privacidad/sesión/archivo y revisión | FR-012/013, NFR-F8/9/11, ADR-033/036, INV-F1/6/14/15 | F103/F202/F301/F401/F402/F601/F901 |
-| P-F1/P-F2/P-F3/P-F4 A aprobadas el 2026-12-10 | DD-F4/5/13/14, S-F2 y ui.md §24 | F201/F203 implementan las decisiones aprobadas; las tareas siguen pendientes hasta su entrega y checkpoint |
+| P-F1/P-F2/P-F3/P-F4 A aprobadas el 2026-12-10 | DD-F4/5/13/14, S-F2 y ui.md §24 | F201/F203 implementadas por #124; las aprobaciones de producto no equivalen a aceptación manual ni financiera |
 
 Ninguna fila sustituye la evidencia de checkpoints. Los cambios de diseño se aprueban antes de implementar, se registran en ui.md y en las tareas afectadas en el mismo cambio; los ADR Accepted no se editan para acomodar código. El desarrollo mantiene el reporte externo y la documentación de operación de las rutas afectadas según el plan backend, sin atribuir cumplimiento a componentes de infraestructura no inspeccionados.

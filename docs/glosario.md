@@ -15,11 +15,11 @@ Términos del negocio (usados en specs e interfaz) y su nombre en el código.
 | Configuración de la empresa | `TenantSettings` | Nombres personalizados y valores por defecto de los presupuestos de una empresa. |
 | Nombre personalizado | `EntityLabel` | Singular, plural y género con que la empresa llama a Proyecto, Cliente o Presupuesto (ej. "Obra", "Obras", femenino). |
 | Condiciones comerciales por defecto | `QuoteDefaults` | Texto libre y validez en días que se proponen al crear un presupuesto. |
-| Archivar | `Archive` | Dejar de ofrecer una categoría, un ítem de catálogo o un tercero sin borrarlo; se puede restaurar. |
+| Archivar | `Archive` | Dejar de ofrecer una categoría, un ítem de catálogo, un tercero o un proyecto sin borrarlo; se puede restaurar según las condiciones del recurso. |
 | Tercero | `Party` | Persona o empresa con la que se opera. Puede tener uno o más roles. |
 | Agenda | `PartiesPage` (pantalla `/parties`) | Lista de los terceros de la empresa; se busca por nombre, teléfono, email o documento y se filtra por rol. El término no aparece en la URL de la SPA (ADR-033). |
 | Alta de tercero | `PartyNewPage` (pantalla `/parties/new`) | Formulario para crear un tercero y sus roles, con aviso no bloqueante de posibles duplicados. |
-| Ficha | `PartyPage` (pantalla `/parties/{partyId}`) | Pantalla de un tercero con sus datos, teléfonos ("Llamar", "WhatsApp") y roles; permite archivar o restaurar. Desde 004 y 007 suma proyectos y saldos. |
+| Ficha | `PartyPage` (pantalla `/parties/{partyId}`) | Pantalla de un tercero con sus datos, teléfonos ("Llamar", "WhatsApp") y roles; permite archivar o restaurar. La sección de proyectos del cliente está implementada por 004 mediante `ProjectSummaryList`; los saldos siguen dependiendo de 007. |
 | Edición de tercero | `PartyEditPage` (pantalla `/parties/{partyId}/edit`) | Formulario para corregir los datos de contacto de un tercero; los roles se cambian en la ficha. |
 | Cliente | `Customer` (rol de `Party`) | Tercero al que se le hacen proyectos. |
 | Proveedor | `Supplier` (rol de `Party`) | Tercero al que se le compra. |
@@ -83,50 +83,59 @@ En la interfaz nunca se muestran signos: se usan las leyendas "Te debe" y "Le de
 
 ## Términos de 004
 
-Términos aprobados con spec y plan de Proyectos el 2026-12-09 (P-1…P-6 A y precisiones de cliente/moneda y versiones). StageUsage y RoleUsage amplían 002/003 según ADR-034; no implican implementación.
+Términos aprobados con spec y plan de Proyectos el 2026-12-09 (P-1…P-6 A y precisiones de cliente/moneda y versiones). Al corte `main` `c89a1db` (2026-12-15), el núcleo operativo y las guardas `StageUsage`/`RoleUsage` de 002/003 están implementados. El contrato también nombra conceptos financieros cuyo comportamiento sigue diseñado, pendiente de las fases 7–9 y sus módulos proveedores; se indica debajo. Los nombres de campos no implican tipos o componentes independientes.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
-| Número de proyecto | `ProjectNumber` | Correlativo por empresa, mostrado P-0001; independiente del UUID público y sin reutilizar números confirmados. |
-| Revisión de proyecto | `ProjectRevision` | Versión entera del agregado; una edición con versión vieja se rechaza para no sobrescribir otro cambio. |
+| Número de proyecto | `Project.number` (`project.Project.Number` en Go) | Correlativo por empresa, mostrado P-0001; independiente del UUID público y sin reutilizar números confirmados. No se extrajo un tipo `ProjectNumber`. |
+| Revisión de proyecto | `Project.revision` / `expected_revision` (`Revision` en Go) | Versión entera del agregado; una edición con versión vieja se rechaza para no sobrescribir otro cambio. No hay un tipo independiente `ProjectRevision`. |
 | Capacidades del proyecto | `ProjectCapabilities` | Disponibilidad efectiva de resumen, lectura de ajustes (adjustment_history), creación de ajustes (adjustments), cuotas y costos según módulos instalados y permisos; falta de capacidad no equivale a importe cero. |
 | Historial de etapas | `StageChange` | Evento inmutable con etapa de origen/destino, sus nombres/tipos al momento del cambio, autor y fecha. |
-| Proyecto cerrado | `ClosedProject` | Proyecto cuya etapa actual es ganada o perdida; cerrar no anula deuda, cobros ni costos y se puede reabrir según P-2. |
-| Proyecto archivado | `ArchivedProject` | Trabajo retirado de listas habituales, conservando etapa e historia financiera/operativa; independiente de que esté abierto o cerrado. |
-| Atraso de entrega | `DeliveryOverdue` | Fecha estimada anterior al día de la empresa, solo para proyectos abiertos no archivados; derivado al consultar. |
-| Operación inicial de proyecto | `OpeningOperation` | Hecho de 007 coordinado por el alta en curso de 004: aumenta deuda por monto acordado y la reduce por cobrado previo; no mueve caja ni crea presupuesto ficticio. |
-| Resumen financiero del proyecto | `FinanceSnapshot` | Monto, cobrado neto y saldo en la moneda del proyecto, derivados de hechos vigentes en una misma transacción; separado de costos. |
+| Proyecto cerrado | `Project.closed` (`Closed` en Go) | Proyecto cuya etapa actual es ganada o perdida; cerrar no anula deuda, cobros ni costos y se puede reabrir según P-2. Es un estado derivado, no un tipo `ClosedProject`. |
+| Proyecto archivado | `Project.archived` (`Archived` en Go) | Trabajo retirado de listas habituales, conservando etapa e historia financiera/operativa; independiente de que esté abierto o cerrado. `features/projects/archive.ts` define `isReadOnly` para su presentación. |
+| Atraso de entrega | `Project.delivery_overdue` (`DeliveryOverdue` en Go) | Fecha estimada anterior al día de la empresa, solo para proyectos abiertos no archivados; derivado al consultar. |
+| Operación inicial de proyecto | `OpeningOperation` (diseño, F7 pendiente) | Hecho de 007 coordinado por el alta en curso de 004: aumenta deuda por monto acordado y la reduce por cobrado previo; no mueve caja ni crea presupuesto ficticio. |
+| Resumen financiero del proyecto | `FinanceSnapshot` (puerto Go) / `FinanceSummary` (contrato/alias TS) | Diseño de monto, cobrado neto y saldo derivados en una lectura, separado de costos. La implementación operativa del puerto solo lleva saldo para el aviso de cierre; se compone con `UnavailableFinance` hasta entregar el libro real de 007. No hay resumen monetario completo implementado por tener el tipo o la ruta. |
 | Aprobación con cuotas | `QuoteApprovalInput` / `ApplyQuoteApprovalInTx` | Frontera de 004 que consume 005 dentro de la misma transacción que presupuesto/deuda; valida fuente, guarda plan opcional y cambia revisión. Requiere fase 8 de 004 antes de activar aprobación 005. |
 | Detalle comercial de ajustes | `Adjustment` | Concepto, importe, fecha, autor, estado y motivo de anulación comercial. Según P-6 A lo lee Operador con balances.view; crear/anular sigue reservado a Administrador. El texto escrito se comparte; no hay clasificación automática de datos sensibles. |
-| Historial de moneda | `ProjectCurrencyChange` | Cambio efectivo de moneda anterior/nueva, autor, UTC y motivo; interno a la empresa, sin conversión ni reescritura de movimientos. |
+| Historial de moneda | `CurrencyChange` (alias TS y entidad Go) | Cambio efectivo de moneda anterior/nueva, autor, UTC y motivo; interno a la empresa, sin conversión ni reescritura de movimientos. Lo muestran `ProjectCurrencyHistory` y `ProjectHistoryList`; no existe un tipo frontend `ProjectCurrencyChange`. |
 | Versión de plan de cobros | `ScheduleVersion` | Acuerdo original con base/cuotas/autor/fecha, conservado al reemplazar o retirar con quién/cuándo lo cerró; solo vigente calcula cobertura/proyección. |
 | Cobertura de cuota | `ScheduleCoverage` | Parte de una cuota cubierta por el cobrado neto del proyecto, aplicada por fecha y posición; se recalcula, no es otro movimiento. |
 | Proyección de cobros | `CollectionProjection` | Distribución temporal del saldo real pendiente usando cuotas, entrega o mes actual; nunca supera ese saldo ni crea deuda. |
 | Centésimas de porcentaje | `BasisPoints` | Porcentaje como entero: 5.000 representa 50 %. Se materializa a centavos al guardar cuotas, sin punto flotante. |
-| Solicitud de comando | `CommandRequestID` | UUID del cliente para reconocer un reenvío del mismo comando y evitar duplicados; diferente del id técnico de logs y nunca autorización. |
-| Limpieza pendiente de adjunto | `AttachmentCleanupPending` | Referencia ya retirada pero borrado físico S3 todavía no confirmado; no vuelve a permitir acceso normal. |
+| Solicitud de comando | `request_id` (`RequestID` en Go) | UUID del cliente para reconocer un reenvío del mismo comando y evitar duplicados; diferente del id técnico de logs y nunca autorización. No se extrajo un tipo `CommandRequestID`. |
+| Limpieza pendiente de adjunto | `Attachment.cleanup_pending` (`CleanupPending` en Go) | Referencia ya retirada pero borrado físico S3 todavía no confirmado; no vuelve a permitir acceso normal. El Administrador puede reintentar el retiro; el barrido horario de ADR-037 también lo reintenta. |
 
 En 004, `PaymentSchedule` es un acuerdo informativo versionado y con historia de cuotas original, no cuenta corriente; `ProjectAdjustment` y `OpeningOperation` son operaciones financieras inmutables del libro de 007, coordinadas sin crear un segundo saldo en `Project`. Los adjuntos operativos son compartidos con ambos roles; los comprobantes financieros conservan la protección del módulo propietario.
+
+**Dependientes sin implementar**: aprobación con cuotas/`ApplyQuoteApprovalInTx`, ajustes comerciales reales, versiones/cobertura/proyección de cuotas, porcentajes y apertura financiera. Sus filas conservan el vocabulario aprobado del diseño; no acreditan F7–F9, 005–010 ni SC-001 financiero/SC-002. Fuentes operativas: `internal/project/`, `web/src/api/types.ts`, `web/src/api/generated/004.ts` y `web/src/features/projects/`; estado detallado en [tasks.md](../specs/004-proyectos/tasks.md#frontend).
 
 
 ## Términos de UI de 004
 
-Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por el usuario el 2026-12-10 con P-F1 a P-F4 en la opción A. No cambia los términos de dominio aprobados. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030).
+Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por el usuario el 2026-12-10 con P-F1 a P-F4 en la opción A. Núcleo operativo implementado al corte `main` `c89a1db` (2026-12-15), con recorrido completo del Operador sin acreditar, pendientes de F602 y verificación manual/física de F603/F604. No cambia los términos de dominio aprobados. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030). Las rutas y símbolos siguientes existen salvo donde se indica diseño dependiente; los archivos de componentes se enumeran en ui.md §16.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
 | Tablero de proyectos | `ProjectBoard` (S-24, `/projects`) | Vista de los trabajos por etapas configuradas, con páginas independientes y sin arrastre obligatorio. No es otro estado del proyecto ni un listado completo descargado de la empresa. |
 | Lista de proyectos | `ProjectsPage` (S-24, `view=list`) | Vista única de los mismos trabajos/filtros con búsqueda y paginación. El término personal de búsqueda vive en history.state, fuera de la URL SPA (ADR-033). |
+| Alta de proyecto | `ProjectNewPage` (S-25, `/projects/new`) | Formulario normal en una pantalla, con `ProjectForm` y `CustomerPicker`; crea el trabajo en la etapa inicial. El alta en curso S-28 sigue pendiente. |
 | Tarjeta de proyecto | `ProjectCard` | Resumen operativo con número, nombre, cliente, etapa y entrega; sin monto/costos, que el contrato de lista no incluye. La dirección se despliega al tocar “Ver dirección” (P-F3 A aprobada). |
 | Etapa del tablero en celular | `mobileStageId` | Selección de presentación para recorrer una etapa por vez (P-F2 A aprobada); distinta del filtro compartible stage_id. No cambia URL ni filtros al adaptar el ancho. |
-| Trabajos cargados | `LoadedProjects` | Cantidad de tarjetas distintas recibidas en las páginas visibles de una lista/etapa. No es el total de proyectos; has_more indica si pueden pedirse otros. |
+| Trabajos cargados | `flattenProjects` / cantidad de filas visibles | Cantidad de tarjetas distintas recibidas en las páginas visibles de una lista/etapa. No es el total de proyectos; has_more indica si pueden pedirse otros. `LoadedProjects` no es un componente o tipo extraído. |
 | Ficha de proyecto | `ProjectPage` (S-26, `/projects/{projectId}`) | Datos, etapa, historias, notas y archivos de un trabajo. Las secciones financieras solo se consultan con capacidades/permisos y dependencias reales. |
+| Edición de proyecto | `ProjectEditPage` (S-27, `/projects/{projectId}/edit`) | Corrección de datos mediante `ProjectForm`, con revisión y confirmación/motivo para moneda; un conflicto conserva el borrador y permite revisar lo guardado. |
+| Cambiar etapa | `ProjectStageChanger` / `ProjectStageDialog` (C-21) | Contenedor y diálogo separado que reciben etapas reales, avisan antes de cerrar y preservan el foco según origen. No es mover una etapa del pipeline. |
+| Historial de proyecto | `ProjectStageHistory` / `ProjectCurrencyHistory` y `ProjectHistoryList` (C-22) | Contenedores de historias independientes de etapas y moneda; comparten presentación. No se extrajo un componente exportado `ProjectHistory`. |
+| Notas del proyecto | `ProjectNotes` (C-23) / `ProjectNoteItem` | Contenedor y vista homónimos con nota append-only; cada fila memoizada conserva autor, fecha, texto y foco de paginación. |
+| Archivos del proyecto | `ProjectAttachments` (C-24) | Contenedor y vista homónimos para metadata/subida/apertura/retiro de originales privados; los bytes se leen por acción explícita. |
+| Archivo/restauración de proyecto | `ProjectArchiveTrigger`, `ProjectArchiveDialog`, `ProjectArchivedNotice`, `ProjectArchiveFailure` (C-25) | Símbolos de `features/projects/components/ProjectArchiveActions.tsx`, orquestados por `useProjectArchive` y `ProjectPage`. No existe un componente llamado `ProjectArchiveActions`. |
 | Selector de cliente | `CustomerPicker` | Elección en el formulario de un tercero con rol cliente activo y no archivado; usa consultas de 003 y validación final del servidor, sin duplicar su alta. |
-| Todavía no disponible | `CapabilityUnavailableNotice` | Mensaje de una función no activada para ese proyecto y permiso. No representa cero conocido ni una falla transitoria de un proveedor instalado. |
-| Resultado de envío incierto | `UncertainCommandOutcome` | El navegador no pudo confirmar si se guardó. Se conserva la solicitud/cuerpo o archivo en memoria para reenvío idéntico cuando el contrato lo admite; no equivale a rollback. |
-| Actualizar datos para revisar | `ReloadForReview` | Acción tras conflicto o datos desactualizados que relee el estado autorizado sin sobrescribir automáticamente el borrador ni reenviar la operación. |
-| Solo consulta del proyecto | `ReadOnlyProject` | Presentación de un proyecto archivado: conserva historias y lectura; no recibe nuevas ediciones/notas/archivos/ajustes/planes. Retirar adjuntos y anulación de apertura mantienen las excepciones aprobadas de 004. |
-| Acuerdo anterior de cuotas | `ScheduleVersionView` | Vista de solo lectura de las cuotas originales y autor/fechas de su versión, incluido quién/cuándo la reemplazó o retiró. No aplica cobertura histórica con cobros actuales. |
-| Saldo a favor del proyecto | `ProjectCreditBalance` | Presentación de un balance conocido negativo: muestra su magnitud con leyenda y moneda, preservando el valor firmado canónico; no se recorta a cero. |
+| Todavía no disponible | Aviso inline de `ProjectPage` | Mensaje de una función no activada para ese proyecto y permiso. No representa cero conocido ni una falla transitoria de un proveedor instalado. No se extrajo `CapabilityUnavailableNotice`; C-26…C-29 siguen pendientes. |
+| Resultado de envío incierto | Estado de comando incierto; `isUncertainWrite` en `archive.ts` | El navegador no pudo confirmar si se guardó. Se conserva la solicitud/cuerpo o archivo en memoria para reenvío idéntico cuando el contrato lo admite; no equivale a rollback. `UncertainCommandOutcome` es el nombre conceptual del diseño, sin tipo independiente. |
+| Actualizar datos para revisar | Acción de recarga; `ProjectEditReview` en edición | Acción tras conflicto o datos desactualizados que relee el estado autorizado sin sobrescribir automáticamente el borrador ni reenviar la operación. No se extrajo `ReloadForReview`. |
+| Solo consulta del proyecto | `isReadOnly` (`features/projects/archive.ts`) | Presentación de un proyecto archivado: conserva historias y lectura; no recibe nuevas ediciones/notas/archivos. Retirar adjuntos sigue permitido. La restricción de ajustes/planes y excepción de anulación de apertura se activarán con las fases financieras. |
+| Acuerdo anterior de cuotas | `ScheduleVersionView` (diseño, F8 pendiente) | Vista de solo lectura de las cuotas originales y autor/fechas de su versión, incluido quién/cuándo la reemplazó o retiró. No aplica cobertura histórica con cobros actuales. |
+| Saldo a favor del proyecto | `ProjectCreditBalance` (concepto de diseño, F7 pendiente) | Presentación de un balance conocido negativo: muestra su magnitud con leyenda y moneda, preservando el valor firmado canónico; no se recorta a cero. No hay componente con ese nombre implementado. |
 
 La navegación muestra el plural configurado de Proyecto (por defecto “Proyectos”); “Tablero” y “Lista” nombran vistas. Cerrar describe una etapa ganada/perdida y no cancela deuda; archivar describe retiro de listas y no reemplaza cancelación/anulación con motivo en el módulo propietario.

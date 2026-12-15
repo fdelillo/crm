@@ -78,3 +78,50 @@ El ruleset de main se verificó con `gh api repos/fdelillo/crm/rules/branches/ma
 Las referencias precisas se encuentran al pie de cada página y en manifest.json. Sus rutas, SHA y rangos de líneas se verifican con `validar.py`, usando `git cat-file -e` y la longitud del blob en ese mismo SHA. No se descarga ni se genera una copia de las fuentes.
 
 **Revisión suplementaria (2026-12-08)**: la fila `suppliers.manage_contact` de 07-permisos, el nodo Terceros de 03-modulos y las tres tablas de terceros de 09-esquema (migración 00011) se contrastaron contra main en `bab1e2d51cda3d1a8534c2c04c456705c826a78e` (spec 003). El resto del atlas sigue en la revisión de referencia hasta la próxima revisión completa.
+
+## Suplemento 004 · cierre documental del núcleo (2026-12-15)
+
+Revisión suplementaria fija: `c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7`, registrada como
+`supplement_commit_004` en `manifest.json`. Este registro actualiza solo el alcance de
+004; las filas anteriores conservan el estado de sus revisiones históricas. No es una
+revisión integral de 001–010 ni una aprobación de 005–010.
+
+| Página / figura | Estado del suplemento | Contraste |
+|---|---|---|
+| `03-modulos` | Mixto | `internal/app/routes_projects.go` registra las 28 rutas; `internal/project/http_financial.go` mantiene 13 detrás de proveedores no disponibles. El grupo 004/005 distingue núcleo actual de presupuesto previsto. |
+| `07-permisos` | Actual | Las rutas operativas exigen `projects.manage`; adjuntos agregan autor/Administrador y lectura administrativa de retirados. Costos conserva permiso exclusivo; la guarda precede a consulta/capacidad. |
+| `08-dominio` | Mixto | Project y ProjectNote tienen implementación; monto/cobros/margen, Quote y los tres libros siguen conceptuales. El esquema físico se documenta por separado. |
+| `09-esquema` · tres figuras de Proyectos | Actual | Migraciones 00012–00015: seis tablas nuevas; veinte en total, doce figuras en esta página. Campos y DDL contrastados; claves compuestas por empresa, FORCE RLS, historias/notas sin UPDATE/DELETE y retiro/limpieza de adjuntos por columnas autorizadas. Los destinos de FK omitidos se nombran en cada caption. |
+| `16-archivos` / `16-archivos-lectura` | Actual, alcance separado | Las secuencias históricas siguen siendo del logo. Las notas nuevas describen Put/COMMIT/reconciliación, lectura autenticada, retiro y barrido de adjuntos reales según ADR-036/037, sin atribuir el barrido a huérfanos sin fila. |
+| `23-trazabilidad` | Actual | Se enlazan tareas, diseño, evidencia backend y F604. El estado separa implementación operativa de pendientes de aceptación/verificación. |
+| `24-frontend` · feature e inventario 004 | Actual dentro de página mixta | Router y archivos reales S-24 a S-27/C-17 a C-25. Se distinguen contenedores/vistas homónimos y exports de `ProjectArchiveActions.tsx`. C-26 a C-29 pendientes; aviso de capability inline, sin inventar componente. |
+| `25-navegacion` · Proyectos | Actual dentro de página mixta | Cuatro rutas del router; listado/tablero por `view`, secciones en ficha, UUID/filtros no personales en URL y `projectSearch`/retorno en history.state. S-28/S-29 no se anuncian como rutas existentes. |
+| `28-proyectos` · núcleo operativo | Mixto | Alta repetible y correcciones por revisión, etapas/historias, notas, adjuntos y archivo/restauración implementados. La figura de etapas original queda como ejemplo conceptual; cobros/cuotas/costos y alta en curso continúan dependientes. |
+
+Límites de F6: núcleo F1–F5 implementado y automatización parcial de F6. F601 conserva pendiente el
+recorrido operativo completo por ambos roles; F602/DD-F22, la recuperación de foco en
+ficha/notas/archivos para un PR separado; F603 y F604, sus verificaciones en dispositivo real.
+La evidencia Chromium emulada y la excepción DD-F24 no cierran el checkpoint F6.
+F7–F9, SC-001 financiero y SC-002 siguen abiertos. F602 también conserva pendiente
+la paginación del historial de moneda sin ensayo dedicado; reutilizar ProjectHistoryList
+no demuestra esa variante.
+
+Operación backend: `docs/operacion-despliegue.md`, sección Proyectos, procedimiento por
+canario, verificación automática, señales/runbook, retiro/reintento y registro de
+verificaciones. Las filas 2026-12-10 documentan entorno local con PostgreSQL 18/MinIO,
+router y servicios reales, logger JSON/middleware de producción (el entorno no es
+producción). Proxy/CDN/APM, límites del hosting y alertas están pendientes por no existir
+entorno desplegado. La fila histórica del 10/12 sobre la gauge retirada precede a la
+reincorporación explícita del 11/12 por ADR-037; no se reescribe ese resultado anterior.
+Este cierre leyó esas evidencias y los tests, sin volver a ejecutar pruebas del producto.
+
+La evidencia B603 corresponde a pedidos in-process con PostgreSQL 18 real, sin red/TLS,
+200 medidas por operación y 20 calentamientos excluidos; F604 corresponde al entorno
+Chromium emulado registrado en su README. Ninguna de las dos acredita producción,
+WebKit ni dispositivo físico. La validación del atlas se registra por separado en
+`VALIDACION.md`.
+
+Las casillas B609/B610 y el texto de cierre backend de `tasks.md` siguen pendientes en
+la revisión fuente, aunque #134 incorporó el barrido y su wiring. Este cierre documental
+no vuelve a auditar sus 24 casos/mutaciones ni cambia esas casillas: confirma presencia
+del código y las referencias operativas, sin declarar un checkpoint backend nuevo.

@@ -4,10 +4,12 @@ Sistema web **sencillo** para gestionar clientes, proyectos, presupuestos y fluj
 caja (clientes, proveedores, empleados y socios). El primer usuario es una carpintería
 de aluminio; el diseño es genérico y se adapta a otros rubros mediante configuración.
 
-> Estado: backend de empresas, usuarios y autenticación implementado; frontend embebido con
-> rutas provisorias y herramientas de desarrollo. Los flujos de interfaz y los módulos de negocio
-> posteriores siguen especificados. Ver [`tasks.md`](specs/001-empresas-usuarios/tasks.md) y el
-> [atlas de desarrollo](docs/diagramas/index.html), que distingue implementación actual y diseño previsto.
+> Proyectos (004): núcleo operativo F1–F5 implementado en backend/frontend, con automatización
+> parcial de F6. Funcionan listado/tablero, alta, ficha, edición, etapas, historias, notas,
+> adjuntos privados y archivo/restauración. F601, F602/DD-F22 (ficha/notas/archivos, PR aparte),
+> F603 manual, la interacción en dispositivo real de F604 y el checkpoint F6 siguen pendientes.
+> F7–F9 dependen de los módulos financieros; SC-001 financiero y SC-002 permanecen abiertos.
+> Ver [`tasks.md`](specs/004-proyectos/tasks.md) y el [atlas de desarrollo](docs/diagramas/index.html).
 
 ## Documentación
 
@@ -24,7 +26,7 @@ Los diagramas son HTML autocontenidos: abrir `docs/diagramas/index.html` en un n
 servir la carpeta como documentación estática. GitHub muestra el HTML como código; la
 [guía del atlas](docs/diagramas/README.md) explica navegación, alcance y mantenimiento.
 La [cobertura del catálogo](docs/diagramas/cobertura.html) relaciona los 33 temas con sus vistas:
-59 figuras y 17 recorridos interactivos, con el estado de implementación indicado en cada página.
+70 figuras y 17 recorridos interactivos, con el estado de implementación indicado en cada página.
 
 ## Specs del MVP
 

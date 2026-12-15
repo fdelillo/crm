@@ -2,14 +2,14 @@
 
 [Abrir índice](index.html) · [Cobertura](cobertura.html) · [Estilo](ESTILO.md) · [Revisión de contenido](REVISION.md) · [Validación](VALIDACION.md) · [Manifest](manifest.json)
 
-33 temas, 38 páginas con diagramas, 64 figuras y 17 recorridos interactivos. Los 33 temas del catálogo inicial están cubiertos.
+33 temas, 38 páginas con diagramas, 70 figuras y 17 recorridos interactivos. Los 33 temas del catálogo inicial están cubiertos.
 
 ## Organización por área
 
 - Arquitectura y seguridad: contexto, módulos, petición, aislamiento, permisos y datos.
 - Flujos de identidad y servicios: registro, sesión, usuarios, recuperación, correo y logos.
-- Desarrollo y operación: backend, contratos, CI, pruebas, runbook, observabilidad, trazabilidad y frontend previsto.
-- Negocio previsto: ciclo comercial, presupuestos, proyectos, finanzas, monedas, cheques, importación y reportes.
+- Desarrollo y operación: backend, contratos, CI, pruebas, runbook, observabilidad, trazabilidad y frontend base y núcleos de Terceros/Proyectos.
+- Negocio: proyectos con núcleo operativo actual; ciclo comercial completo, presupuestos, finanzas, monedas, cheques, importación y reportes especificados.
 
 ## Abrir y navegar
 
@@ -41,3 +41,9 @@ Excepciones vigentes. Terceros (spec 003): la fila `suppliers.manage_contact` de
 Cuando cambien arquitectura, contrato, permisos, migraciones o reglas financieras, actualizar figuras afectadas y todos sus enlaces a una nueva revisión única; registrar esa revisión en índice, manifest e informe de validación. Mantener el estilo de `ESTILO.md` y comprobar enlaces, accesibilidad, geometría y controles en escritorio y celular.
 
 No servir estos HTML dentro de la SPA: sus estilos y scripts inline tienen una política de contenido distinta. Usar un sitio documental separado o archivos locales. [Pendientes de interacción](PENDIENTES.md).
+
+## Actualización 004 · 2026-12-15
+
+T-004-F605 incorpora el suplemento `c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7` (`supplement_commit_004`): núcleo operativo en 03/07/08/09/16/23/24/25/28, seis tablas de migraciones 00012–00015 y seis figuras estáticas nuevas (70 figuras; 38 páginas; 17 recorridos). Las fuentes nuevas usan ese SHA; la revisión base y los suplementos anteriores conservan su alcance histórico.
+
+004 tiene implementación F1–F5 y automatización parcial F6. F601 (recorrido completo por ambos roles), F602/DD-F22 (ficha/notas/archivos, PR aparte), F603 manual, la interacción en dispositivo real de F604 y el checkpoint F6 siguen pendientes. F604 conserva evidencia emulada y DD-F24. F7–F9, SC-001 financiero y SC-002 siguen abiertos. Los controles locales de archivos/logs no acreditan producción: el registro de `docs/operacion-despliegue.md` conserva pendientes proxy/hosting/alertas. No se amplía la aprobación de 005–010. Ver [revisión de contenido](REVISION.md) y [validación ejecutada](VALIDACION.md).

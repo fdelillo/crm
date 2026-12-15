@@ -1,8 +1,8 @@
 # UI (frontend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-10 · **Autor**: frontend-architect
-**Estado**: **Aprobado (2026-12-10).** El usuario aprobó el diseño con la opción A de P-F1 a P-F4 (registro en §24). Sin implementación.
-**Base**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador.
+**Estado**: **Aprobado (2026-12-10); núcleo operativo implementado en `main` `c89a1db` (2026-12-15).** F1–F5 y la implementación automatizada de F6 están entregadas. F601 conserva acciones del recorrido del Operador sin acreditar; F602, DD-F22 de ficha/notas/archivos; F603 manual y la fila de dispositivo real de F604 siguen pendientes. El checkpoint F6 no está cerrado ni 004 completamente verificada. F7–F9 dependientes siguen sin implementar; SC-001 financiero y SC-002 abiertos. Detalle y evidencia por fila en [tasks.md §Frontend](tasks.md#frontend).
+**Base del diseño**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador. **Corte de documentación viva**: `main` `c89a1db`, incluidos PR #135 (F5), #136 (F601/F602) y #137 (mediciones F604).
 **Contrato canónico**: [004 v0.2.1](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
 
 La spec, el plan y ADR-034 a ADR-036 ya están aprobados. Este documento conserva P-1 a P-6 y diseña su presentación; no aprueba los borradores 005–010. El usuario aprobó P-F1 a P-F4 de §24 con la opción A el 2026-12-10. Ninguna tarea se considera implementada por estar escrita aquí.
@@ -23,7 +23,7 @@ Las alternativas de frontend están en §22, siguiendo 003. No se abre una secci
 
 | Fecha | Qué se aprobó |
 |---|---|
-| 2026-12-10 | El diseño completo de frontend, con P-F1 a P-F4 en la opción A (§24): tablero por etapas en computadora (P-F1); una etapa por vez en celular (P-F2); dirección al tocar “Ver dirección” (P-F3); aviso de deuda dentro de “Cambiar etapa”, antes de guardar (P-F4). La sección Frontend de tasks.md y los términos nuevos del glosario quedan alineados. Las tareas siguen pendientes de implementación |
+| 2026-12-10 | El diseño completo de frontend, con P-F1 a P-F4 en la opción A (§24): tablero por etapas en computadora (P-F1); una etapa por vez en celular (P-F2); dirección al tocar “Ver dirección” (P-F3); aviso de deuda dentro de “Cambiar etapa”, antes de guardar (P-F4). La sección Frontend de tasks.md y los términos nuevos del glosario quedan alineados. En ese momento las tareas estaban pendientes; el estado actual está en el encabezado y en tasks.md |
 | 2026-12-10 | Textos de los warnings que la ficha muestra después de un cambio de etapa confirmado (C-21), que el diseño no definía: `pending_balance` → “Cerrar no cancela el saldo pendiente.”; `financial_unavailable` → “Todavía no podemos verificar el saldo. Cerrar no cancela lo que quede pendiente.” (reutiliza el aviso previo al cierre sin resumen disponible) |
 | 2026-12-11 | Textos de F5 que el diseño no definía (PR #135): toasts “Archivaste {el proyecto}.” / “Restauraste {el proyecto}.”; explicación junto a “Restaurar” con cliente archivado “{Cliente} {archivado/archivada:cliente}: para restaurar {este proyecto}, primero {restauralo/restaurala:cliente} en Agenda.” y con rol retirado “Rol de {cliente} retirado: para restaurar {este proyecto}, primero agregá ese rol en Agenda.”; los 409 de 002 al eliminar o cambiar el tipo de una etapa en uso y de 003 al quitar el rol de {cliente} (§13.1), que cambian por StageUsage/RoleUsage |
 
@@ -43,7 +43,7 @@ Las alternativas de frontend están en §22, siguiendo 003. No se abre una secci
 
 ## 0. Contexto y validación del stack
 
-**Brownfield: SPA con sesión y panel operativo.** El código real de 001, 002 y 003 existe; 004 tiene diseño backend aprobado y no tiene feature frontend. README todavía describe solo 001 y pantallas provisorias: está desactualizado respecto de los archivos abiertos y se reporta en §25, sin corregirlo dentro de este cambio.
+**Brownfield: SPA con sesión y panel operativo.** Al diseñar (2026-12-10), el código real de 001–003 existía y 004 tenía diseño backend aprobado, sin feature frontend; README describía solo 001 y pantallas provisorias. **Estado al 2026-12-15**: `web/src/features/projects/` implementa S-24 a S-27 con backend operativo real, notas, adjuntos privados y archivo/restauración; F6 aporta recorrido, privacidad, accesibilidad automatizada y mediciones. S-28/S-29 y C-26 a C-29 siguen dependientes. El cierre documental actualiza también el estado general de README y atlas; los pendientes de verificación siguen en tasks.md.
 
 Stack verificado abriendo `web/package.json`: React/React DOM 19.3.1, TypeScript 5.9.3, Vite 8.3.4, React Router 8.5.3, TanStack Query 5.104.3, openapi-fetch 0.17.0, openapi-typescript 7.13.0, React Hook Form 7.90.0, Zod 4.6.7 y resolvers 5.9.1, Radix 1.8.1/shadcn 4.23.1, Tailwind 4.3.3, Sonner 2.0.8 y lucide-react 1.57.0. Tests: Vitest 5.0.5, Testing Library 16.3.3, MSW 3.0.3, Playwright 1.64.1 y axe 4.14.0. Node 24.22.0; npm. Diseño sobre ese stack, sin dependencias nuevas.
 
@@ -51,7 +51,7 @@ Se aplica [ui-ux-pro-max](../../.claude/skills/ui-ux-pro-max/SKILL.md): Quick Re
 
 **Reutilización verificada abriendo los archivos**, no inferida de documentación:
 
-| Evidencia | Qué se reutiliza / qué cambia al implementar |
+| Evidencia | Reutilización del diseño y estado operativo |
 |---|---|
 | `lib/useHistoryStateValue.ts` | Firma `(key, initial) → [value, setValue]`; conserva el resto de `location.state` y usa replace. Claves nuevas `projectSearch` y `customerPickerSearch`; ADR-033 |
 | `lib/useDebouncedValue.ts` | `{ value, flush }`; 300 ms para las búsquedas; no llamar flush en el mismo evento que cambia el valor esperando el valor nuevo |
@@ -59,7 +59,7 @@ Se aplica [ui-ux-pro-max](../../.claude/skills/ui-ux-pro-max/SKILL.md): Quick Re
 | `features/parties/PartyPage.tsx` | Ficha con PageHeader, secciones, FormAlert, toasts y respuesta de autorización del servidor. 004 suma la sección de proyectos por filtro autorizado |
 | `components/ConfirmDialog.tsx` | Confirmación controlada, pending y `returnFocusRef`; no recibe campos de motivo ni errores. Moneda/etapa usan FormDialog cuando necesitan formulario |
 | `components/FormAlert.tsx` y `ui/sonner.tsx` | Errores persistentes accionables y toasts informativos; sin error crudo ni foco en toast |
-| `app/AppShell.tsx` y `router.tsx` | Barra inferior/sidebar, AppShell, RequireSession y lazy por ruta; cuatro destinos propuestos, con nombre configurable para proyectos |
+| `app/AppShell.tsx` y `router.tsx` | Barra inferior/sidebar, AppShell, RequireSession y lazy por ruta; los cuatro destinos ya están implementados, con nombre configurable para proyectos |
 | `configuration/stages/StagesPage.tsx`, `api.ts`, `StageMoveDialog.tsx` y `StageListOutdated.tsx` | Lista canónica de etapas y condición de lista no confirmada. Mover una etapa de configuración **no** es cambiar la etapa de un proyecto: se reutilizan primitives/patrón, no ese comando |
 | `api/listConfirmation.ts` | `isListUnconfirmed` = tiene datos e invalidada, distinto de stale; impide elegir desde lista no confirmada |
 | `lib/initialFocus.ts` | La pantalla declara y RootLayout aplica el foco inicial; 003/DD-F21, sin efectos que compitan |
@@ -67,7 +67,7 @@ Se aplica [ui-ux-pro-max](../../.claude/skills/ui-ux-pro-max/SKILL.md): Quick Re
 | `app/queryClient.ts`, `api/client.ts`, `auth/session.ts` y `guards/routeGuards.tsx` | Caché única, cookie de mismo origen, queries con hasta 2 reintentos recuperables, mutaciones sin retry y salida central de sesión |
 | `web/eslint.config.js` | Features no importan otras features salvo `auth/session`; componentes compartidos reciben props y no importan API. Reusar lecturas de parties/stages exige moverlas a `api/`, no saltar la frontera |
 
-**Validación real**: `npm run check` en web y `make check` en implementación; E2E `npm run e2e`. `make web-check`/`check-all` ejecutan `npm ci`; no se ejecutan en este diseño. Los checks documentales son `make lint`, `npm run lint` directo y `git diff --check`, informados por el orquestador.
+**Validación**: los comandos de implementación siguen siendo `npm run check` en web, `make check` y E2E `npm run e2e`. La evidencia histórica de CI Chromium y las limitaciones de WebKit/dispositivo real se registran en tasks.md; este cierre documental no vuelve a ejecutar suites, compilaciones ni instalaciones. Las validaciones documentales ejecutadas se informan en el reporte de F605, sin atribuirles pruebas funcionales.
 
 ## 1. Resumen ejecutivo
 
@@ -262,7 +262,7 @@ Token de sesión: cookie `__Host-crm_session` HttpOnly/Secure de 001; ningún co
 
 ## 8. Requisitos no funcionales (NFR-F)
 
-Son **objetivos futuros**, no resultados medidos. Los pisos de navegador y WCAG heredan 001, no afirman soporte nuevo por una recomendación de una librería.
+Son **requisitos**, distintos de sus resultados de verificación. F601, F602 y la medición automatizada de F604 tienen evidencia histórica; F603, DD-F22 fuera de la lista y las interacciones en dispositivo real siguen pendientes (tasks.md). Los pisos de navegador y WCAG heredan 001; ni axe ni Chromium emulado acreditan todo el soporte declarado.
 
 | ID | Objetivo cuantificado | Verificación |
 |---|---|---|
@@ -1038,9 +1038,9 @@ stateDiagram-v2
 
 401 desde cualquier estado sale por el mecanismo central, sin quedar atrapado en Confirmando/Enviando. Este diagrama describe diseño, no agrega una librería de state machines.
 
-## 16. Contratos de componentes y hooks (firmas, sin implementación)
+## 16. Contratos de componentes y hooks (diseño y estado de implementación)
 
-Los contenedores traen datos y resuelven permisos, terminología, errores e invalidación. Los componentes de presentación solo props/eventos; no importan api/features/app desde components compartidos. Las firmas siguientes son especificación, no archivos a crear en este cambio. Los tipos API nombrados son alias **generados**; las formas de lista/aviso en componentes compartidos son estructurales para respetar lint.
+Los contenedores traen datos y resuelven permisos, terminología, errores e invalidación. Los componentes de presentación solo props/eventos; no importan api/features/app desde components compartidos. Las firmas siguientes conservan el **contrato conceptual del diseño aprobado**, no son una transcripción de las interfaces finales. El inventario distingue los nombres reales al corte `c89a1db`; las props exactas se leen en esos archivos. Los tipos API nombrados son alias **generados**; las formas de lista/aviso en componentes compartidos son estructurales para respetar lint.
 
 ### 16.1 Inventario de responsabilidades
 
@@ -1059,6 +1059,21 @@ Los contenedores traen datos y resuelven permisos, terminología, errores e inva
 | C-27 | ProjectPaymentSchedule / ScheduleVersions | Presentación de vigente/versión; editor de filas en S-29 con RHF |
 | C-28 | ProjectOpeningForm / OpeningVoidDialog | Presentación de formulario dependiente, ayuda compartida con Operador solo lectura donde corresponda |
 | C-29 | ProjectCosts | Presentación autorizada y referencia local; contenedor evita montaje a Operador |
+
+**Correspondencia implementada (2026-12-15)**. Rutas relativas a `web/src/`; C-26 a C-29 conservan diseño, sin archivos ni componentes entregados.
+
+| ID | Archivo / símbolos reales | Diferencia frente al inventario de diseño |
+|---|---|---|
+| C-17 | `components/CustomerPicker.tsx`, `CustomerPicker`; `features/projects/useCustomerPicker.ts` | Presentación compartida y contenedor de selección separados |
+| C-18 | `features/projects/components/ProjectForm.tsx`, `ProjectForm` | Usado por `ProjectNewPage` y `ProjectEditPage`; valores/schema en `schemas.ts` |
+| C-19 | `features/projects/components/ProjectCard.tsx`, `ProjectCard`; `components/ProjectSummaryList.tsx`, `ProjectSummaryList` | No se extrajo `ProjectListItem`; lista y tablero usan `ProjectCard`; S-22 usa la lista reducida compartida |
+| C-20 | `features/projects/ProjectBoard.tsx`, `ProjectBoard` y `BoardColumn` local; `features/projects/components/ProjectStageColumn.tsx`, `ProjectStageColumn` | El tablero es contenedor con queries por columna, no presentación pura como el nombre conceptual sugería |
+| C-21 | `features/projects/ProjectStageChanger.tsx`, `ProjectStageChanger`; `features/projects/components/ProjectStageDialog.tsx`, `ProjectStageDialog` | Contenedor y vista de FormDialog separados |
+| C-22 | `features/projects/ProjectHistory.tsx`, `ProjectStageHistory` / `ProjectCurrencyHistory`; `features/projects/components/ProjectHistoryList.tsx` | No existe un componente exportado `ProjectHistory`; las dos historias comparten la vista `ProjectHistoryList` |
+| C-23 | `features/projects/ProjectNotes.tsx` y `features/projects/components/ProjectNotes.tsx`, ambos `ProjectNotes`; `features/projects/components/ProjectNoteItem.tsx` | Contenedor y vista homónimos; `ProjectNoteItem` memoizado en F604 conserva marcado y foco |
+| C-24 | `features/projects/ProjectAttachments.tsx` y `features/projects/components/ProjectAttachments.tsx`, ambos `ProjectAttachments` | Contenedor y vista homónimos; upload/contenido en `useAttachmentUpload.ts` / `useAttachmentContent.ts` |
+| C-25 | `features/projects/components/ProjectArchiveActions.tsx`: `ProjectArchiveTrigger`, `ProjectArchiveDialog`, `ProjectArchivedNotice`, `ProjectArchiveFailure` | Es nombre de archivo, **no** símbolo `ProjectArchiveActions`; orquestan `ProjectPage` y `useProjectArchive.ts` |
+| C-26…C-29 | Sin implementación; tampoco existen S-28/S-29 | Las secciones sin capacidad de `ProjectPage` muestran el aviso inline; no se extrajo `CapabilityUnavailableNotice` ni se entregaron formularios financieros |
 
 ### 16.2 Props de las superficies operativas
 
@@ -1274,6 +1289,8 @@ AppShell conserva su ancho normal para otras rutas; la ampliación es una varian
 
 ## 20. Estructura prevista de carpetas
 
+El árbol conserva la previsión del diseño. **Estado al 2026-12-15**: S-24 a S-27, las lecturas de `api/` y los componentes operativos existen; `OngoingProjectNewPage.tsx`, `ProjectSchedulePage.tsx` y `projects-finance.spec.ts` no existen todavía. §16.1 registra los nombres finales y evita interpretar cada nombre previsto como archivo extraído.
+
 ```text
 web/src/
   api/
@@ -1306,7 +1323,7 @@ web/e2e/
   projects-finance.spec.ts      dependiente; no acredita finanzas con mocks
 ```
 
-router/AppShell/PartyPage reciben cambios puntuales en sus futuras tareas; no se implementan aquí. No se agrega archivo phase/task/004-Fnnn en producción o tests: ids solo trazabilidad en comentarios. Los módulos compartidos se extraen solo por uso real de dos features, no se crea un catálogo universal de selectores.
+`app/router.tsx` y `AppShell.tsx` ya incluyen rutas, navegación y ancho de S-24; `features/parties/PartyPage.tsx` ya incorpora proyectos del cliente mediante `api/projects.ts` y `ProjectSummaryList`. `lib/useListPaging.ts` concentra la paginación compartida. Los E2E reales se separaron en `projects-operation.spec.ts`, `projects-archive.spec.ts`, `projects-journey.spec.ts`, `projects-privacy.spec.ts` y `projects-accessibility.spec.ts`. Los ids siguen solo en comentarios de trazabilidad; la estructura final no requiere extraer componentes previstos que no aportaron una frontera real.
 
 ## 21. Performance y operación del frontend
 
@@ -1315,6 +1332,8 @@ Un chunk por pantalla, feature operativa no incluye editor financiero/costos ant
 Riesgo real: tablero con varias listas, textos largos y refetch de caché. Medir por separado primera página/lista y columnas iniciales con fixture de 100 trabajos; memoizar aplanado/propiedades estables solo si profiler lo justifica. No adoptar virtualización como requisito automático del consejo genérico “50+”: paginación limita la carga inicial y la escala aún no la exige. Si Ver más genera un DOM costoso según evidencia, volver al arquitecto con medición y alternativa; no añadir librería por anticipación.
 
 F604 registra build gzip, Lighthouse móvil sobre binario HTTPS, CPU/red/viewport/entorno y muestras LCP/CLS/render por ruta; no mezclar latencia API con render. Meta INP se inspecciona con interacciones en navegador real (teclear/filtrar, abrir diálogo, agregar nota), sin atribuirle un número a Lighthouse. Referencia backend p95 300/500 ms pertenece a su sesión de NFR-001, no se mide de nuevo en frontend como si fuera un nuevo gate estadístico.
+
+**Medición guardada, no ejecutada por este cierre**: [informe F604](evidencia/t-004-f604/README.md), corrida final `2026-12-15T15-41-33.005Z-7f2905ae` sobre `1d1a40e` (incorporada por #137). Matriz completa en Chromium emulado, CPU 4×, cinco calentamientos y veinte muestras; load gate sin bypass. Cumple carga, render, gzip y requests; solo `dialog/feedback` excede 100 ms y queda aceptado por DD-F24. Márgenes estrechos: lista de 1.000 proyectos 146,3/150 ms; Event Timing del diálogo 184/200 ms; entrada pública 199.100/200.000 B gzip. El entorno guardado usa Node v26.8.1 frente a 24.22.0 fijado por el proyecto: se conserva esa condición de reproducción. Event Timing controlado no demuestra INP de campo ni dispositivo físico; esa fila de F604 sigue pendiente con F603. Las corridas fallidas anteriores conservan sus veredictos.
 
 Sin offline: SW no intercepta API/adjuntos según 001. La reconexión permite refrescar lecturas, nunca autoenviar notas/archivos/finanzas pendientes. Registro cliente solo de fallos técnicos saneados conforme no-console existente; no sumar analytics con nombre/query/motivo/contenido. D-1/D-2/D-3 de backend y operación-despliegue son dependencias reales de liberación de archivos/búsqueda; un test local de URL/consola no certifica proxy/CDN/hosting.
 
@@ -1348,6 +1367,8 @@ Sin offline: SW no intercepta API/adjuntos según 001. La reconexión permite re
 | DD-F24 | Eximir exclusivamente la apertura de diálogos modales del feedback visible ≤ 100 ms de NFR-F4. El INP ≤ 200 ms sigue exigible también allí (NFR-F3) y el feedback ≤ 100 ms en todas las demás interacciones; no cambia el umbral. Evidencia F604 de “Cambiar etapa” con 100 proyectos: feedback p75 171–179 ms frente a ≤ 100 ms; Event Timing 168–176 ms, dentro de ≤ 200 ms. En las tres corridas guardadas con 1.000 proyectos: feedback p75 182, 255 y 224 ms; Event Timing p75 176, 256 y 224 ms, respectivamente. Las dos últimas, con la máquina en uso, superan 200 ms en Event Timing y no quedan cubiertas por esta excepción. Diagnóstico del frontend-developer con profiler: sin re-render de página/lista/tablero (~8 ms); el costo está en el montaje del Dialog modal de Radix, con recálculos de layout forzados por Presence, scroll-lock, hideOthers y FocusScope (~45 ms), y en los radios Radix dentro del formulario (~40 ms). Corrida final (100 / 1.000 proyectos): feedback 187,8 / 178,8 ms; Event Timing 184 / 176 ms, dentro de ≤ 200. Fuente: Decisión del usuario, 2026-12-15 | Sondas p75 con 100 proyectos: actual 184 ms; radios como botones planos 143 ms; radios fuera del formulario 164 ms; FormDialog vacío 124 ms; vacío y `modal={false}` 94 ms. Las dos variantes de radios y el diálogo vacío siguen superando 100 ms; vaciarlo pierde el formulario y desactivar la modalidad cambia la interacción aprobada. Se acepta el feedback de apertura por encima de 100 ms conservando modalidad y requisitos de accesibilidad |
 
 Estas son decisiones locales a 004; no cambian ADR Accepted ni marcan Accepted a ADR existentes con detalles Proposed. Si implementación necesita una dependencia/estructura no descrita, se frena y vuelve al arquitecto. La tabla contiene las alternativas frontend en lugar de editar research backend aprobado, igual que modelo 003.
+
+**Estado de las precisiones DD-F22/DD-F23**: DD-F22 y sus precisiones de foco (revisiones 2 y 3 de #136, decisión del usuario del 2026-12-14) están implementadas en `ProjectsPage`, incluidos los encabezados enfocables de vacío con/sin filtros. Su aplicación al aviso de recarga de **ficha, notas y archivos** queda pendiente para un PR aparte por decisión del usuario; no se atribuye al botón distinto “Reintentar actualización”, que ya tiene su propio handoff. DD-F23 está en `components/ui/textarea.tsx`: cada instancia mantiene su `useRef` de modalidad y sus listeners mientras está montada; no hay registro global. Una instancia montada después del último `keydown` parte de `false` hasta recibir otro evento. Se deja identificada esa limitación, sin cambiar la decisión ni afirmar cobertura de esa transición.
 
 ## 23. Supuestos (S-F)
 
@@ -1385,15 +1406,17 @@ No se modifica el contrato para resolver estos puntos. Se distinguen preguntas d
 | H-F4 | Capabilities vive en cada Project, sin disponibilidad global ongoing. ¿La habilitación de acceso a S-28 se hará por entrega y permiso, validando ausencia con POST 409? | F7 depende de despliegue real; no probe de alta/id ficticio ni bandera inventada | No bloquea núcleo. Antes de activar S-28 debe confirmarse despliegue; con 409 no hay escritura |
 | H-F5 | No hay lectura por command request_id para alta/nota/subida. ¿Se mantiene recuperación por reenvío idéntico en memoria? | Conservar id/payload/File; tras recarga revisar ficha/lista sin afirmar rollback o éxito por igualdad de texto | No bloquea; recuperación garantizada tras recarga queda fuera del contrato |
 | H-F6 | Fronteras de 005 están declaradas, sus rutas y UI todavía no están aprobadas | No enlazar Cancelar/Anular/Reemitir a destinos inventados; texto y advertencias explican qué hacer en módulo dueño | 005 bloquea la integración real del cambio de moneda con presupuestos enviados y de la aprobación con cuotas. El alta en curso de S-28/F703 depende de la fase 7 backend y de 006/007 según ADR-035; no depende de 005 |
-| H-F7 | README describe estado inicial; código abierto ya tiene 002/003 y patrones completos | Reportado, no usado como verdad de implementación | No bloquea diseño ni autoriza editar README fuera de alcance |
+| H-F7 | Hallazgo histórico del diseño: README describía el estado inicial aunque ya existían 002/003. Al corte actual también existe el núcleo operativo 004 | El cierre F605 alinea README, atlas y documentos generales con la implementación; el estado detallado y los límites quedan en tasks.md | No bloquea el núcleo; no equivale a entregar finanzas ni a verificar un entorno desplegado |
 
 No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjustment que obligue a ocultarlo para cumplir permisos. Eso no certifica implementaciones futuras: F701/F901 prueban JSON y ausencia de requests y backend mantiene su barrido. Los canarios de despliegue de /projects, JSON, multipart y margen son obligaciones aprobadas del plan, no huecos a resolver con un cambio frontend.
+
+**Backend operativo y entorno comprobado**: [operación del despliegue](../../docs/operacion-despliegue.md#proyectos-spec-004-contenido-fuera-de-los-registros-d-1-y-d-2-y-adjuntos-privados-d-3), apartados “Verificación automática del servidor (proyectos)”, “Señales del módulo y runbook”, “Retirar y reintentar…” y “Registro de verificaciones”, documenta canarios de las 28 rutas, log/auditoría/métricas y retiro/reintento en **pruebas locales con PostgreSQL y MinIO reales en contenedores**, router y servicios reales. [ADR-036](../../docs/adr/036-adjuntos-privados-y-compensacion-s3.md) define privacidad y compensación; [ADR-037](../../docs/adr/037-barrido-horario-limpieza-adjuntos-retirados.md), barrido horario implementado en #134 (`05aab4a`) y tests de caída, fallo, apagado y réplicas. No acredita proxy/CDN/APM, registros del proveedor, límites del proxy ni alertas desplegadas: siguen pendientes de un entorno real. Los `409`/`403` financieros del barrido de canarios prueban privacidad del rechazo, sin aceptar F7–F9.
 
 ## 26. Riesgos y límites
 
 | Riesgo | Mitigación / estado |
 |---|---|
-| Perder trazabilidad entre aprobación visual e implementación | P-F1 a P-F4 A aprobadas el 2026-12-10 y registradas en §24/reporte; ninguna tarea implementada |
+| Perder trazabilidad entre aprobación visual e implementación | P-F1 a P-F4 A siguen registradas en §24; F1–F5 implementadas, F6 con evidencia y pendientes por fila en tasks.md |
 | Contadores parciales interpretados como total | Texto cargados/Hay más y columnas no consultadas explícitas |
 | Listas desactualizadas por offset/concurrencia | Deduplicar, refrescar, mantener páginas por filtro; no prometer snapshot |
 | Espera de sincronización tras nota/archivo pierde revisión | Aviso de guardado confirmado con lectura fallida; bloquear comandos de revisión hasta releer |
@@ -1402,8 +1425,11 @@ No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjus
 | Original pesado o PDF inseguro | No previews automáticas; límites backend; PDF descarga y ayuda de originales, no antivirus |
 | Ajuste/motivo contiene dato sensible | Audiencia compartida explícita P-6 A; sin clasificación automática prometida |
 | Cuarto destino rompe 320 px con término largo | Tarea de navegación con barra y espacio real, controles 44 px y pruebas del glosario renombrado |
-| Objetivo de render no se cumple como en 003 | Medición propia, sin trasladar excepción aceptada de otra spec; volver al usuario con evidencia |
-| API real 004/finanzas no implementada | Dependencias por fase y estados explícitos; no cerrar SC con MSW |
+| Poca holgura de rendimiento | Corrida F604 final: lista 146,3/150 ms, diálogo Event Timing 184/200 ms, entrada 199.100/200.000 B. DD-F24 acepta solo feedback modal, sin relajar otros gates; dispositivo físico pendiente |
+| Finanzas de 004 sin proveedores reales | API y UI operativas implementadas; F7–F9, SC-001 financiero y SC-002 siguen pendientes; no cerrar SC con MSW ni ceros de capacidad ausente |
+| Evidencia operativa incompleta por rol | F601 demuestra recorrido completo del Administrador y solo parte como Operador; faltan sus acciones listadas en tasks.md, sin deducirlas de permisos |
+| Foco tras recuperar una recarga fuera de la lista | DD-F22 pendiente en ficha/notas/archivos para PR aparte; F602 sigue abierta, aun con Chromium CI verde |
+| Modalidad de teclado de textarea por instancia | DD-F23 cubre eventos recibidos por la instancia montada; no hay memoria global previa al montaje. Limitación explícita, sin resolverla en este cierre documental |
 | Pestaña bloqueada tras una lectura lenta | Enlaces “Abrir imagen”/“Descargar” con aviso y foco (DD-F21); resultado manual en Safari/iOS real (T-004-F402) |
 | Releer originales sin caché HTTP consume datos móviles | Lectura solo por acción explícita, sin precarga (DD-F11, DD-F19); revisar con uso real antes de cambiar la decisión |
 

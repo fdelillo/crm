@@ -3,7 +3,7 @@
 Vistas relacionadas: [contexto del sistema](diagramas/01-contexto.html) y
 [mapa de módulos](diagramas/03-modulos.html), con su estado de implementación.
 El [ciclo comercial previsto](diagramas/26-comercial.html) y la
-[navegación prevista](diagramas/25-navegacion.html) desarrollan el alcance especificado.
+[navegación](diagramas/25-navegacion.html) distinguen alcance especificado de rutas operativas de Terceros y Proyectos.
 
 ## Problema
 
@@ -65,6 +65,12 @@ dinero. Se opera en pesos y en dólares.
 | Importación de extractos bancarios (CSV/Excel) | [008](../specs/008-importacion-extractos/spec.md) |
 | Reportes: saldos, deudores/acreedores, flujo de caja | [009](../specs/009-reportes/spec.md) |
 | Cheques: cartera de terceros, cheques propios, endoso y rechazo | [010](../specs/010-cheques/spec.md) |
+
+Estado de 004: el núcleo operativo F1–F5 está implementado en backend/frontend (etapas, historias,
+notas, adjuntos y archivo/restauración), con automatización parcial de F6. F601, F602/DD-F22
+(ficha/notas/archivos, PR aparte), F603 manual, la interacción en dispositivo real de F604 y el
+checkpoint F6 siguen pendientes. F7–F9 dependen de los módulos financieros; SC-001 financiero y
+SC-002 siguen abiertos. La tabla incluye costos como objetivo del MVP, sin presentarlos como actuales.
 
 ### Fuera del MVP
 
