@@ -1,0 +1,40 @@
+[
+  {
+    "dataset": 100,
+    "verifiedProjects": 100,
+    "customers": 10,
+    "notes": 10,
+    "attachments": 1,
+    "distribution": {
+      "01a27a5d-bc93-72ee-a4e4-10bf9795fc32": 20,
+      "01a27a5d-bc95-7b59-bc34-954e66c16500": 20,
+      "01a27a5d-bc95-7be5-8e5f-49e972b8bdca": 20,
+      "01a27a5d-bc95-7c01-bb3f-bf5829cad0db": 20,
+      "01a27a5d-bc95-7c18-af16-1d5c752bd948": 20
+    },
+    "durationMs": 18869,
+    "requestCount": 204,
+    "writeSpacingMs": 50,
+    "synthetic": true,
+    "sessionPersisted": false
+  },
+  {
+    "dataset": 1000,
+    "verifiedProjects": 1000,
+    "customers": 10,
+    "notes": 100,
+    "attachments": 1,
+    "distribution": {
+      "01a27a73-ea08-70d6-b6b2-bd00436806c3": 200,
+      "01a27a73-ea08-7326-a2a2-2453c454d656": 200,
+      "01a27a73-ea08-7366-9d9b-f918a466a2a5": 200,
+      "01a27a73-ea08-737f-9d97-ceb01f69c7d0": 200,
+      "01a27a73-ea08-7396-ac4c-b70767b2d158": 200
+    },
+    "durationMs": 180269,
+    "requestCount": 1923,
+    "writeSpacingMs": 50,
+    "synthetic": true,
+    "sessionPersisted": false
+  }
+]

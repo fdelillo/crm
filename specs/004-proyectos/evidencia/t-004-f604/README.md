@@ -1,42 +1,103 @@
 # T-004-F604: performance de Proyectos
 
-Preparación de NFR-F3/4/5/6 para S-24 a S-27. **Corrida final, T-004-F604 y checkpoint F6: PENDIENTES.**
-Esta preparación no ejecutó mediciones, siembra ni navegador; leyó evidencia histórica,
-ajustó el arnés y corrigió trabajo repetido al renderizar notas. Las cinco corridas previas
-se conservan completas más abajo. Los cambios de aplicación requieren repetir la batería
-**completa**, con inventario y build vigentes; la tabla final permanece pendiente.
+Informe de NFR-F3/4/5/6 para S-24 a S-27. **Corrida final completa y válida:
+`2026-12-15T15-41-33.005Z-7f2905ae`**, sobre el commit `1d1a40e`, después del arreglo de notas.
+La evidencia de T-004-F604 queda documentada con la excepción explícita DD-F24.
+**T-004-F603 (dispositivo real), T-004-F605 y el cierre del checkpoint F6 permanecen pendientes.**
+Las cinco corridas previas se conservan completas como antecedentes, con sus resultados
+y el estado que tenían antes de la corrida final.
 Los scripts no instrumentan la aplicación. Las cuentas, clientes, proyectos, notas y el adjunto
 son sintéticos; email `example.test`, contraseña y cookies viven solamente en memoria.
 
-## Resultado final — PENDIENTE
+## Resultado final
 
-Completar con el nuevo `RUN_ID`, entorno e inventario vigentes. Ningún número histórico de
-las secciones siguientes ocupa esta tabla. DD-F24 es una excepción explícita de 004,
-no la excepción de 003; el presupuesto de feedback sigue siendo 100 ms.
+Fuentes: [estado final](datos/2026-12-15T15-41-33.005Z-7f2905ae/measurement-status.json),
+[carga](datos/2026-12-15T15-41-33.005Z-7f2905ae/load.json),
+[render](datos/2026-12-15T15-41-33.005Z-7f2905ae/render.json),
+[interacciones](datos/2026-12-15T15-41-33.005Z-7f2905ae/interactions.json) y
+[requests](datos/2026-12-15T15-41-33.005Z-7f2905ae/requests.json).
+`measured:true`, `partial:false`, `failure:null` y `verdict.pass:true`; no faltan bloques ni
+celdas, `incompleteStatistics:0` y `failedBudgetsOrRequests:0`. Las dos
+`acceptedExceptions` corresponden exclusivamente a `dialog/feedback`, una por dataset:
+ambas conservan `budget:100` y `pass:false`. DD-F24 es una excepción explícita de 004;
+el presupuesto de feedback sigue siendo 100 ms.
 
-| NFR / medición                                                           |                                   Umbral |    Medido | Veredicto |
-| ------------------------------------------------------------------------ | ---------------------------------------: | --------: | --------- |
-| F5 — entrada pública `/login`, JS acumulado                              |                         ≤ 200.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — entrada + panel 001, JS acumulado                                   |                         ≤ 250.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — incremento operativo 004, compartidos nuevos una vez                |                          ≤ 80.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — S-24 Listado/tablero, chunk exclusivo                               |                          ≤ 40.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — S-25 Alta, chunk exclusivo                                          |                          ≤ 40.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — S-26 Ficha, chunk exclusivo                                         |                          ≤ 40.000 B gzip | PENDIENTE | PENDIENTE |
-| F5 — S-27 Edición, chunk exclusivo                                       |                          ≤ 40.000 B gzip | PENDIENTE | PENDIENTE |
-| F3 — `/projects`, LCP p75                                                |                               ≤ 2.500 ms | PENDIENTE | PENDIENTE |
-| F3 — `/projects`, CLS p75                                                |                                    ≤ 0,1 | PENDIENTE | PENDIENTE |
-| F3 — `/projects/:id`, LCP p75                                            |                               ≤ 2.500 ms | PENDIENTE | PENDIENTE |
-| F3 — `/projects/:id`, CLS p75                                            |                                    ≤ 0,1 | PENDIENTE | PENDIENTE |
-| F4 — lista de 20, 100 proyectos, render p75                              |                                 ≤ 150 ms | PENDIENTE | PENDIENTE |
-| F4 — lista de 20, 1.000 proyectos, render p75                            |                                 ≤ 150 ms | PENDIENTE | PENDIENTE |
-| F4 — tablero móvil, 100 / 1.000, cada columna inicial                    |                  Registrar separadamente | PENDIENTE | PENDIENTE |
-| F4 — tablero escritorio, 100 / 1.000, cada una de tres columnas          |                  Registrar separadamente | PENDIENTE | PENDIENTE |
-| F3/F4 — teclear, 100 / 1.000: Event Timing y feedback p75                | INP objetivo ≤ 200 ms; feedback ≤ 100 ms | PENDIENTE | PENDIENTE |
-| F3/F4 — filtrar, 100 / 1.000: Event Timing y feedback p75                | INP objetivo ≤ 200 ms; feedback ≤ 100 ms | PENDIENTE | PENDIENTE |
-| F3/F4 — abrir diálogo de etapa, 100 / 1.000: Event Timing y feedback p75 | INP objetivo ≤ 200 ms; feedback ≤ 100 ms | PENDIENTE | PENDIENTE |
-| F3/F4 — agregar nota, 100 / 1.000: Event Timing y feedback p75           | INP objetivo ≤ 200 ms; feedback ≤ 100 ms | PENDIENTE | PENDIENTE |
-| F6 — requests por query/página/columna solicitada                        |                 Exactamente uno, sin N+1 | PENDIENTE | PENDIENTE |
-| F6/§21 — contenidos de adjuntos al montar listado/ficha/archivos         |                         0 requests / 0 B | PENDIENTE | PENDIENTE |
+`approvesF604:false` expresa que el arnés no aprueba la tarea por sí solo. Este informe
+coteja todos los bloques, el inventario gzip y la identidad de lo servido; no cierra
+F603, F605 ni el checkpoint F6.
+
+### JS gzip del build medido
+
+Fuente: [screen-chunks.json](datos/build/screen-chunks.json), mismo commit e inventario
+que la corrida final. Los compartidos nuevos se cuentan una sola vez. El incremento sale de
+`operational`; restando solo entrada y panel 001 (`floors`) serían 48.771 B, que también cumple.
+
+| NFR-F5 / medición                                             |           Umbral |    Medido | Veredicto |
+| ------------------------------------------------------------- | ---------------: | --------: | --------- |
+| Entrada pública `/login`, JS acumulado                        | ≤ 200.000 B gzip | 199.100 B | Cumple    |
+| Entrada + panel 001, JS acumulado                             | ≤ 250.000 B gzip | 239.155 B | Cumple    |
+| Incremento operativo 004 (sin lo ya alcanzable desde 001–003) |  ≤ 80.000 B gzip |  36.146 B | Cumple    |
+| S-24 Listado/tablero, chunk exclusivo                         |  ≤ 40.000 B gzip |   6.876 B | Cumple    |
+| S-25 Alta, chunk exclusivo                                    |  ≤ 40.000 B gzip |   2.091 B | Cumple    |
+| S-26 Ficha, chunk exclusivo                                   |  ≤ 40.000 B gzip |  12.367 B | Cumple    |
+| S-27 Edición, chunk exclusivo                                 |  ≤ 40.000 B gzip |   3.513 B | Cumple    |
+
+### Carga, render e interacción
+
+Cada p75 proviene de veinte muestras, con cinco calentamientos excluidos. Se redondean
+milisegundos a una cifra decimal cuando hace falta; los JSON conservan la precisión completa.
+Load se mide solo con 100 proyectos: «No aplica» en 1.000 es parte del protocolo.
+En tablero, s1–s3 son las columnas en el orden del fixture de cada dataset;
+`render.json` conserva sus identificadores y series separadas. Las columnas no tienen
+gate de 150 ms: ese presupuesto se aplica únicamente a la lista.
+
+| NFR / medición p75                          |                Umbral |         100 proyectos | 1.000 proyectos | Veredicto                             |
+| ------------------------------------------- | --------------------: | --------------------: | --------------: | ------------------------------------- |
+| F3 — `/projects`, LCP                       |            ≤ 2.500 ms |            1.367,9 ms |       No aplica | Cumple                                |
+| F3 — `/projects`, CLS                       |                 ≤ 0,1 | 0,0002586213644416498 |       No aplica | Cumple                                |
+| F3 — `/projects/:id`, LCP                   |            ≤ 2.500 ms |            1.364,5 ms |       No aplica | Cumple                                |
+| F3 — `/projects/:id`, CLS                   |                 ≤ 0,1 |                     0 |       No aplica | Cumple                                |
+| F4 — lista de 20, render                    |              ≤ 150 ms |              135,4 ms |        146,3 ms | Cumple                                |
+| F4 — tablero móvil, columna s1, render      | Registrar por columna |               72,3 ms |         71,1 ms | Registrado, sin gate                  |
+| F4 — tablero escritorio, columna s1, render | Registrar por columna |                173 ms |          169 ms | Registrado, sin gate                  |
+| F4 — tablero escritorio, columna s2, render | Registrar por columna |              168,5 ms |        163,6 ms | Registrado, sin gate                  |
+| F4 — tablero escritorio, columna s3, render | Registrar por columna |              160,8 ms |        158,4 ms | Registrado, sin gate                  |
+| F3 — teclear, Event Timing                  | INP objetivo ≤ 200 ms |                 40 ms |           40 ms | Cumple en la muestra controlada       |
+| F4 — teclear, feedback                      |              ≤ 100 ms |               43,3 ms |         42,3 ms | Cumple                                |
+| F3 — filtrar, Event Timing                  | INP objetivo ≤ 200 ms |                 24 ms |           24 ms | Cumple en la muestra controlada       |
+| F4 — filtrar, feedback                      |              ≤ 100 ms |               25,7 ms |         28,4 ms | Cumple                                |
+| F3 — abrir diálogo de etapa, Event Timing   | INP objetivo ≤ 200 ms |                184 ms |          176 ms | Cumple en la muestra controlada       |
+| F4 — abrir diálogo de etapa, feedback       |              ≤ 100 ms |              187,8 ms |        178,8 ms | No cumple 100 ms; aceptado por DD-F24 |
+| F3 — agregar nota, Event Timing             | INP objetivo ≤ 200 ms |                 80 ms |           80 ms | Cumple en la muestra controlada       |
+| F4 — agregar nota, feedback                 |              ≤ 100 ms |               78,8 ms |         74,1 ms | Cumple                                |
+
+**Márgenes estrechos:** lista con 1.000 proyectos, 146,3/150 ms (3,7 ms);
+Event Timing del diálogo con 100 proyectos, 184/200 ms (16 ms); entrada pública,
+199.100/200.000 B (900 B). Los 199.028 B del inventario histórico no son el resultado
+del build final. Estos márgenes describen esta corrida, sin asegurar holgura ante otra carga.
+Event Timing emulado no demuestra INP de campo ni prueba en dispositivo real; F603 sigue pendiente.
+
+### Requests y contenidos de adjuntos
+
+Los dieciocho escenarios tienen `pass:true`: un GET por query/página/columna solicitada,
+sin extras, duplicados, ausencias ni errores HTTP. Los conteos incluyen sesión y shell,
+según la colección exacta documentada más abajo; no son solo los pedidos de proyectos.
+Los bytes son cuerpos de respuesta API registrados, no gzip del JS ni bytes de red totales.
+
+| Escenario     | GET 100 | GET 1.000 | Respuesta API 100 (B) | Respuesta API 1.000 (B) | Contenido de adjuntos, cada dataset |
+| ------------- | ------: | --------: | --------------------: | ----------------------: | ----------------------------------- |
+| `list`        |       6 |         6 |                19.572 |                  19.592 | 0 requests / 0 B                    |
+| `search`      |       7 |         7 |                35.332 |                  35.370 | 0 requests / 0 B                    |
+| `filter`      |       7 |         7 |                35.350 |                  35.385 | 0 requests / 0 B                    |
+| `page`        |       7 |         7 |                35.331 |                  35.368 | 0 requests / 0 B                    |
+| `mobile`      |       6 |         6 |                19.616 |                  19.636 | 0 requests / 0 B                    |
+| `desktop`     |       8 |         8 |                51.145 |                  51.206 | 0 requests / 0 B                    |
+| `column`      |       9 |         9 |                66.905 |                  66.987 | 0 requests / 0 B                    |
+| `detail`      |       4 |         4 |                 2.201 |                   2.202 | 0 requests / 0 B                    |
+| `attachments` |       5 |         5 |                 2.601 |                   2.602 | 0 requests / 0 B                    |
+
+NFR-F6 y §21 cumplen en ambos datasets, incluida la metadata de un adjunto real sin
+descargar su contenido al montar listado, ficha o sección Archivos.
 
 ## Metodología
 
@@ -248,13 +309,13 @@ por zona horaria, sin cachear fechas ni datos de negocio. Los tests escritos pri
 fallaron por formatos repetidos al teclear/validar/enviar y por construir formateadores de
 nuevo; después verifican que solo se formatea la nota agregada, que el foco de paginación
 se conserva, que el año se actualiza al rerenderizar tras medianoche local y que fechas con/sin año y cambios de zona/año producen la misma salida.
-No se ejecutó el arnés tras este cambio: **F604 y la tabla final siguen pendientes de una
-corrida completa**, sin reutilizar estos números como resultado de la aplicación corregida.
+La corrida final `7f2905ae`, con el arreglo aplicado, dio 78,8 y 74,1 ms: ya no hay
+incumplimiento. No se reutilizaron estos números como resultado de la aplicación corregida.
 
-El inventario histórico del 14/12/2026 (Argentina), en `datos/build/`, registró entrada
+El inventario histórico del 14/12/2026 (Argentina), anterior al arreglo de notas y conservado
+en el historial de git, registró entrada
 199.028 B gzip, panel 239.109 B, incremento 004 36.050 B; chunks exclusivos S-24 6.874 B,
 S-25 2.095 B, S-26 12.248 B y S-27 3.519 B: todos cumplían sus presupuestos.
-No se regeneró ni midió gzip en esta preparación.
 
 ## Excepción DD-F24 — apertura de diálogos modales
 
@@ -300,13 +361,16 @@ se conservan, sin cambiar de proyecto para mejorar el resultado.
 ## Entorno
 
 Inventario gzip: Node v26.8.1, TypeScript 5.9.3, Vite 8.3.4, React Router 8.5.3;
-HEAD observado `b43b0fb4f93d611c7a2ee1ff78a9aa747b7e1755`; 103 assets inventariados.
-Identidad completa y hashes en `datos/build/build-identity.json`. El inventario identifica
-los archivos existentes, sin afirmar que se hayan recompilado desde ese HEAD en esta tanda.
+HEAD `1d1a40eaf7bed64a43845061441745c5a602e651`, árbol sin cambios fuera de `datos/`; 103 assets inventariados.
+Frontend y binario se recompilaron desde ese commit antes de inventariar. Identidad completa y
+hashes en `datos/build/build-identity.json`.
 
-Corrida final de navegador: **PENDIENTE** completar con `datos/RUN_ID/environment.json`: fecha, commit, diff del árbol,
-SHA-256 binario/scripts, Node/Playwright/Lighthouse/Chromium, SO/kernel/arquitectura,
-CPU/RAM, viewport, red, CPU y `machineLoad` por bloque/dataset/muestra. No medir contra Vite ni otro binario en 8443.
+Corrida final de navegador `2026-12-15T15-41-33.005Z-7f2905ae`, de 15:41 a 16:18 UTC, mismo commit
+y binario (SHA-256 `24d4265497e4c05bbd9463c5d34f941a33a6e0ba92a364609fd48a3eebc61266`).
+Chromium 156.0.8078.4, Playwright 1.64.1, Lighthouse 13.5.0; macOS (Darwin 25.6.0) x64, Intel Core
+i7-1068NG7 a 2,3 GHz, 8 hilos, 16 GiB. Viewport, red y CPU son los del protocolo. La precondición de
+carga avanzó sin bypass con 2,897 (100 proyectos) y 2,781 (1.000), ambas ≤ 3. `environment.json`
+conserva `machineLoad` por bloque, dataset y muestra.
 
 ## Archivos y validación
 
@@ -319,8 +383,8 @@ CPU/RAM, viewport, red, CPU y `machineLoad` por bloque/dataset/muestra. No medir
 - `scripts/medir-proyectos.mjs`: ejecución y persistencia de bloques separados.
 - `datos/build/`: `build-identity.json`, `manifest.json`, `screen-chunks.json` generados por
   la corrida gzip sobre el build existente; contiene la excepción SSR auditada y todos los gates en verde.
-- `datos/RUN_ID/`: futuros entorno, assets servidos, resumen de siembra, muestras por bloque
-  y estado (existen ya cinco corridas previas). Cada invocación tiene directorio nuevo; no pisa una corrida previa.
+- `datos/RUN_ID/`: entorno, assets servidos, resumen de siembra, muestras por bloque
+  y estado (la corrida final y cinco previas). Cada invocación tiene directorio nuevo; no pisa una corrida previa.
 - `diagnostics/RUN_ID/`: perfiles `COUNT-VARIANT-ITERATION.cpuprofile` o trazas `.trace.json`
   opcionales. Trazas conservan solo campos temporales y categorías, sin `args`, URLs,
   cabeceras o cuerpos. Diagnóstico de una iteración, nunca cuenta para aprobar la muestra.
@@ -331,9 +395,7 @@ binario/árbol/scripts y todos los assets servidos contra ese inventario. `serve
 usa `/assets/...`; `build-identity.json` usa `assets/...`: normalizar la barra inicial para
 comparar SHA-256 y tamaño. Si cambia la app o binario, reconstruir y regenerar el inventario.
 Si solo cambian estos scripts/documentos, regenerar el inventario para registrar sus hashes y
-el diff actuales, sin afirmar una recompilación. **Pendiente del usuario después de este cambio:**
-los hashes previos ya no corresponden al arnés actual y la comprobación previa abortará hasta
-regenerarlos. En esta preparación no se tocó `datos/` ni `diagnostics/`.
+el diff actuales, sin afirmar una recompilación.
 El inventario y su validación comparten el helper `scripts/build-identity.mjs` y el mismo
 pathspec: `git diff HEAD --binary -- . ':(exclude)specs/004-proyectos/evidencia/t-004-f604/datos'`.
 Excluir únicamente la evidencia generada impide que escribir `datos/build/` invalide el propio
@@ -411,8 +473,7 @@ navegador; no hay URLs presignadas en este arnés, la subida es multipart por el
 
 Para usar el build existente sin recompilar la aplicación, el usuario debe regenerar la
 identidad de scripts y del diff **después de terminar todas las ediciones/revisión**,
-antes de la corrida final. Este comando realiza el inventario/gzip y escribe `datos/build/`;
-no se ejecutó en esta preparación:
+antes de medir. Este comando realiza el inventario/gzip y escribe `datos/build/`:
 
 ```sh
 node specs/004-proyectos/evidencia/t-004-f604/scripts/medir-chunks.mjs specs/004-proyectos/evidencia/t-004-f604/datos/build
@@ -423,10 +484,7 @@ a una ubicación de archivo elegida por el usuario. El medidor busca el inventar
 bajo `OUTPUT/build/`; no usar hashes de scripts antiguos para saltear su validación.
 Los comandos de terminal A reconstruyen solo si se elige recompilar antes de inventariar.
 
-Validación de la preparación anterior del arnés: tests puros de excepción, gate y registro con `finally`,
-`node --check` de todos los scripts, `node --test` desde la raíz, Prettier con
-`--config web/.prettierrc.json` sobre scripts y README y CLIs `--dry-run` sin red/navegador.
-El reporte de cierre registra comandos y resultados exactos. `tsc` no aplica a estos `.mjs`.
-Esa preparación no ejecutó mediciones, siembra, navegador, instalación, build, `make check`
-ni tests de app. La validación del arreglo de notas se registra en el reporte del cambio;
-no hubo nueva corrida de performance. Ningún commit/push. **F604 y el checkpoint F6 permanecen pendientes.**
+Validación: `node --test` de `performance.test.mjs` desde la raíz, `node --check` de todos los
+scripts y Prettier con `--config web/.prettierrc.json`. El arnés y el arreglo de notas tuvieron
+revisión independiente antes de la corrida final. **T-004-F603, T-004-F605 y el checkpoint F6
+permanecen pendientes.**

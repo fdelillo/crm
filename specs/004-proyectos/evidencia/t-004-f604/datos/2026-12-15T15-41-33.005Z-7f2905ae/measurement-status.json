@@ -1,0 +1,42 @@
+{
+  "runId": "2026-12-15T15-41-33.005Z-7f2905ae",
+  "selectedBlocks": [
+    "load",
+    "render",
+    "interactions",
+    "requests"
+  ],
+  "diagnostic": null,
+  "skipLoadGate": false,
+  "failure": null,
+  "partial": false,
+  "approvesF604": false,
+  "measured": true,
+  "verdict": {
+    "pass": true,
+    "partial": false,
+    "approvesF604": false,
+    "missingBlocks": [],
+    "missingCells": [],
+    "incompleteStatistics": 0,
+    "failedBudgetsOrRequests": 0,
+    "acceptedExceptions": [
+      {
+        "decision": "DD-F24",
+        "path": "interactions.0.byAction.dialog.feedback",
+        "p75": 187.80000019073486,
+        "budget": 100
+      },
+      {
+        "decision": "DD-F24",
+        "path": "interactions.1.byAction.dialog.feedback",
+        "p75": 178.80000019073486,
+        "budget": 100
+      }
+    ]
+  },
+  "httpDiagnostics": [],
+  "physicalDevice": "pending F603",
+  "diagnosticFiles": [],
+  "instruction": "Only selected blocks are assessed; F604 remains pending until all blocks and build budgets are complete. Diagnostic runs never satisfy gates."
+}
