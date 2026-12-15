@@ -56,6 +56,10 @@ no la excepción de 003; el presupuesto de feedback sigue siendo 100 ms.
   `devtools`, latencia 165 ms, bajada 1.012.500 B/s y subida 168.750 B/s. Cada ruta tiene
   cinco calentamientos excluidos y veinte observaciones; las rutas nunca se mezclan.
   Se usan 100 proyectos. Se conservan configuración, entorno Lighthouse y advertencias por muestra.
+  Cada navegación mide primera carga con caché fría: Lighthouse usa
+  `disableStorageReset:false`; los calentamientos preparan el entorno, no la caché de la
+  siguiente observación. Las corridas históricas usaron `disableStorageReset:true`
+  (visita repetida) y no acreditan este protocolo nuevo de primera carga.
 - **Render:** 100 y 1.000 proyectos en dos empresas, distribuidos uniformemente entre las
   cinco etapas genéricas. Cinco calentamientos y veinte muestras para cada variante:
   lista móvil de veinte filas, tablero móvil de una columna, tablero escritorio 1440×1000
@@ -64,20 +68,32 @@ no la excepción de 003; el presupuesto de feedback sigue siendo 100 ms.
   presentes y dos `requestAnimationFrame`. Excluye transferencia y latencia API; incluye
   procesamiento JSON y presentación del cliente. Doble frame aproxima pintura; no es un
   timestamp del compositor ni un commit de React. Solo lista tiene el gate de 150 ms.
-- **Interacción:** cinco calentamientos y veinte muestras por acción y volumen, con CPU/red
-  anteriores. Tecleo con teclado real; filtro Estado con foco previo y tipeo de la inicial
-  de la etiqueta visible de `value="open"` (typeahead nativo), sin flechas. Se espera
+- **Interacción:** cinco calentamientos y veinte muestras por acción y volumen, con CPU 4×
+  y `protocol.network`: latencia 165 ms, bajada 1.012.500 B/s y subida 168.750 B/s
+  (no la red local sin throttle del bloque render). Tecleo por eventos de teclado CDP;
+  filtro Estado con foco previo y tipeo de la inicial
+  de la etiqueta visible de `value="open"` (typeahead nativo), sin flechas.
+  La búsqueda conserva «sintético»: CDP `Input.dispatchKeyEvent` envía `keyDown`
+  con `key`/`text`/`unmodifiedText` del carácter y su `keyUp`, para los nueve caracteres,
+  incluida «é», con pausa de 20 ms. No usa `pressSequentially`, que inserta ese carácter
+  sin `keydown` en la versión instalada. El contador esperado es nueve según el texto
+  fijado en el protocolo (uno para filtro/diálogo/nota), independiente de `pending` o de
+  lo observado. También se coteja la secuencia de teclas prevista: si falta un origen o
+  feedback, se guarda incompleto con `feedbackMs:null`; nunca se aprueban ocho de nueve. Se espera
   explícitamente el cambio a `open`, con timeout de 10 s;
   click para abrir diálogo y para agregar nota. Event Timing con `interactionId > 0` y
   `durationThreshold:16`; máximo observado por secuencia. Sin entradas aplicables se guarda
-  `null`, nunca cero ni un proxy de INP. Feedback: Buscando…, cambio visible del select,
+  `null`, nunca cero ni un proxy de INP. Feedback de tecleo/filtro desde el `keydown`
+  originante, incluyendo sus handlers y pintura; `input`/`change` solo detectan la
+  respuesta visible. Feedback: Buscando…, cambio visible del select,
   diálogo presente o Agregando…, más dos frames. Se verifica completitud de todos los
   eventos de feedback esperados. El feedback no es la espera de respuesta final del servidor.
   Son observaciones controladas de interacción en Chromium emulado, no INP de campo ni
   evidencia de dispositivo físico: F603 permanece pendiente.
 - **Requests/bytes:** escenarios lista, búsqueda asentada, filtro, segunda página, tablero
   móvil/escritorio, cuarta columna solicitada, ficha y sección Archivos con adjunto real.
-  Queries normalizadas y colección exacta esperada; rechaza duplicados GET, lecturas por
+  Todos los GET `/api/v1/` se comparan con la colección exacta de cada escenario
+  (tabla siguiente), con queries normalizadas. Rechaza extras y ausencias, duplicados GET, lecturas por
   tarjeta de cliente/etapa/proyecto, falta de ficha o metadata y errores HTTP. Registra método,
   ruta/query sintética, status y bytes de respuesta. En fallos HTTP se agrega solamente
   `code`, `title`, `errors[].field/code` del problem, con valores sensibles saneados;
@@ -91,6 +107,58 @@ no la excepción de 003; el presupuesto de feedback sigue siendo 100 ms.
   `failedBudgetsOrRequests`. `dialog/eventTiming` >200 y cualquier otro feedback >100
   siguen fallando. DD-F24 no acepta series incompletas. Un resultado válido del bloque seleccionado no
   cierra otros bloques ni F604.
+
+Cada navegación y cada acción se asientan con contador propio de requests en vuelo y reloj
+monotónico del proceso del arnés: cero requests en vuelo y 500 ms continuos desde el último
+request/fin/fallo, con timeout de 30 s. La espera siempre inicia un intervalo nuevo, aunque
+la página ya estuviera quieta antes de actuar; no usa `networkidle`. Las acciones que consultan
+o escriben arman la espera de su respuesta exacta antes de pulsar/teclear y luego esperan ese
+silencio. Abrir el diálogo no espera una API inexistente. Ninguna espera cambia los timestamps
+capturados en la página.
+
+La matriz obligatoria contiene load: dataset 100 × dos rutas × LCP/CLS; render: dos datasets ×
+lista de una serie, móvil de una y escritorio de tres; interacciones: dos datasets × cuatro
+acciones × Event Timing/feedback; requests: dos datasets × nueve escenarios. Vacíos, celdas
+faltantes o cualquier error de ejecución fuerzan `verdict.pass:false`. `verdict.pass` evalúa
+solo los bloques seleccionados; `partial:true` identifica una corrida con `--only` o `--from`
+que omite bloques. `approvesF604:false` deja explícito que el arnés no aprueba F604 por sí solo:
+faltan cotejo del build y revisión de la evidencia. Los diagnósticos no satisfacen gates.
+
+### GET exactos por escenario
+
+Cada ruta de esta tabla se permite **una sola vez**. `C` es el conjunto común
+`/api/v1/me`, `/api/v1/tenant`, `/api/v1/settings/labels`. `S` agrega `/api/v1/stages`
+y `/api/v1/parties?role=customer&limit=20&offset=0`. `Q` es
+`/api/v1/projects?limit=20&offset=0`; el orden de parámetros es indiferente.
+`p` es el proyecto sintético elegido y `s1`–`s4` son las primeras cuatro etapas de su fixture.
+
+| Escenario     | GET permitidos                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `list`        | C + S + Q                                                                                 |
+| `search`      | C + S + Q + `/api/v1/projects?q=sint%C3%A9tico&limit=20&offset=0`                         |
+| `filter`      | C + S + Q + `/api/v1/projects?status=open&limit=20&offset=0`                              |
+| `page`        | C + S + Q + `/api/v1/projects?limit=20&offset=20`                                         |
+| `mobile`      | C + S + `/api/v1/projects?stage_id=s1&limit=20&offset=0`                                  |
+| `desktop`     | C + S + una consulta `/api/v1/projects?stage_id=sN&limit=20&offset=0` por s1, s2 y s3     |
+| `column`      | C + S + una consulta `/api/v1/projects?stage_id=sN&limit=20&offset=0` por s1, s2, s3 y s4 |
+| `detail`      | C + `/api/v1/projects/p`                                                                  |
+| `attachments` | C + `/api/v1/projects/p` + `/api/v1/projects/p/attachments?limit=20&offset=0`             |
+
+Justificación de cada lectura: `/me` resuelve sesión/permisos (`web/src/features/auth/session.ts`,
+`useSession`); `/tenant` y `/settings/labels` proveen empresa y terminología del shell
+(`web/src/app/AppShell.tsx`, `useTenant`/`useLabels`). `/stages` provee etapas y filtros de
+S-24 (`web/src/features/projects/ProjectsPage.tsx`, `useStages`). La consulta de `/parties`
+provee la primera página del selector de clientes, montado también en tablero
+(`web/src/features/projects/useCustomerPicker.ts`, `useParties`). No resuelve clientes por tarjeta.
+Q y sus variantes son la página inicial, búsqueda asentada, filtro, segunda página y páginas
+de las etapas solicitadas (`web/src/api/projects.ts`, `useProjects` y
+`web/src/features/projects/ProjectBoard.tsx`). La lectura de `/projects/p` provee
+la ficha (`web/src/features/projects/ProjectPage.tsx`, `useProject`). Solo Archivos monta la
+página de metadata (`web/src/api/projectAttachments.ts`, `useProjectAttachments`); ningún
+escenario abre contenidos ni monta notas/historia/finanzas. Se contrastó esta lista con los
+`requests.json` históricos de ambos datasets y con esos hooks. Cualquier otro GET, incluso
+veinte `/projects/{id}/notes`, `/projects/{id}/attachments`, `/parties/{id}/projects` o
+`/parties?id=...`, falla aunque cada URL sea única.
 
 ## Condiciones y precondición declarada antes de la corrida final
 
@@ -112,7 +180,8 @@ una precondición de reproducibilidad, no demuestra ausencia de interferencia ni
 CPU, I/O y planificación del sistema. En esta máquina hay 8 hilos lógicos.
 `--skip-load-gate` permite omitirlo **explícitamente**: queda en
 `environment.machineLoad.skipLoadGate`, en `gates[].bypass` y en cada observación con
-`status:"bypass"`. Esa corrida se debe identificar como realizada sin la precondición;
+`status:"bypass"`; `measurement-status.json` también conserva
+`skipLoadGate:true` (o `false` si no se pidió). Esa corrida se debe identificar como realizada sin la precondición;
 no usarla silenciosamente como la corrida final en condiciones controladas.
 
 `environment.json` guarda `machineLoad` con umbral/espera/sondeo, `gates[]` por dataset
@@ -217,6 +286,7 @@ CPU/RAM, viewport, red, CPU y `machineLoad` por bloque/dataset/muestra. No medir
 - `scripts/performance.mjs`: protocolo, CLI, percentiles, presupuestos y control HTTP puros.
 - `scripts/performance.test.mjs`: pruebas sin red ni navegador.
 - `scripts/medir-chunks.mjs`: manifiesto e identidad/gzip del build existente.
+- `scripts/build-identity.mjs`: identidad git compartida, excluyendo solo `datos/`.
 - `scripts/seed-projects.mjs`: siembra secuencial por API, también CLI opcional independiente.
 - `scripts/browser-observers.mjs`: observadores efímeros inyectados por el harness.
 - `scripts/medir-proyectos.mjs`: ejecución y persistencia de bloques separados.
@@ -237,22 +307,22 @@ Si solo cambian estos scripts/documentos, regenerar el inventario para registrar
 el diff actuales, sin afirmar una recompilación. **Pendiente del usuario después de este cambio:**
 los hashes previos ya no corresponden al arnés actual y la comprobación previa abortará hasta
 regenerarlos. En esta preparación no se tocó `datos/` ni `diagnostics/`.
+El inventario y su validación comparten el helper `scripts/build-identity.mjs` y el mismo
+pathspec: `git diff HEAD --binary -- . ':(exclude)specs/004-proyectos/evidencia/t-004-f604/datos'`.
+Excluir únicamente la evidencia generada impide que escribir `datos/build/` invalide el propio
+inventario; un cambio tracked fuera de `datos/` sigue invalidándolo. Los hashes de todos los
+scripts (incluido el helper) se verifican por separado. El test lo demuestra ejecutando
+`medir-chunks.mjs` real sobre una copia del build y binario existentes en un clon temporal con
+`datos/build/` versionado, sin commits ni modificaciones del inventario del worktree.
 Los hashes de assets verifican lo servido; no equivalen a leer el proceso remoto del servidor.
 
 Prueba de siembra sola del 14/12/2026 contra `https://localhost:8443`, con CA mkcert:
 **intento 1 de un máximo de 2, salida 0**. Una cuenta, 10 clientes, 100 proyectos
 verificados, 10 notas y 1 adjunto; 20 proyectos por cada una de las cinco etapas.
 204 requests en **18.980 ms (18,98 s)**, separación de escrituras de 50 ms.
-No se ejecutó el intento 2 ni la variante de 1.000, no se borraron datos. Resumen sin
-credenciales en `/private/tmp/codex-f604-siembra-intento-1/seed-100.json` y resultado
-documentado en `crm-progreso/codex-f604-siembra.md`. Esto valida la siembra chica,
+No se ejecutó el intento 2 ni la variante de 1.000, no se borraron datos. El resumen de esa
+siembra se conservó fuera del repositorio sin credenciales. Esto valida la siembra chica,
 no las mediciones de navegador ni el checkpoint F6.
-
-Comando ejecutado desde la raíz:
-
-```sh
-NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem" node specs/004-proyectos/evidencia/t-004-f604/scripts/seed-projects.mjs /private/tmp/codex-f604-siembra-intento-1 https://localhost:8443 --count=100
-```
 
 Reproducción desde la raíz del worktree. Requiere dependencias ya disponibles, Chromium
 instalado, `.env` local válido, PostgreSQL migrado, MinIO/bucket disponibles y certificados
@@ -293,7 +363,8 @@ node specs/004-proyectos/evidencia/t-004-f604/scripts/medir-proyectos.mjs specs/
 Repetición opcional: agregar `--only=render` para un bloque único o `--from=render` para render,
 interacciones y requests. `--trace=render` o `--profile=render` generan diagnóstico separado,
 sin combinar con `--from`/`--only`. También admiten `interactions` o `requests`; no `load`.
-Cada invocación crea dos cuentas nuevas: respetar burst de altas por IP 5 y reposición
+`--only=load` crea una sola cuenta/dataset de 100 y pasa un solo gate; no siembra ni
+controla carga para 1.000. Las demás selecciones crean dos cuentas nuevas: respetar burst de altas por IP 5 y reposición
 1/12 minutos, cuota global 30 y reposición 1/minuto. Ante 429 o resultado incierto se detiene
 sin retry; respetar `Retry-After` antes de repetir. Ningún CLI reduce cuotas ni toca SQL.
 
@@ -326,7 +397,7 @@ bajo `OUTPUT/build/`; no usar hashes de scripts antiguos para saltear su validac
 Los comandos de terminal A reconstruyen solo si se elige recompilar antes de inventariar.
 
 Validación de esta preparación: tests puros de excepción, gate y registro con `finally`,
-`node --check` de los seis scripts, `node --test` desde la raíz, Prettier con
+`node --check` de todos los scripts, `node --test` desde la raíz, Prettier con
 `--config web/.prettierrc.json` sobre scripts y README y CLIs `--dry-run` sin red/navegador.
 El reporte de cierre registra comandos y resultados exactos. `tsc` no aplica a estos `.mjs`.
 No se ejecutaron mediciones, siembra, navegador, instalación, build, `make check` ni tests

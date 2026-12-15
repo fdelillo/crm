@@ -17,11 +17,18 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   blocks,
+  datasetsForBlocks,
+  expectedRequestQueries,
+  requestScenarios,
+  watchNetworkSilence,
   httpFailure,
   interactionStatistics,
+  measureInteractionFeedback,
+  typeSearchTerm,
   observeHostLoad,
   waitForLoadGate,
-  measurementVerdict,
+  measurementStatus,
+  waitForActionResponse,
   measureLighthouseLoad,
   parseOptions,
   protocol,
@@ -33,12 +40,14 @@ import {
 } from './performance.mjs'
 import { seedProjects } from './seed-projects.mjs'
 import { installObservers } from './browser-observers.mjs'
+import { trackedDiffIdentity } from './build-identity.mjs'
 const opts = parseOptions(process.argv.slice(2))
 const selected = opts.diagnostic
   ? [opts.diagnosticBlock]
   : opts.only
     ? [opts.only]
     : blocks.slice(blocks.indexOf(opts.from))
+const selectedDatasets = datasetsForBlocks(selected)
 const outputRoot = resolve(opts.directory)
 const planned = [
   'environment.json',
@@ -53,7 +62,10 @@ if (opts.dryRun) {
       {
         dryRun: true,
         browserWillLaunch: false,
-        accountsToCreate: 2,
+        accountsToCreate: selectedDatasets.length,
+        datasets: selectedDatasets,
+        partial: blocks.some((block) => !selected.includes(block)),
+        approvesF604: false,
         blocks: selected,
         protocol,
         skipLoadGate: opts.skipLoadGate,
@@ -123,9 +135,7 @@ if (
   sha256(readFileSync('bin/crm')) !== identity.binarySha256
 )
   throw new Error('Build identity differs; rebuild and inventory first')
-const trackedDiffSha256 = sha256(
-  execFileSync('git', ['diff', 'HEAD', '--binary']),
-)
+const trackedDiffSha256 = trackedDiffIdentity()
 if (trackedDiffSha256 !== identity.trackedDiffSha256)
   throw new Error('Worktree differs from build inventory')
 for (const script of identity.scriptHashes)
@@ -196,7 +206,7 @@ const servedAssets = new Map(),
 let failure = null
 const httpMonitors = []
 try {
-  for (const count of [100, 1000]) {
+  for (const count of selectedDatasets) {
     await observeScope('dataset', count, async () => {
       const fixture = await seedProjects(opts.base, count)
       datasets.push(fixture.summary)
@@ -270,8 +280,12 @@ try {
                 bytes: body.length,
               })
             }
+            const silenceByPage = new WeakMap()
             const newPage = async (variant = 'list') => {
               const page = await context.newPage()
+              const silence = watchNetworkSilence(page)
+              silenceByPage.set(page, silence)
+              page.once('close', () => silence.dispose())
               await page.setViewportSize(
                 variant === 'desktop' ? protocol.desktop : protocol.mobile,
               )
@@ -292,7 +306,7 @@ try {
               return { page, cdp }
             }
             const settle = async (page) => {
-              await page.waitForLoadState('networkidle')
+              await silenceByPage.get(page).wait()
               await page.evaluate(
                 () =>
                   new Promise((done) =>
@@ -301,6 +315,13 @@ try {
               )
               await httpMonitor.assertHealthy()
             }
+            const actionResponse = (page, url, action, method = 'GET') =>
+              waitForActionResponse(page, {
+                url,
+                action,
+                method,
+                settle: () => settle(page),
+              })
             const repetitions = opts.diagnostic
               ? 1
               : protocol.warmups + protocol.samples
@@ -316,6 +337,7 @@ try {
                   onSample(sample) {
                     runs.push(sample)
                     results.load = {
+                      dataset: count,
                       runs,
                       byRoute: Object.fromEntries(
                         [...new Set(runs.map((r) => r.route))].map((path) => [
@@ -450,6 +472,7 @@ try {
                           await page
                             .getByRole('textbox', { name: 'Nota', exact: true })
                             .fill('Nota sintética de interacción')
+                        await settle(page)
                         const stop = await diagnosticStart(
                           cdp,
                           `${count}-${action}-${i}`,
@@ -466,40 +489,49 @@ try {
                           s.pending = []
                         }, action)
                         if (action === 'typing')
-                          await page
-                            .getByRole('searchbox', {
-                              name: 'Buscar por nombre, número o dirección',
-                            })
-                            .pressSequentially('sintético', { delay: 20 })
-                        if (action === 'filter') {
-                          // Native keyboard input produces Event Timing; selectOption dispatches synthetic events.
-                          await typeOpenStateFilter(
-                            page.getByLabel('Estado', { exact: true }),
-                            { timeoutMs: 10000 },
+                          await actionResponse(
+                            page,
+                            '/api/v1/projects?q=sint%C3%A9tico&limit=20&offset=0',
+                            () =>
+                              typeSearchTerm(
+                                cdp,
+                                page.getByRole('searchbox', {
+                                  name: 'Buscar por nombre, número o dirección',
+                                }),
+                              ),
                           )
-                        }
+                        if (action === 'filter')
+                          await actionResponse(
+                            page,
+                            '/api/v1/projects?status=open&limit=20&offset=0',
+                            () =>
+                              typeOpenStateFilter(
+                                page.getByLabel('Estado', { exact: true }),
+                                { timeoutMs: 10000 },
+                              ),
+                          )
                         if (action === 'dialog')
                           await page
                             .getByRole('button', { name: /^Cambiar etapa de/u })
                             .first()
                             .click()
-                        if (action === 'note')
-                          await page
-                            .getByRole('button', {
-                              name: 'Agregar nota',
-                              exact: true,
-                            })
-                            .click()
-                        if (action === 'note')
+                        if (action === 'note') {
+                          await actionResponse(
+                            page,
+                            `/api/v1/projects/${fixture.projects[0].id}/notes`,
+                            () =>
+                              page
+                                .getByRole('button', {
+                                  name: 'Agregar nota',
+                                  exact: true,
+                                })
+                                .click(),
+                            'POST',
+                          )
                           await page
                             .getByText('Agregaste la nota.', { exact: true })
                             .waitFor()
-                        if (action === 'typing')
-                          await page.waitForResponse(
-                            (response) =>
-                              new URL(response.url()).searchParams.get('q') ===
-                                'sintético' && response.ok(),
-                          )
+                        }
                         await settle(page)
                         // Allow buffered Event Timing delivery; the measurement timestamps were captured in the page.
                         await page.waitForTimeout(250)
@@ -508,29 +540,28 @@ try {
                           return {
                             events: s.events,
                             feedback: s.feedback,
-                            expectedFeedbackEvents: s.pending.length,
+                            observedFeedbackEvents: s.pending.length,
+                            originatingKeys: s.pending.map(
+                              (pending) => pending.key,
+                            ),
                             eventTimingSupported: s.eventTimingSupported,
                           }
                         })
-                        const completeFeedback =
-                          observed.feedback.length ===
-                            observed.expectedFeedbackEvents &&
-                          observed.feedback.length > 0
+                        const feedbackMeasurement = measureInteractionFeedback(
+                          action,
+                          observed,
+                        )
                         runs.push({
                           dataset: count,
                           action,
                           iteration: i,
                           warmup: i < 5,
                           ...observed,
+                          ...feedbackMeasurement,
                           machineLoad: sampleLoad,
                           inpMs: observed.events.length
                             ? Math.max(
                                 ...observed.events.map((e) => e.duration),
-                              )
-                            : null,
-                          feedbackMs: completeFeedback
-                            ? Math.max(
-                                ...observed.feedback.map((e) => e.feedbackMs),
                               )
                             : null,
                         })
@@ -569,19 +600,7 @@ try {
             if (selected.includes('requests'))
               await observeScope('requests', count, async () => {
                 const runs = []
-                const q = (fields = {}) =>
-                  `/api/v1/projects?${new URLSearchParams({ limit: '20', offset: '0', ...fields })}`
-                for (const scenario of [
-                  'list',
-                  'search',
-                  'filter',
-                  'page',
-                  'mobile',
-                  'desktop',
-                  'column',
-                  'detail',
-                  'attachments',
-                ]) {
+                for (const scenario of requestScenarios) {
                   const { page, cdp } = await newPage(
                     ['desktop', 'column'].includes(scenario)
                       ? 'desktop'
@@ -641,58 +660,41 @@ try {
                         .first()
                         .waitFor()
                   }
-                  const expected = detail
-                    ? []
-                    : board
-                      ? fixture.stages
-                          .slice(0, scenario === 'mobile' ? 1 : 3)
-                          .map((s) => q({ stage_id: s.id }))
-                      : [q()]
-                  if (scenario === 'search') {
-                    await page
-                      .getByRole('searchbox')
-                      .pressSequentially('sintético', { delay: 20 })
-                    await page.waitForResponse(
-                      (r) =>
-                        new URL(r.url()).searchParams.get('q') ===
-                          'sintético' && r.ok(),
+                  const expected = expectedRequestQueries(scenario, fixture)
+                  if (scenario === 'search')
+                    await actionResponse(page, expected.at(-1), () =>
+                      typeSearchTerm(cdp, page.getByRole('searchbox')),
                     )
-                    expected.push(q({ q: 'sintético' }))
-                  }
                   if (scenario === 'filter') {
                     await page
                       .getByRole('button', { name: 'Filtros', exact: true })
                       .click()
-                    const answered = page.waitForResponse(
-                      (response) =>
-                        new URL(response.url()).searchParams.get('status') ===
-                          'open' && response.ok(),
+                    await settle(page)
+                    await actionResponse(page, expected.at(-1), () =>
+                      typeOpenStateFilter(
+                        page.getByLabel('Estado', { exact: true }),
+                        { timeoutMs: 10000 },
+                      ),
                     )
-                    await typeOpenStateFilter(
-                      page.getByLabel('Estado', { exact: true }),
-                      { timeoutMs: 10000 },
+                  }
+                  if (scenario === 'page')
+                    await actionResponse(page, expected.at(-1), () =>
+                      page
+                        .getByRole('button', {
+                          name: 'Ver más resultados',
+                          exact: true,
+                        })
+                        .click(),
                     )
-                    await answered
-                    expected.push(q({ status: 'open' }))
-                  }
-                  if (scenario === 'page') {
-                    await page
-                      .getByRole('button', {
-                        name: 'Ver más resultados',
-                        exact: true,
-                      })
-                      .click()
-                    expected.push(q({ offset: '20' }))
-                  }
-                  if (scenario === 'column') {
-                    await page
-                      .getByRole('button', {
-                        name: `Cargar etapa ${fixture.stages[3].name}`,
-                        exact: true,
-                      })
-                      .click()
-                    expected.push(q({ stage_id: fixture.stages[3].id }))
-                  }
+                  if (scenario === 'column')
+                    await actionResponse(page, expected.at(-1), () =>
+                      page
+                        .getByRole('button', {
+                          name: `Cargar etapa ${fixture.stages[3].name}`,
+                          exact: true,
+                        })
+                        .click(),
+                    )
                   await settle(page)
                   await Promise.all(tasks)
                   await stop()
@@ -704,10 +706,7 @@ try {
                     dataset: count,
                     scenario,
                     requests: records,
-                    result: verifyRequests(records, expected, {
-                      detailId: detail ? fixture.projects[0].id : null,
-                      attachments: scenario === 'attachments',
-                    }),
+                    result: verifyRequests(records, expected),
                   })
                   await page.close()
                 }
@@ -741,23 +740,26 @@ try {
     binarySha256: identity.binarySha256,
     assets: [...servedAssets.values()],
   })
-  const verdict = measurementVerdict(results, selected)
-  save('measurement-status.json', {
-    runId,
+  const status = measurementStatus({
+    results,
     selectedBlocks: selected,
     diagnostic: opts.diagnostic,
+    skipLoadGate: opts.skipLoadGate,
+    failure,
+  })
+  save('measurement-status.json', {
+    runId,
+    ...status,
     httpDiagnostics: (
       await Promise.all(httpMonitors.map((monitor) => monitor.message()))
     ).filter(Boolean),
     failure,
     physicalDevice: 'pending F603',
     diagnosticFiles,
-    measured: !failure && !opts.diagnostic,
-    verdict,
     instruction:
       'Only selected blocks are assessed; F604 remains pending until all blocks and build budgets are complete. Diagnostic runs never satisfy gates.',
   })
-  if (!opts.diagnostic && !verdict.pass) process.exitCode = 1
+  if (!opts.diagnostic && !status.verdict.pass) process.exitCode = 1
   if (failure) process.stderr.write(`Measurement stopped: ${failure}\n`)
 }
 async function observeScope(block, dataset, measure, detail = {}) {

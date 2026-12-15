@@ -10,6 +10,7 @@ import {
   emittedImports,
   validateChunkDependencies,
 } from './performance.mjs'
+import { trackedDiffIdentity } from './build-identity.mjs'
 const [out, ...options] = process.argv.slice(2)
 if (!out || options.some((s) => s !== '--dry-run'))
   throw new Error('Usage: medir-chunks.mjs OUTPUT_BUILD [--dry-run]')
@@ -109,7 +110,7 @@ const identity = {
     .trim()
     .split('\n')
     .filter(Boolean),
-  trackedDiffSha256: sha256(execFileSync('git', ['diff', 'HEAD', '--binary'])),
+  trackedDiffSha256: trackedDiffIdentity(),
   scriptHashes: readdirSync(new URL('.', import.meta.url))
     .filter((s) => s.endsWith('.mjs'))
     .sort()

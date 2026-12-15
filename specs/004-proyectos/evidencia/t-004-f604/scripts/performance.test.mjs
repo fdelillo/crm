@@ -2,7 +2,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { resolve, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
+import { installObservers } from './browser-observers.mjs'
+import { trackedDiffIdentity } from './build-identity.mjs'
 import { EventEmitter } from 'node:events'
 import * as seeding from './seed-projects.mjs'
 import * as performance from './performance.mjs'
@@ -28,9 +41,8 @@ test('modal feedback exception preserves its budget and cannot excuse other fail
   assert.equal(feedback.p75, 175)
   assert.equal(feedback.pass, false)
   assert.equal(feedback.acceptedException, 'DD-F24')
-  const results = {
-    interactions: [{ dataset: 100, byAction: { dialog: { feedback } } }],
-  }
+  const results = completeResults()
+  results.interactions[0].byAction.dialog.feedback = feedback
   const verdict = measurementVerdict(results, ['interactions'])
   assert.equal(verdict.pass, true)
   assert.deepEqual(verdict.acceptedExceptions, [
@@ -338,7 +350,7 @@ test('a partial or failing block cannot produce an approved measurement', () => 
   assert.equal(
     measurementVerdict({ render: [{ complete: true, pass: null }] }, ['render'])
       .pass,
-    true,
+    false,
   )
 })
 test('requests allow one query per requested column and reject duplicates, per-card reads and content', () => {
@@ -370,20 +382,19 @@ test('requests allow one query per requested column and reject duplicates, per-c
     ).pass,
     false,
   )
-  assert.equal(verifyRequests([], [], { detailId: 'a' }).pass, false)
+  assert.equal(verifyRequests([], ['/api/v1/projects/a']).pass, false)
   const detail = req('/api/v1/projects/a')
+  assert.equal(verifyRequests([detail, detail], [detail.url]).pass, false)
   assert.equal(
-    verifyRequests([detail, detail], [], { detailId: 'a' }).pass,
-    false,
-  )
-  assert.equal(
-    verifyRequests([detail], [], { detailId: 'a', attachments: true }).pass,
+    verifyRequests(
+      [detail],
+      [detail.url, '/api/v1/projects/a/attachments?limit=20&offset=0'],
+    ).pass,
     false,
   )
   const metadata = req('/api/v1/projects/a/attachments?offset=0&limit=20')
   assert.equal(
-    verifyRequests([detail, metadata], [], { detailId: 'a', attachments: true })
-      .pass,
+    verifyRequests([detail, metadata], [detail.url, metadata.url]).pass,
     true,
   )
 })
@@ -1298,7 +1309,7 @@ test('Lighthouse receives the authenticated page as fourth argument and protocol
     async lighthouse(url, flags, config, page) {
       assert.equal(page, doubles.page)
       assert.equal(config, undefined)
-      assert.equal(flags.disableStorageReset, true)
+      assert.equal(flags.disableStorageReset, false)
       assert.equal(flags.throttlingMethod, 'devtools')
       assert.deepEqual(flags.throttling, {
         requestLatencyMs: performance.protocol.network.latency,
@@ -1407,5 +1418,553 @@ test('Lighthouse context lookup, audit and page close failures clean up all acqu
     )
     assert.deepEqual(doubles.events.slice(-2), ['probe:detach', 'probe:close'])
     assert.equal(doubles.page.listenerCount('framenavigated'), 0)
+  }
+})
+
+// T-004-F604: every planned cell is necessary, including unbudgeted column statistics.
+function completeResults() {
+  const statistic = (budget = 100) => ({
+    complete: true,
+    pass: budget === null ? null : true,
+    budget,
+    p75: 1,
+  })
+  return {
+    load: {
+      dataset: 100,
+      byRoute: {
+        '/projects': { lcp: statistic(2500), cls: statistic(0.1) },
+        '/projects/synthetic': { lcp: statistic(2500), cls: statistic(0.1) },
+      },
+    },
+    render: [100, 1000].map((dataset) => ({
+      dataset,
+      variants: {
+        list: { list: statistic(150) },
+        mobile: { a: statistic(null) },
+        desktop: { a: statistic(null), b: statistic(null), c: statistic(null) },
+      },
+    })),
+    interactions: [100, 1000].map((dataset) => ({
+      dataset,
+      byAction: Object.fromEntries(
+        ['typing', 'filter', 'dialog', 'note'].map((action) => [
+          action,
+          { eventTiming: statistic(200), feedback: statistic() },
+        ]),
+      ),
+    })),
+    requests: [100, 1000].map((dataset) => ({
+      dataset,
+      runs: performance.requestScenarios.map((scenario) => ({
+        scenario,
+        result: { pass: true },
+      })),
+    })),
+  }
+}
+test('verdict requires the explicit selected matrix, failure-free execution and labels partial runs', () => {
+  assert.equal(
+    measurementVerdict(completeResults(), performance.blocks).pass,
+    true,
+  )
+  for (const remove of [
+    (r) => delete r.load.byRoute['/projects/synthetic'],
+    (r) => delete r.load.byRoute['/projects'].cls,
+    (r) => (r.load.dataset = 1000),
+    (r) => r.render.pop(),
+    (r) => delete r.render[0].variants.mobile.a,
+    (r) => delete r.render[1].variants.desktop.c,
+    (r) => delete r.interactions[0].byAction.note,
+    (r) => delete r.interactions[1].byAction.filter.eventTiming,
+    (r) => r.requests[0].runs.pop(),
+    (r) => r.requests.pop(),
+    (r) => {
+      r.requests[0].runs[8] = structuredClone(r.requests[0].runs[0])
+    },
+    (r) => {
+      r.render[1] = structuredClone(r.render[0])
+    },
+    (r) => {
+      r.interactions[1] = structuredClone(r.interactions[0])
+    },
+  ]) {
+    const results = completeResults()
+    remove(results)
+    assert.equal(measurementVerdict(results, performance.blocks).pass, false)
+  }
+  for (const block of performance.blocks) {
+    for (const empty of [{}, []])
+      assert.equal(measurementVerdict({ [block]: empty }, [block]).pass, false)
+    const verdict = measurementVerdict(completeResults(), [block])
+    assert.equal(verdict.pass, true)
+    assert.equal(verdict.partial, true)
+    assert.equal(verdict.approvesF604, false)
+  }
+  assert.equal(
+    measurementVerdict(completeResults(), performance.blocks, {
+      failure: 'stopped after samples',
+    }).pass,
+    false,
+  )
+})
+test('exact API GET inventory rejects every unplanned endpoint and query including per-card variants', () => {
+  const fixture = {
+    projects: [{ id: 'detail' }],
+    stages: ['a', 'b', 'c', 'd'].map((id) => ({ id })),
+  }
+  for (const scenario of performance.requestScenarios) {
+    const expected = performance.expectedRequestQueries(scenario, fixture)
+    const requests = expected.map((url) => ({
+      method: 'GET',
+      url,
+      status: 200,
+      bytes: 1,
+    }))
+    assert.equal(verifyRequests(requests, expected).pass, true, scenario)
+    for (const endpoint of [
+      (id) => `/api/v1/projects/${id}/notes?limit=20&offset=0`,
+      (id) => `/api/v1/projects/${id}/attachments?limit=20&offset=0`,
+      (id) => `/api/v1/parties/${id}/projects?limit=20&offset=0`,
+      (id) => `/api/v1/parties?id=${id}`,
+    ]) {
+      const extras = Array.from({ length: 20 }, (_, id) => ({
+        method: 'GET',
+        url: endpoint(id),
+        status: 200,
+      }))
+      assert.equal(
+        verifyRequests([...requests, ...extras], expected).pass,
+        false,
+        scenario,
+      )
+    }
+    for (const extra of ['/api/v1/settings/labels?extra=1', '/api/v1/unknown'])
+      assert.equal(
+        verifyRequests(
+          [...requests, { method: 'GET', url: extra, status: 200 }],
+          expected,
+        ).pass,
+        false,
+      )
+    for (let index = 0; index < requests.length; index++)
+      assert.equal(
+        verifyRequests(
+          requests.filter((_, i) => i !== index),
+          expected,
+        ).pass,
+        false,
+      )
+  }
+})
+test('network silence starts at the last finish and restarts on every request even after an idle page', async () => {
+  let tick = 0
+  const source = new EventEmitter(),
+    request = {},
+    waits = []
+  const monitor = performance.watchNetworkSilence(source, {
+    now: () => tick,
+    sleep: async (ms) => {
+      waits.push(ms)
+      tick += ms
+      if (tick === 300) source.emit('request', request)
+      if (tick === 700) source.emit('requestfinished', request)
+    },
+    pollMs: 100,
+  })
+  await monitor.wait()
+  assert.equal(tick, 1200)
+  tick += 1000
+  source.emit('request', request)
+  source.emit('requestfailed', request)
+  await monitor.wait()
+  assert.equal(tick, 2700)
+  source.emit('request', {})
+  await assert.rejects(
+    monitor.wait({ timeoutMs: 300 }),
+    /Network silence timed out/,
+  )
+  monitor.dispose()
+  assert.equal(source.listenerCount('request'), 0)
+  assert.equal(waits.length > 0, true)
+})
+test('load-only plans seed and gate just 100 projects; all other plans retain both datasets', () => {
+  assert.deepEqual(performance.datasetsForBlocks(['load']), [100])
+  for (const selected of [
+    performance.blocks,
+    ['render'],
+    ['interactions'],
+    ['requests'],
+  ])
+    assert.deepEqual(performance.datasetsForBlocks(selected), [100, 1000])
+})
+test('feedback starts on the originating keydown before input or change handlers', () => {
+  const listeners = new Map(),
+    frames = []
+  class Element {
+    getClientRects() {
+      return [1]
+    }
+  }
+  class HTMLInputElement extends Element {
+    type = 'search'
+  }
+  class HTMLSelectElement extends Element {
+    value = 'all'
+  }
+  const search = new HTMLInputElement(),
+    select = new HTMLSelectElement()
+  let indicator = false
+  const document = {
+    querySelectorAll: (selector) =>
+      selector === 'span' && indicator
+        ? [Object.assign(new Element(), { textContent: 'Buscando…' })]
+        : [],
+    addEventListener: (name, handler) => listeners.set(name, handler),
+  }
+  Object.setPrototypeOf(document, Element.prototype)
+  const window = {}
+  class Observer {
+    observe() {}
+    static supportedEntryTypes = []
+  }
+  runInNewContext(
+    `(${installObservers.toString()})({ stages: [], variant: 'list' })`,
+    {
+      window,
+      document,
+      Element,
+      HTMLInputElement,
+      HTMLSelectElement,
+      MutationObserver: Observer,
+      PerformanceObserver: Observer,
+      performance: { now: () => 100, getEntriesByType: () => [] },
+      requestAnimationFrame: (done) => frames.push(done),
+      queueMicrotask: (done) => done(),
+    },
+  )
+  const state = window.__projectPerformance
+  for (const [action, target, eventType] of [
+    ['typing', search, 'input'],
+    ['filter', select, 'change'],
+  ]) {
+    state.arm = { action, start: 0, previousValue: 'all' }
+    state.pending = []
+    state.feedback = []
+    frames.length = 0
+    indicator = false
+    select.value = 'all'
+    listeners.get('keydown')({ target, key: 'a', timeStamp: 10 })
+    if (action === 'typing') indicator = true
+    else select.value = 'open'
+    listeners.get(eventType)({ target, timeStamp: 90 })
+    while (frames.length) frames.shift()()
+    assert.equal(state.pending.length, 1)
+    assert.equal(state.feedback[0].eventStartMs, 10)
+    assert.equal(state.feedback[0].feedbackMs, 90)
+  }
+})
+test('tracked inventory output never invalidates its own git identity, and real inventory runs in an isolated clone', () => {
+  const temporary = mkdtempSync(join(tmpdir(), 'project-inventory-'))
+  const clone = join(temporary, 'repo')
+  try {
+    execFileSync('git', [
+      'clone',
+      '--quiet',
+      '--no-hardlinks',
+      '--no-local',
+      resolve('.'),
+      clone,
+    ])
+    const scripts = 'specs/004-proyectos/evidencia/t-004-f604/scripts'
+    cpSync(resolve(scripts), join(clone, scripts), { recursive: true })
+    cpSync(resolve('web/dist'), join(clone, 'web/dist'), { recursive: true })
+    cpSync(resolve('bin/crm'), join(clone, 'bin/crm'))
+    symlinkSync(
+      resolve('web/node_modules'),
+      join(clone, 'web/node_modules'),
+      'dir',
+    )
+    const output = 'specs/004-proyectos/evidencia/t-004-f604/datos/build'
+    assert.notEqual(
+      execFileSync('git', ['ls-files', output], {
+        cwd: clone,
+        encoding: 'utf8',
+      }).trim(),
+      '',
+    )
+    writeFileSync(
+      join(clone, output, 'build-identity.json'),
+      '{\"syntheticOldInventory\":true}\n',
+    )
+    const before = trackedDiffIdentity(clone)
+    execFileSync(
+      process.execPath,
+      [join(clone, scripts, 'medir-chunks.mjs'), output],
+      { cwd: clone },
+    )
+    const inventory = JSON.parse(
+      readFileSync(join(clone, output, 'build-identity.json')),
+    )
+    assert.equal(inventory.trackedDiffSha256, before)
+    assert.equal(trackedDiffIdentity(clone), before)
+    writeFileSync(
+      join(clone, 'CLAUDE.md'),
+      readFileSync(join(clone, 'CLAUDE.md'), 'utf8') +
+        '\nSynthetic identity change\n',
+    )
+    assert.notEqual(trackedDiffIdentity(clone), before)
+  } finally {
+    rmSync(temporary, { recursive: true, force: true })
+  }
+})
+
+test('measurement status persists the explicit load-gate bypass and failures cannot pass', () => {
+  for (const skipLoadGate of [true, false]) {
+    const status = performance.measurementStatus({
+      results: completeResults(),
+      selectedBlocks: performance.blocks,
+      skipLoadGate,
+    })
+    assert.equal(status.skipLoadGate, skipLoadGate)
+    assert.equal(status.verdict.pass, true)
+    assert.equal(status.approvesF604, false)
+  }
+  const status = performance.measurementStatus({
+    results: completeResults(),
+    selectedBlocks: performance.blocks,
+    failure: 'cleanup failed',
+    skipLoadGate: false,
+  })
+  assert.equal(status.verdict.pass, false)
+  assert.equal(status.measured, false)
+})
+test('response waiting is armed before a fast action and settles only after its answer', async () => {
+  const calls = []
+  let answer
+  const page = {
+    waitForResponse: (matches, options) => {
+      calls.push('arm')
+      assert.equal(options.timeout, 30000)
+      answer = () => {
+        const response = {
+          request: () => ({ method: () => 'GET' }),
+          url: () =>
+            'https://localhost:8443/api/v1/projects?offset=20&limit=20',
+        }
+        assert.equal(matches(response), true)
+        return response
+      }
+      return new Promise((resolve) => {
+        page.resolve = resolve
+      })
+    },
+  }
+  await performance.waitForActionResponse(page, {
+    url: '/api/v1/projects?limit=20&offset=20',
+    action: async () => {
+      calls.push('action')
+      page.resolve(answer())
+    },
+    settle: async () => calls.push('silence'),
+  })
+  assert.deepEqual(calls, ['arm', 'action', 'silence'])
+})
+
+// Historical requests are an independent positive fixture for every exact scenario inventory.
+test('exact request inventories agree with the preserved historical fixtures', () => {
+  const root = resolve('specs/004-proyectos/evidencia/t-004-f604/datos')
+  let checked = 0
+  const historicalRuns = [
+    '2026-12-15T01-40-47.060Z-091af2d3',
+    '2026-12-15T12-48-22.454Z-d1ec25c2',
+    '2026-12-15T13-20-03.745Z-024aabd5',
+  ]
+  for (const runId of historicalRuns) {
+    const directory = join(root, runId)
+    const datasets = JSON.parse(readFileSync(join(directory, 'requests.json')))
+    const seeds = JSON.parse(readFileSync(join(directory, 'seed-summary.json')))
+    for (const dataset of datasets) {
+      const seed = seeds.find((seed) => seed.dataset === dataset.dataset)
+      const detail = dataset.runs
+        .find((run) => run.scenario === 'detail')
+        .requests.find((request) =>
+          /^\/api\/v1\/projects\/[^/?]+$/.test(request.url),
+        )
+      const fixture = {
+        projects: [{ id: detail.url.split('/').at(-1) }],
+        stages: Object.keys(seed.distribution).map((id) => ({ id })),
+      }
+      for (const run of dataset.runs) {
+        assert.equal(
+          verifyRequests(
+            run.requests,
+            performance.expectedRequestQueries(run.scenario, fixture),
+          ).pass,
+          true,
+          `${runId}/${dataset.dataset}/${run.scenario}`,
+        )
+        checked++
+      }
+    }
+  }
+  assert.equal(checked, 54)
+})
+
+// T-004-F604: every code point in the real term needs a keydown origin, including é.
+function searchObserverDouble({ missingKey = null } = {}) {
+  const listeners = new Map(),
+    frames = []
+  let clock = 0,
+    indicator = false,
+    value = ''
+  class Element {
+    getClientRects() {
+      return [1]
+    }
+  }
+  class HTMLInputElement extends Element {
+    type = 'search'
+  }
+  class HTMLSelectElement extends Element {}
+  class Observer {
+    observe() {}
+    static supportedEntryTypes = []
+  }
+  const target = new HTMLInputElement(),
+    window = {}
+  const document = {
+    querySelectorAll: (selector) =>
+      selector === 'span' && indicator
+        ? [Object.assign(new Element(), { textContent: 'Buscando…' })]
+        : [],
+    addEventListener: (type, listener) => listeners.set(type, listener),
+  }
+  runInNewContext(
+    `(${installObservers.toString()})({ stages: [], variant: 'list' })`,
+    {
+      window,
+      document,
+      Element,
+      HTMLInputElement,
+      HTMLSelectElement,
+      MutationObserver: Observer,
+      PerformanceObserver: Observer,
+      performance: { now: () => clock, getEntriesByType: () => [] },
+      requestAnimationFrame: (done) => frames.push(done),
+      queueMicrotask: (done) => done(),
+    },
+  )
+  window.__projectPerformance.arm = { action: 'typing', start: 0 }
+  const dispatch = (character) => {
+    indicator = false
+    clock += 20
+    if (character !== missingKey)
+      listeners.get('keydown')({ target, key: character, timeStamp: clock })
+    clock += character === 'é' ? 250 : 5
+    value += character
+    indicator = true
+    listeners.get('input')({ target, timeStamp: clock })
+    while (frames.length) frames.shift()()
+  }
+  return {
+    target,
+    dispatch,
+    value: () => value,
+    observed() {
+      const state = window.__projectPerformance
+      return {
+        feedback: state.feedback,
+        observedFeedbackEvents: state.pending.length,
+        originatingKeys: state.pending.map((pending) => pending.key),
+      }
+    },
+  }
+}
+test('Unicode search emits a keydown carrying text and a keyup for each planned character', async () => {
+  const observer = searchObserverDouble(),
+    calls = [],
+    sleeps = []
+  await performance.typeSearchTerm(
+    {
+      send: async (method, event) => {
+        calls.push([method, event])
+        assert.equal(method, 'Input.dispatchKeyEvent')
+        if (event.type === 'keyDown') {
+          assert.equal(event.key, event.text)
+          assert.equal(event.key, event.unmodifiedText)
+          observer.dispatch(event.text)
+        } else assert.equal(event.type, 'keyUp')
+      },
+    },
+    { focus: async () => calls.push(['focus']) },
+    { sleep: async (ms) => sleeps.push(ms) },
+  )
+  assert.equal(observer.value(), 'sintético')
+  assert.equal(calls[0][0], 'focus')
+  assert.deepEqual(
+    calls.slice(1).map(([, event]) => [event.type, event.key]),
+    Array.from('sintético').flatMap((key) => [
+      ['keyDown', key],
+      ['keyUp', key],
+    ]),
+  )
+  assert.deepEqual(sleeps, Array(9).fill(20))
+  const measured = performance.measureInteractionFeedback(
+    'typing',
+    observer.observed(),
+  )
+  assert.equal(measured.expectedFeedbackEvents, 9)
+  assert.equal(measured.feedbackComplete, true)
+  assert.equal(measured.feedbackMs, 250)
+})
+test('a Unicode character without keydown cannot silently complete eight of nine feedback events', () => {
+  const observer = searchObserverDouble({ missingKey: 'é' })
+  for (const character of 'sintético') observer.dispatch(character)
+  const observed = observer.observed()
+  assert.equal(observer.value(), 'sintético')
+  assert.equal(observed.feedback.length, 8)
+  assert.equal(observed.observedFeedbackEvents, 8)
+  const measured = performance.measureInteractionFeedback('typing', observed)
+  assert.equal(measured.expectedFeedbackEvents, 9)
+  assert.equal(measured.feedbackComplete, false)
+  assert.equal(measured.feedbackMs, null)
+  assert.equal(
+    statistics(
+      Array.from({ length: 25 }, (_, i) => ({
+        warmup: i < 5,
+        feedbackMs: measured.feedbackMs,
+      })),
+      'feedbackMs',
+      100,
+    ).complete,
+    false,
+  )
+})
+test('feedback completeness requires the planned character sequence and one event for other actions', () => {
+  const observer = searchObserverDouble()
+  for (const character of 'sintetico') observer.dispatch(character)
+  assert.equal(
+    performance.measureInteractionFeedback('typing', observer.observed())
+      .feedbackComplete,
+    false,
+  )
+  for (const action of ['filter', 'dialog', 'note']) {
+    assert.equal(
+      performance.measureInteractionFeedback(action, {
+        feedback: [],
+        observedFeedbackEvents: 0,
+        originatingKeys: [],
+      }).feedbackComplete,
+      false,
+    )
+    assert.equal(
+      performance.measureInteractionFeedback(action, {
+        feedback: [{ feedbackMs: 250 }],
+        observedFeedbackEvents: 1,
+        originatingKeys: ['a'],
+      }).feedbackMs,
+      250,
+    )
   }
 })

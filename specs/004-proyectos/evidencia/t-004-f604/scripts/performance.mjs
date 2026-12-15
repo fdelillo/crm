@@ -147,6 +147,8 @@ export const protocol = {
   samples: 20,
   percentile: 'nearest rank ceil(.75 * 20) = position 15/20',
   cpuSlowdown: 4,
+  searchText: 'sintético',
+  typingDelayMs: 20,
   machineLoad: { maxLoad1: 3, maxWaitMs: 300000, pollMs: 5000 },
   mobile: { width: 412, height: 915 },
   desktop: { width: 1440, height: 1000 },
@@ -231,7 +233,7 @@ export async function measureLighthouseLoad(
           {
             onlyCategories: ['performance'],
             logLevel: 'error',
-            disableStorageReset: true,
+            disableStorageReset: false,
             throttlingMethod: 'devtools',
             throttling: {
               requestLatencyMs: protocol.network.latency,
@@ -328,6 +330,57 @@ export function interactionStatistics(runs, action, metric) {
   return result
 }
 
+// CDP keyDown carries Unicode text itself; insertText alone has no originating keydown.
+export async function typeSearchTerm(
+  cdp,
+  search,
+  { sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {},
+) {
+  await search.focus()
+  for (const character of protocol.searchText) {
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: character,
+      text: character,
+      unmodifiedText: character,
+    })
+    try {
+      await sleep(protocol.typingDelayMs)
+    } finally {
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: character,
+      })
+    }
+  }
+}
+// Expectations come from the protocol, never from pending or the sequence actually observed.
+export function measureInteractionFeedback(action, observed) {
+  if (!['typing', 'filter', 'dialog', 'note'].includes(action))
+    throw new Error('Unknown feedback action')
+  const expectedKeys =
+    action === 'typing' ? Array.from(protocol.searchText) : null
+  const expectedFeedbackEvents = expectedKeys?.length ?? 1
+  const feedbackComplete =
+    observed.observedFeedbackEvents === expectedFeedbackEvents &&
+    observed.feedback.length === expectedFeedbackEvents &&
+    observed.originatingKeys.length === expectedFeedbackEvents &&
+    (!expectedKeys ||
+      observed.originatingKeys.every(
+        (key, index) => key === expectedKeys[index],
+      )) &&
+    observed.feedback.every(
+      (entry) => Number.isFinite(entry.feedbackMs) && entry.feedbackMs >= 0,
+    )
+  return {
+    expectedFeedbackEvents,
+    feedbackComplete,
+    feedbackMs: feedbackComplete
+      ? Math.max(...observed.feedback.map((entry) => entry.feedbackMs))
+      : null,
+  }
+}
+
 export function loadGateStatus(load, elapsedMs, bypass = false) {
   if (bypass) return 'bypass'
   if (!Number.isFinite(load[0]) || load[0] < 0) return 'stop'
@@ -370,8 +423,104 @@ export async function observeHostLoad({ record, snapshot, onChange }, measure) {
     await onChange(record)
   }
 }
-export function measurementVerdict(results, selected) {
+export const requestScenarios = [
+  'list',
+  'search',
+  'filter',
+  'page',
+  'mobile',
+  'desktop',
+  'column',
+  'detail',
+  'attachments',
+]
+export function datasetsForBlocks(selected) {
+  return selected.length === 1 && selected[0] === 'load' ? [100] : [100, 1000]
+}
+export function measurementVerdict(results, selected, { failure = null } = {}) {
   const missingBlocks = selected.filter((block) => !results[block])
+  const missingCells = []
+  const requireCell = (condition, path) => {
+    if (!condition) missingCells.push(path)
+  }
+  const statistic = (value) =>
+    value &&
+    typeof value === 'object' &&
+    value.complete === true &&
+    (value.pass === true ||
+      value.pass === false ||
+      (value.pass === null && value.budget === null))
+  const datasetRows = (block) => {
+    const rows = Array.isArray(results[block]) ? results[block] : []
+    requireCell(
+      rows.length === 2 &&
+        [100, 1000].every(
+          (count) => rows.filter((row) => row.dataset === count).length === 1,
+        ),
+      `${block}.datasets[100,1000]`,
+    )
+    return rows
+  }
+  for (const block of selected) {
+    if (block === 'load') {
+      const load = results.load,
+        routes = Object.entries(load?.byRoute ?? {})
+      requireCell(load?.dataset === 100, 'load.dataset100')
+      requireCell(
+        routes.length === 2 &&
+          routes.some(([route]) => route === '/projects') &&
+          routes.filter(([route]) => /^\/projects\/[^/?]+$/.test(route))
+            .length === 1,
+        'load.routes[/projects,/projects/:id]',
+      )
+      for (const [route, metrics] of routes)
+        for (const metric of ['lcp', 'cls'])
+          requireCell(statistic(metrics?.[metric]), `load.${route}.${metric}`)
+    } else if (block === 'render') {
+      for (const row of datasetRows(block))
+        for (const [variant, count] of [
+          ['list', 1],
+          ['mobile', 1],
+          ['desktop', 3],
+        ]) {
+          const columns = Object.entries(row.variants?.[variant] ?? {})
+          requireCell(
+            columns.length === count &&
+              (variant !== 'list' || columns[0]?.[0] === 'list'),
+            `render.${row.dataset}.${variant}.columns${count}`,
+          )
+          for (const [column, value] of columns)
+            requireCell(
+              statistic(value),
+              `render.${row.dataset}.${variant}.${column}`,
+            )
+        }
+    } else if (block === 'interactions') {
+      for (const row of datasetRows(block))
+        for (const action of ['typing', 'filter', 'dialog', 'note'])
+          for (const metric of ['eventTiming', 'feedback'])
+            requireCell(
+              statistic(row.byAction?.[action]?.[metric]),
+              `interactions.${row.dataset}.${action}.${metric}`,
+            )
+    } else if (block === 'requests') {
+      for (const row of datasetRows(block)) {
+        const runs = Array.isArray(row.runs) ? row.runs : []
+        requireCell(
+          runs.length === requestScenarios.length,
+          `requests.${row.dataset}.scenarios9`,
+        )
+        for (const scenario of requestScenarios) {
+          const matches = runs.filter((run) => run.scenario === scenario)
+          requireCell(
+            matches.length === 1 &&
+              typeof matches[0]?.result?.pass === 'boolean',
+            `requests.${row.dataset}.${scenario}`,
+          )
+        }
+      }
+    } else requireCell(false, `unknown block ${block}`)
+  }
   let incomplete = 0,
     failed = 0
   const acceptedExceptions = []
@@ -398,14 +547,101 @@ export function measurementVerdict(results, selected) {
     for (const [key, child] of Object.entries(value))
       visit(child, [...path, key])
   }
-  visit(results)
+  for (const block of selected) visit(results[block], [block])
+  const partial = blocks.some((block) => !selected.includes(block))
   return {
-    pass: !missingBlocks.length && !incomplete && !failed,
+    pass:
+      selected.length > 0 &&
+      !failure &&
+      !missingBlocks.length &&
+      !missingCells.length &&
+      !incomplete &&
+      !failed,
+    partial,
+    approvesF604: false,
     missingBlocks,
+    missingCells,
     incompleteStatistics: incomplete,
     failedBudgetsOrRequests: failed,
     acceptedExceptions,
   }
+}
+// Own request accounting makes each settle require a new, continuous 500 ms silence interval.
+export function watchNetworkSilence(
+  source,
+  {
+    now = () => performance.now(),
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    pollMs = 25,
+  } = {},
+) {
+  const inFlight = new Set()
+  let lastEvent = now()
+  const started = (request) => {
+    inFlight.add(request)
+    lastEvent = now()
+  }
+  const finished = (request) => {
+    inFlight.delete(request)
+    lastEvent = now()
+  }
+  source.on('request', started)
+  source.on('requestfinished', finished)
+  source.on('requestfailed', finished)
+  return {
+    async wait({ timeoutMs = 30000, silenceMs = 500 } = {}) {
+      const start = now()
+      for (;;) {
+        const elapsed = now() - start
+        if (!inFlight.size && now() - Math.max(start, lastEvent) >= silenceMs)
+          return
+        if (elapsed >= timeoutMs)
+          throw new Error(
+            `Network silence timed out after ${timeoutMs} ms; in-flight=${inFlight.size}`,
+          )
+        await sleep(Math.min(pollMs, timeoutMs - elapsed))
+      }
+    },
+    dispose() {
+      source.off('request', started)
+      source.off('requestfinished', finished)
+      source.off('requestfailed', finished)
+    },
+  }
+}
+// Status construction is shared with pure tests; no runtime failure can preserve a passing verdict.
+export function measurementStatus({
+  results,
+  selectedBlocks,
+  diagnostic = null,
+  skipLoadGate = false,
+  failure = null,
+}) {
+  const verdict = measurementVerdict(results, selectedBlocks, { failure })
+  return {
+    selectedBlocks,
+    diagnostic,
+    skipLoadGate,
+    failure,
+    partial: verdict.partial,
+    approvesF604: false,
+    measured: !failure && !diagnostic,
+    verdict,
+  }
+}
+export async function waitForActionResponse(
+  page,
+  { url, method = 'GET', action, settle },
+) {
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === method &&
+      queryKey(response.url()) === queryKey(url),
+    { timeout: 30000 },
+  )
+  const [response] = await Promise.all([answered, action()])
+  await settle()
+  return response
 }
 export function parseOptions(args) {
   const [directory, ...rest] = args
@@ -508,54 +744,64 @@ export function queryKey(value) {
   const entries = [...url.searchParams].sort(([a], [b]) => a.localeCompare(b))
   return `${url.pathname}?${new URLSearchParams(entries)}`
 }
-export function verifyRequests(
-  requests,
-  expectedQueries,
-  { detailId = null, attachments = false } = {},
-) {
+// T-004-F604: exact GET inventory, confirmed against historical requests and the application hooks.
+export function expectedRequestQueries(scenario, fixture) {
+  if (!requestScenarios.includes(scenario))
+    throw new Error('Unknown request scenario')
+  const common = ['/api/v1/me', '/api/v1/tenant', '/api/v1/settings/labels']
+  const id = fixture.projects[0].id
+  if (['detail', 'attachments'].includes(scenario))
+    return [
+      ...common,
+      `/api/v1/projects/${id}`,
+      ...(scenario === 'attachments'
+        ? [`/api/v1/projects/${id}/attachments?limit=20&offset=0`]
+        : []),
+    ]
+  const q = (fields = {}) =>
+    `/api/v1/projects?${new URLSearchParams({ limit: '20', offset: '0', ...fields })}`
+  const board = ['mobile', 'desktop', 'column'].includes(scenario)
+  const queries = board
+    ? fixture.stages
+        .slice(0, scenario === 'mobile' ? 1 : scenario === 'column' ? 4 : 3)
+        .map((stage) => q({ stage_id: stage.id }))
+    : [q()]
+  if (scenario === 'search') queries.push(q({ q: protocol.searchText }))
+  if (scenario === 'filter') queries.push(q({ status: 'open' }))
+  if (scenario === 'page') queries.push(q({ offset: '20' }))
+  return [
+    ...common,
+    '/api/v1/stages',
+    '/api/v1/parties?role=customer&limit=20&offset=0',
+    ...queries,
+  ]
+}
+export function verifyRequests(requests, expectedQueries) {
   const queries = requests.filter(
     (r) =>
       r.method === 'GET' &&
-      new URL(r.url, 'https://localhost:8443').pathname === '/api/v1/projects',
+      new URL(r.url, 'https://localhost:8443').pathname.startsWith('/api/v1/'),
   )
   const expected = expectedQueries.map(queryKey).sort()
   const actual = queries.map((r) => queryKey(r.url)).sort()
-  const perCard = requests.filter((r) => {
-    const path = new URL(r.url, 'https://localhost:8443').pathname
-    return (
-      r.method === 'GET' &&
-      (/^\/api\/v1\/(?:parties|stages)\/[^/]+$/.test(path) ||
-        (/^\/api\/v1\/projects\/[^/]+$/.test(path) &&
-          path !== `/api/v1/projects/${detailId}`))
-    )
-  })
+  const counts = new Map()
+  for (const key of actual) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const duplicateReads = [...counts].filter(([, count]) => count > 1)
+  const unexpectedReads = actual.filter((key) => !expected.includes(key))
+  const missingReads = expected.filter((key) => counts.get(key) !== 1)
   const content = requests.filter((r) =>
     /\/attachments\/[^/]+\/content(?:\?|$)/.test(r.url),
   )
   const failed = requests.filter((r) => r.status === null || r.status >= 400)
-  const counts = new Map()
-  for (const request of requests.filter((r) => r.method === 'GET')) {
-    const key = queryKey(request.url)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  const duplicateReads = [...counts].filter(([, count]) => count > 1)
-  const required = detailId ? [`/api/v1/projects/${detailId}`] : []
-  if (attachments)
-    required.push(`/api/v1/projects/${detailId}/attachments?limit=20&offset=0`)
-  const missingReads = required
-    .map(queryKey)
-    .filter((key) => counts.get(key) !== 1)
   return {
     pass:
       JSON.stringify(actual) === JSON.stringify(expected) &&
-      !perCard.length &&
       !content.length &&
       !failed.length &&
-      !duplicateReads.length &&
-      !missingReads.length,
+      !duplicateReads.length,
     expected,
     actual,
-    perCard,
+    unexpectedReads,
     duplicateReads,
     missingReads,
     contentRequests: content.length,

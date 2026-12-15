@@ -91,20 +91,32 @@ export function installObservers({ stages, variant }) {
     characterData: true,
   })
   new PerformanceObserver(scan).observe({ type: 'resource', buffered: true })
-  for (const type of ['input', 'change', 'click'])
+  for (const type of ['keydown', 'input', 'change', 'click'])
     document.addEventListener(
       type,
       (event) => {
         if (!state.arm) return
+        if (type === 'input' || type === 'change') {
+          scan()
+          return
+        }
         const target = event.target
         const action = state.arm.action
         const matched =
           action === 'typing'
-            ? type === 'input' &&
+            ? type === 'keydown' &&
+              event.key.length === 1 &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
               target instanceof HTMLInputElement &&
               target.type === 'search'
             : action === 'filter'
-              ? type === 'change' && target instanceof HTMLSelectElement
+              ? type === 'keydown' &&
+                !['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(
+                  event.key,
+                ) &&
+                target instanceof HTMLSelectElement
               : type === 'click' &&
                 target instanceof Element &&
                 !!target.closest('button')
@@ -112,8 +124,10 @@ export function installObservers({ stages, variant }) {
         state.pending.push({
           action,
           target,
+          key: type === 'keydown' ? event.key : null,
           start: event.timeStamp,
-          previousValue: state.arm.previousValue,
+          previousValue:
+            target instanceof HTMLSelectElement ? target.value : null,
           scheduled: false,
         })
         queueMicrotask(scan)
