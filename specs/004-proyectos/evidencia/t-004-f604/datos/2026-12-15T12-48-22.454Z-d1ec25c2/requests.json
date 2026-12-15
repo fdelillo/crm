@@ -1,0 +1,1132 @@
+[
+  {
+    "dataset": 100,
+    "runs": [
+      {
+        "dataset": 100,
+        "scenario": "list",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15758
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 19570
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "search",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15758
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?q=sint%C3%A9tico&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15758
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&q=sint%C3%A9tico"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&q=sint%C3%A9tico"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35328
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "filter",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15758
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?status=open&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15774
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&status=open"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&status=open"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35344
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "page",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15758
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=20",
+            "status": 200,
+            "bytes": 15758
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=20"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=20"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35328
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "mobile",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-75a4-af28-63128d30acbe&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15807
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 19619
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "desktop",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-75a4-af28-63128d30acbe&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15807
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15741
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15782
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 51142
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "column",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-75a4-af28-63128d30acbe&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15807
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15741
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15782
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279bf-31a9-7b8d-a3df-afa8d00c7b58&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15763
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b8d-a3df-afa8d00c7b58"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-75a4-af28-63128d30acbe",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b17-8036-f6cc122af4ad",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b6d-932b-7fd960f82d4a",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279bf-31a9-7b8d-a3df-afa8d00c7b58"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 66905
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "detail",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279bf-34ea-7bdf-9221-ef4b2adba51e",
+            "status": 200,
+            "bytes": 814
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [],
+          "actual": [],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 2201
+        }
+      },
+      {
+        "dataset": 100,
+        "scenario": "attachments",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 394
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279bf-34ea-7bdf-9221-ef4b2adba51e",
+            "status": 200,
+            "bytes": 814
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279bf-34ea-7bdf-9221-ef4b2adba51e/attachments?limit=20&offset=0",
+            "status": 200,
+            "bytes": 400
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [],
+          "actual": [],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 2601
+        }
+      }
+    ]
+  },
+  {
+    "dataset": 1000,
+    "runs": [
+      {
+        "dataset": 1000,
+        "scenario": "list",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15779
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 19591
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "search",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15779
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?q=sint%C3%A9tico&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15779
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&q=sint%C3%A9tico"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&q=sint%C3%A9tico"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35370
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "filter",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15779
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?status=open&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15793
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&status=open"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=0&status=open"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35384
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "page",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=0",
+            "status": 200,
+            "bytes": 15779
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?limit=20&offset=20",
+            "status": 200,
+            "bytes": 15777
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=20"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0",
+            "/api/v1/projects?limit=20&offset=20"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 35368
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "mobile",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15823
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 19635
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "desktop",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15823
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15804
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 51200
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "column",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/stages",
+            "status": 200,
+            "bytes": 547
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/parties?role=customer&limit=20&offset=0",
+            "status": 200,
+            "bytes": 1878
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15823
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15761
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15804
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects?stage_id=01a279d2-5c5a-7b79-8fe4-14a1e212c1bb&limit=20&offset=0",
+            "status": 200,
+            "bytes": 15777
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b79-8fe4-14a1e212c1bb"
+          ],
+          "actual": [
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-78f8-8b15-67e5d7006426",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7af3-ac22-8961dd203b20",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b54-a204-eccdc87faf8b",
+            "/api/v1/projects?limit=20&offset=0&stage_id=01a279d2-5c5a-7b79-8fe4-14a1e212c1bb"
+          ],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 66977
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "detail",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279d2-600a-72a3-adcc-dab8ac2be8ef",
+            "status": 200,
+            "bytes": 814
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [],
+          "actual": [],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 2201
+        }
+      },
+      {
+        "dataset": 1000,
+        "scenario": "attachments",
+        "requests": [
+          {
+            "method": "GET",
+            "url": "/api/v1/me",
+            "status": 200,
+            "bytes": 762
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/tenant",
+            "status": 200,
+            "bytes": 393
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/settings/labels",
+            "status": 200,
+            "bytes": 232
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279d2-600a-72a3-adcc-dab8ac2be8ef",
+            "status": 200,
+            "bytes": 814
+          },
+          {
+            "method": "GET",
+            "url": "/api/v1/projects/01a279d2-600a-72a3-adcc-dab8ac2be8ef/attachments?limit=20&offset=0",
+            "status": 200,
+            "bytes": 400
+          }
+        ],
+        "result": {
+          "pass": true,
+          "expected": [],
+          "actual": [],
+          "perCard": [],
+          "duplicateReads": [],
+          "missingReads": [],
+          "contentRequests": 0,
+          "contentBytes": 0,
+          "failed": [],
+          "responseBytes": 2601
+        }
+      }
+    ]
+  }
+]

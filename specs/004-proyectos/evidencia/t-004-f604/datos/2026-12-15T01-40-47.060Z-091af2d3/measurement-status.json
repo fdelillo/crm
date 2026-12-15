@@ -1,0 +1,19 @@
+{
+  "runId": "2026-12-15T01-40-47.060Z-091af2d3",
+  "selectedBlocks": [
+    "requests"
+  ],
+  "diagnostic": null,
+  "httpDiagnostics": [],
+  "failure": null,
+  "physicalDevice": "pending F603",
+  "diagnosticFiles": [],
+  "measured": true,
+  "verdict": {
+    "pass": true,
+    "missingBlocks": [],
+    "incompleteStatistics": 0,
+    "failedBudgetsOrRequests": 0
+  },
+  "instruction": "Only selected blocks are assessed; F604 remains pending until all blocks and build budgets are complete. Diagnostic runs never satisfy gates."
+}

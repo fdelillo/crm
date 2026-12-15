@@ -27,6 +27,37 @@ describe('formatRetryAt', () => {
 
 // T-F501 (ADR-023, DD-25): dates use the company zone and include the year only when needed.
 describe('formatDateTime', () => {
+  // T-004-F604 (004/NFR-F4): formatter construction stays bounded per zone as notes accumulate.
+  it('reuses formatters per time zone and preserves year boundaries and both date options', async () => {
+    vi.resetModules()
+    const { formatDateTime: formatFresh } = await import('./format')
+    const constructors = vi.spyOn(Intl, 'DateTimeFormat')
+    const iso = '2027-01-01T01:30:00Z'
+    const now = new Date('2027-01-01T04:00:00Z')
+    expect(formatFresh(iso, 'America/Argentina/Buenos_Aires', now)).toBe(
+      '31/12/2026, 22:30',
+    )
+    const firstZoneCount = constructors.mock.calls.length
+    expect(
+      formatFresh(
+        '2027-02-01T15:00:00Z',
+        'America/Argentina/Buenos_Aires',
+        now,
+      ),
+    ).toBe('1/2, 12:00')
+    expect(formatFresh(iso, 'America/Argentina/Buenos_Aires', now)).toBe(
+      '31/12/2026, 22:30',
+    )
+    expect(constructors).toHaveBeenCalledTimes(firstZoneCount)
+    expect(formatFresh(iso, 'UTC', now)).toBe('1/1, 01:30')
+    const bothZonesCount = constructors.mock.calls.length
+    expect(bothZonesCount).toBeGreaterThan(firstZoneCount)
+    expect(formatFresh(iso, 'UTC', new Date('2026-12-31T23:00:00Z'))).toBe(
+      '1/1/2027, 01:30',
+    )
+    expect(constructors).toHaveBeenCalledTimes(bothZonesCount)
+  })
+
   it('formats invitation expiry in the company time zone and omits the current year', () => {
     expect(
       formatDateTime(

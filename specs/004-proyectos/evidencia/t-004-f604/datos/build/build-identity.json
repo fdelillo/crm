@@ -1,0 +1,1517 @@
+{
+  "sourceSha": "1d1a40eaf7bed64a43845061441745c5a602e651",
+  "worktreeStatus": [],
+  "trackedDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "scriptHashes": [
+    {
+      "name": "browser-observers.mjs",
+      "sha256": "8e4cdd4179264c14bbe00024f06f3471ccb9f26f0c8b975c531274f83b8decf3"
+    },
+    {
+      "name": "build-identity.mjs",
+      "sha256": "12a7c367b83a249da9f2506df677b45de0d6afb1abb8a90e9c891563980d8e02"
+    },
+    {
+      "name": "medir-chunks.mjs",
+      "sha256": "5c31cd4b689dbee80239e1cb85aa422029a82c316aaa09a853bf9fb3a297fc1f"
+    },
+    {
+      "name": "medir-proyectos.mjs",
+      "sha256": "5889ca6f0ba156bee7f4250efd05ef6ee97b55b98cd7184c00115c7f17abcb17"
+    },
+    {
+      "name": "performance.mjs",
+      "sha256": "8075200d96eaeb57cbade919c1993f1fdc6ec10350fc71bf6e129fbe5e553b71"
+    },
+    {
+      "name": "performance.test.mjs",
+      "sha256": "bdc34e8b65a2db76824ca126bb3d4704deee823ccd4b41632e1eed1dc7249dfc"
+    },
+    {
+      "name": "seed-projects.mjs",
+      "sha256": "2cf21b89b22355489250c64f581d35f8a72f9ab7edefb804ed6930d26792641d"
+    }
+  ],
+  "binarySha256": "24d4265497e4c05bbd9463c5d34f941a33a6e0ba92a364609fd48a3eebc61266",
+  "node": "v26.8.1",
+  "vite": "8.3.4",
+  "dependencies": {
+    "reactRouterVersion": "8.5.3"
+  },
+  "dynamicImportExceptions": [
+    {
+      "chunk": "assets/lib-DkitO8TJ.js",
+      "position": {
+        "offset": 85984,
+        "line": 1,
+        "column": 85985
+      },
+      "expression": "e.module",
+      "reason": "React Router SSR loadRouteModule does not load application chunks in this SPA",
+      "origin": {
+        "package": "react-router",
+        "version": "8.5.3",
+        "file": "dist/production/lib/dom/ssr/routeModules.js",
+        "function": "loadRouteModule",
+        "line": 12
+      }
+    }
+  ],
+  "assets": [
+    {
+      "name": "assets/AcceptInvitationPage-ZOOK-Pgk.js",
+      "sha256": "3a8faaf4309bb2b08ec5dc1fe820d3451df61bb568cf8646871dc42952a04718",
+      "bytes": 5463,
+      "gzipBytes": 2294,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/PasswordInput-DMoQbl64.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/useLinkToken-BFL7lEWz.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/AppBrand-7ns9-gCE.js",
+      "sha256": "25eb86ef3fd6dc1c135e1dc8a7ff40bcd90a106ecf6b42afea00bcce228db07c",
+      "bytes": 661,
+      "gzipBytes": 413,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/companyInitials-DrEt22oc.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/AppShell-CQxWfq2K.js",
+      "sha256": "080e411d1fc38942d2f0d014585f9fa608be3b3e15bebe9b7daa96e0a14c3f15",
+      "bytes": 7263,
+      "gzipBytes": 3248,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/chevron-down-C5Swpu1I.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/dropdown-menu-CTOThpwR.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/tenant-cZDhpM6w.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/api-BzGl4-pz.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CatalogItemEditPage-tk2grJ0L.js",
+      "sha256": "96dd8368977e865e64ccd243962f3b2bea712cf1d9d3e39ffeff5338b6b92527",
+      "bytes": 3552,
+      "gzipBytes": 1723,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/rules-SyLRBQsw.js",
+        "assets/CatalogItemForm-CnfMbOSF.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/toastError-iKnWw--D.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CatalogItemForm-CnfMbOSF.js",
+      "sha256": "9aefe476f80b003954a3c967724ed6f75409aa98ca9b226b5b24fba80fce44c2",
+      "bytes": 5359,
+      "gzipBytes": 1923,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/rules-SyLRBQsw.js",
+        "assets/textarea-WaJuHvGE.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CatalogItemNewPage-V4hUeJiE.js",
+      "sha256": "6b1a393ea11a17e68279828cb678c534a45fdf122011528fd9cb59b9af996ea7",
+      "bytes": 1299,
+      "gzipBytes": 795,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/rules-SyLRBQsw.js",
+        "assets/CatalogItemForm-CnfMbOSF.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CatalogPage-DUP_LC4q.js",
+      "sha256": "221b8f4904c2fa5f277b8e8ca51a9d9fff9c1147872fd8f0da435044d026e76e",
+      "bytes": 3869,
+      "gzipBytes": 1801,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useRowPending-DC4AqIa0.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/listConfirmation-Cj5Aswmr.js",
+        "assets/rules-SyLRBQsw.js",
+        "assets/toastError-iKnWw--D.js",
+        "assets/EmptyState-Bth__aE1.js",
+        "assets/ReadOnlyNotice-C5RPaKnp.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CategoriesPage-CUW7BQ9_.js",
+      "sha256": "b3ab0e7a21a7e6bb4f50bc1189c66e0038ca685dd671a5d1a837ba6637b88104",
+      "bytes": 9722,
+      "gzipBytes": 3884,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useRowPending-DC4AqIa0.js",
+        "assets/ellipsis-DjlJe56j.js",
+        "assets/FormDialog-uv_TE4RL.js",
+        "assets/dropdown-menu-CTOThpwR.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/listConfirmation-Cj5Aswmr.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/ReadOnlyNotice-C5RPaKnp.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/CompanyPage-D0GNSKbr.js",
+      "sha256": "f6c5732ff6d89419db622ff5199f772a1bf47164be2b3890179d6e32d34f555f",
+      "bytes": 17770,
+      "gzipBytes": 7004,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/select-C0NxjKkJ.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/tenant-cZDhpM6w.js",
+        "assets/companyInitials-DrEt22oc.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/cuit-1cKUMwCJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ConfirmDialog--OI6HnGB.js",
+      "sha256": "be5f613b7264ed478151b7c09eb926fb7d2fdd70478e687379054722a5d7f3d4",
+      "bytes": 5037,
+      "gzipBytes": 1643,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/useOpenerFocus-C-KH_jVM.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/DashboardPage-D0UhAx5t.js",
+      "sha256": "6ee4c416185611e7141d9d540a787fadfd4b3de96c1bd21f0a5d13e62a0b9b0d",
+      "bytes": 3066,
+      "gzipBytes": 1306,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/tenant-cZDhpM6w.js",
+        "assets/industryTemplates-JszdWEDq.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/VerifyToInviteNotice-CHZ2VZ-k.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/EmptyState-Bth__aE1.js",
+      "sha256": "e050d7a1b08ff2c03e3a3358ae27b98bb36e448bb131ac8b6a1519e180fe41a5",
+      "bytes": 632,
+      "gzipBytes": 381,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ForgotPasswordPage-DXJxYcBP.js",
+      "sha256": "11590fb9688a23f2f8f34b992261d069f487daec9e1be31554d1b3384e1894d1",
+      "bytes": 3414,
+      "gzipBytes": 1699,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/SubmitButton-Byb3uIT1.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/FormDialog-uv_TE4RL.js",
+      "sha256": "e0be4c7651b83182ea124b04570a76605aeb14ae11673f117f371f87358b3df1",
+      "bytes": 3764,
+      "gzipBytes": 1498,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useOpenerFocus-C-KH_jVM.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/SubmitButton-Byb3uIT1.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/LabelsPage-CWfXaqjU.js",
+      "sha256": "ecce9ef2181d75508b42efd001f1d4d3dac2f85bfa1faa99025697a3c074ef67",
+      "bytes": 7143,
+      "gzipBytes": 3204,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/ReadOnlyNotice-C5RPaKnp.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+      "sha256": "951704e644f32bc76df5ca94a71033288668e79f0ca288761343f5184095e6bf",
+      "bytes": 536,
+      "gzipBytes": 367,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/ConfirmDialog--OI6HnGB.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/LoginPage-BbdaPLsH.js",
+      "sha256": "8b004178fa57a8b35964e4e91214861784b226f69b6babc51d9c35a1a3445f9f",
+      "bytes": 5284,
+      "gzipBytes": 2257,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/PasswordInput-DMoQbl64.js",
+        "assets/SubmitButton-Byb3uIT1.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/NotFoundPage-DWDDRPnk.js",
+      "sha256": "866bf3cd8b36978dace114332ddb45a281a64250c453f0b4e4f4f0ae24b1012f",
+      "bytes": 356,
+      "gzipBytes": 273,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PartiesPage-B3bvLutq.js",
+      "sha256": "df950ed840a9760c4da4e32fabcb31518700913b1b9a9ff23f063dac96948aa4",
+      "bytes": 9270,
+      "gzipBytes": 3578,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/search-CcjEpcUs.js",
+        "assets/checkbox-OTny0Jvo.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/EmptyState-Bth__aE1.js",
+        "assets/useDebouncedValue-D4b-DpuR.js",
+        "assets/useHistoryStateValue-baye33Gl.js",
+        "assets/abilities-D8Zb6tJO.js",
+        "assets/PhoneActions-B99vKgZN.js",
+        "assets/parties-WpNNLDy3.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PartyEditPage-BN2VA2by.js",
+      "sha256": "bedb3c18794fddd758095b2f5afce600e1b195ba6a535790354487941b46ec84",
+      "bytes": 5735,
+      "gzipBytes": 2532,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/abilities-D8Zb6tJO.js",
+        "assets/parties-WpNNLDy3.js",
+        "assets/usePartyDuplicates-B5U2oJ_0.js",
+        "assets/schemas-D1ZBMWLW.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PartyNewPage-SvwHtOoj.js",
+      "sha256": "f88b3cb733f9ff6dca18f9afcffb0be42295f56a24f5f2f1103bfd920bbce7e6",
+      "bytes": 5418,
+      "gzipBytes": 2502,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/abilities-D8Zb6tJO.js",
+        "assets/usePartyDuplicates-B5U2oJ_0.js",
+        "assets/schemas-D1ZBMWLW.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PartyPage-yWb9tdSH.js",
+      "sha256": "7fd5a50bb6af627a050319e51f5c678efed555009a5231b5972ca883b120eca8",
+      "bytes": 20913,
+      "gzipBytes": 6709,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/FormDialog-uv_TE4RL.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/dropdown-menu-CTOThpwR.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/money-BNRwgOrE.js",
+        "assets/removalFocus-CL_1_pb9.js",
+        "assets/abilities-D8Zb6tJO.js",
+        "assets/PhoneActions-B99vKgZN.js",
+        "assets/parties-WpNNLDy3.js",
+        "assets/schemas-D1ZBMWLW.js",
+        "assets/projects-CmbJtJLi.js",
+        "assets/stageTypeLabels-eXnpR5K8.js",
+        "assets/useListPaging-DrLCQypU.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PasswordInput-DMoQbl64.js",
+      "sha256": "795828458dc522994f2c44ad99ff1e3e2ec714367fe218ab402a3484875b62eb",
+      "bytes": 570,
+      "gzipBytes": 396,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/input-8RbF6Ds8.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/PhoneActions-B99vKgZN.js",
+      "sha256": "3b02a2dff7668ffac764c4ba68219de54f72171d20030d3502800a8efc797376",
+      "bytes": 1032,
+      "gzipBytes": 560,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/abilities-D8Zb6tJO.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ProjectEditPage-ZjZ9Yhuz.js",
+      "sha256": "9d3169c42d06cc6170caacbee562371f26157954d1c588f4627fac3e4f37c9e8",
+      "bytes": 8666,
+      "gzipBytes": 3513,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/projects-CmbJtJLi.js",
+        "assets/useCustomerPicker-DvbOeclw.js",
+        "assets/labels-Bz6lvlSl.js",
+        "assets/archive-BNTLv6KB.js",
+        "assets/schemas-CQjTQTU8.js",
+        "assets/returnContext-BT5txQpr.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ProjectNewPage-D50sYnvE.js",
+      "sha256": "80871d95d3f70b2f90946b556efa8f75c30f4c18ac6eee729746330094382925",
+      "bytes": 4173,
+      "gzipBytes": 2091,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/stages-NyzpSlBZ.js",
+        "assets/parties-WpNNLDy3.js",
+        "assets/useCustomerPicker-DvbOeclw.js",
+        "assets/labels-Bz6lvlSl.js",
+        "assets/schemas-CQjTQTU8.js",
+        "assets/returnContext-BT5txQpr.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ProjectPage-DTQVt5WX.js",
+      "sha256": "b2b0b4874079a4dad0e008dabd88a21b7ca29c7737947d2b60c05ecf3c7ffd01",
+      "bytes": 39161,
+      "gzipBytes": 12367,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useInfiniteQuery-vWw5MARP.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/checkbox-OTny0Jvo.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/textarea-WaJuHvGE.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/removalFocus-CL_1_pb9.js",
+        "assets/projects-CmbJtJLi.js",
+        "assets/stageTypeLabels-eXnpR5K8.js",
+        "assets/useListPaging-DrLCQypU.js",
+        "assets/labels-Bz6lvlSl.js",
+        "assets/archive-BNTLv6KB.js",
+        "assets/returnContext-BT5txQpr.js",
+        "assets/ProjectStageChanger-Crwjm0li.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ProjectStageChanger-Crwjm0li.js",
+      "sha256": "5d5f7c300e0b1258f38d396d610a13eb75091c2c5b9377161f6d106400935a47",
+      "bytes": 5375,
+      "gzipBytes": 2575,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/FormDialog-uv_TE4RL.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/listConfirmation-Cj5Aswmr.js",
+        "assets/money-BNRwgOrE.js",
+        "assets/stages-NyzpSlBZ.js",
+        "assets/projects-CmbJtJLi.js",
+        "assets/stageTypeLabels-eXnpR5K8.js",
+        "assets/labels-Bz6lvlSl.js",
+        "assets/archive-BNTLv6KB.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ProjectsPage-D6Kwzof2.js",
+      "sha256": "c3fbac7ea21d76902e2a1d28528f75f04ffa9ab6a85866758978d7396c6d0100",
+      "bytes": 22537,
+      "gzipBytes": 6876,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/search-CcjEpcUs.js",
+        "assets/checkbox-OTny0Jvo.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/EmptyState-Bth__aE1.js",
+        "assets/stages-NyzpSlBZ.js",
+        "assets/useDebouncedValue-D4b-DpuR.js",
+        "assets/useHistoryStateValue-baye33Gl.js",
+        "assets/parties-WpNNLDy3.js",
+        "assets/projects-CmbJtJLi.js",
+        "assets/stageTypeLabels-eXnpR5K8.js",
+        "assets/useListPaging-DrLCQypU.js",
+        "assets/useCustomerPicker-DvbOeclw.js",
+        "assets/labels-Bz6lvlSl.js",
+        "assets/archive-BNTLv6KB.js",
+        "assets/ProjectStageChanger-Crwjm0li.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/QuoteDefaultsPage-DtzhKe2K.js",
+      "sha256": "0f6680787ecf8e319e7c10cd6c21358afac4270b4692dddca2c00ff1451be1bd",
+      "bytes": 5864,
+      "gzipBytes": 2470,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/texts-Cu9v6IPG.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/textarea-WaJuHvGE.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/LeaveWithoutSavingDialog-BYHrlL2s.js",
+        "assets/ReadOnlyNotice-C5RPaKnp.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ReadOnlyNotice-C5RPaKnp.js",
+      "sha256": "5704c560484457f3e27905fae288830be9b5081cd4414441c618e1c398fa8153",
+      "bytes": 180,
+      "gzipBytes": 162,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ResetPasswordPage-yei7I_zW.js",
+      "sha256": "b79814c1d56ff255f9d2c4a153ab167e5b9764ea997e6fb22ac7b7ab8490c507",
+      "bytes": 3423,
+      "gzipBytes": 1605,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/PasswordInput-DMoQbl64.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/useLinkToken-BFL7lEWz.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/SettingsPage-UpzADYfN.js",
+      "sha256": "3714641387adff9a16206d173659666cc3e1d6f483065f1bd519b2f99e0e10d5",
+      "bytes": 2793,
+      "gzipBytes": 1244,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/texts-Cu9v6IPG.js",
+        "assets/texts-ub1aL2OX.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/SignupPage-8nwoegmJ.js",
+      "sha256": "2b1004a2dc3427f3c73ec6e81f72d029389e61a46910e2e054b2ac968827a489",
+      "bytes": 8837,
+      "gzipBytes": 3230,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/industryTemplates-JszdWEDq.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/PasswordInput-DMoQbl64.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/StagesPage-CBsdTFsV.js",
+      "sha256": "6ff2ef46c625deaa28f0d042f1d05cdefff4684194cad37b4ca62589b6b015a3",
+      "bytes": 21588,
+      "gzipBytes": 7787,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useMutationState-7NP4nk_t.js",
+        "assets/select-C0NxjKkJ.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/ellipsis-DjlJe56j.js",
+        "assets/FormDialog-uv_TE4RL.js",
+        "assets/useOpenerFocus-C-KH_jVM.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/dropdown-menu-CTOThpwR.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/texts-ub1aL2OX.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/listConfirmation-Cj5Aswmr.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/EmptyState-Bth__aE1.js",
+        "assets/ReadOnlyNotice-C5RPaKnp.js",
+        "assets/removalFocus-CL_1_pb9.js",
+        "assets/stages-NyzpSlBZ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/SubmitButton-Byb3uIT1.js",
+      "sha256": "74a8f3a3c81ee95e1f75a7b87ace4cf4ca73d716a24fc95e44ecbe7e3e55a51d",
+      "bytes": 506,
+      "gzipBytes": 343,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/VerifyEmailPage-Bex1KDhV.js",
+      "sha256": "ec56d2278b64f89fdb21d8774b2551ca77aeeac02c5917f57e8caf3b14853aa7",
+      "bytes": 4190,
+      "gzipBytes": 1627,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/AppBrand-7ns9-gCE.js",
+        "assets/api-BzGl4-pz.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/useLinkToken-BFL7lEWz.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/VerifyToInviteNotice-CHZ2VZ-k.js",
+      "sha256": "387d35b8bb4b3dfb827cdd7aaac06f77a20984c2b24c84ec8425a95413c3643a",
+      "bytes": 1127,
+      "gzipBytes": 615,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/abilities-D8Zb6tJO.js",
+      "sha256": "4935a20518ec44678c45d6fd0d98bb49d55de4b45e826f2acd54eaa7cee59ffd",
+      "bytes": 6250,
+      "gzipBytes": 2041,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useMutationState-7NP4nk_t.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/parties-WpNNLDy3.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/amountFormatMessage-CjhP92O7.js",
+      "sha256": "a23369cd4efdc2bfc7cf905f1f68257b4ed2397cee330476fe37901634c80e31",
+      "bytes": 93,
+      "gzipBytes": 108,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/api-BzGl4-pz.js",
+      "sha256": "6316f9d12fbd4f7a9d5fdb4d5069c42c288983d69f66a1c1d9376043a1917062",
+      "bytes": 2245,
+      "gzipBytes": 914,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/industryTemplates-JszdWEDq.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/archive-BNTLv6KB.js",
+      "sha256": "f0461fb21c72f9a564de0ab8cbd45765075e52cb78104709894dd1b35d0cbcce",
+      "bytes": 379,
+      "gzipBytes": 231,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/check-87fFbFRQ.js",
+      "sha256": "d6227e00aaded5db5c73c412e71d063602fcbed5608df71f9460ebe222f51e8c",
+      "bytes": 153,
+      "gzipBytes": 158,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/checkbox-OTny0Jvo.js",
+      "sha256": "3e4c6bb0483c6a60a7e65b5585b90daf01a428c5812c5b9d8debbd6a74283c56",
+      "bytes": 4874,
+      "gzipBytes": 2024,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/check-87fFbFRQ.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/chevron-down-C5Swpu1I.js",
+      "sha256": "99609859fbde014410a684e12c78770ab6cc6666b55eebe84bbba7c932f564b5",
+      "bytes": 157,
+      "gzipBytes": 157,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/companyInitials-DrEt22oc.js",
+      "sha256": "f01f9d1b621adc18c92e0440ae06f8b0f12842fb54da9cf5f8934329febbc34c",
+      "bytes": 118,
+      "gzipBytes": 129,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/cuit-1cKUMwCJ.js",
+      "sha256": "456fe2df92c2e8e6614138f170ffe17de69a93b66410b0b09e015e4d84af56a9",
+      "bytes": 237,
+      "gzipBytes": 194,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dist-BB9gK_4v.js",
+      "sha256": "eb34a30871b128faabf7288f2e416e9e328c9eae823cb8fcc8cdf904d3b70cb7",
+      "bytes": 671,
+      "gzipBytes": 464,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dist-Ch4rrjep.js",
+      "sha256": "6fb9e2901c901ac9e2664b080101fd21db67bc1d696518d9ebc1b6674b312f10",
+      "bytes": 25693,
+      "gzipBytes": 9883,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dist-Cy4QnnPc.js",
+      "sha256": "e109340bd8b9db21e08826abaad692aa55c0a01441e6eccab9b4f51997caa43c",
+      "bytes": 7475,
+      "gzipBytes": 2825,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dist-Jm2Jct1v.js",
+      "sha256": "4b15337e724d5e3667a89127ca0e746f7704d813ecd03e222b0b50ca70969bdf",
+      "bytes": 4270,
+      "gzipBytes": 1881,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dist-qnv1P3Fy.js",
+      "sha256": "6693689efadebf16f68244d8e3e9932a175e8d17e3f18441fcaa1b07b7f31652",
+      "bytes": 9301,
+      "gzipBytes": 3279,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-Cy4QnnPc.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/dropdown-menu-CTOThpwR.js",
+      "sha256": "e0d6c8458bceee5b2bf33495167764301c41e2cda94e0ce6f17ef714a1b2a0d8",
+      "bytes": 13654,
+      "gzipBytes": 4755,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js",
+        "assets/useOpenerFocus-C-KH_jVM.js",
+        "assets/dist-Ch4rrjep.js",
+        "assets/dist-Jm2Jct1v.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/ellipsis-DjlJe56j.js",
+      "sha256": "53dbb98a30314de2713a9e2c6fba058f17e4ae19930e7532d4ee58d22200a19f",
+      "bytes": 283,
+      "gzipBytes": 199,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/errorMessages-CkheuMFj.js",
+      "sha256": "8cf071adcb0693d6521aa5a4d2063f0c2579cb83ac0a04ae70d680d81f2626a4",
+      "bytes": 122653,
+      "gzipBytes": 40019,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/field-z70X3Jp8.js",
+      "sha256": "c7a1202f0d30b104804817577cd2f8fab6cd9d46721d58a13aa0ca1d9acc540a",
+      "bytes": 4304,
+      "gzipBytes": 1583,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/index-CEVxULMY.css",
+      "sha256": "b43d951a90913f136c829af0dfb1461ea09e9c2a34a1bea6b482c09f6e30ff69",
+      "bytes": 56429,
+      "gzipBytes": 10521,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/index-Cx-1G37f.js",
+      "sha256": "8fbfe4a1d4847be4318093d400c0a5d21d799d1205eb92f873d67cad6c490f5b",
+      "bytes": 256262,
+      "gzipBytes": 80764,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": [
+        "assets/PartyNewPage-SvwHtOoj.js",
+        "assets/ProjectNewPage-D50sYnvE.js",
+        "assets/LoginPage-BbdaPLsH.js",
+        "assets/SignupPage-8nwoegmJ.js",
+        "assets/ForgotPasswordPage-DXJxYcBP.js",
+        "assets/ResetPasswordPage-yei7I_zW.js",
+        "assets/VerifyEmailPage-Bex1KDhV.js",
+        "assets/AcceptInvitationPage-ZOOK-Pgk.js",
+        "assets/pages-CM3hvG1L.js",
+        "assets/AppShell-CQxWfq2K.js",
+        "assets/DashboardPage-D0UhAx5t.js",
+        "assets/PartiesPage-B3bvLutq.js",
+        "assets/PartyEditPage-BN2VA2by.js",
+        "assets/PartyPage-yWb9tdSH.js",
+        "assets/ProjectsPage-D6Kwzof2.js",
+        "assets/ProjectPage-DTQVt5WX.js",
+        "assets/ProjectEditPage-ZjZ9Yhuz.js",
+        "assets/SettingsPage-UpzADYfN.js",
+        "assets/StagesPage-CBsdTFsV.js",
+        "assets/CategoriesPage-CUW7BQ9_.js",
+        "assets/CatalogPage-DUP_LC4q.js",
+        "assets/LabelsPage-CWfXaqjU.js",
+        "assets/QuoteDefaultsPage-DtzhKe2K.js",
+        "assets/CatalogItemNewPage-V4hUeJiE.js",
+        "assets/CatalogItemEditPage-tk2grJ0L.js",
+        "assets/CompanyPage-D0GNSKbr.js",
+        "assets/NotFoundPage-DWDDRPnk.js"
+      ]
+    },
+    {
+      "name": "assets/industryTemplates-JszdWEDq.js",
+      "sha256": "04f2c81caddfe4b0e823115a6fb3f9592aacc13a4ca7e3cbf0bf0a51c2f4bb83",
+      "bytes": 229,
+      "gzipBytes": 192,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/input-8RbF6Ds8.js",
+      "sha256": "91ab5262727f8c988c837b8c7093055fc7f3388fec60a47639fc455bcc4584bd",
+      "bytes": 46234,
+      "gzipBytes": 15636,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/labels-Bz6lvlSl.js",
+      "sha256": "0c425a668f249e18ad3cacc2482a2806d0caf6c39d38d7d5cca5b0d9d5e8b030",
+      "bytes": 9703,
+      "gzipBytes": 2809,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useMutationState-7NP4nk_t.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/lib-DkitO8TJ.js",
+      "sha256": "3c5fdf60205be576fe9f9b95b503ec08dd55fd5ead720a24c46e1d095223113e",
+      "bytes": 110507,
+      "gzipBytes": 36042,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/listConfirmation-Cj5Aswmr.js",
+      "sha256": "a1722aef59c58b19f6bb38cc71a7388f8e0295a76aeba3a280ccb8e4d0e6c76e",
+      "bytes": 315,
+      "gzipBytes": 246,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/money-BNRwgOrE.js",
+      "sha256": "1f711c975b63f00c32623c7e2b6e7350375be8d1c5be24c22846b5e67bcc849c",
+      "bytes": 958,
+      "gzipBytes": 586,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/pages-CM3hvG1L.js",
+      "sha256": "2c804c3ff31f8e6361f9b5dd7cd55ed72d0a9ebcdfd75d8fcd56649f2908d219",
+      "bytes": 16040,
+      "gzipBytes": 5584,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/ellipsis-DjlJe56j.js",
+        "assets/ConfirmDialog--OI6HnGB.js",
+        "assets/dropdown-menu-CTOThpwR.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/EmptyState-Bth__aE1.js",
+        "assets/VerifyToInviteNotice-CHZ2VZ-k.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/parties-WpNNLDy3.js",
+      "sha256": "ebd83864954dcd90805b9c52322e3a339aecfc0ec0144059e79d2a497be6e467",
+      "bytes": 834,
+      "gzipBytes": 495,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useInfiniteQuery-vWw5MARP.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/projects-CmbJtJLi.js",
+      "sha256": "321198b15cf438cf4bd56222e16900f8674810e7a3f59f45f911e96e6219c051",
+      "bytes": 2515,
+      "gzipBytes": 763,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useInfiniteQuery-vWw5MARP.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/radio-group-PmZC75h8.js",
+      "sha256": "c2556ed5d42680337ec7dad8233d88f3be8f908aff16567d99c35e1aaf81c855",
+      "bytes": 6588,
+      "gzipBytes": 2594,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js",
+        "assets/dist-Jm2Jct1v.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/removalFocus-CL_1_pb9.js",
+      "sha256": "260415bf0d8dd18df77fdb6ae248eba51f83351390e1f4dcc0d6ce6f400c16cc",
+      "bytes": 167,
+      "gzipBytes": 144,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/returnContext-BT5txQpr.js",
+      "sha256": "a34b295b64c53948726957f7aff052d1bab7478d2b8249204c0d82e3cb1d24f2",
+      "bytes": 504,
+      "gzipBytes": 317,
+      "imports": [
+        "assets/trimSpace-D6PIt_Wx.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/rules-SyLRBQsw.js",
+      "sha256": "c26457cd0cc7e268703622c593af3f56a8de1b1825724b47a93bbcade803106d",
+      "bytes": 5594,
+      "gzipBytes": 2070,
+      "imports": [
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/useMutationState-7NP4nk_t.js",
+        "assets/listConfirmation-Cj5Aswmr.js",
+        "assets/money-BNRwgOrE.js",
+        "assets/amountFormatMessage-CjhP92O7.js",
+        "assets/trimSpace-D6PIt_Wx.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/schemas-BimocMIr.js",
+      "sha256": "b20fa79ac7aa091bc55f3165adf2a1858ff518ddbdc1ca6b163c2906bca7bc45",
+      "bytes": 69997,
+      "gzipBytes": 19948,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/schemas-CQjTQTU8.js",
+      "sha256": "10e5dee91beb44c70b34ad92aac3c5dc6dab6eb0c774fb3405d99d6c855b2854",
+      "bytes": 9146,
+      "gzipBytes": 2975,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/textarea-WaJuHvGE.js",
+        "assets/trimSpace-D6PIt_Wx.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/schemas-D1ZBMWLW.js",
+      "sha256": "bab1986d4ed08fed2833c391c4b266961cbc6039cb7e8ad698153ecaf53b38e3",
+      "bytes": 7241,
+      "gzipBytes": 2827,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/schemas-BimocMIr.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/money-BNRwgOrE.js",
+        "assets/amountFormatMessage-CjhP92O7.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/abilities-D8Zb6tJO.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/search-CcjEpcUs.js",
+      "sha256": "281b8d12b50254f3c86a85824a3d85b5350b449e8a1455bd796ad99e0921acf4",
+      "bytes": 203,
+      "gzipBytes": 183,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/select-C0NxjKkJ.js",
+      "sha256": "1f26100ef8b72e061f2961a25060909085d5fef1091eebd48c3b44ac4cf43ae2",
+      "bytes": 24063,
+      "gzipBytes": 8086,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/check-87fFbFRQ.js",
+        "assets/chevron-down-C5Swpu1I.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js",
+        "assets/dist-qnv1P3Fy.js",
+        "assets/useOpenerFocus-C-KH_jVM.js",
+        "assets/dist-Ch4rrjep.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/skeleton-CYhZ_dMk.js",
+      "sha256": "7264c4c676a4c1e50ed27a159efa40c8663808976ee4abffcc207bafda1b5899",
+      "bytes": 247,
+      "gzipBytes": 204,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/stageTypeLabels-eXnpR5K8.js",
+      "sha256": "03ed0966d0f8071dc9fea9c56335d36d7aec1d178786ed9a8e5f4d551b562b72",
+      "bytes": 88,
+      "gzipBytes": 93,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/stages-NyzpSlBZ.js",
+      "sha256": "be421eb2525f898d9a912b15a1182a5ac2233f6116a196b712ca2debcdaab34e",
+      "bytes": 233,
+      "gzipBytes": 196,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/tenant-cZDhpM6w.js",
+      "sha256": "c599c23fcc6bc1abf7465e5ed9d4bb85fcf8eec4f18c5a687de476b559f2a428",
+      "bytes": 444,
+      "gzipBytes": 314,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/textarea-WaJuHvGE.js",
+      "sha256": "fe558240dc8036c35a71d42d3955d97002cb4eef5cb9c6b35fbbbd1d21db0329",
+      "bytes": 1068,
+      "gzipBytes": 592,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/texts-Cu9v6IPG.js",
+      "sha256": "2356d04b99ed1bc453041636ff777637577a44a823b3c7a8a9109625bc33b76e",
+      "bytes": 221,
+      "gzipBytes": 175,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/texts-ub1aL2OX.js",
+      "sha256": "9a4eb9446016ec0fa15ed6d81db10554156cb283470d91b2584c499cdfea0522",
+      "bytes": 699,
+      "gzipBytes": 431,
+      "imports": [
+        "assets/index-Cx-1G37f.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/toastError-iKnWw--D.js",
+      "sha256": "a68794218b1cd60c4e8b5b4010991d3a3df867e92cbc1f02be3b808b5b490ab0",
+      "bytes": 238,
+      "gzipBytes": 194,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/trimSpace-D6PIt_Wx.js",
+      "sha256": "13990acc0af1429fa8acf6baa0d6c3b9cd917dc732ee8b6c283c68f98738c805",
+      "bytes": 231,
+      "gzipBytes": 182,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useCustomerPicker-DvbOeclw.js",
+      "sha256": "ab151ce2eb18a24b77fa8fa4cb594d92bbe8610001f3d00eabbafbe5bda613d8",
+      "bytes": 5790,
+      "gzipBytes": 2392,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/skeleton-CYhZ_dMk.js",
+        "assets/useDebouncedValue-D4b-DpuR.js",
+        "assets/useHistoryStateValue-baye33Gl.js",
+        "assets/parties-WpNNLDy3.js",
+        "assets/useListPaging-DrLCQypU.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useDebouncedValue-D4b-DpuR.js",
+      "sha256": "e1446664332136837b776ffe2532dad4cd71196154b01148f6c0931a698b6a1b",
+      "bytes": 394,
+      "gzipBytes": 239,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useHistoryStateValue-baye33Gl.js",
+      "sha256": "edc4a477e565cc4aaf16848436bed22b3c53f9800b081c85eb812ffa2d7bd36a",
+      "bytes": 372,
+      "gzipBytes": 281,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useInfiniteQuery-vWw5MARP.js",
+      "sha256": "2b8a4be3182f1626bcb6b417a29a8fcfbed53f5bb2dfdc4c118a89334b697fc3",
+      "bytes": 1123,
+      "gzipBytes": 469,
+      "imports": [
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useLinkToken-BFL7lEWz.js",
+      "sha256": "76f15708f0a3894cb3f91835eb4daf46bf8998f1f62335ab59e3db7d2f7f06ac",
+      "bytes": 353,
+      "gzipBytes": 273,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useListPaging-DrLCQypU.js",
+      "sha256": "97a50e054ccf77f94ce93fef6d65337f8795446a8fdc63e2a18023c77e1b49e4",
+      "bytes": 1738,
+      "gzipBytes": 751,
+      "imports": [
+        "assets/lib-DkitO8TJ.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useMutationState-7NP4nk_t.js",
+      "sha256": "8bd19430cb597443bea5d33b5553e14899efa13345b945d88093f8262771400d",
+      "bytes": 630,
+      "gzipBytes": 383,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useOpenerFocus-C-KH_jVM.js",
+      "sha256": "b0c0c1b1ee9dd911be7e14a70b5b0f0155906916e8f5f9beb8354d62f609fcdb",
+      "bytes": 28857,
+      "gzipBytes": 9945,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/dist-BB9gK_4v.js",
+        "assets/dist-Cy4QnnPc.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/usePartyDuplicates-B5U2oJ_0.js",
+      "sha256": "d0f4127748da85acfdabe3fa6e747825c1baf0f35da89625ddcda514fb20c116",
+      "bytes": 12930,
+      "gzipBytes": 4542,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/radio-group-PmZC75h8.js",
+        "assets/checkbox-OTny0Jvo.js",
+        "assets/field-z70X3Jp8.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/input-8RbF6Ds8.js",
+        "assets/SubmitButton-Byb3uIT1.js",
+        "assets/textarea-WaJuHvGE.js",
+        "assets/trimSpace-D6PIt_Wx.js",
+        "assets/useDebouncedValue-D4b-DpuR.js",
+        "assets/abilities-D8Zb6tJO.js",
+        "assets/cuit-1cKUMwCJ.js",
+        "assets/schemas-D1ZBMWLW.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "assets/useRowPending-DC4AqIa0.js",
+      "sha256": "f6b933b0e72f1d87fac9a419b332b9c37af455cc2c5e58cc07f8ebdf1d24b96b",
+      "bytes": 1648,
+      "gzipBytes": 931,
+      "imports": [
+        "assets/lib-DkitO8TJ.js",
+        "assets/errorMessages-CkheuMFj.js",
+        "assets/index-Cx-1G37f.js",
+        "assets/removalFocus-CL_1_pb9.js"
+      ],
+      "dynamicImports": []
+    },
+    {
+      "name": "icons/apple-touch-icon.png",
+      "sha256": "42f1aafa5286e12a2472b4b08da2ca0b42005e89304e9e6bb6e48cdd5a0a079c",
+      "bytes": 696,
+      "gzipBytes": 218,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "icons/icon-192.png",
+      "sha256": "ff65a90d72401a847581f624746f72ff56ee04ea01f805fd3b2ffb62e48255b5",
+      "bytes": 899,
+      "gzipBytes": 242,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "icons/icon-512.png",
+      "sha256": "026b1fa4b1f45a0502a6708f5ad62c88e704d95d65a03c5dccc687b57d1cb39d",
+      "bytes": 3851,
+      "gzipBytes": 297,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "icons/icon-maskable-512.png",
+      "sha256": "026b1fa4b1f45a0502a6708f5ad62c88e704d95d65a03c5dccc687b57d1cb39d",
+      "bytes": 3851,
+      "gzipBytes": 297,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "index.html",
+      "sha256": "954630e3345610baa32065b25d5474f63ca32701c92afd3a6f214e8cfaf0249e",
+      "bytes": 834,
+      "gzipBytes": 441,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "manifest.webmanifest",
+      "sha256": "d889a5975f429505ae3dc15793069b69ba39bf4801653e21aafc0cd46b575806",
+      "bytes": 605,
+      "gzipBytes": 243,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "offline.html",
+      "sha256": "58877fb249d79fdc69d6eeff038530b1406bd1cfcdcd28b2f683b449cd836594",
+      "bytes": 1476,
+      "gzipBytes": 712,
+      "imports": [],
+      "dynamicImports": []
+    },
+    {
+      "name": "sw.js",
+      "sha256": "54f89c35026705f29a2c5001339769b308a87507e48c0748bb6fc67f750e391c",
+      "bytes": 979,
+      "gzipBytes": 415,
+      "imports": [],
+      "dynamicImports": []
+    }
+  ],
+  "inventoryMethod": "TypeScript AST of existing emitted ESM; static imports only for closure, dynamic route roots explicit; no rebuild"
+}

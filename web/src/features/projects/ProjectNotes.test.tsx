@@ -1,7 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as format from '@/lib/format'
 import { base, problemResponse } from '@/test/company'
 import { genericStages } from '@/test/configuration'
 import { buildRenamedLabels } from '@/test/fixtures'
@@ -17,6 +18,11 @@ import {
   stageReference,
 } from '@/test/projects'
 import { renderApp } from '@/test/renderApp'
+
+import {
+  ProjectNotes as ProjectNotesView,
+  type ProjectNotesProps,
+} from './components/ProjectNotes'
 
 const project = buildProject()
 const closedProject = buildProject({
@@ -266,9 +272,80 @@ describe('project notes', () => {
       failing = false
       await user.click(screen.getByRole('button', { name: 'Reintentar' }))
       await waitFor(async () => expect(await noteItems()).toHaveLength(25))
+      const firstNew = screen.getByText('Nota número 5')
+      expect(firstNew).toHaveFocus()
+      expect(firstNew).toHaveAttribute('tabindex', '-1')
+      expect(screen.getByText('Nota número 25')).not.toHaveAttribute('tabindex')
+      await user.type(await composer(), ' más')
+      expect(firstNew).toHaveAttribute('tabindex', '-1')
       expect(
         server_.noteListRequests.map((url) => url.searchParams.get('offset')),
       ).toEqual(['0', '20', '20'])
+    })
+  })
+
+  // T-004-F604 (004/NFR-F4): prevent repeated date work as the log grows, using the real HTTP flow.
+  describe('date formatting work', () => {
+    it('keeps existing note dates while typing and validating an empty submission', async () => {
+      const user = userEvent.setup()
+      const existing = [noteAt(2), noteAt(1)]
+      const dateFormat = vi.spyOn(format, 'formatDateTime')
+      serveProjects({ projects: [project], notes: { [project.id]: existing } })
+      renderApp([`/projects/${project.id}?section=notes`])
+      await screen.findByText('Nota número 1')
+      dateFormat.mockClear()
+
+      await user.click(addButton())
+      expect(await composer()).toHaveFocus()
+      await user.type(await composer(), 'Nueva nota')
+      expect(await composer()).toHaveValue('Nueva nota')
+      expect(
+        dateFormat.mock.calls.filter(([iso]) =>
+          existing.some((note) => note.created_at === iso),
+        ),
+      ).toEqual([])
+    })
+
+    it('formats only the added note after pending and confirmed submission', async () => {
+      const user = userEvent.setup()
+      const existing = [noteAt(2), noteAt(1)]
+      const held = gate()
+      const dateFormat = vi.spyOn(format, 'formatDateTime')
+      serveProjects({
+        projects: [project],
+        notes: { [project.id]: existing },
+        holdNotes: async (kind) => {
+          if (kind === 'create') await held.opened
+        },
+      })
+      renderApp([`/projects/${project.id}?section=notes`])
+      await screen.findByText('Nota número 1')
+      await writeNote(user, 'Nota recién agregada')
+      dateFormat.mockClear()
+      try {
+        await user.click(addButton())
+        expect(
+          await screen.findByRole('button', { name: 'Agregando…' }),
+        ).toBeVisible()
+        expect(
+          dateFormat.mock.calls.filter(([iso]) =>
+            existing.some((note) => note.created_at === iso),
+          ),
+        ).toEqual([])
+      } finally {
+        held.open()
+      }
+      expect(await screen.findByText('Nota recién agregada')).toBeVisible()
+      await waitFor(async () => expect(await composer()).toHaveFocus())
+      expect(await noteItems()).toHaveLength(3)
+      expect(
+        dateFormat.mock.calls.filter(([iso]) =>
+          existing.some((note) => note.created_at === iso),
+        ),
+      ).toEqual([])
+      expect(
+        dateFormat.mock.calls.filter(([iso]) => iso === '2026-11-03T12:00:00Z'),
+      ).toHaveLength(1)
     })
   })
 
@@ -948,4 +1025,61 @@ describe('project notes', () => {
       )
     })
   })
+})
+
+// T-004-F604 (ADR-023): memoized notes still update the implicit current year on a view render.
+it('updates note years after midnight in the company zone with unchanged note props', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+    const props: ProjectNotesProps = {
+      state: {
+        status: 'success',
+        value: [noteAt(1, { created_at: '2026-12-31T23:00:00Z' })],
+        refreshing: false,
+      },
+      pages: {
+        hasMore: false,
+        pending: false,
+        error: null,
+        onMore: vi.fn(),
+        onRetry: vi.fn(),
+        buttonRef: null,
+        headingRef: null,
+        retryRef: null,
+        firstNewId: null,
+        firstNewRef: null,
+        announcement: '',
+      },
+      headingRef: null,
+      help: '',
+      body: '',
+      onBodyChange: vi.fn(),
+      readOnly: true,
+      pending: false,
+      blockedReason: null,
+      uncertain: false,
+      fieldError: null,
+      generalError: null,
+      announcement: '',
+      onSubmit: vi.fn(),
+      onRetrySame: vi.fn(),
+      onEditAttempt: vi.fn(),
+      onRetryRefresh: vi.fn(),
+      onReview: vi.fn(),
+      composerRef: null,
+      retrySameRef: null,
+      timeZone: 'America/Argentina/Buenos_Aires',
+    }
+    const view = render(<ProjectNotesView {...props} />)
+    expect(screen.getByText(/31\/12, 20:00/u)).toBeVisible()
+    vi.setSystemTime(new Date('2027-01-01T02:59:00Z'))
+    view.rerender(<ProjectNotesView {...props} />)
+    expect(screen.getByText(/31\/12, 20:00/u)).toBeVisible()
+    vi.setSystemTime(new Date('2027-01-01T03:01:00Z'))
+    view.rerender(<ProjectNotesView {...props} />)
+    expect(screen.getByText(/31\/12\/2026, 20:00/u)).toBeVisible()
+  } finally {
+    vi.useRealTimers()
+  }
 })
