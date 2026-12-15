@@ -2,8 +2,8 @@
 
 Vistas relacionadas: [contexto del sistema](diagramas/01-contexto.html) y
 [mapa de módulos](diagramas/03-modulos.html), con su estado de implementación.
-El [ciclo comercial previsto](diagramas/26-comercial.html) y la
-[navegación](diagramas/25-navegacion.html) distinguen alcance especificado de rutas operativas de Terceros y Proyectos.
+El [ciclo comercial](diagramas/26-comercial.html) describe el alcance previsto; la
+[navegación](diagramas/25-navegacion.html) distingue las rutas operativas de 001–004 del diseño pendiente.
 
 ## Problema
 

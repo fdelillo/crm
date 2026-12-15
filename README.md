@@ -4,12 +4,13 @@ Sistema web **sencillo** para gestionar clientes, proyectos, presupuestos y fluj
 caja (clientes, proveedores, empleados y socios). El primer usuario es una carpintería
 de aluminio; el diseño es genérico y se adapta a otros rubros mediante configuración.
 
-> Proyectos (004): núcleo operativo F1–F5 implementado en backend/frontend, con automatización
-> parcial de F6. Funcionan listado/tablero, alta, ficha, edición, etapas, historias, notas,
-> adjuntos privados y archivo/restauración. F601, F602/DD-F22 (ficha/notas/archivos, PR aparte),
-> F603 manual, la interacción en dispositivo real de F604 y el checkpoint F6 siguen pendientes.
-> F7–F9 dependen de los módulos financieros; SC-001 financiero y SC-002 permanecen abiertos.
-> Ver [`tasks.md`](specs/004-proyectos/tasks.md) y el [atlas de desarrollo](docs/diagramas/index.html).
+> - 001 — Empresas, usuarios y roles: backend/frontend implementados; [estado y verificaciones pendientes](specs/001-empresas-usuarios/tasks.md).
+> - 002 — Configuración por empresa: backend/frontend implementados, con verificaciones manuales pendientes.
+> - 003 — Terceros: backend/frontend implementados, con verificaciones manuales pendientes.
+> - 004 — Proyectos: núcleo operativo F1–F5 implementado y F6 parcial; [pendientes de verificación y finanzas](specs/004-proyectos/tasks.md).
+> - 005–010 — Specs redactadas, sin implementación.
+>
+> El [atlas de desarrollo](docs/diagramas/index.html) distingue código actual de diseño previsto.
 
 ## Documentación
 
@@ -115,8 +116,8 @@ curl https://localhost:8443/healthz   # sin -k: {"status":"ok"}
 `--wait` deja también creado el bucket de desarrollo (`S3_BUCKET`, por defecto `crm-dev`): el
 healthcheck de MinIO lo crea de forma idempotente, incluso después de `docker compose down -v`.
 
-Abrir `https://localhost:8443/login` muestra "Ingresar". Las pantallas y los guards de la
-interfaz son provisorios: los formularios y la navegación completa se implementan después.
+Abrir `https://localhost:8443/login` muestra "Ingresá a tu cuenta". Las pantallas de acceso,
+el shell y los guards de sesión/permisos están implementados, junto con las rutas de 001–004.
 Si se compila Go sin haber compilado la SPA, sus rutas devuelven `503` con la indicación de
 correr `make web-build`; el backend y sus tests siguen funcionando con `dist/.gitkeep` solamente.
 
@@ -186,7 +187,7 @@ Los comandos de frontend se ejecutan en `web/`:
 | `npm test` | Vitest, Testing Library, MSW y tests de tipos; no usa backend ni certificados |
 | `npm run build` | Compila la SPA e imprime tamaños gzip por chunk |
 | `npm run check` | Lint, tipos, tests y build; no necesita certificados |
-| `npm run e2e` | Humo Chromium contra el binario real en `https://localhost:8443` |
+| `npm run e2e` | Suite Playwright de flujos funcionales y accesibilidad de 001–004 contra el binario HTTPS real |
 
 ### Prueba de navegador local contra el binario completo
 
@@ -214,9 +215,11 @@ npx playwright install chromium
 npm run e2e
 ```
 
-La prueba actual abre `/login` y comprueba el título provisorio "Ingresar", con TLS estricto.
-Los flujos funcionales, la preparación automática del entorno y el job de E2E con mkcert se
-agregan con la suite de integración de navegador. Para la corrida WebKit previa a liberar:
+La suite Playwright prueba registro, sesión, recuperación, invitaciones, configuración,
+Terceros y el núcleo operativo de Proyectos, además de accesibilidad y privacidad, con TLS
+estricto. El job `e2e` de CI prepara servicios, CA/certificados con mkcert y el binario HTTPS;
+ejecuta Chromium en cada PR y permite elegir WebKit mediante `workflow_dispatch`.
+Para la corrida WebKit local previa a liberar:
 `npx playwright install webkit` y `npx playwright test --project=webkit`. WebKit de Playwright
 es un motor de prueba; las verificaciones de Safari real se reportan por separado.
 
@@ -233,7 +236,8 @@ es un motor de prueba; las verificaciones de Safari real se reportan por separad
 El workflow `ci` conserva `make check` y suma `make web-check` (Node de `.nvmrc`, caché npm,
 sin certificados) y `make build`. El build guarda el artefacto `crm-linux-amd64` con
 `crm-linux-amd64.tar.gz`; al extraerlo con `tar -xzf`, se conserva el permiso ejecutable.
-Ese binario contiene la SPA y se reutiliza en las pruebas de navegador. Los certificados y las
+Ese binario contiene la SPA y el job `e2e` lo reutiliza para la suite Playwright con mkcert.
+Los certificados y las
 claves locales quedan fuera del artefacto. `make vuln` y `make web-vuln` corren aparte, en el
 workflow `vulncheck`.
 
