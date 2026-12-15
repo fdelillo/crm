@@ -4,10 +4,13 @@ Sistema web **sencillo** para gestionar clientes, proyectos, presupuestos y fluj
 caja (clientes, proveedores, empleados y socios). El primer usuario es una carpintería
 de aluminio; el diseño es genérico y se adapta a otros rubros mediante configuración.
 
-> Estado: backend de empresas, usuarios y autenticación implementado; frontend embebido con
-> rutas provisorias y herramientas de desarrollo. Los flujos de interfaz y los módulos de negocio
-> posteriores siguen especificados. Ver [`tasks.md`](specs/001-empresas-usuarios/tasks.md) y el
-> [atlas de desarrollo](docs/diagramas/index.html), que distingue implementación actual y diseño previsto.
+> - 001 — Empresas, usuarios y roles: backend/frontend implementados; [estado y verificaciones pendientes](specs/001-empresas-usuarios/tasks.md).
+> - 002 — Configuración por empresa: backend/frontend implementados, con verificaciones manuales pendientes.
+> - 003 — Terceros: backend/frontend implementados, con verificaciones manuales pendientes.
+> - 004 — Proyectos: núcleo operativo F1–F5 implementado y F6 parcial; [pendientes de verificación y finanzas](specs/004-proyectos/tasks.md).
+> - 005–010 — Specs redactadas, sin implementación.
+>
+> El [atlas de desarrollo](docs/diagramas/index.html) distingue código actual de diseño previsto.
 
 ## Documentación
 
@@ -24,7 +27,7 @@ Los diagramas son HTML autocontenidos: abrir `docs/diagramas/index.html` en un n
 servir la carpeta como documentación estática. GitHub muestra el HTML como código; la
 [guía del atlas](docs/diagramas/README.md) explica navegación, alcance y mantenimiento.
 La [cobertura del catálogo](docs/diagramas/cobertura.html) relaciona los 33 temas con sus vistas:
-59 figuras y 17 recorridos interactivos, con el estado de implementación indicado en cada página.
+70 figuras y 17 recorridos interactivos, con el estado de implementación indicado en cada página.
 
 ## Specs del MVP
 
@@ -113,8 +116,8 @@ curl https://localhost:8443/healthz   # sin -k: {"status":"ok"}
 `--wait` deja también creado el bucket de desarrollo (`S3_BUCKET`, por defecto `crm-dev`): el
 healthcheck de MinIO lo crea de forma idempotente, incluso después de `docker compose down -v`.
 
-Abrir `https://localhost:8443/login` muestra "Ingresar". Las pantallas y los guards de la
-interfaz son provisorios: los formularios y la navegación completa se implementan después.
+Abrir `https://localhost:8443/login` muestra "Ingresá a tu cuenta". Las pantallas de acceso,
+el shell y los guards de sesión/permisos están implementados, junto con las rutas de 001–004.
 Si se compila Go sin haber compilado la SPA, sus rutas devuelven `503` con la indicación de
 correr `make web-build`; el backend y sus tests siguen funcionando con `dist/.gitkeep` solamente.
 
@@ -184,7 +187,7 @@ Los comandos de frontend se ejecutan en `web/`:
 | `npm test` | Vitest, Testing Library, MSW y tests de tipos; no usa backend ni certificados |
 | `npm run build` | Compila la SPA e imprime tamaños gzip por chunk |
 | `npm run check` | Lint, tipos, tests y build; no necesita certificados |
-| `npm run e2e` | Humo Chromium contra el binario real en `https://localhost:8443` |
+| `npm run e2e -- <spec>` | Pruebas Playwright de 001–004 contra el binario HTTPS real; se corren por grupos (ver abajo) |
 
 ### Prueba de navegador local contra el binario completo
 
@@ -209,14 +212,22 @@ export NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"
 cd web
 npm ci
 npx playwright install chromium
-npm run e2e
+npm run e2e -- e2e/projects-archive.spec.ts
 ```
 
-La prueba actual abre `/login` y comprueba el título provisorio "Ingresar", con TLS estricto.
-Los flujos funcionales, la preparación automática del entorno y el job de E2E con mkcert se
-agregan con la suite de integración de navegador. Para la corrida WebKit previa a liberar:
-`npx playwright install webkit` y `npx playwright test --project=webkit`. WebKit de Playwright
-es un motor de prueba; las verificaciones de Safari real se reportan por separado.
+Conviene correr un grupo por vez y **reiniciar `./bin/crm serve` entre grupos**: el registro admite
+una ráfaga de 5 por IP y repone uno cada 12 minutos, y la suite completa hace más registros que esos.
+`npm run e2e` sin argumentos corre todos los specs contra un solo servidor y agota ese límite. Los
+grupos y los registros que gasta cada uno están en el paso `Run Playwright` de
+[`ci.yml`](.github/workflows/ci.yml), que reinicia el servidor entre ellos.
+
+La suite Playwright prueba registro, sesión, recuperación, invitaciones, configuración,
+Terceros y el núcleo operativo de Proyectos, además de accesibilidad y privacidad, con TLS
+estricto. El job `e2e` de CI prepara servicios, CA/certificados con mkcert y el binario HTTPS;
+ejecuta Chromium en cada PR y permite elegir WebKit mediante `workflow_dispatch`.
+Para la corrida WebKit local previa a liberar: `npx playwright install webkit` y, con los mismos
+grupos y reinicios, `npx playwright test --project=webkit <spec>`. WebKit de Playwright es un
+motor de prueba; las verificaciones de Safari real se reportan por separado.
 
 ### Diagnóstico de HTTPS y sesión
 
@@ -231,9 +242,9 @@ es un motor de prueba; las verificaciones de Safari real se reportan por separad
 El workflow `ci` conserva `make check` y suma `make web-check` (Node de `.nvmrc`, caché npm,
 sin certificados) y `make build`. El build guarda el artefacto `crm-linux-amd64` con
 `crm-linux-amd64.tar.gz`; al extraerlo con `tar -xzf`, se conserva el permiso ejecutable.
-Ese binario contiene la SPA y se reutiliza en las pruebas de navegador. Los certificados y las
-claves locales quedan fuera del artefacto. `make vuln` y `make web-vuln` corren aparte, en el
-workflow `vulncheck`.
+Ese binario contiene la SPA y el job `e2e` lo reutiliza para la suite Playwright con mkcert.
+Los certificados y las claves locales quedan fuera del artefacto. `make vuln` y `make web-vuln`
+corren aparte, en el workflow `vulncheck`.
 
 ### Base de datos: bootstrap y migraciones (ADR-004)
 

@@ -52,3 +52,41 @@ Se agrega una figura de esquema (terceros: `parties`, `party_roles` y `party_pho
 
 Para T-003-F605, 24-frontend y 25-navegacion suman dos figuras estáticas que documentan la UI implementada de Terceros (64 figuras en total). Las rutas y componentes remiten al suplemento `fefd2451b8ceb8e745328211081650e1808d8bde` (`supplement_commit_003_frontend`). El validador estructural y `--self-check` pasan con 38 páginas, 64 figuras y 17 recorridos; las 38 páginas pasan las comprobaciones del plugin de geometría y accesibilidad.
 Resultado con `--self-check`: 38/38 páginas sin incidencias; 125 URLs únicas, 111 rutas verificadas con `git cat-file -e` y 22 anclas de línea.
+
+## Actualización 2026-12-15 (spec 004, T-004-F605)
+
+Suplemento fijo `c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7`
+(`supplement_commit_004`). Se agregan seis figuras estáticas: una en 24-frontend, una en
+25-navegacion, una en 28-proyectos y tres en 09-esquema para las seis tablas de 004.
+Se actualizan estado y notas de 03/07/08/16/23, catálogo/cobertura, manifiesto y las
+constantes esperadas del validador. Total: **33 temas, 38 páginas con diagramas,
+70 figuras, 17 recorridos y 40 HTML**.
+
+Comprobaciones ejecutadas desde la raíz, con el `self_check.py` de la instalación local
+de Diagram Design 2.6 (la variable evita registrar una ruta personal):
+
+```sh
+python3 docs/diagramas/validar.py --repo .
+python3 docs/diagramas/validar.py --repo . --self-check "$SELF_CHECK"
+git diff --check
+```
+
+Resultados: los dos modos del validador terminan con salida 0 e `issues: []`;
+344 enlaces internos, 192 URLs GitHub únicas, 178 combinaciones SHA/ruta verificadas
+con `git cat-file -e`, 22 anclas de línea válidas. El self-check original conserva
+0/38 pases por los enlaces GitHub y, en las 17 páginas interactivas, los literales en
+español ya documentados. Con las dos adaptaciones acotadas existentes:
+**38/38 páginas sin incidencias**. `git diff --check` sin salida (salida 0).
+
+No se ejecutó revisión de navegador en este cierre: la revisión visual de octubre es
+histórica y no valida las figuras nuevas. El pase del self-check es estructural,
+geométrico y de accesibilidad según su alcance; no se atribuye inspección visual,
+interacción manual, mobile ni producción. No se ejecutaron builds, instalaciones,
+pruebas de aplicación ni despliegues como parte de la actualización del atlas.
+
+F1–F5 y la automatización parcial de F6 tienen implementación. F601 (recorrido completo
+por ambos roles), F602 (historial de moneda sin ensayo dedicado y DD-F22 en ficha/notas/archivos, PR aparte), F603, la interacción real
+de F604 y el checkpoint F6 siguen pendientes. F604 conserva evidencia emulada y DD-F24,
+sin alterar umbrales. F7–F9, SC-001 financiero y SC-002 no se cierran. El runbook de
+archivos/logs distingue resultados locales de hosting/proxy y alertas pendientes;
+`REVISION.md` registra las fuentes y sus límites.

@@ -47,7 +47,7 @@
       "label": "Negocio previsto"
     }
   ],
-  "figure_count": 64,
+  "figure_count": 70,
   "interactive_figure_count": 17,
   "topic_count": 33,
   "diagram_page_count": 38,
@@ -95,7 +95,10 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/industrytemplate/catalog.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/cmd/crm/serve.go",
         "https://github.com/fdelillo/crm/blob/e5c8e355bb250a408d8d44c2987b6750c0e9b879/internal/settings/service.go",
-        "https://github.com/fdelillo/crm/blob/e5c8e355bb250a408d8d44c2987b6750c0e9b879/db/migrations/00010_company_configuration.sql"
+        "https://github.com/fdelillo/crm/blob/e5c8e355bb250a408d8d44c2987b6750c0e9b879/db/migrations/00010_company_configuration.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/app/routes_projects.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/doc.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go"
       ]
     },
     {
@@ -155,21 +158,29 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/app/routes_users.go#L18-L137",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/app/api.go#L25-L34",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/identity/users.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/http.go"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/http.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_attachments.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_removal.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go"
       ]
     },
     {
       "slug": "08-dominio",
       "title": "Modelo conceptual del negocio",
       "kind": "ER / dominio",
-      "status": "Especificado",
+      "status": "Mixto",
       "area": "Arquitectura y seguridad",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/modelo-dominio.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/glosario.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/004-proyectos/spec.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/005-presupuestos/spec.md",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/007-cuentas-corrientes/spec.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/007-cuentas-corrientes/spec.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/project.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00012_projects.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00014_project_notes.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go"
       ]
     },
     {
@@ -188,7 +199,11 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/migrations/00005_sessions_user_tokens.sql",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/migrations/00001_schemas.sql#L12-L19",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/migrations/00009_readiness_schema_version.sql#L1-L5",
-        "https://github.com/fdelillo/crm/blob/e5c8e355bb250a408d8d44c2987b6750c0e9b879/db/migrations/00010_company_configuration.sql"
+        "https://github.com/fdelillo/crm/blob/e5c8e355bb250a408d8d44c2987b6750c0e9b879/db/migrations/00010_company_configuration.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00012_projects.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00013_project_currency_changes.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00014_project_notes.sql",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/db/migrations/00015_project_attachments.sql"
       ]
     },
     {
@@ -300,7 +315,13 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/platform/objectstore/s3.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/logo_integration_test.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/logo_revision_integration_test.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/011-almacenamiento-archivos-s3.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/011-almacenamiento-archivos-s3.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_upload.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_removal.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_cleanup_sweep.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/adr/036-adjuntos-privados-y-compensacion-s3.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/adr/037-barrido-horario-limpieza-adjuntos-retirados.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/operacion-despliegue.md"
       ]
     },
     {
@@ -417,7 +438,12 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/026-vulnerabilidades-dependencias-govulncheck.md#L149-L170",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/README.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/plan.md",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/tasks.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/tasks.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/tasks.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/ui.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/evidencia/t-004-b603/run1/results.json",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/evidencia/t-004-f604/README.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/operacion-despliegue.md"
       ]
     },
     {
@@ -446,7 +472,31 @@
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/PossibleDuplicatesNotice.tsx",
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/PartyRoleList.tsx",
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/features/parties/components/ReferencePayDialog.tsx",
-        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/components/ConfirmDialog.tsx"
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/components/ConfirmDialog.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/app/router.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectsPage.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectNewPage.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectPage.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectEditPage.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/components/CustomerPicker.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectCard.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/components/ProjectSummaryList.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectBoard.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectHistory.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectNotes.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectAttachments.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectStageChanger.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/useProjectArchive.ts",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectForm.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectStageColumn.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectStageDialog.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectHistoryList.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectNotes.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectAttachments.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/components/ProjectArchiveActions.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/ui.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/tasks.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/evidencia/t-004-f604/README.md"
       ]
     },
     {
@@ -463,7 +513,13 @@
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/specs/003-terceros/tasks.md",
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md",
         "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/router.tsx",
-        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/AppShell.tsx"
+        "https://github.com/fdelillo/crm/blob/fefd2451b8ceb8e745328211081650e1808d8bde/web/src/app/AppShell.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/app/router.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/app/AppShell.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/filters.ts",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/returnContext.ts",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/web/src/features/projects/ProjectPage.tsx",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/adr/033-datos-personales-fuera-de-la-url-de-la-spa.md"
       ]
     },
     {
@@ -497,12 +553,24 @@
       "slug": "28-proyectos",
       "title": "Vida del proyecto",
       "kind": "Etapas configurables",
-      "status": "Especificado",
+      "status": "Mixto",
       "area": "Negocio previsto",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/002-configuracion/spec.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/004-proyectos/spec.md",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/modelo-dominio.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/modelo-dominio.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/service.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/archive.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/update.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/stages.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/notes.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachments.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/app/routes_projects.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/adr/034-proyectos-ciclo-de-vida-y-referencias.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/adr/035-autoridad-financiera-y-capacidades-de-proyectos.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/docs/operacion-despliegue.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/specs/004-proyectos/tasks.md"
       ]
     },
     {
@@ -637,7 +705,10 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/platform/objectstore/s3.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/logo_integration_test.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/tenant/logo_revision_integration_test.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/011-almacenamiento-archivos-s3.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/011-almacenamiento-archivos-s3.md",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachments.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_attachments.go",
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_content_integration_test.go"
       ]
     },
     {
@@ -666,5 +737,6 @@
       "Organización por áreas"
     ]
   },
-  "supplement_commit_003_frontend": "fefd2451b8ceb8e745328211081650e1808d8bde"
+  "supplement_commit_003_frontend": "fefd2451b8ceb8e745328211081650e1808d8bde",
+  "supplement_commit_004": "c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7"
 }
