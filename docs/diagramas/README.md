@@ -47,3 +47,7 @@ No servir estos HTML dentro de la SPA: sus estilos y scripts inline tienen una p
 T-004-F605 incorpora el suplemento `c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7` (`supplement_commit_004`): núcleo operativo en 03/07/08/09/16/23/24/25/28, seis tablas de migraciones 00012–00015 y seis figuras estáticas nuevas (70 figuras; 38 páginas; 17 recorridos). Las fuentes nuevas usan ese SHA; la revisión base y los suplementos anteriores conservan su alcance histórico.
 
 004 tiene implementación F1–F5 y automatización parcial F6. F601 (recorrido completo por ambos roles), F603 manual, la interacción en dispositivo real de F604 y el checkpoint F6 siguen pendientes. F604 conserva evidencia emulada y DD-F24. F7–F9, SC-001 financiero y SC-002 siguen abiertos. Los controles locales de archivos/logs no acreditan producción: el registro de `docs/operacion-despliegue.md` conserva pendientes proxy/hosting/alertas. No se amplía la aprobación de 005–010. Ver [revisión de contenido](REVISION.md) y [validación ejecutada](VALIDACION.md).
+
+## Actualización de frontend y CI · 2026-12-15
+
+Siete páginas todavía presentaban como previstos el frontend, sus jobs de CI y sus E2E. Ahora describen el código de main en `6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b` (`supplement_commit_frontend_ci`): 02, 07, 10, 14, 18, 19 y 20. Las páginas 02, 10, 18, 19 y 20 pasan de Mixto a Actual. Los conteos no cambian: 38 páginas, 70 figuras y 17 recorridos. Las demás fuentes de esas páginas conservan su revisión original.

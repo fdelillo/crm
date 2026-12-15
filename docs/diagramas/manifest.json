@@ -73,13 +73,18 @@
       "slug": "02-arquitectura",
       "title": "Arquitectura general",
       "kind": "Arquitectura",
-      "status": "Mixto",
+      "status": "Actual",
       "area": "Arquitectura y seguridad",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/001-monolito-modular.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/019-distribucion-spa-embebida-go.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/cmd/crm/serve.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/app/root.go"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/app/root.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/cmd/crm/serve.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/embed.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/handler.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/internal/app/root.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/internal/app/periodic.go"
       ]
     },
     {
@@ -162,7 +167,9 @@
         "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http.go",
         "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_attachments.go",
         "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/attachment_removal.go",
-        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go"
+        "https://github.com/fdelillo/crm/blob/c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7/internal/project/http_financial.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/features/auth/session.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/app/guards/routeGuards.tsx"
       ]
     },
     {
@@ -210,14 +217,19 @@
       "slug": "10-entorno-local",
       "title": "Entorno local de desarrollo",
       "kind": "Despliegue local",
-      "status": "Mixto",
+      "status": "Actual",
       "area": "Arquitectura y seguridad",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/compose.yaml",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/README.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/cmd/crm/serve.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/app/readiness.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/019-distribucion-spa-embebida-go.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/019-distribucion-spa-embebida-go.md",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/vite.config.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/handler.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/go.mod",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/Makefile",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/README.md"
       ]
     },
     {
@@ -283,7 +295,8 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/identity/store/users.sql",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/identity/emails/emails.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/identity/token_flows_integration_test.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/migrations/00005_sessions_user_tokens.sql"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/migrations/00005_sessions_user_tokens.sql",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/features/auth/useLinkToken.ts"
       ]
     },
     {
@@ -343,7 +356,7 @@
       "slug": "18-contratos",
       "title": "Contrato y generación de código",
       "kind": "Flujos de desarrollo",
-      "status": "Mixto",
+      "status": "Actual",
       "area": "Desarrollo y operación",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/014-contrato-openapi-canonico.md",
@@ -351,14 +364,23 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/contracts/openapi.yaml",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/testsupport/contract/contract.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/sqlc.yaml",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/Makefile"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/Makefile",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/specs/002-configuracion/contracts/openapi.yaml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/specs/003-terceros/contracts/openapi.yaml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/specs/004-proyectos/contracts/openapi.yaml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/internal/testsupport/contract/contract.go",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/redocly.yaml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/scripts/check-generated.mjs",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/api/client.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/api/schema.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/src/api/schema.test-d.ts"
       ]
     },
     {
       "slug": "19-ci",
       "title": "Construcción y CI",
       "kind": "Pipeline",
-      "status": "Mixto",
+      "status": "Actual",
       "area": "Desarrollo y operación",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/.github/workflows/ci.yml",
@@ -370,14 +392,21 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/tools.mod",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/019-distribucion-spa-embebida-go.md",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/022-estrategia-de-tests-frontend.md",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/tasks.md"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/specs/001-empresas-usuarios/tasks.md",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/.github/workflows/ci.yml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/.github/workflows/vulncheck.yml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/Makefile",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/go.mod",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/docs/adr/027-vulnerabilidades-dependencias-npm.md",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/package.json",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/playwright.config.ts"
       ]
     },
     {
       "slug": "20-pruebas",
       "title": "Estrategia de pruebas",
       "kind": "Capas de verificación",
-      "status": "Mixto",
+      "status": "Actual",
       "area": "Desarrollo y operación",
       "sources": [
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/docs/adr/012-estrategia-de-tests.md",
@@ -385,7 +414,12 @@
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/db/invariants/isolation_integration_test.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/testsupport/contract/contract.go",
         "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/internal/testsupport/pgtest/pgtest.go",
-        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/Makefile"
+        "https://github.com/fdelillo/crm/blob/9e6fc311b81221ea051710dc5af08ad244475170/Makefile",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/vitest.config.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/playwright.config.ts",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/web/package.json",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/.github/workflows/ci.yml",
+        "https://github.com/fdelillo/crm/blob/6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b/Makefile"
       ]
     },
     {
@@ -738,5 +772,6 @@
     ]
   },
   "supplement_commit_003_frontend": "fefd2451b8ceb8e745328211081650e1808d8bde",
-  "supplement_commit_004": "c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7"
+  "supplement_commit_004": "c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7",
+  "supplement_commit_frontend_ci": "6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b"
 }

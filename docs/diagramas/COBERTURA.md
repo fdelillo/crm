@@ -5,12 +5,12 @@ Los 33 temas propuestos tienen una vista principal. La cobertura documental no i
 | # | Tema propuesto | Vista | Estado |
 |---|---|---|---|
 | 1 | Contexto del sistema | [Contexto del sistema](01-contexto.html) | Mixto |
-| 2 | Arquitectura general | [Arquitectura general](02-arquitectura.html) | Mixto |
+| 2 | Arquitectura general | [Arquitectura general](02-arquitectura.html) | Actual |
 | 3 | Mapa de módulos | [Mapa de módulos](03-modulos.html) | Mixto |
 | 4 | Estructura interna del backend | [Estructura interna del backend](17-backend.html) | Actual |
 | 5 | Dependencias y fronteras | [Dependencias y fronteras](04-fronteras.html) | Actual |
 | 6 | Arquitectura del frontend | [Arquitectura del frontend](24-frontend.html) | Mixto |
-| 7 | Contrato y generación | [Contrato y generación de código](18-contratos.html) | Mixto |
+| 7 | Contrato y generación | [Contrato y generación de código](18-contratos.html) | Actual |
 | 8 | Recorrido de petición | [Recorrido de una petición](05-peticion.html) | Actual |
 | 9 | Aislamiento entre empresas | [Aislamiento entre empresas](06-aislamiento.html) | Actual |
 | 10 | Roles y permisos | [Roles y permisos](07-permisos.html) | Actual |
@@ -31,9 +31,9 @@ Los 33 temas propuestos tienen una vista principal. La cobertura documental no i
 | 25 | Importación y conciliación | [Importación y conciliación](32-importacion.html) | Especificado |
 | 26 | Linaje de reportes | [Linaje de reportes](33-reportes.html) | Especificado |
 | 27 | Navegación y acceso | [Navegación y acceso a pantallas](25-navegacion.html) | Mixto |
-| 28 | Entornos y despliegue | [Entorno local de desarrollo](10-entorno-local.html) | Mixto · hosting de producción pendiente |
-| 29 | Construcción y CI | [Construcción y CI](19-ci.html) | Mixto |
-| 30 | Estrategia de pruebas | [Estrategia de pruebas](20-pruebas.html) | Mixto |
+| 28 | Entornos y despliegue | [Entorno local de desarrollo](10-entorno-local.html) | Actual · hosting de producción pendiente |
+| 29 | Construcción y CI | [Construcción y CI](19-ci.html) | Actual |
+| 30 | Estrategia de pruebas | [Estrategia de pruebas](20-pruebas.html) | Actual |
 | 31 | Operación y recuperación | [Operación y recuperación](21-operacion.html) | Mixto |
 | 32 | Observabilidad | [Observabilidad y diagnóstico](22-observabilidad.html) | Actual |
 | 33 | Desarrollo y trazabilidad | [Desarrollo y trazabilidad](23-trazabilidad.html) | Actual |
