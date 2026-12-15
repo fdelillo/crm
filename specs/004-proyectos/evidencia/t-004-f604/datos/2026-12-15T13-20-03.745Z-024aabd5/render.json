@@ -1,0 +1,3288 @@
+[
+  {
+    "dataset": 100,
+    "runs": [
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 818.1000001430511,
+            "paintApproximationMs": 935.5,
+            "renderMs": 117.39999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 710.7999999523163,
+            "paintApproximationMs": 857.3999998569489,
+            "renderMs": 146.59999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 797.2000000476837,
+            "paintApproximationMs": 929.2999999523163,
+            "renderMs": 132.09999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 708.6999998092651,
+            "paintApproximationMs": 848,
+            "renderMs": 139.30000019073486,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 710.8999998569489,
+            "paintApproximationMs": 854.2999999523163,
+            "renderMs": 143.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 722.7000000476837,
+            "paintApproximationMs": 836.0999999046326,
+            "renderMs": 113.39999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 706.1000001430511,
+            "paintApproximationMs": 851.2000000476837,
+            "renderMs": 145.09999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 722.2999999523163,
+            "paintApproximationMs": 845.9000000953674,
+            "renderMs": 123.60000014305115,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 732.2999999523163,
+            "paintApproximationMs": 850,
+            "renderMs": 117.70000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 726.2999999523163,
+            "paintApproximationMs": 852.7000000476837,
+            "renderMs": 126.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 709,
+            "paintApproximationMs": 845,
+            "renderMs": 136,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 739,
+            "paintApproximationMs": 867.3999998569489,
+            "renderMs": 128.39999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 694.4000000953674,
+            "paintApproximationMs": 840,
+            "renderMs": 145.59999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 720,
+            "paintApproximationMs": 854.5,
+            "renderMs": 134.5,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 709.3999998569489,
+            "paintApproximationMs": 837.5999999046326,
+            "renderMs": 128.20000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 740.4000000953674,
+            "paintApproximationMs": 869.3000001907349,
+            "renderMs": 128.90000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 688.3999998569489,
+            "paintApproximationMs": 814.3999998569489,
+            "renderMs": 126,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 720.3000001907349,
+            "paintApproximationMs": 855.9000000953674,
+            "renderMs": 135.59999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 713.5999999046326,
+            "paintApproximationMs": 841,
+            "renderMs": 127.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 718.7000000476837,
+            "paintApproximationMs": 837.2999999523163,
+            "renderMs": 118.59999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 725.5,
+            "paintApproximationMs": 851.2999999523163,
+            "renderMs": 125.79999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 708.5999999046326,
+            "paintApproximationMs": 835.0999999046326,
+            "renderMs": 126.5,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 719.2999999523163,
+            "paintApproximationMs": 858.7000000476837,
+            "renderMs": 139.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 708.3000001907349,
+            "paintApproximationMs": 835.2000000476837,
+            "renderMs": 126.89999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "list",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 715.6000001430511,
+            "paintApproximationMs": 846.5,
+            "renderMs": 130.89999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 911.7000000476837,
+            "paintApproximationMs": 973.0999999046326,
+            "renderMs": 61.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 802.2000000476837,
+            "paintApproximationMs": 866.9000000953674,
+            "renderMs": 64.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 794.6999998092651,
+            "paintApproximationMs": 858.5,
+            "renderMs": 63.80000019073486,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 798.2999999523163,
+            "paintApproximationMs": 867.7000000476837,
+            "renderMs": 69.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 785.8999998569489,
+            "paintApproximationMs": 849.2999999523163,
+            "renderMs": 63.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 812,
+            "paintApproximationMs": 878.8999998569489,
+            "renderMs": 66.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 806.7999999523163,
+            "paintApproximationMs": 865.0999999046326,
+            "renderMs": 58.299999952316284,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 812.1999998092651,
+            "paintApproximationMs": 873.8999998569489,
+            "renderMs": 61.700000047683716,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 836.2000000476837,
+            "paintApproximationMs": 896.2999999523163,
+            "renderMs": 60.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 797.7000000476837,
+            "paintApproximationMs": 856.5999999046326,
+            "renderMs": 58.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 825.0999999046326,
+            "paintApproximationMs": 889.5,
+            "renderMs": 64.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 807.2000000476837,
+            "paintApproximationMs": 865,
+            "renderMs": 57.799999952316284,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 820.2999999523163,
+            "paintApproximationMs": 880.3999998569489,
+            "renderMs": 60.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 779.2999999523163,
+            "paintApproximationMs": 842.3999998569489,
+            "renderMs": 63.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 842,
+            "paintApproximationMs": 901.5,
+            "renderMs": 59.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 852.0999999046326,
+            "paintApproximationMs": 919.5999999046326,
+            "renderMs": 67.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 859.1000001430511,
+            "paintApproximationMs": 923.6000001430511,
+            "renderMs": 64.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 874.5,
+            "paintApproximationMs": 936.5,
+            "renderMs": 62,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 889.0999999046326,
+            "paintApproximationMs": 949.5999999046326,
+            "renderMs": 60.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 818.7000000476837,
+            "paintApproximationMs": 882.4000000953674,
+            "renderMs": 63.700000047683716,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 821,
+            "paintApproximationMs": 884.9000000953674,
+            "renderMs": 63.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 790.5,
+            "paintApproximationMs": 860.0999999046326,
+            "renderMs": 69.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 850.5,
+            "paintApproximationMs": 912.7000000476837,
+            "renderMs": 62.200000047683716,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 863.2999999523163,
+            "paintApproximationMs": 919,
+            "renderMs": 55.700000047683716,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "mobile",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 875.5999999046326,
+            "paintApproximationMs": 937.5,
+            "renderMs": 61.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 895.5999999046326,
+            "paintApproximationMs": 1059.2999999523163,
+            "renderMs": 163.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 900.7999999523163,
+            "paintApproximationMs": 1059.9000000953674,
+            "renderMs": 159.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 904.2999999523163,
+            "paintApproximationMs": 1059.9000000953674,
+            "renderMs": 155.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 882.4000000953674,
+            "paintApproximationMs": 1043.5,
+            "renderMs": 161.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 887.2999999523163,
+            "paintApproximationMs": 1043.9000000953674,
+            "renderMs": 156.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 895.7999999523163,
+            "paintApproximationMs": 1043.9000000953674,
+            "renderMs": 148.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 867.5,
+            "paintApproximationMs": 1019.2000000476837,
+            "renderMs": 151.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 872.7000000476837,
+            "paintApproximationMs": 1019.2000000476837,
+            "renderMs": 146.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 881.3000001907349,
+            "paintApproximationMs": 1019.2000000476837,
+            "renderMs": 137.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 906.6000001430511,
+            "paintApproximationMs": 1080.6000001430511,
+            "renderMs": 174,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 914.2000000476837,
+            "paintApproximationMs": 1080.6000001430511,
+            "renderMs": 166.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 924.6000001430511,
+            "paintApproximationMs": 1080.6000001430511,
+            "renderMs": 156,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 886.7999999523163,
+            "paintApproximationMs": 1043.4000000953674,
+            "renderMs": 156.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 891.7999999523163,
+            "paintApproximationMs": 1043.9000000953674,
+            "renderMs": 152.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 898.1000001430511,
+            "paintApproximationMs": 1043.9000000953674,
+            "renderMs": 145.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 894.5,
+            "paintApproximationMs": 1045.5999999046326,
+            "renderMs": 151.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 900.0999999046326,
+            "paintApproximationMs": 1045.6999998092651,
+            "renderMs": 145.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 904.3999998569489,
+            "paintApproximationMs": 1045.6999998092651,
+            "renderMs": 141.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 834.5,
+            "paintApproximationMs": 1035.7999999523163,
+            "renderMs": 201.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 843.0999999046326,
+            "paintApproximationMs": 1037,
+            "renderMs": 193.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 851.1999998092651,
+            "paintApproximationMs": 1037,
+            "renderMs": 185.80000019073486,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 822.2000000476837,
+            "paintApproximationMs": 971.2999999523163,
+            "renderMs": 149.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 827.7999999523163,
+            "paintApproximationMs": 972,
+            "renderMs": 144.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 832.4000000953674,
+            "paintApproximationMs": 972,
+            "renderMs": 139.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 850.7000000476837,
+            "paintApproximationMs": 1018.2999999523163,
+            "renderMs": 167.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 859.5,
+            "paintApproximationMs": 1019.2999999523163,
+            "renderMs": 159.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 863.7000000476837,
+            "paintApproximationMs": 1019.2999999523163,
+            "renderMs": 155.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 892,
+            "paintApproximationMs": 1043.5,
+            "renderMs": 151.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 896.4000000953674,
+            "paintApproximationMs": 1044.3000001907349,
+            "renderMs": 147.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 901.6000001430511,
+            "paintApproximationMs": 1044.3000001907349,
+            "renderMs": 142.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 862.0999999046326,
+            "paintApproximationMs": 1045,
+            "renderMs": 182.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 869.7000000476837,
+            "paintApproximationMs": 1045.0999999046326,
+            "renderMs": 175.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 880.4000000953674,
+            "paintApproximationMs": 1045.0999999046326,
+            "renderMs": 164.69999980926514,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 846.2999999523163,
+            "paintApproximationMs": 996.5,
+            "renderMs": 150.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 850.3999998569489,
+            "paintApproximationMs": 997.1999998092651,
+            "renderMs": 146.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 855,
+            "paintApproximationMs": 997.1999998092651,
+            "renderMs": 142.19999980926514,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 846.2000000476837,
+            "paintApproximationMs": 994.5,
+            "renderMs": 148.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 849.8000001907349,
+            "paintApproximationMs": 1015.3000001907349,
+            "renderMs": 165.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 854.9000000953674,
+            "paintApproximationMs": 1015.7000000476837,
+            "renderMs": 160.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 825.5999999046326,
+            "paintApproximationMs": 973.3999998569489,
+            "renderMs": 147.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 829.5,
+            "paintApproximationMs": 974.2999999523163,
+            "renderMs": 144.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 834,
+            "paintApproximationMs": 974.2999999523163,
+            "renderMs": 140.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 839.8000001907349,
+            "paintApproximationMs": 991,
+            "renderMs": 151.19999980926514,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 844.3000001907349,
+            "paintApproximationMs": 991.1000001430511,
+            "renderMs": 146.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 850.2000000476837,
+            "paintApproximationMs": 991.7000000476837,
+            "renderMs": 141.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 817.3999998569489,
+            "paintApproximationMs": 968.7999999523163,
+            "renderMs": 151.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 821.0999999046326,
+            "paintApproximationMs": 969.5999999046326,
+            "renderMs": 148.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 827.2999999523163,
+            "paintApproximationMs": 969.5999999046326,
+            "renderMs": 142.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 841.9000000953674,
+            "paintApproximationMs": 990.7000000476837,
+            "renderMs": 148.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 845.8000001907349,
+            "paintApproximationMs": 991.1000001430511,
+            "renderMs": 145.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 852.4000000953674,
+            "paintApproximationMs": 991.1000001430511,
+            "renderMs": 138.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 824.0999999046326,
+            "paintApproximationMs": 974,
+            "renderMs": 149.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 829.5999999046326,
+            "paintApproximationMs": 974.9000000953674,
+            "renderMs": 145.30000019073486,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 834.2999999523163,
+            "paintApproximationMs": 974.9000000953674,
+            "renderMs": 140.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 851.5999999046326,
+            "paintApproximationMs": 1004,
+            "renderMs": 152.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 854.9000000953674,
+            "paintApproximationMs": 1004.7999999523163,
+            "renderMs": 149.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 859.9000000953674,
+            "paintApproximationMs": 1004.7999999523163,
+            "renderMs": 144.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 816.1000001430511,
+            "paintApproximationMs": 969.6000001430511,
+            "renderMs": 153.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 820.7000000476837,
+            "paintApproximationMs": 970.2000000476837,
+            "renderMs": 149.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 826.4000000953674,
+            "paintApproximationMs": 970.2999999523163,
+            "renderMs": 143.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 839.4000000953674,
+            "paintApproximationMs": 993.1000001430511,
+            "renderMs": 153.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 845.5,
+            "paintApproximationMs": 993.2000000476837,
+            "renderMs": 147.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 850.1000001430511,
+            "paintApproximationMs": 993.2000000476837,
+            "renderMs": 143.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 817.7000000476837,
+            "paintApproximationMs": 963.0999999046326,
+            "renderMs": 145.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 822.9000000953674,
+            "paintApproximationMs": 963.0999999046326,
+            "renderMs": 140.19999980926514,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 827.7999999523163,
+            "paintApproximationMs": 963.0999999046326,
+            "renderMs": 135.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 850.2999999523163,
+            "paintApproximationMs": 999.2000000476837,
+            "renderMs": 148.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 854.9000000953674,
+            "paintApproximationMs": 999.7999999523163,
+            "renderMs": 144.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 860.4000000953674,
+            "paintApproximationMs": 999.7999999523163,
+            "renderMs": 139.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 851.5999999046326,
+            "paintApproximationMs": 1005.3999998569489,
+            "renderMs": 153.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 858,
+            "paintApproximationMs": 1005.5,
+            "renderMs": 147.5,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 862.8999998569489,
+            "paintApproximationMs": 1005.5,
+            "renderMs": 142.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 100,
+        "variant": "desktop",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "01a279dc-3480-7423-ad06-6739c6901d19": {
+            "responseEndMs": 832.7000000476837,
+            "paintApproximationMs": 989.0999999046326,
+            "renderMs": 156.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7423-ad06-6739c6901d19&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+            "responseEndMs": 838.7999999523163,
+            "paintApproximationMs": 989.2000000476837,
+            "renderMs": 150.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b35-b851-a000bcc3e1e5&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279dc-3480-7b99-965e-ff113f923a2b": {
+            "responseEndMs": 842.2999999523163,
+            "paintApproximationMs": 989.2000000476837,
+            "renderMs": 146.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279dc-3480-7b99-965e-ff113f923a2b&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      }
+    ],
+    "variants": {
+      "list": {
+        "list": {
+          "samples": [
+            113.39999985694885,
+            145.09999990463257,
+            123.60000014305115,
+            117.70000004768372,
+            126.40000009536743,
+            136,
+            128.39999985694885,
+            145.59999990463257,
+            134.5,
+            128.20000004768372,
+            128.90000009536743,
+            126,
+            135.59999990463257,
+            127.40000009536743,
+            118.59999990463257,
+            125.79999995231628,
+            126.5,
+            139.40000009536743,
+            126.89999985694885,
+            130.89999985694885
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 134.5,
+          "budget": 150,
+          "pass": true,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      },
+      "mobile": {
+        "01a279dc-3480-7423-ad06-6739c6901d19": {
+          "samples": [
+            66.89999985694885,
+            58.299999952316284,
+            61.700000047683716,
+            60.09999990463257,
+            58.89999985694885,
+            64.40000009536743,
+            57.799999952316284,
+            60.09999990463257,
+            63.09999990463257,
+            59.5,
+            67.5,
+            64.5,
+            62,
+            60.5,
+            63.700000047683716,
+            63.90000009536743,
+            69.59999990463257,
+            62.200000047683716,
+            55.700000047683716,
+            61.90000009536743
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 63.90000009536743,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      },
+      "desktop": {
+        "01a279dc-3480-7423-ad06-6739c6901d19": {
+          "samples": [
+            151.09999990463257,
+            201.29999995231628,
+            149.09999990463257,
+            167.59999990463257,
+            151.5,
+            182.90000009536743,
+            150.20000004768372,
+            148.29999995231628,
+            147.79999995231628,
+            151.19999980926514,
+            151.40000009536743,
+            148.79999995231628,
+            149.90000009536743,
+            152.40000009536743,
+            153.5,
+            153.70000004768372,
+            145.39999985694885,
+            148.90000009536743,
+            153.79999995231628,
+            156.39999985694885
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 153.70000004768372,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        },
+        "01a279dc-3480-7b35-b851-a000bcc3e1e5": {
+          "samples": [
+            145.59999990463257,
+            193.90000009536743,
+            144.20000004768372,
+            159.79999995231628,
+            147.90000009536743,
+            175.39999985694885,
+            146.79999995231628,
+            165.5,
+            144.79999995231628,
+            146.79999995231628,
+            148.5,
+            145.29999995231628,
+            145.30000019073486,
+            149.89999985694885,
+            149.5,
+            147.70000004768372,
+            140.19999980926514,
+            144.89999985694885,
+            147.5,
+            150.40000009536743
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 149.89999985694885,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        },
+        "01a279dc-3480-7b99-965e-ff113f923a2b": {
+          "samples": [
+            141.29999995231628,
+            185.80000019073486,
+            139.59999990463257,
+            155.59999990463257,
+            142.70000004768372,
+            164.69999980926514,
+            142.19999980926514,
+            160.79999995231628,
+            140.29999995231628,
+            141.5,
+            142.29999995231628,
+            138.70000004768372,
+            140.60000014305115,
+            144.89999985694885,
+            143.89999985694885,
+            143.09999990463257,
+            135.29999995231628,
+            139.39999985694885,
+            142.60000014305115,
+            146.90000009536743
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 144.89999985694885,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      }
+    }
+  },
+  {
+    "dataset": 1000,
+    "runs": [
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 802.7000000476837,
+            "paintApproximationMs": 949.5,
+            "renderMs": 146.79999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 744.1000001430511,
+            "paintApproximationMs": 870,
+            "renderMs": 125.89999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 766.4000000953674,
+            "paintApproximationMs": 888.1000001430511,
+            "renderMs": 121.70000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 739.1999998092651,
+            "paintApproximationMs": 858,
+            "renderMs": 118.80000019073486,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "list": {
+            "responseEndMs": 723.2999999523163,
+            "paintApproximationMs": 857.7000000476837,
+            "renderMs": 134.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 734.0999999046326,
+            "paintApproximationMs": 867.7999999523163,
+            "renderMs": 133.70000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 733.2000000476837,
+            "paintApproximationMs": 853.8999998569489,
+            "renderMs": 120.69999980926514,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 725.0999999046326,
+            "paintApproximationMs": 842.3999998569489,
+            "renderMs": 117.29999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 719.7999999523163,
+            "paintApproximationMs": 835.6000001430511,
+            "renderMs": 115.80000019073486,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 718.6000001430511,
+            "paintApproximationMs": 843.7000000476837,
+            "renderMs": 125.09999990463257,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 739.7999999523163,
+            "paintApproximationMs": 873.4000000953674,
+            "renderMs": 133.60000014305115,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 715.9000000953674,
+            "paintApproximationMs": 863.1000001430511,
+            "renderMs": 147.20000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 711.7999999523163,
+            "paintApproximationMs": 859.0999999046326,
+            "renderMs": 147.29999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 717.7000000476837,
+            "paintApproximationMs": 855.2000000476837,
+            "renderMs": 137.5,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 719.2999999523163,
+            "paintApproximationMs": 833.5999999046326,
+            "renderMs": 114.29999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 702.6000001430511,
+            "paintApproximationMs": 833,
+            "renderMs": 130.39999985694885,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 723.9000000953674,
+            "paintApproximationMs": 847.2000000476837,
+            "renderMs": 123.29999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 714.0999999046326,
+            "paintApproximationMs": 835.7999999523163,
+            "renderMs": 121.70000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 721.1000001430511,
+            "paintApproximationMs": 847.7999999523163,
+            "renderMs": 126.69999980926514,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 700.3999998569489,
+            "paintApproximationMs": 834.7999999523163,
+            "renderMs": 134.40000009536743,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 721.3999998569489,
+            "paintApproximationMs": 856.5999999046326,
+            "renderMs": 135.20000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 715.9000000953674,
+            "paintApproximationMs": 838.6000001430511,
+            "renderMs": 122.70000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 796.6000001430511,
+            "paintApproximationMs": 932.7999999523163,
+            "renderMs": 136.19999980926514,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 751.5,
+            "paintApproximationMs": 882.2999999523163,
+            "renderMs": 130.79999995231628,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "list",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "list": {
+            "responseEndMs": 773.2000000476837,
+            "paintApproximationMs": 902.4000000953674,
+            "renderMs": 129.20000004768372,
+            "query": "/api/v1/projects?limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 881.5999999046326,
+            "paintApproximationMs": 957.2000000476837,
+            "renderMs": 75.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 802.9000000953674,
+            "paintApproximationMs": 865.9000000953674,
+            "renderMs": 63,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 862.3999998569489,
+            "paintApproximationMs": 926,
+            "renderMs": 63.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 833.7000000476837,
+            "paintApproximationMs": 895.7999999523163,
+            "renderMs": 62.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 797.6000001430511,
+            "paintApproximationMs": 862.8000001907349,
+            "renderMs": 65.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 791.6000001430511,
+            "paintApproximationMs": 857.7000000476837,
+            "renderMs": 66.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 899.2000000476837,
+            "paintApproximationMs": 963,
+            "renderMs": 63.799999952316284,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 800.4000000953674,
+            "paintApproximationMs": 876.3000001907349,
+            "renderMs": 75.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 932.6000001430511,
+            "paintApproximationMs": 1007.4000000953674,
+            "renderMs": 74.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 817.5,
+            "paintApproximationMs": 888.2999999523163,
+            "renderMs": 70.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 848.8999998569489,
+            "paintApproximationMs": 915.1999998092651,
+            "renderMs": 66.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 830.5,
+            "paintApproximationMs": 891.1000001430511,
+            "renderMs": 60.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 803.4000000953674,
+            "paintApproximationMs": 870.2000000476837,
+            "renderMs": 66.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 850.1999998092651,
+            "paintApproximationMs": 911.1999998092651,
+            "renderMs": 61,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 843.7999999523163,
+            "paintApproximationMs": 908,
+            "renderMs": 64.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 849.5,
+            "paintApproximationMs": 912.7000000476837,
+            "renderMs": 63.200000047683716,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 794.4000000953674,
+            "paintApproximationMs": 856,
+            "renderMs": 61.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 823.4000000953674,
+            "paintApproximationMs": 890.4000000953674,
+            "renderMs": 67,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 802.2000000476837,
+            "paintApproximationMs": 863.5,
+            "renderMs": 61.299999952316284,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 819.3999998569489,
+            "paintApproximationMs": 880.2999999523163,
+            "renderMs": 60.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 820.2999999523163,
+            "paintApproximationMs": 902.7999999523163,
+            "renderMs": 82.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 853.2000000476837,
+            "paintApproximationMs": 915.9000000953674,
+            "renderMs": 62.700000047683716,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 833.7000000476837,
+            "paintApproximationMs": 899.3999998569489,
+            "renderMs": 65.69999980926514,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 889.7999999523163,
+            "paintApproximationMs": 964.3999998569489,
+            "renderMs": 74.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "mobile",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 827.4000000953674,
+            "paintApproximationMs": 891.5,
+            "renderMs": 64.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 0,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 843.2000000476837,
+            "paintApproximationMs": 1014.2000000476837,
+            "renderMs": 171,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 848.5999999046326,
+            "paintApproximationMs": 1014.8999998569489,
+            "renderMs": 166.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 853.8999998569489,
+            "paintApproximationMs": 1014.8999998569489,
+            "renderMs": 161,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 1,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 812,
+            "paintApproximationMs": 976,
+            "renderMs": 164,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 815.3999998569489,
+            "paintApproximationMs": 976.7000000476837,
+            "renderMs": 161.30000019073486,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 822.0999999046326,
+            "paintApproximationMs": 976.7000000476837,
+            "renderMs": 154.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 2,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 833.6000001430511,
+            "paintApproximationMs": 1014.5,
+            "renderMs": 180.89999985694885,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 837.9000000953674,
+            "paintApproximationMs": 1015.3000001907349,
+            "renderMs": 177.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 857.8000001907349,
+            "paintApproximationMs": 1015.3000001907349,
+            "renderMs": 157.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 3,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 833.9000000953674,
+            "paintApproximationMs": 966.9000000953674,
+            "renderMs": 133,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 835.0999999046326,
+            "paintApproximationMs": 967.7999999523163,
+            "renderMs": 132.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 836.2999999523163,
+            "paintApproximationMs": 967.7999999523163,
+            "renderMs": 131.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 4,
+        "warmup": true,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 846.2000000476837,
+            "paintApproximationMs": 1001.2000000476837,
+            "renderMs": 155,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 851.5,
+            "paintApproximationMs": 1002.2999999523163,
+            "renderMs": 150.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 856.3999998569489,
+            "paintApproximationMs": 1002.2999999523163,
+            "renderMs": 145.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 5,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 875.0999999046326,
+            "paintApproximationMs": 1058.5,
+            "renderMs": 183.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 881.8999998569489,
+            "paintApproximationMs": 1058.5999999046326,
+            "renderMs": 176.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 889.1999998092651,
+            "paintApproximationMs": 1058.5999999046326,
+            "renderMs": 169.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 6,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 869,
+            "paintApproximationMs": 1064.2000000476837,
+            "renderMs": 195.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 877,
+            "paintApproximationMs": 1065,
+            "renderMs": 188,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 888.0999999046326,
+            "paintApproximationMs": 1065,
+            "renderMs": 176.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 7,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 878.0999999046326,
+            "paintApproximationMs": 1036.2000000476837,
+            "renderMs": 158.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 883.0999999046326,
+            "paintApproximationMs": 1036.5999999046326,
+            "renderMs": 153.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 888.5,
+            "paintApproximationMs": 1036.7000000476837,
+            "renderMs": 148.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 8,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 844.2000000476837,
+            "paintApproximationMs": 1013.7000000476837,
+            "renderMs": 169.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 848.2000000476837,
+            "paintApproximationMs": 1014.4000000953674,
+            "renderMs": 166.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 853.2999999523163,
+            "paintApproximationMs": 1014.4000000953674,
+            "renderMs": 161.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 9,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 835.2999999523163,
+            "paintApproximationMs": 1003.5,
+            "renderMs": 168.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 843.2999999523163,
+            "paintApproximationMs": 1004.2000000476837,
+            "renderMs": 160.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 849.5999999046326,
+            "paintApproximationMs": 1004.2000000476837,
+            "renderMs": 154.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 10,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 849.5,
+            "paintApproximationMs": 1007,
+            "renderMs": 157.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 854.9000000953674,
+            "paintApproximationMs": 1007.1000001430511,
+            "renderMs": 152.20000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 860.6000001430511,
+            "paintApproximationMs": 1007.2000000476837,
+            "renderMs": 146.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 11,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 859,
+            "paintApproximationMs": 1003.5,
+            "renderMs": 144.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 863.0999999046326,
+            "paintApproximationMs": 1024.0999999046326,
+            "renderMs": 161,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 867.3999998569489,
+            "paintApproximationMs": 1024.7999999523163,
+            "renderMs": 157.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 12,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 842.5999999046326,
+            "paintApproximationMs": 1006.0999999046326,
+            "renderMs": 163.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 847.5,
+            "paintApproximationMs": 1006.5999999046326,
+            "renderMs": 159.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 851.5,
+            "paintApproximationMs": 1006.5999999046326,
+            "renderMs": 155.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 13,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 830,
+            "paintApproximationMs": 981.0999999046326,
+            "renderMs": 151.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 835.5,
+            "paintApproximationMs": 981.2000000476837,
+            "renderMs": 145.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 839.2999999523163,
+            "paintApproximationMs": 981.2000000476837,
+            "renderMs": 141.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 14,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 877.7000000476837,
+            "paintApproximationMs": 1031.6000001430511,
+            "renderMs": 153.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 883,
+            "paintApproximationMs": 1031.7000000476837,
+            "renderMs": 148.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 889.7000000476837,
+            "paintApproximationMs": 1032.5,
+            "renderMs": 142.79999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 15,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 950.7000000476837,
+            "paintApproximationMs": 1101.7000000476837,
+            "renderMs": 151,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 955.2999999523163,
+            "paintApproximationMs": 1102.2999999523163,
+            "renderMs": 147,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 960.7999999523163,
+            "paintApproximationMs": 1102.4000000953674,
+            "renderMs": 141.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 16,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 846.5,
+            "paintApproximationMs": 1001.3000001907349,
+            "renderMs": 154.80000019073486,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 849.3000001907349,
+            "paintApproximationMs": 1001.4000000953674,
+            "renderMs": 152.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 855,
+            "paintApproximationMs": 1001.4000000953674,
+            "renderMs": 146.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 17,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 862.9000000953674,
+            "paintApproximationMs": 1034.9000000953674,
+            "renderMs": 172,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 866.6000001430511,
+            "paintApproximationMs": 1034.9000000953674,
+            "renderMs": 168.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 871.9000000953674,
+            "paintApproximationMs": 1034.9000000953674,
+            "renderMs": 163,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 18,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 833.7000000476837,
+            "paintApproximationMs": 991.4000000953674,
+            "renderMs": 157.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 837,
+            "paintApproximationMs": 992,
+            "renderMs": 155,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 843.7000000476837,
+            "paintApproximationMs": 992.1000001430511,
+            "renderMs": 148.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 19,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 860.7999999523163,
+            "paintApproximationMs": 1038.5,
+            "renderMs": 177.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 864.2000000476837,
+            "paintApproximationMs": 1039.1000001430511,
+            "renderMs": 174.90000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 870.1000001430511,
+            "paintApproximationMs": 1039.2000000476837,
+            "renderMs": 169.09999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 20,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 843.6000001430511,
+            "paintApproximationMs": 1016.1000001430511,
+            "renderMs": 172.5,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 851.7000000476837,
+            "paintApproximationMs": 1016.8000001907349,
+            "renderMs": 165.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 867.2000000476837,
+            "paintApproximationMs": 1016.8000001907349,
+            "renderMs": 149.60000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 21,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 1056.9000000953674,
+            "paintApproximationMs": 1273.6000001430511,
+            "renderMs": 216.70000004768372,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 1062.1000001430511,
+            "paintApproximationMs": 1274.2999999523163,
+            "renderMs": 212.19999980926514,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 1068.6000001430511,
+            "paintApproximationMs": 1274.2999999523163,
+            "renderMs": 205.69999980926514,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 22,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 1013.7999999523163,
+            "paintApproximationMs": 1173.9000000953674,
+            "renderMs": 160.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 1019,
+            "paintApproximationMs": 1202.2999999523163,
+            "renderMs": 183.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 1024.5,
+            "paintApproximationMs": 1202.6000001430511,
+            "renderMs": 178.10000014305115,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 23,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 928.5,
+            "paintApproximationMs": 1096.8999998569489,
+            "renderMs": 168.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 930.1999998092651,
+            "paintApproximationMs": 1097.5999999046326,
+            "renderMs": 167.40000009536743,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 932,
+            "paintApproximationMs": 1097.5999999046326,
+            "renderMs": 165.59999990463257,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      },
+      {
+        "dataset": 1000,
+        "variant": "desktop",
+        "iteration": 24,
+        "warmup": false,
+        "columns": {
+          "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+            "responseEndMs": 2191.9000000953674,
+            "paintApproximationMs": 2362.2999999523163,
+            "renderMs": 170.39999985694885,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-766e-97f1-27d1604b8d59&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+            "responseEndMs": 2194.100000143051,
+            "paintApproximationMs": 2362.4000000953674,
+            "renderMs": 168.29999995231628,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a0b-8438-b83cfd569d1c&limit=20&offset=0",
+            "rows": 20
+          },
+          "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+            "responseEndMs": 2203,
+            "paintApproximationMs": 2496.7999999523163,
+            "renderMs": 293.7999999523163,
+            "query": "/api/v1/projects?stage_id=01a279e2-f9b8-7a58-8d6f-4aa403f73b72&limit=20&offset=0",
+            "rows": 20
+          }
+        }
+      }
+    ],
+    "variants": {
+      "list": {
+        "list": {
+          "samples": [
+            133.70000004768372,
+            120.69999980926514,
+            117.29999995231628,
+            115.80000019073486,
+            125.09999990463257,
+            133.60000014305115,
+            147.20000004768372,
+            147.29999995231628,
+            137.5,
+            114.29999995231628,
+            130.39999985694885,
+            123.29999995231628,
+            121.70000004768372,
+            126.69999980926514,
+            134.40000009536743,
+            135.20000004768372,
+            122.70000004768372,
+            136.19999980926514,
+            130.79999995231628,
+            129.20000004768372
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 134.40000009536743,
+          "budget": 150,
+          "pass": true,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      },
+      "mobile": {
+        "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+          "samples": [
+            66.09999990463257,
+            63.799999952316284,
+            75.90000009536743,
+            74.79999995231628,
+            70.79999995231628,
+            66.29999995231628,
+            60.60000014305115,
+            66.79999995231628,
+            61,
+            64.20000004768372,
+            63.200000047683716,
+            61.59999990463257,
+            67,
+            61.299999952316284,
+            60.90000009536743,
+            82.5,
+            62.700000047683716,
+            65.69999980926514,
+            74.59999990463257,
+            64.09999990463257
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 67,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      },
+      "desktop": {
+        "01a279e2-f9b8-766e-97f1-27d1604b8d59": {
+          "samples": [
+            183.40000009536743,
+            195.20000004768372,
+            158.10000014305115,
+            169.5,
+            168.20000004768372,
+            157.5,
+            144.5,
+            163.5,
+            151.09999990463257,
+            153.90000009536743,
+            151,
+            154.80000019073486,
+            172,
+            157.70000004768372,
+            177.70000004768372,
+            172.5,
+            216.70000004768372,
+            160.10000014305115,
+            168.39999985694885,
+            170.39999985694885
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 172,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        },
+        "01a279e2-f9b8-7a0b-8438-b83cfd569d1c": {
+          "samples": [
+            176.70000004768372,
+            188,
+            153.5,
+            166.20000004768372,
+            160.90000009536743,
+            152.20000004768372,
+            161,
+            159.09999990463257,
+            145.70000004768372,
+            148.70000004768372,
+            147,
+            152.09999990463257,
+            168.29999995231628,
+            155,
+            174.90000009536743,
+            165.10000014305115,
+            212.19999980926514,
+            183.29999995231628,
+            167.40000009536743,
+            168.29999995231628
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 168.29999995231628,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        },
+        "01a279e2-f9b8-7a58-8d6f-4aa403f73b72": {
+          "samples": [
+            169.40000009536743,
+            176.90000009536743,
+            148.20000004768372,
+            161.10000014305115,
+            154.60000014305115,
+            146.59999990463257,
+            157.40000009536743,
+            155.09999990463257,
+            141.90000009536743,
+            142.79999995231628,
+            141.60000014305115,
+            146.40000009536743,
+            163,
+            148.40000009536743,
+            169.09999990463257,
+            149.60000014305115,
+            205.69999980926514,
+            178.10000014305115,
+            165.59999990463257,
+            293.7999999523163
+          ],
+          "sampleCount": 20,
+          "warmupCount": 5,
+          "p75": 169.09999990463257,
+          "budget": null,
+          "pass": null,
+          "complete": true,
+          "method": "nearest rank ceil(.75 * 20) = position 15/20"
+        }
+      }
+    }
+  }
+]

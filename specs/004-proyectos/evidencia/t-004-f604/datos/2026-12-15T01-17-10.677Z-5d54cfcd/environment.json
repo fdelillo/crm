@@ -1,0 +1,127 @@
+{
+  "sourceSha": "b43b0fb4f93d611c7a2ee1ff78a9aa747b7e1755",
+  "trackedDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "binarySha256": "ca5757d3d3a01ab23d47e6791ccc095e13e20fa4442105076148a4a0fa60817e",
+  "scriptHashes": [
+    {
+      "name": "browser-observers.mjs",
+      "sha256": "a2d36c3a9ee553d71810f563111f67f65c32707b95e5e175d14213ff846f5c1b"
+    },
+    {
+      "name": "medir-chunks.mjs",
+      "sha256": "50d7211156129db1c5047339d68d9180e953a2eb21517067552f10c7ad3b819d"
+    },
+    {
+      "name": "medir-proyectos.mjs",
+      "sha256": "7ba196e300cd146648a60fbc5cf60b952c1347aae7ef7730c0aa4c889925eebb"
+    },
+    {
+      "name": "performance.mjs",
+      "sha256": "5fc0d41417f264ec5955af9f7aa817260a7b16246ca5f41121cea0cb7daca2ca"
+    },
+    {
+      "name": "performance.test.mjs",
+      "sha256": "b792ff3f5137c8c02e98506c200c2f78e2fe220500ca2035cb6455688e56854e"
+    },
+    {
+      "name": "seed-projects.mjs",
+      "sha256": "2cf21b89b22355489250c64f581d35f8a72f9ab7edefb804ed6930d26792641d"
+    }
+  ],
+  "protocol": {
+    "warmups": 5,
+    "samples": 20,
+    "percentile": "nearest rank ceil(.75 * 20) = position 15/20",
+    "cpuSlowdown": 4,
+    "mobile": {
+      "width": 412,
+      "height": 915
+    },
+    "desktop": {
+      "width": 1440,
+      "height": 1000
+    },
+    "network": {
+      "offline": false,
+      "latency": 165,
+      "downloadThroughput": 1012500,
+      "uploadThroughput": 168750,
+      "connectionType": "cellular4g"
+    },
+    "budgets": {
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "renderMs": 150,
+      "feedbackMs": 100,
+      "inpMs": 200
+    }
+  },
+  "node": "v26.8.1",
+  "browser": "156.0.8078.4",
+  "lighthouse": "13.5.0",
+  "playwright": "1.64.1",
+  "platform": "darwin",
+  "kernel": "25.6.0",
+  "architecture": "x64",
+  "cpus": [
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    },
+    {
+      "model": "Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz",
+      "speed": 2300
+    }
+  ],
+  "totalMemoryBytes": 17179869184,
+  "freeMemoryBytes": 787374080,
+  "base": "https://localhost:8443",
+  "selectedBlocks": [
+    "interactions"
+  ],
+  "networkByBlock": {
+    "load": "Lighthouse devtools throttling, exact configured values in each sample",
+    "render": "Local unthrottled network; responseEnd excludes latency/body transfer",
+    "interactions": {
+      "offline": false,
+      "latency": 165,
+      "downloadThroughput": 1012500,
+      "uploadThroughput": 168750,
+      "connectionType": "cellular4g"
+    },
+    "requests": "Local unthrottled network"
+  },
+  "started": "2026-12-15T01:17:10.688Z",
+  "diagnostic": null,
+  "limitations": [
+    "Chromium desktop CPU4x emulation is not a physical mobile device; F603 remains pending.",
+    "Double requestAnimationFrame is an approximation of paint, not a React commit or compositor presentation timestamp.",
+    "Event Timing durationThreshold16: missing applicable entries remain unknown, never zero or a proxy.",
+    "Interaction samples are controlled Event Timing observations, not field INP for a population."
+  ],
+  "finished": "2026-12-15T01:31:31.794Z"
+}
