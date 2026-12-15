@@ -299,7 +299,7 @@ CPU/RAM, viewport, red, CPU y `machineLoad` por bloque/dataset/muestra. No medir
   cabeceras o cuerpos. Diagnóstico de una iteración, nunca cuenta para aprobar la muestra.
 
 La identidad contiene commit observado, diff tracked SHA-256, estado del árbol, binario,
-SHA-256/bytes/gzip de cada asset y hashes de los seis scripts. Antes de medir se verifica
+SHA-256/bytes/gzip de cada asset y hashes de los siete scripts. No commitear ni editar archivos versionados entre el inventario y la medición: cambia la identidad y la corrida aborta. Antes de medir se verifica
 binario/árbol/scripts y todos los assets servidos contra ese inventario. `served-assets.json`
 usa `/assets/...`; `build-identity.json` usa `assets/...`: normalizar la barra inicial para
 comparar SHA-256 y tamaño. Si cambia la app o binario, reconstruir y regenerar el inventario.
