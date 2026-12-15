@@ -190,14 +190,19 @@ export async function expectInsideViewport(layer: Locator) {
   const viewport = layer.page().viewportSize()
   expect(viewport).not.toBeNull()
   // A layer that is still entering (sonner slides toasts in from below) is measured mid-transition;
-  // wait for its own animations and transitions to finish first, as the axe helper does.
-  await layer.evaluate((element) =>
-    Promise.all(
-      element
-        .getAnimations({ subtree: true })
-        .map((animation) => animation.finished),
-    ),
-  )
+  // wait for its own animations and transitions to settle first, as the axe helper does. Polled, because
+  // `animation.finished` rejects when an animation is cancelled and misses the one that replaces it.
+  await expect
+    .poll(
+      () =>
+        layer.evaluate((element) =>
+          element
+            .getAnimations({ subtree: true })
+            .every((animation) => animation.playState !== 'running'),
+        ),
+      { message: 'animaciones de la capa terminadas antes de medirla' },
+    )
+    .toBe(true)
   const bounds = await box(layer)
   expect(bounds.x, 'borde izquierdo').toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width, 'borde derecho').toBeLessThanOrEqual(

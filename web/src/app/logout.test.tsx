@@ -72,9 +72,18 @@ describe('logout navigation', () => {
     expect(sessionStorage.getItem('crm.verifyBanner.dismissed')).toBeNull()
     expect(sessionWasClearedAtLoggedOutLocation).toBe(true)
 
+    // The login reads the session once on its own: wait for that answer, so that it is not counted as a
+    // read caused by going back.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['session'])).toBeNull(),
+    )
     const readsBeforeBack = sessionReads
     await router.navigate(-1)
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    await waitFor(() =>
+      expect(
+        router.state.location.pathname + router.state.location.search,
+      ).toBe('/login?next=%2F'),
+    )
     expect(sessionReads).toBe(readsBeforeBack)
     expect(
       screen.queryByRole('heading', { name: 'Ajustes' }),
