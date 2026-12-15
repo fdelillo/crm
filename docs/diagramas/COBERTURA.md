@@ -14,7 +14,7 @@ Los 33 temas propuestos tienen una vista principal. La cobertura documental no i
 | 8 | Recorrido de petición | [Recorrido de una petición](05-peticion.html) | Actual |
 | 9 | Aislamiento entre empresas | [Aislamiento entre empresas](06-aislamiento.html) | Actual |
 | 10 | Roles y permisos | [Roles y permisos](07-permisos.html) | Actual |
-| 11 | Modelo conceptual | [Modelo conceptual del negocio](08-dominio.html) | Especificado |
+| 11 | Modelo conceptual | [Modelo conceptual del negocio](08-dominio.html) | Mixto |
 | 12 | Esquema físico | [Esquema físico actual](09-esquema.html) | Actual |
 | 13 | Registro de empresa | [Registro de empresa](11-registro.html) | Actual |
 | 14 | Autenticación y sesión | [Autenticación y sesión](12-autenticacion.html) | Actual |

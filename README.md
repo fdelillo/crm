@@ -187,7 +187,7 @@ Los comandos de frontend se ejecutan en `web/`:
 | `npm test` | Vitest, Testing Library, MSW y tests de tipos; no usa backend ni certificados |
 | `npm run build` | Compila la SPA e imprime tamaños gzip por chunk |
 | `npm run check` | Lint, tipos, tests y build; no necesita certificados |
-| `npm run e2e` | Suite Playwright de flujos funcionales y accesibilidad de 001–004 contra el binario HTTPS real |
+| `npm run e2e -- <spec>` | Pruebas Playwright de 001–004 contra el binario HTTPS real; se corren por grupos (ver abajo) |
 
 ### Prueba de navegador local contra el binario completo
 
@@ -212,16 +212,22 @@ export NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"
 cd web
 npm ci
 npx playwright install chromium
-npm run e2e
+npm run e2e -- e2e/projects-archive.spec.ts
 ```
+
+Conviene correr un grupo por vez y **reiniciar `./bin/crm serve` entre grupos**: el registro admite
+una ráfaga de 5 por IP y repone uno cada 12 minutos, y la suite completa hace más registros que esos.
+`npm run e2e` sin argumentos corre todos los specs contra un solo servidor y agota ese límite. Los
+grupos y los registros que gasta cada uno están en el paso `Run Playwright` de
+[`ci.yml`](.github/workflows/ci.yml), que reinicia el servidor entre ellos.
 
 La suite Playwright prueba registro, sesión, recuperación, invitaciones, configuración,
 Terceros y el núcleo operativo de Proyectos, además de accesibilidad y privacidad, con TLS
 estricto. El job `e2e` de CI prepara servicios, CA/certificados con mkcert y el binario HTTPS;
 ejecuta Chromium en cada PR y permite elegir WebKit mediante `workflow_dispatch`.
-Para la corrida WebKit local previa a liberar:
-`npx playwright install webkit` y `npx playwright test --project=webkit`. WebKit de Playwright
-es un motor de prueba; las verificaciones de Safari real se reportan por separado.
+Para la corrida WebKit local previa a liberar: `npx playwright install webkit` y, con los mismos
+grupos y reinicios, `npx playwright test --project=webkit <spec>`. WebKit de Playwright es un
+motor de prueba; las verificaciones de Safari real se reportan por separado.
 
 ### Diagnóstico de HTTPS y sesión
 
@@ -237,9 +243,8 @@ El workflow `ci` conserva `make check` y suma `make web-check` (Node de `.nvmrc`
 sin certificados) y `make build`. El build guarda el artefacto `crm-linux-amd64` con
 `crm-linux-amd64.tar.gz`; al extraerlo con `tar -xzf`, se conserva el permiso ejecutable.
 Ese binario contiene la SPA y el job `e2e` lo reutiliza para la suite Playwright con mkcert.
-Los certificados y las
-claves locales quedan fuera del artefacto. `make vuln` y `make web-vuln` corren aparte, en el
-workflow `vulncheck`.
+Los certificados y las claves locales quedan fuera del artefacto. `make vuln` y `make web-vuln`
+corren aparte, en el workflow `vulncheck`.
 
 ### Base de datos: bootstrap y migraciones (ADR-004)
 
