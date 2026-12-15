@@ -22,34 +22,63 @@ export function formatRetryAt(
   }
 }
 
+// T-004-F604 (004/NFR-F4): cache only Intl configuration, never formatted dates or business data.
+const dateTimeFormats = new Map<
+  string,
+  ReturnType<typeof createDateTimeFormats>
+>()
+
+function createDateTimeFormats(timeZone: string) {
+  return {
+    year: new Intl.DateTimeFormat('en', { year: 'numeric', timeZone }),
+    date: new Intl.DateTimeFormat('es-AR', {
+      day: 'numeric',
+      month: 'numeric',
+      timeZone,
+    }),
+    dateWithYear: new Intl.DateTimeFormat('es-AR', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+      timeZone,
+    }),
+    time: new Intl.DateTimeFormat('es-AR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+    }),
+  }
+}
+
+function getDateTimeFormats(timeZone: string) {
+  let formats = dateTimeFormats.get(timeZone)
+  if (!formats) {
+    formats = createDateTimeFormats(timeZone)
+    dateTimeFormats.set(timeZone, formats)
+  }
+  return formats
+}
+
+// A primitive clock dependency for memoized views; the company year can differ from UTC.
+export function dateTimeYear(timeZone: string, now = new Date()): string {
+  return getDateTimeFormats(timeZone).year.format(now)
+}
+
 // T-F501 (ADR-023, DD-25): show invitation timestamps in the tenant's time zone.
 export function formatDateTime(
   iso: string,
   timeZone: string,
   now = new Date(),
 ): string {
+  const formats = getDateTimeFormats(timeZone)
   const date = new Date(iso)
-  const year = new Intl.DateTimeFormat('en', {
-    year: 'numeric',
-    timeZone,
-  }).format(date)
-  const currentYear = new Intl.DateTimeFormat('en', {
-    year: 'numeric',
-    timeZone,
-  }).format(now)
-  const dateText = new Intl.DateTimeFormat('es-AR', {
-    day: 'numeric',
-    month: 'numeric',
-    ...(year !== currentYear ? { year: 'numeric' as const } : {}),
-    timeZone,
-  }).format(date)
-  const timeText = new Intl.DateTimeFormat('es-AR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone,
-  }).format(date)
-  return `${dateText}, ${timeText}`
+  const year = formats.year.format(date)
+  const currentYear = dateTimeYear(timeZone, now)
+  const dateText = (
+    year !== currentYear ? formats.dateWithYear : formats.date
+  ).format(date)
+  return `${dateText}, ${formats.time.format(date)}`
 }
 
 const calendarDate = /^(\d{4})-(\d{2})-(\d{2})$/u

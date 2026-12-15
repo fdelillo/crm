@@ -1,8 +1,10 @@
 # T-004-F604: performance de Proyectos
 
 Preparación de NFR-F3/4/5/6 para S-24 a S-27. **Corrida final, T-004-F604 y checkpoint F6: PENDIENTES.**
-Esta preparación no ejecutó mediciones, siembra ni navegador; solo leyó evidencia histórica
-y ajustó el arnés. Las cuatro corridas previas se conservan completas más abajo.
+Esta preparación no ejecutó mediciones, siembra ni navegador; leyó evidencia histórica,
+ajustó el arnés y corrigió trabajo repetido al renderizar notas. Las cinco corridas previas
+se conservan completas más abajo. Los cambios de aplicación requieren repetir la batería
+**completa**, con inventario y build vigentes; la tabla final permanece pendiente.
 Los scripts no instrumentan la aplicación. Las cuentas, clientes, proyectos, notas y el adjunto
 son sintéticos; email `example.test`, contraseña y cookies viven solamente en memoria.
 
@@ -202,16 +204,18 @@ y `requests.json` existentes, sin modificarlos ni recalcular un veredicto histó
 Los p75 de la tabla se muestran redondeados a una cifra decimal cuando hace falta;
 los JSON conservan toda la precisión. Fechas/ids en UTC. Todas las series presentes
 están completas; `measured:true` solo significa que se ejecutaron los bloques seleccionados.
-Ninguna de estas corridas tenía el nuevo gate ni carga por bloque/muestra. La condición
-de máquina tranquila/en uso y los rangos de carga son observaciones del usuario, no
-lecturas conservadas en sus `environment.json`.
+Las primeras cuatro corridas no tenían el nuevo gate ni carga por bloque/muestra. En ellas,
+la condición de máquina tranquila/en uso y los rangos de carga son observaciones del usuario,
+no lecturas conservadas en sus `environment.json`. La quinta sí conserva el gate y la carga
+correlacionada por bloque/muestra.
 
-| RUN_ID / bloques                                                                                | p75 fuera de umbral (ms), según JSON                                                                                                                                             | Por qué no es la corrida final                                                                                                              |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `2026-12-15T01-17-10.677Z-5d54cfcd` — interactions, nocturna, máquina tranquila según usuario   | `dialog/feedback`: 100=179,4; 1.000=182,4 frente a ≤100. Event Timing del diálogo 176/176 cumple ≤200; los demás cumplen. Veredicto histórico: 2 fallos.                         | Parcial: faltan load/render/requests de esta invocación; anterior a DD-F24 y al registro/gate de carga. No se altera su veredicto original. |
-| `2026-12-15T01-40-47.060Z-091af2d3` — requests                                                  | Ningún fallo: 9 escenarios por dataset, todos con `pass:true`, cero contenidos de adjuntos. No hay p75 en este bloque.                                                           | Parcial: únicamente requests; no demuestra latencia ni reemplaza la corrida final.                                                          |
-| `2026-12-15T12-48-22.454Z-d1ec25c2` — completa, máquina en uso; carga 5–6 según usuario         | Lista/100=154,8 frente a ≤150; `dialog/feedback` 100=171,0 y 1.000=254,7 frente a ≤100; `dialog/eventTiming` 1.000=256 frente a ≤200. Veredicto histórico: 4 fallos.             | Incluye fallos fuera de DD-F24; carga sin registro correlacionable. Lista/1.000=144,0 cumple; notas cumplen; LCP/CLS y requests cumplen.    |
-| `2026-12-15T13-20-03.745Z-024aabd5` — desde render, máquina en uso; carga 4,6–5,3 según usuario | `dialog/feedback` 100=173,7 y 1.000=224,4 frente a ≤100; `dialog/eventTiming` 1.000=224 frente a ≤200; `note/feedback` 1.000=175,9 frente a ≤100. Veredicto histórico: 4 fallos. | Falta load y hay fallos fuera de DD-F24. **Lista/100=134,5 y lista/1.000=134,4 cumplen ≤150**: 134,5 no es un fallo.                        |
+| RUN_ID / bloques                                                                                | p75 fuera de umbral (ms), según JSON                                                                                                                                                 | Por qué no es la corrida final                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `2026-12-15T01-17-10.677Z-5d54cfcd` — interactions, nocturna, máquina tranquila según usuario   | `dialog/feedback`: 100=179,4; 1.000=182,4 frente a ≤100. Event Timing del diálogo 176/176 cumple ≤200; los demás cumplen. Veredicto histórico: 2 fallos.                             | Parcial: faltan load/render/requests de esta invocación; anterior a DD-F24 y al registro/gate de carga. No se altera su veredicto original.      |
+| `2026-12-15T01-40-47.060Z-091af2d3` — requests                                                  | Ningún fallo: 9 escenarios por dataset, todos con `pass:true`, cero contenidos de adjuntos. No hay p75 en este bloque.                                                               | Parcial: únicamente requests; no demuestra latencia ni reemplaza la corrida final.                                                               |
+| `2026-12-15T12-48-22.454Z-d1ec25c2` — completa, máquina en uso; carga 5–6 según usuario         | Lista/100=154,8 frente a ≤150; `dialog/feedback` 100=171,0 y 1.000=254,7 frente a ≤100; `dialog/eventTiming` 1.000=256 frente a ≤200. Veredicto histórico: 4 fallos.                 | Incluye fallos fuera de DD-F24; carga sin registro correlacionable. Lista/1.000=144,0 cumple; notas cumplen; LCP/CLS y requests cumplen.         |
+| `2026-12-15T13-20-03.745Z-024aabd5` — desde render, máquina en uso; carga 4,6–5,3 según usuario | `dialog/feedback` 100=173,7 y 1.000=224,4 frente a ≤100; `dialog/eventTiming` 1.000=224 frente a ≤200; `note/feedback` 1.000=175,9 frente a ≤100. Veredicto histórico: 4 fallos.     | Falta load y hay fallos fuera de DD-F24. **Lista/100=134,5 y lista/1.000=134,4 cumplen ≤150**: 134,5 no es un fallo.                             |
+| `2026-12-15T14-34-04.557Z-305b255b` — completa, precondición de carga cumplida                  | Único incumplimiento: `note/feedback` 100=102,8 frente a ≤100; 1.000=96,4 cumple. Event Timing de nota 104/104 cumple ≤200. `dialog/feedback` 181,2/170,7 queda aceptado por DD-F24. | Corrida completa válida, con un fallo fuera de DD-F24; motivó el arreglo de notas. Cambió la aplicación después: debe repetirse toda la batería. |
 
 En `d1ec25c2`, diálogo/1.000 tiene ráfagas Event Timing 232, 256, 320, 384, 312,
 384, 472 ms y vuelve después a valores del orden de 168–176. La coincidencia con uso de
@@ -220,9 +224,32 @@ causalidad ni cuantificar cuánto es interferencia y cuánto es aplicación. No 
 ráfagas ni se recalcula el p75 sin ellas. DD-F24 acepta exclusivamente el feedback modal;
 los Event Timing 256/224 y la nota 175,9 siguen siendo fallos.
 
-La corrida completa anterior registró LCP p75 885,881 ms en `/projects` y 954,084 ms en
+La corrida completa `d1ec25c2` registró LCP p75 885,881 ms en `/projects` y 954,084 ms en
 ficha; CLS p75 0,0002586213644416498 y 0 respectivamente. Son antecedentes, no números
 para completar la tabla final.
+
+En `305b255b`, `partial:false`, sin bloques/celdas faltantes ni estadísticas incompletas,
+`skipLoadGate:false` y `failedBudgetsOrRequests:1`. El gate avanzó sin bypass con carga de
+1 minuto 2,8696 (100 proyectos) y 2,9624 (1.000), ambas ≤3. LCP/CLS, render y requests
+cumplieron; DD-F24 acepta solo los dos feedback de apertura modal, no el feedback de nota.
+
+La serie de notas acumula elementos con cada envío; el feedback pasa de aproximadamente
+78 a 103 ms conforme crece la lista, con variación y picos conservados. Esto motivó revisar
+la aplicación. La causa de trabajo repetido se confirmó en `components/ProjectNotes.tsx`:
+los `li` estaban inline, por lo que cambios de `body`, validación `submitted`,
+`create.isPending` y `writeBusy` volvían a renderizar todas las notas. Además,
+`formatDateTime` construía cuatro `Intl.DateTimeFormat` por llamada. La serie por sí sola
+no cuantifica cuánto aporta cada costo ni demuestra el resultado del arreglo.
+
+El arreglo autorizado extrae `ProjectNoteItem` con `memo` y props primitivas estables,
+incluido el año actual de la empresa como dependencia temporal del memo, conservando marcado, `firstNewRef`/`firstNewId`, `tabIndex` y entrega de foco
+a la primera nota nueva de “Ver más”. `formatDateTime` reutiliza sus cuatro configuraciones
+por zona horaria, sin cachear fechas ni datos de negocio. Los tests escritos primero
+fallaron por formatos repetidos al teclear/validar/enviar y por construir formateadores de
+nuevo; después verifican que solo se formatea la nota agregada, que el foco de paginación
+se conserva, que el año se actualiza al rerenderizar tras medianoche local y que fechas con/sin año y cambios de zona/año producen la misma salida.
+No se ejecutó el arnés tras este cambio: **F604 y la tabla final siguen pendientes de una
+corrida completa**, sin reutilizar estos números como resultado de la aplicación corregida.
 
 El inventario histórico del 14/12/2026 (Argentina), en `datos/build/`, registró entrada
 199.028 B gzip, panel 239.109 B, incremento 004 36.050 B; chunks exclusivos S-24 6.874 B,
@@ -293,7 +320,7 @@ CPU/RAM, viewport, red, CPU y `machineLoad` por bloque/dataset/muestra. No medir
 - `datos/build/`: `build-identity.json`, `manifest.json`, `screen-chunks.json` generados por
   la corrida gzip sobre el build existente; contiene la excepción SSR auditada y todos los gates en verde.
 - `datos/RUN_ID/`: futuros entorno, assets servidos, resumen de siembra, muestras por bloque
-  y estado (existen ya cuatro corridas previas). Cada invocación tiene directorio nuevo; no pisa una corrida previa.
+  y estado (existen ya cinco corridas previas). Cada invocación tiene directorio nuevo; no pisa una corrida previa.
 - `diagnostics/RUN_ID/`: perfiles `COUNT-VARIANT-ITERATION.cpuprofile` o trazas `.trace.json`
   opcionales. Trazas conservan solo campos temporales y categorías, sin `args`, URLs,
   cabeceras o cuerpos. Diagnóstico de una iteración, nunca cuenta para aprobar la muestra.
@@ -396,9 +423,10 @@ a una ubicación de archivo elegida por el usuario. El medidor busca el inventar
 bajo `OUTPUT/build/`; no usar hashes de scripts antiguos para saltear su validación.
 Los comandos de terminal A reconstruyen solo si se elige recompilar antes de inventariar.
 
-Validación de esta preparación: tests puros de excepción, gate y registro con `finally`,
+Validación de la preparación anterior del arnés: tests puros de excepción, gate y registro con `finally`,
 `node --check` de todos los scripts, `node --test` desde la raíz, Prettier con
 `--config web/.prettierrc.json` sobre scripts y README y CLIs `--dry-run` sin red/navegador.
 El reporte de cierre registra comandos y resultados exactos. `tsc` no aplica a estos `.mjs`.
-No se ejecutaron mediciones, siembra, navegador, instalación, build, `make check` ni tests
-de app. Ningún commit/push. **F604 y el checkpoint F6 permanecen pendientes.**
+Esa preparación no ejecutó mediciones, siembra, navegador, instalación, build, `make check`
+ni tests de app. La validación del arreglo de notas se registra en el reporte del cambio;
+no hubo nueva corrida de performance. Ningún commit/push. **F604 y el checkpoint F6 permanecen pendientes.**

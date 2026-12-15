@@ -14,8 +14,9 @@ import { LiveRegion } from '@/components/LiveRegion'
 import type { PageActions, ReadState } from '@/components/listState'
 import { SubmitButton } from '@/components/SubmitButton'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatDateTime } from '@/lib/format'
+import { dateTimeYear } from '@/lib/format'
 import { countCodePoints } from '@/lib/textLength'
+import { ProjectNoteItem } from './ProjectNoteItem'
 import { ProjectPagingControls } from './ProjectPagingControls'
 
 export interface ProjectNotesProps {
@@ -74,6 +75,7 @@ export function ProjectNotes({
   timeZone,
 }: ProjectNotesProps) {
   const id = useId()
+  const currentYear = dateTimeYear(timeZone)
   const headingId = `${id}-heading`
   const helpId = `${id}-help`
   const countId = `${id}-count`
@@ -209,26 +211,19 @@ export function ProjectNotes({
           )}
           <ul className="space-y-3">
             {state.value.map((note) => (
-              <li
+              <ProjectNoteItem
                 key={note.id}
-                className="min-w-0 space-y-1 rounded-lg border bg-card p-3 [overflow-wrap:anywhere]"
-              >
-                <p
-                  ref={
-                    note.id === firstNewId
-                      ? (firstNewRef as Ref<HTMLParagraphElement>)
-                      : undefined
-                  }
-                  tabIndex={note.id === firstNewId ? -1 : undefined}
-                  className="whitespace-pre-wrap"
-                >
-                  {note.body}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {note.author.name} ·{' '}
-                  {formatDateTime(note.created_at, timeZone)}
-                </p>
-              </li>
+                body={note.body}
+                authorName={note.author.name}
+                createdAt={note.created_at}
+                timeZone={timeZone}
+                currentYear={currentYear}
+                bodyRef={
+                  note.id === firstNewId
+                    ? (firstNewRef as Ref<HTMLParagraphElement>)
+                    : undefined
+                }
+              />
             ))}
           </ul>
           <ProjectPagingControls pages={pages} />
