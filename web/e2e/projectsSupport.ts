@@ -114,3 +114,26 @@ export async function listFiles(page: Page, projectId: string) {
   expect(response.status()).toBe(200)
   return ((await response.json()) as { items: AttachmentRow[] }).items
 }
+
+export async function addNote(page: Page, projectId: string, body: string) {
+  const note = await page.request.post(`/api/v1/projects/${projectId}/notes`, {
+    data: { request_id: randomUUID(), body },
+    headers: { Origin: origin },
+  })
+  expect(note.status(), await note.text()).toBe(201)
+}
+
+export async function uploadFile(
+  page: Page,
+  projectId: string,
+  file: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const response = await page.request.post(
+    `/api/v1/projects/${projectId}/attachments`,
+    {
+      multipart: { request_id: randomUUID(), file },
+      headers: { Origin: origin },
+    },
+  )
+  expect(response.status(), await response.text()).toBe(201)
+}

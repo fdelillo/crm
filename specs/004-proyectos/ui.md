@@ -1,7 +1,7 @@
 # UI (frontend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-10 · **Autor**: frontend-architect
-**Estado**: **Aprobado (2026-12-10); núcleo operativo implementado en `main` `c89a1db` (2026-12-15).** F1–F5 y la implementación automatizada de F6 están entregadas. F601 conserva acciones del recorrido del Operador sin acreditar, incluida la apertura de contenido de archivos; F602 está completa; F603 manual y la fila de dispositivo real de F604 siguen pendientes. El checkpoint F6 no está cerrado ni 004 completamente verificada. F7–F9 dependientes siguen sin implementar; SC-001 financiero y SC-002 abiertos. Detalle y evidencia por fila en [tasks.md §Frontend](tasks.md#frontend).
+**Estado**: **Aprobado (2026-12-10); núcleo operativo implementado en `main` `c89a1db` (2026-12-15).** F1–F5 y la implementación automatizada de F6 están entregadas. F601 y F602 están completas; F603 manual y la fila de dispositivo real de F604 siguen pendientes. El checkpoint F6 no está cerrado ni 004 completamente verificada. F7–F9 dependientes siguen sin implementar; SC-001 financiero y SC-002 abiertos. Detalle y evidencia por fila en [tasks.md §Frontend](tasks.md#frontend).
 **Base del diseño**: rama `docs/004-projects-frontend-design` desde `main` `985a92c`, informada por el orquestador. **Corte de documentación viva**: `main` `c89a1db`, incluidos PR #135 (F5), #136 (F601/F602) y #137 (mediciones F604).
 **Contrato canónico**: [004 v0.2.1](contracts/openapi.yaml), con referencias a 001 v0.7.0; también se consumen 002 y 003.
 
@@ -1427,7 +1427,7 @@ No se detectó un campo sensible de costos/caja en Project/Note/Attachment/Adjus
 | Cuarto destino rompe 320 px con término largo | Tarea de navegación con barra y espacio real, controles 44 px y pruebas del glosario renombrado |
 | Poca holgura de rendimiento | Corrida F604 final: lista 146,3/150 ms, diálogo Event Timing 184/200 ms, entrada 199.100/200.000 B. DD-F24 acepta solo feedback modal, sin relajar otros gates; dispositivo físico pendiente |
 | Finanzas de 004 sin proveedores reales | API y UI operativas implementadas; F7–F9, SC-001 financiero y SC-002 siguen pendientes; no cerrar SC con MSW ni ceros de capacidad ausente |
-| Evidencia operativa incompleta por rol | F601 demuestra recorrido completo del Administrador y solo parte como Operador; faltan sus acciones listadas en tasks.md, incluida la apertura de contenido de archivos, sin deducirlas de permisos ni de un botón visible |
+| Evidencia operativa por rol | F601 demuestra el recorrido completo del Administrador y el del Operador, cada uno con su test, sin deducir acciones de permisos ni de un botón visible; WebKit y dispositivo real siguen pendientes |
 | Pestaña bloqueada tras una lectura lenta | Enlaces “Abrir imagen”/“Descargar” con aviso y foco (DD-F21); resultado manual en Safari/iOS real (T-004-F402) |
 | Releer originales sin caché HTTP consume datos móviles | Lectura solo por acción explícita, sin precarga (DD-F11, DD-F19); revisar con uso real antes de cambiar la decisión |
 

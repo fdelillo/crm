@@ -252,8 +252,9 @@ jobs:
             e2e/projects-archive.spec.ts || projects_archive_status=$?
           node scripts/manage-e2e-server.mjs restart
           projects_journey_status=0
-          # T-004-F601: this group spends 2 of 5 signups (the company of the journey and another one) and
-          #   2 of 20 invitation requests (one preview and one accept for its Operator).
+          # T-004-F601: this group spends 4 of 5 signups (one company per test, and another one in the
+          #   first) and 2 of 20 invitation requests (one preview and one accept for the Operator of the
+          #   second).
           npx playwright test --project="$E2E_BROWSER" \
             --output=test-results/projects-journey \
             e2e/projects-journey.spec.ts || projects_journey_status=$?
