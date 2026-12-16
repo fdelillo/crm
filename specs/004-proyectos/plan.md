@@ -1,7 +1,7 @@
 # Plan técnico (backend): Proyectos
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-09 · **Autor**: backend-architect
-**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Aclaraciones del 2026-12-10 (revisión del PR #132) y barrido horario de limpieza de adjuntos (ADR-037, decisión del usuario del 2026-12-10) en §19. Sin implementación; Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
+**Estado**: Aprobado (2026-12-09), con P-1…P-6 A y precisiones de cliente/moneda y versiones del plan. Aclaraciones del 2026-12-10 (revisión del PR #132) y barrido horario de limpieza de adjuntos (ADR-037, decisión del usuario del 2026-12-10) en §19. El avance de la implementación está en [tasks.md](tasks.md). Checkpoint documental del 2026-12-09: Redocly sin errores (1 aviso `info-license`, igual que 003), `make lint` y `git diff --check` en verde.
 
 ## 1. Constitution Check
 

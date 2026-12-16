@@ -267,7 +267,7 @@ Estas tablas son parte de los [T] de la fase que exponga el campo/ruta, no tarea
 **Estado de B609–B610 (cotejo del 2026-12-15)**: hechas. El código entró en `main` por #134 (`05aab4a`). Se leyó cada test contra su fila y se corrieron todos con `-race`, PostgreSQL 18 y MinIO reales:
 
 - **B609**: los 15 casos comprueban lo que pide su fila.
-- **B610**: 7 de 9 casos estaban completos. El cotejo completó los otros dos: el caso 5 revisaba una sola de las dos *gauges*, y el caso 8 comprobaba que las cuatro claves del contador existieran, pero no que arrancaran en 0 (`TestAttachmentCleanupMetricsOfAFreshProcess`, en un proceso propio).
+- **B610**: 6 de 9 casos estaban completos. El cotejo completó los otros tres: el caso 1 comprobaba que las empresas creadas estuvieran en la lista, pero no que la lista fuera completa y sin repetidos; el caso 5 revisaba una sola de las dos *gauges*; y el caso 8 comprobaba que las cuatro claves del contador existieran, pero no que arrancaran en 0 (`TestAttachmentCleanupMetricsOfAFreshProcess`, en un proceso propio).
 - **Nombre**: lo que estas tablas llaman `TestQueryRules` es `TestRepositoryQueriesFilterByCompany` (`internal/testsupport/queryrules`), que recorre las consultas reales. El filtro `QueryRules` del comando del checkpoint no lo selecciona; `make check` sí lo corre.
 - **Mutaciones**, repetidas en una copia temporal: M1 a M7 hacen fallar el test que indica su fila.
 - **Límites**: #134 no cambió migraciones, contrato ni dependencias, y en `queryrules` cambió solo el texto del motivo de `ListTenantIDs`.

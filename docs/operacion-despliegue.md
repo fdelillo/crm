@@ -243,10 +243,12 @@ y `TestRemoveAttachmentWithALostCommitAnswer` (`internal/project`, con MinIO rea
 Del barrido horario de limpieza (ADR-037), también en cada `make check`: en `internal/project` (MinIO y PostgreSQL reales),
 `TestAttachmentCleanupSweepFinishesARetirementCutBeforeTheDelete` (la caída entre la confirmación del retiro y el borrado),
 `TestAttachmentCleanupSweepKeepsTheRowPendingWhenTheDeleteFails`, `TestAttachmentCleanupSweepFinishesTheRowInFlightWhenCanceled`
-(el apagado), `TestAttachmentCleanupSweepCleansEachRowOnceAcrossReplicas` (dos réplicas a la vez) y
-`TestAttachmentCleanupGaugesAreUnknownWhenACompanyFails` (las *gauges* en `-1`); en `internal/app`,
+(el apagado), `TestAttachmentCleanupSweepCleansEachRowOnceAcrossReplicas` (dos réplicas a la vez),
+`TestAttachmentCleanupGaugesAreUnknownWhenACompanyFails` (las *gauges* en `-1`),
+`TestAttachmentCleanupSweepStopsWhenTheDatabaseIsUnavailable` (la base caída: no sigue con las demás empresas) y, sin MinIO ni PostgreSQL,
+`TestAttachmentCleanupMetricsOfAFreshProcess` (un proceso recién iniciado: el contador en 0 y las *gauges* en `-1`); en `internal/app`,
 `TestAttachmentCleanupGaugesAreSampledByTheSweep` (las *gauges* en `/debug/vars`) y `TestPeriodicTasksIncludeTheAttachmentCleanupSweep`
-(el barrido está entre las tareas de `crm serve`); y en `internal/tenant`, `TestCompanyIDsListsEveryCompanyAsWorker`.
+(el barrido está entre las tareas de `crm serve`); y en `internal/tenant`, `TestCompanyIDsListsEveryCompanyAsWorker` (todas las empresas, una vez cada una).
 
 ### Registro de verificaciones
 
