@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { listFiles, origin, registerVerifiedAdmin } from './projectsSupport'
+import {
+  addNote,
+  listFiles,
+  origin,
+  registerVerifiedAdmin,
+  uploadFile,
+} from './projectsSupport'
 import {
   expectNoHorizontalScroll,
   expectTargetsAtLeast44,
@@ -44,29 +50,6 @@ async function createProject(page: Page, customerId: string) {
   return ((await response.json()) as { project: { id: string } }).project.id
 }
 
-async function addNote(page: Page, projectId: string) {
-  const note = await page.request.post(`/api/v1/projects/${projectId}/notes`, {
-    data: { request_id: randomUUID(), body: 'Se midió el vano.' },
-    headers: { Origin: origin },
-  })
-  expect(note.status(), await note.text()).toBe(201)
-}
-
-async function uploadFile(
-  page: Page,
-  projectId: string,
-  file: { name: string; mimeType: string; buffer: Buffer },
-) {
-  const response = await page.request.post(
-    `/api/v1/projects/${projectId}/attachments`,
-    {
-      multipart: { request_id: randomUUID(), file },
-      headers: { Origin: origin },
-    },
-  )
-  expect(response.status(), await response.text()).toBe(201)
-}
-
 // The confirmation dialog and its "Archivar", as the person does it.
 async function archiveFromRecord(page: Page) {
   await page.getByRole('button', { name: 'Archivar' }).click()
@@ -103,7 +86,7 @@ test('archive a project with a note and files, retire a file while archived and 
   await registerVerifiedAdmin(page)
   const customerId = await createParty(page, ['customer'])
   const projectId = await createProject(page, customerId)
-  await addNote(page, projectId)
+  await addNote(page, projectId, 'Se midió el vano.')
   await uploadFile(page, projectId, {
     name: 'foto.jpg',
     mimeType: 'image/jpeg',
