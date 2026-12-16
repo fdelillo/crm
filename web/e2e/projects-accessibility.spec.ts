@@ -42,6 +42,7 @@ interface Seeds {
   longId: string
   // Each paging scenario has its own data, found by its own term in the search box.
   historyId: string
+  currencyId: string
   notesId: string
   filesId: string
   // Two projects of files: one to retire from, one with more than a page.
@@ -103,6 +104,27 @@ async function moveBetweenStages(page: Page, projectId: string, times: number) {
     revision = ((await response.json()) as { project: { revision: number } })
       .project.revision
     target = target === first ? second : first
+  }
+}
+
+// Switches the currency as many times as asked, with its reason: each one is a row of its history.
+async function switchCurrency(page: Page, projectId: string, times: number) {
+  const read = await page.request.get(`/api/v1/projects/${projectId}`)
+  let { project } = (await read.json()) as {
+    project: { revision: number; currency: string }
+  }
+  for (let index = 0; index < times; index += 1) {
+    const response = await api(
+      page,
+      `/projects/${projectId}`,
+      {
+        expected_revision: project.revision,
+        currency: project.currency === 'ARS' ? 'USD' : 'ARS',
+        currency_change_reason: `Corrección ${index}`,
+      },
+      'PATCH',
+    )
+    project = ((await response.json()) as { project: typeof project }).project
   }
 }
 
@@ -175,6 +197,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
     name: 'Historial largo',
   })
   await moveBetweenStages(page, historyId, 21)
+  const currencyId = await createProject(page, customerId, {
+    name: 'Moneda corregida',
+  })
+  await switchCurrency(page, currencyId, 21)
   const notesId = await createProject(page, customerId, {
     name: 'Notas largas',
   })
@@ -195,6 +221,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
     baseId,
     longId,
     historyId,
+    currencyId,
     notesId,
     filesId,
   }
@@ -450,6 +477,18 @@ const recordLists = [
     grow: (page: Page, id: string) => moveBetweenStages(page, id, 20),
   },
   {
+    name: 'currency history',
+    section: 'currency',
+    heading: 'Historial de moneda',
+    id: () => seeds.currencyId,
+    path: (id: string) => `/api/v1/projects/${id}/currency-history`,
+    rows: (page: Page) =>
+      page
+        .getByRole('region', { name: 'Historial de moneda' })
+        .getByRole('listitem'),
+    grow: (page: Page, id: string) => switchCurrency(page, id, 20),
+  },
+  {
     name: 'notes',
     section: 'notes',
     heading: 'Notas',
@@ -495,6 +534,58 @@ for (const list of recordLists) {
       announced(page, 'No se agregaron resultados nuevos.'),
     ).toHaveCount(1)
     await expect(more).toBeFocused()
+    await page.close()
+  })
+}
+
+// T-004-F602 (INV-F9, DD-F22): data already on screen that could not be refreshed. The retry that recovers
+// takes its own notice away, and the focus goes to the heading that stays instead of being lost.
+const refreshNotices = [
+  {
+    name: 'record',
+    section: 'data',
+    heading: { level: 1, name: /Cocina/u },
+    path: '',
+  },
+  {
+    name: 'notes',
+    section: 'notes',
+    heading: { level: 2, name: 'Notas' },
+    path: '/notes',
+  },
+  {
+    name: 'files',
+    section: 'files',
+    heading: { level: 2, name: 'Archivos' },
+    path: '/attachments',
+  },
+] as const
+
+for (const surface of refreshNotices) {
+  test(`the retry of the refresh notice of the ${surface.name} hands the focus to its heading`, async () => {
+    const page = await admin.newPage()
+    await page.setViewportSize(phone)
+    await page.clock.install()
+    await page.goto(`/projects/${seeds.baseId}?section=${surface.section}`)
+    await expect(page.getByRole('heading', surface.heading)).toBeVisible()
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+    const isRead = (url: URL) =>
+      url.pathname === `/api/v1/projects/${seeds.baseId}${surface.path}`
+    await page.route(isRead, (route) => route.fulfill(problem('internal', 500)))
+    // Coming back to the tab after the data got old reads it again.
+    await page.clock.fastForward(61_000)
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('visibilitychange')),
+    )
+    const notice = page.getByText('No pudimos actualizar esta información.')
+    await expect(notice).toHaveCount(1)
+    await scan(page)
+    await page.unroute(isRead)
+    const retry = page.getByRole('button', { name: 'Reintentar' })
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await expect(notice).toHaveCount(0)
+    await expect(page.getByRole('heading', surface.heading)).toBeFocused()
     await page.close()
   })
 }

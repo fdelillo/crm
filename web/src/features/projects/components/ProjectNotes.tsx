@@ -12,6 +12,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { FormAlert } from '@/components/FormAlert'
 import { LiveRegion } from '@/components/LiveRegion'
 import type { PageActions, ReadState } from '@/components/listState'
+import { RefreshErrorAlert } from '@/components/RefreshErrorAlert'
 import { SubmitButton } from '@/components/SubmitButton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateTimeYear } from '@/lib/format'
@@ -203,10 +204,11 @@ export function ProjectNotes({
       {state.status === 'success' && (
         <>
           {state.refreshError && (
-            <FormAlert
-              variant="warning"
+            <RefreshErrorAlert
               title={state.refreshError.title}
-              action={{ label: 'Reintentar', onClick: onRetryRefresh }}
+              reading={state.refreshing}
+              onRetry={onRetryRefresh}
+              headingId={headingId}
             />
           )}
           <ul className="space-y-3">

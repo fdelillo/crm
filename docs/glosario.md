@@ -113,7 +113,7 @@ En 004, `PaymentSchedule` es un acuerdo informativo versionado y con historia de
 
 ## Términos de UI de 004
 
-Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por el usuario el 2026-12-10 con P-F1 a P-F4 en la opción A. Núcleo operativo implementado al corte `main` `c89a1db` (2026-12-15), con recorrido completo del Operador sin acreditar, pendientes de F602 y verificación manual/física de F603/F604. No cambia los términos de dominio aprobados. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030). Las rutas y símbolos siguientes existen salvo donde se indica diseño dependiente; los archivos de componentes se enumeran en ui.md §16.
+Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por el usuario el 2026-12-10 con P-F1 a P-F4 en la opción A. Núcleo operativo implementado al corte `main` `c89a1db` (2026-12-15), con recorrido completo del Operador sin acreditar, y verificación manual/física de F603/F604 pendiente. No cambia los términos de dominio aprobados. Proyecto/Cliente/Presupuesto visibles usan nombres y género configurados por 002 (ADR-030). Las rutas y símbolos siguientes existen salvo donde se indica diseño dependiente; los archivos de componentes se enumeran en ui.md §16.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
