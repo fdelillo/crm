@@ -127,6 +127,9 @@ test('archive a project with a note and files, retire a file while archived and 
 
   // It leaves the usual list, enters the archived ones and keeps its record.
   await page.getByRole('link', { name: '← Proyectos' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Proyectos' }),
+  ).toBeVisible()
   await page.goto('/projects?view=list')
   await expect(
     page.getByRole('heading', { level: 1, name: 'Proyectos' }),

@@ -11,6 +11,15 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    {
+      name: 'webkit',
+      use: {
+        ...devices['Desktop Safari'],
+        // In WebKit the requests of a page with a service worker never reach page.on('request') nor
+        // page.route(): a spec would read nothing and simulate no failure. The worker only serves the
+        // offline page, and pwa-lifecycle.spec.ts, which is about it, allows it again.
+        serviceWorkers: 'block',
+      },
+    },
   ],
 })

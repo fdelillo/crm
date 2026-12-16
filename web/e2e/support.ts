@@ -218,3 +218,23 @@ export function extractEmailLink(message: MailpitMessage): URL {
     throw new Error('El email no contiene un enlace HTTPS a localhost:8443')
   return new URL(candidate)
 }
+
+// "Tab" as a person who moves by keyboard has it. WebKit on macOS skips buttons and links with Tab and
+// reaches them with Option+Tab, as Safari does by default. The focus loop of the dialogs (Radix) answers
+// only to a plain Tab: Option+Tab stays on the last control, and Tab from there goes back to the first.
+export async function pressTab(page: Page) {
+  const browser = page.context().browser()?.browserType().name()
+  if (process.platform !== 'darwin' || browser !== 'webkit') {
+    await page.keyboard.press('Tab')
+    return
+  }
+  const before = await page.evaluateHandle(() => document.activeElement)
+  await page.keyboard.press('Alt+Tab')
+  const stayedInDialog = await before.evaluate(
+    (element) =>
+      element === document.activeElement &&
+      element?.closest('[role="dialog"], [role="alertdialog"]') != null,
+  )
+  await before.dispose()
+  if (stayedInDialog) await page.keyboard.press('Tab')
+}

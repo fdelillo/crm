@@ -229,6 +229,11 @@ Para la corrida WebKit local previa a liberar: `npx playwright install webkit` y
 grupos y reinicios, `npx playwright test --project=webkit <spec>`. WebKit de Playwright es un
 motor de prueba; las verificaciones de Safari real se reportan por separado.
 
+WebKit se aparta de Chromium en dos cosas que los specs tienen en cuenta. Sus pedidos no llegan a
+Playwright si la página tiene un *service worker*, así que el proyecto `webkit` los bloquea, salvo en
+`pwa-lifecycle.spec.ts`. Y en macOS `Tab` saltea botones y enlaces: los specs usan `pressTab`
+(`e2e/support.ts`) en lugar de `keyboard.press('Tab')`.
+
 ### Diagnóstico de HTTPS y sesión
 
 | Síntoma | Causa probable | Qué hacer |

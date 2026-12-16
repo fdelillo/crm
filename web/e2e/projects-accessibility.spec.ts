@@ -8,7 +8,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test'
-import { expectNoAccessibilityViolations } from './support'
+import { expectNoAccessibilityViolations, pressTab } from './support'
 import {
   createCustomer,
   createProject,
@@ -674,7 +674,7 @@ async function focusedName(page: Page) {
 async function tabStops(page: Page, count: number) {
   const stops: string[] = []
   for (let index = 0; index < count; index += 1) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     stops.push(await focusedName(page))
   }
   return stops
@@ -683,7 +683,7 @@ async function tabStops(page: Page, count: number) {
 // Presses Tab until the element is the one with the focus (the order is what is under test, so a limit).
 async function tabTo(page: Page, target: Locator, limit = 12) {
   for (let index = 0; index < limit; index += 1) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     if (await target.evaluate((element) => element === document.activeElement))
       return
   }
@@ -760,7 +760,7 @@ test('the stage dialog and the confirmations return the focus to what opened the
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   for (let index = 0; index < 8; index += 1) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     expect(
       await page.evaluate(
         () => document.activeElement?.closest('[role="dialog"]') !== null,
@@ -849,7 +849,7 @@ test('the customer picker is chosen and changed by keyboard with the focus on th
   await expect(option).toBeVisible()
   await expect(option).not.toHaveAttribute('aria-disabled', 'true')
   await expect(group.getByText('Buscando…', { exact: true })).toHaveCount(0)
-  await page.keyboard.press('Tab')
+  await pressTab(page)
   await expect(option).toBeFocused()
   await page.keyboard.press('Enter')
   const change = group.getByRole('button', { name: 'Cambiar cliente' })
@@ -1337,7 +1337,7 @@ async function obscuredFocusStops(page: Page, stops: number) {
   const hidden: string[] = []
   const seen = new Set<string>()
   for (let index = 0; index < stops; index += 1) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     const report = await page.evaluate(() => {
       const element = document.activeElement as HTMLElement | null
       if (!element || element === document.body) return null
@@ -1430,7 +1430,7 @@ test('keyboard focus reveals the whole notes field when only its first line fits
     before.navTop,
   )
 
-  await page.keyboard.press('Tab')
+  await pressTab(page)
   await expect(field).toBeFocused()
   const after = await field.evaluate((element) => {
     const box = element.getBoundingClientRect()
@@ -1494,7 +1494,7 @@ test('with reduced motion nothing runs, and the keyboard never loses the focus u
   ).toBe(0)
   const reached: string[] = []
   for (let index = 0; index < 10; index += 1) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     const state = await page.evaluate(() => {
       const element = document.activeElement as HTMLElement | null
       const layer = document.querySelector('[role="dialog"]')

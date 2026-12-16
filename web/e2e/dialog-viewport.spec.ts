@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import { pressTab } from './support'
 
 // T-002-F202 (PR #79 reviews 1 and 2): in a short viewport the shared dialog must fit it and its
 // content must scroll. This checks geometry, the scrolling of the content and the walk with the
@@ -50,7 +51,7 @@ test('"Nueva etapa" fits a 375x812 viewport and its content scrolls', async ({
   const maxTabs = 15
   let tabs = 0
   while (tabs < maxTabs && !(await cancel.evaluate(isFocused))) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     tabs += 1
     expect(
       await dialog.evaluate((element) =>
