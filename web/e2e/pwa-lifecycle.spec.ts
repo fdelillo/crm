@@ -15,6 +15,9 @@ type WebAppManifest = {
   icons: { src: string; sizes: string; purpose: string }[]
 }
 
+// The webkit project blocks the workers (playwright.config.ts); this spec is about one.
+test.use({ serviceWorkers: 'allow' })
+
 // T-F703: validate the installed worker, its single offline cache, and session storage cleanup.
 test('PWA serves only the offline page without retaining session data', async ({
   page,

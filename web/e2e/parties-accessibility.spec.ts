@@ -9,6 +9,7 @@ import {
   expectNoAccessibilityViolations,
   extractEmailLink,
   waitForEmail,
+  pressTab,
 } from './support'
 import {
   expectAllOptionCards,
@@ -463,7 +464,7 @@ test('party screens meet accessibility, touch, reflow, and keyboard requirements
       )
     )
       break
-    await adminScreen.keyboard.press('Tab')
+    await pressTab(adminScreen)
   }
   await expect(firstResult).toBeFocused()
   await adminScreen.keyboard.press('Enter')
