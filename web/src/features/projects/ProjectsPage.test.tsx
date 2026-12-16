@@ -495,6 +495,9 @@ describe('projects list', () => {
                 relatedTarget: null,
               }),
             )
+          })
+          expect(retry).toHaveFocus()
+          act(() => {
             retry.dispatchEvent(
               new FocusEvent('focus', { relatedTarget: null }),
             )
@@ -527,74 +530,6 @@ describe('projects list', () => {
         }
       },
     )
-
-    // T-004-F602 (INV-F9, DD-F22): system focus loss leaves the retry as activeElement.
-    it('hands focus to results after a failed retry keeps element focus across window focus loss and recovery', async () => {
-      const user = userEvent.setup()
-      let reads = 0
-      const failedRetry = gate()
-      serveProjects({
-        projects: [buildProject()],
-        listAnswer: async () => {
-          reads += 1
-          if (reads === 3) await failedRetry.opened
-          if (reads === 2 || reads === 3)
-            return problemResponse('internal', 500)
-        },
-      })
-      renderApp(['/projects?view=list'])
-      await screen.findByRole('link', { name: /Cocina integral/u })
-      await user.click(
-        screen.getByRole('button', { name: 'Actualizar resultados' }),
-      )
-      await screen.findByText('No pudimos actualizar esta información.')
-      const retry = screen.getByRole('button', { name: 'Reintentar' })
-      await user.tab()
-      expect(retry).toHaveFocus()
-      const results = screen
-        .getByRole('heading', { level: 2, name: 'Resultados' })
-        .closest('section')
-      try {
-        await user.keyboard('{Enter}')
-        await waitFor(() =>
-          expect(results).toHaveAttribute('aria-busy', 'true'),
-        )
-      } finally {
-        failedRetry.open()
-      }
-      await waitFor(() => expect(results).not.toHaveAttribute('aria-busy'))
-      expect(reads).toBe(3)
-      expect(retry).toHaveFocus()
-      // A browser emits blur/focusout on system focus loss while activeElement stays on the button.
-      act(() => {
-        retry.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))
-        retry.dispatchEvent(
-          new FocusEvent('focusout', { bubbles: true, relatedTarget: null }),
-        )
-      })
-      expect(retry).toHaveFocus()
-      act(() => {
-        retry.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }))
-        retry.dispatchEvent(
-          new FocusEvent('focusin', { bubbles: true, relatedTarget: null }),
-        )
-      })
-      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000)
-      try {
-        act(() => {
-          focusManager.setFocused(false)
-          focusManager.setFocused(true)
-        })
-        await waitFor(() => expect(retry).not.toBeInTheDocument())
-        expect(reads).toBe(4)
-        expect(
-          screen.getByRole('heading', { level: 2, name: 'Resultados' }),
-        ).toHaveFocus()
-      } finally {
-        now.mockRestore()
-        focusManager.setFocused(undefined)
-      }
-    })
 
     // T-004-F602 (INV-F9): the list can empty while the closing dialog still holds the focus; the
     // dialog then gives it back to the heading that replaced the results, never to the body.
