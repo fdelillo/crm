@@ -50,4 +50,4 @@ T-004-F605 incorpora el suplemento `c89a1db5fcabc385abbf8ca7469e40ac80c8b1a7` (`
 
 ## Actualización de frontend y CI · 2026-12-15
 
-Siete páginas todavía presentaban como previstos el frontend, sus jobs de CI y sus E2E. Ahora describen el código de main en `6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b` (`supplement_commit_frontend_ci`): 02, 07, 10, 14, 18, 19 y 20. Las páginas 02, 10, 18, 19 y 20 pasan de Mixto a Actual. Los conteos no cambian: 38 páginas, 70 figuras y 17 recorridos. Las demás fuentes de esas páginas conservan su revisión original.
+Siete páginas todavía presentaban como previstos el frontend, sus jobs de CI y sus E2E. Ahora describen el código de main en `6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b` (`supplement_commit_frontend_ci`): 02, 07, 10, 14, 18, 19 y 20. Las páginas 02, 10, 18, 19 y 20 pasan de Mixto a Actual. La 19 y la 23 nombran los seis checks que exige main, con Playwright (chromium) agregado ese día. Los conteos no cambian: 38 páginas, 70 figuras y 17 recorridos. Las demás fuentes de esas páginas conservan su revisión original.

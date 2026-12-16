@@ -130,7 +130,7 @@ del código y las referencias operativas, sin declarar un checkpoint backend nue
 ## Revisión suplementaria de frontend y CI · 2026-12-15
 
 Revisión fija: `6b2db438e0c0c5625a1a09ec5b68d7d94c376e9b`, registrada como `supplement_commit_frontend_ci` en `manifest.json`.
-Para estas siete páginas reemplaza el estado y las notas de las filas históricas de arriba.
+Para estas ocho páginas reemplaza el estado y las notas de las filas históricas de arriba.
 
 | Página | Estado | Contraste |
 |---|---|---|
@@ -139,5 +139,6 @@ Para estas siete páginas reemplaza el estado y las notas de las filas históric
 | `10-entorno-local` | Actual | `web/vite.config.ts`: puerto 5173 con HTTPS y proxy de `/api` a 8443. Toolchain go1.27.5 en `go.mod`. |
 | `14-recuperacion` | Actual | `useLinkToken` lee `#token=`, reemplaza la URL y conserva el token en el estado del historial. Las secuencias no cambian. |
 | `18-contratos` | Actual | Cuatro contratos, un archivo de tipos por contrato, `check-generated.mjs` dentro de `npm run lint` y rutas disjuntas en `schema.test-d.ts`. |
-| `19-ci` | Actual | Jobs, dependencias y tiempos de `ci.yml` y `vulncheck.yml`. Ruleset consultado por la API de GitHub el 2026-12-15: cinco checks requeridos; Playwright no es uno de ellos. |
+| `19-ci` | Actual | Jobs, dependencias y tiempos de `ci.yml` y `vulncheck.yml`. Ruleset consultado por la API de GitHub el 2026-12-15: seis checks requeridos; Playwright (chromium) se agregó ese día. |
 | `20-pruebas` | Actual | Se agrega el nivel de pantallas y componentes, y los E2E pasan a actuales, con Chromium en cada PR y WebKit solo a mano. |
+| `23-trazabilidad` | Actual | Solo los checks requeridos: nombraba dos y son seis. El resto conserva la revisión del 2026-12-15 de T-004-F605. |
