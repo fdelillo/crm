@@ -759,8 +759,10 @@ test('the stage dialog and the confirmations return the focus to what opened the
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  const stops: string[] = []
   for (let index = 0; index < 8; index += 1) {
     await pressTab(page)
+    stops.push(await focusedName(page))
     expect(
       await page.evaluate(
         () => document.activeElement?.closest('[role="dialog"]') !== null,
@@ -768,6 +770,17 @@ test('the stage dialog and the confirmations return the focus to what opened the
       'el foco queda dentro del diálogo',
     ).toBe(true)
   }
+  // Every control of the dialog in its order, and from the last one back to the first.
+  expect(stops).toEqual([
+    'button:Cancelar',
+    'button:Guardar',
+    'button:Presupuesto · Abierta (actual)',
+    'button:Cancelar',
+    'button:Guardar',
+    'button:Presupuesto · Abierta (actual)',
+    'button:Cancelar',
+    'button:Guardar',
+  ])
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(trigger).toBeFocused()

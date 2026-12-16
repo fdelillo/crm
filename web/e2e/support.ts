@@ -220,21 +220,31 @@ export function extractEmailLink(message: MailpitMessage): URL {
 }
 
 // "Tab" as a person who moves by keyboard has it. WebKit on macOS skips buttons and links with Tab and
-// reaches them with Option+Tab, as Safari does by default. The focus loop of the dialogs (Radix) answers
-// only to a plain Tab: Option+Tab stays on the last control, and Tab from there goes back to the first.
+// reaches them with Option+Tab, as Safari does by default. From the last control of a dialog the next
+// stop is the first one, and the focus loop that does it (Radix) answers only to a plain Tab. The key is
+// chosen before it is pressed and is never replaced: if it does not move the focus, the spec sees it.
 export async function pressTab(page: Page) {
   const browser = page.context().browser()?.browserType().name()
   if (process.platform !== 'darwin' || browser !== 'webkit') {
     await page.keyboard.press('Tab')
     return
   }
-  const before = await page.evaluateHandle(() => document.activeElement)
-  await page.keyboard.press('Alt+Tab')
-  const stayedInDialog = await before.evaluate(
-    (element) =>
-      element === document.activeElement &&
-      element?.closest('[role="dialog"], [role="alertdialog"]') != null,
-  )
-  await before.dispose()
-  if (stayedInDialog) await page.keyboard.press('Tab')
+  const closesTheLoop = await page.evaluate(() => {
+    const layer = document.activeElement?.closest(
+      '[role="dialog"], [role="alertdialog"]',
+    )
+    if (!layer) return false
+    const stops = Array.from(
+      layer.querySelectorAll<HTMLElement>(
+        'a[href], button, input, select, textarea, [tabindex]',
+      ),
+    ).filter(
+      (element) =>
+        element.tabIndex >= 0 &&
+        !element.matches(':disabled') &&
+        element.checkVisibility({ visibilityProperty: true }),
+    )
+    return stops.at(-1) === document.activeElement
+  })
+  await page.keyboard.press(closesTheLoop ? 'Tab' : 'Alt+Tab')
 }
