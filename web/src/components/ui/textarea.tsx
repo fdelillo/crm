@@ -1,28 +1,12 @@
 import * as React from 'react'
 import { cn } from 'cn'
+import { lastInputWasKeyboard } from '@/lib/inputModality'
 
 function Textarea({
   className,
   onFocus,
   ...props
 }: React.ComponentProps<'textarea'>) {
-  const keyboardInput = React.useRef(false)
-  // T-004-F602 (NFR-F7, DD-F23): text fields match :focus-visible even after a tap;
-  // track input modality instead so pointer focus keeps the browser's native scroll.
-  React.useEffect(() => {
-    const keyboard = () => {
-      keyboardInput.current = true
-    }
-    const pointer = () => {
-      keyboardInput.current = false
-    }
-    document.addEventListener('keydown', keyboard, true)
-    document.addEventListener('pointerdown', pointer, true)
-    return () => {
-      document.removeEventListener('keydown', keyboard, true)
-      document.removeEventListener('pointerdown', pointer, true)
-    }
-  }, [])
   return (
     <textarea
       data-slot="textarea"
@@ -32,8 +16,10 @@ function Textarea({
       )}
       {...props}
       onFocus={(event) => {
-        // Chromium scrolls the caret into view; expose the full field above the fixed navigation.
-        if (keyboardInput.current)
+        // T-004-F602 (NFR-F7, DD-F23): Chromium scrolls the caret into view; expose the full field above
+        // the fixed navigation. Text fields match :focus-visible even after a tap, so the last input
+        // decides instead, and pointer focus keeps the browser's native scroll.
+        if (lastInputWasKeyboard())
           event.currentTarget.scrollIntoView({ block: 'nearest' })
         onFocus?.(event)
       }}

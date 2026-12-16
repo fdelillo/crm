@@ -28,6 +28,8 @@ import {
   type EmailVerificationNoticeStatus,
 } from '@/components/EmailVerificationBanner'
 import { useVerifyBannerDismissed } from '@/lib/verifyBannerDismissal'
+// Loaded with the shell: it records the last input before any screen with a field does.
+import '@/lib/inputModality'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
