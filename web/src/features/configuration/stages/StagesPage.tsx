@@ -427,8 +427,8 @@ export function StagesPage() {
             canManage
               ? {
                   label: '+ Agregar etapa',
-                  onClick: () => {
-                    returnFocusRef.current = null
+                  onClick: (trigger) => {
+                    returnFocusRef.current = trigger
                     setDialog({ kind: 'create' })
                   },
                 }

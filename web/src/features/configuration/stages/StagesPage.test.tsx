@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -111,6 +111,21 @@ describe('StagesPage', () => {
       expect(
         await screen.findByRole('button', { name: '+ Agregar etapa' }),
       ).toBeVisible()
+    })
+
+    // 001/INV-F10: WebKit leaves the focus on the <main> when a button is clicked; fireEvent does the same.
+    it('gives the focus back to the add button of the empty list when its click did not focus it', async () => {
+      serveStages({ stages: [] })
+      renderApp(['/settings/stages'])
+      const add = await addButton()
+      screen.getByRole('main').focus()
+      fireEvent.click(add)
+      await dialog('Nueva etapa')
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      )
+      await waitFor(() => expect(add).toHaveFocus())
     })
 
     it('offers to retry with the error code when the list cannot be read', async () => {
