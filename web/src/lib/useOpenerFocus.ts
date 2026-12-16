@@ -12,6 +12,9 @@ import {
 // gone by then (a menu item, a row that was removed), it does nothing: whoever removed it decides
 // where the focus goes. A screen that opens the dialog from such an element passes returnFocusRef
 // (the row's [⋮]): it wins over the opener when it is given and connected.
+// WebKit does not focus a button that is clicked or tapped: what had the focus is then the <main> around
+// it, still connected when the button is gone. So the remembered element gets the focus back only if the
+// screen has not given it to another one while the dialog was closing (INV-F9).
 export function useOpenerFocus(
   open: boolean,
   returnFocusRef?: React.RefObject<HTMLElement | null>,
@@ -52,8 +55,13 @@ export function useOpenerFocus(
         return
       }
       const preferred = returnFocusRef?.current
-      const element = preferred?.isConnected ? preferred : remembered
-      if (element?.isConnected) element.focus()
+      if (preferred?.isConnected) {
+        preferred.focus()
+        return
+      }
+      const focused = document.activeElement
+      if (focused !== null && focused !== document.body) return
+      if (remembered?.isConnected) remembered.focus()
     },
     [dataRouter, returnFocusRef],
   )

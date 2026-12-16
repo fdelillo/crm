@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createMemoryRouter } from 'react-router'
@@ -184,5 +184,84 @@ describe('ConfirmDialog', () => {
       'max-h-[calc(100dvh-2rem)]',
       'overflow-y-auto',
     )
+  })
+})
+
+// WebKit does not focus a button that is clicked or tapped: the <main> around it has the focus when the
+// dialog opens. fireEvent.click reproduces that, because it does not move the focus either.
+describe('ConfirmDialog opened by a click that does not focus its button', () => {
+  function RemovalHarness({ handsFocusOver }: { handsFocusOver: boolean }) {
+    const [open, setOpen] = useState(false)
+    const [removed, setRemoved] = useState(false)
+    const removeButton = useRef<HTMLButtonElement>(null)
+    const addButton = useRef<HTMLButtonElement>(null)
+    const returnFocus = useRef<HTMLElement | null>(null)
+    return (
+      <main tabIndex={-1}>
+        {!removed && (
+          <button
+            ref={removeButton}
+            onClick={() => {
+              returnFocus.current = removeButton.current
+              setOpen(true)
+            }}
+          >
+            Quitar rol de Proveedor
+          </button>
+        )}
+        <button ref={addButton}>Agregar rol</button>
+        <ConfirmDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="¿Quitar el rol?"
+          description="Se quitará el rol."
+          confirmLabel="Quitar rol"
+          pendingLabel="Quitando…"
+          pending={false}
+          returnFocusRef={returnFocus}
+          onConfirm={() => {
+            setRemoved(true)
+            setOpen(false)
+            if (handsFocusOver) queueMicrotask(() => addButton.current?.focus())
+          }}
+        />
+      </main>
+    )
+  }
+  const open = async () => {
+    screen.getByRole('main').focus()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+    )
+    await screen.findByRole('alertdialog')
+  }
+  const settle = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+  it('leaves the focus where the screen put it when the button is gone', async () => {
+    render(<RemovalHarness handsFocusOver />)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar rol' }))
+    await settle()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agregar rol' })).toHaveFocus()
+  })
+
+  it('returns the focus to what had it when nobody else took it', async () => {
+    render(<RemovalHarness handsFocusOver={false} />)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar rol' }))
+    await settle()
+    expect(screen.getByRole('main')).toHaveFocus()
+  })
+
+  it('returns the focus to the button when it is still there', async () => {
+    render(<RemovalHarness handsFocusOver={false} />)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await settle()
+    expect(
+      screen.getByRole('button', { name: 'Quitar rol de Proveedor' }),
+    ).toHaveFocus()
   })
 })

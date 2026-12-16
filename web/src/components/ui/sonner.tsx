@@ -17,6 +17,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps['theme']}
       className="toaster group"
+      // 001/DD-F37: sonner reads `mobileOffset` up to 600 px and `offset` above; the bar lasts to 1024 px.
+      offset={{ bottom: 'var(--toast-bottom)' }}
+      mobileOffset={{ bottom: 'var(--toast-bottom)' }}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
@@ -39,7 +42,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           ...props.toastOptions?.classNames,
           toast: [
             props.toastOptions?.classNames?.toast,
-            'max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere]',
+            'max-h-[calc(100dvh-var(--toast-bottom)-1rem)] overflow-y-auto [overflow-wrap:anywhere]',
           ]
             .filter(Boolean)
             .join(' '),
