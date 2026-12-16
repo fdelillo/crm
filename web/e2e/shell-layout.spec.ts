@@ -61,6 +61,36 @@ test('reserves the full company name above desktop navigation', async ({
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(viewport.width)
     }
+
+    // 001/DD-F37: a notice rests on the bottom bar and never covers its destinations, also between the
+    // 600 px of sonner and the 1024 px where the bar moves to the side.
+    for (const [index, viewport] of [
+      { width: 320, height: 640 },
+      { width: 375, height: 812 },
+      { width: 820, height: 1180 },
+      { width: 1440, height: 900 },
+    ].entries()) {
+      await page.setViewportSize(viewport)
+      await page.goto('/settings/company')
+      await page.getByLabel('Dirección', { exact: true }).fill(`Calle ${index}`)
+      await page.getByRole('button', { name: 'Guardar cambios' }).click()
+      const notice = page
+        .locator('[data-sonner-toast]')
+        .filter({ hasText: 'Guardamos los datos de la empresa.' })
+      await expect(notice).toBeVisible()
+      // Read once the entrance has ended: it slides in from below.
+      await notice.evaluate(async (element) => {
+        await Promise.allSettled(
+          element.getAnimations().map((animation) => animation.finished),
+        )
+      })
+      const box = (await notice.boundingBox())!
+      const bar = (await navigation.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(
+        viewport.width < 1024 ? bar.y : viewport.height,
+      )
+    }
   } finally {
     await page.request.post('/api/v1/auth/logout', {
       headers: {

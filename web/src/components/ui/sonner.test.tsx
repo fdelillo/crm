@@ -15,9 +15,25 @@ describe('Toaster', () => {
     const notification = await screen.findByText(message)
     const toastElement = notification.closest('[data-sonner-toast]')
     expect(toastElement).toHaveClass(
-      'max-h-[calc(100dvh-2rem)]',
+      'max-h-[calc(100dvh-var(--toast-bottom)-1rem)]',
       'overflow-y-auto',
       '[overflow-wrap:anywhere]',
+    )
+  })
+
+  // 001/DD-F37: the geometry is checked in a real browser (e2e/shell-layout.spec.ts).
+  it('rests on the bottom bar at the widths sonner calls mobile and above them', async () => {
+    render(<Toaster theme="light" />)
+
+    act(() => toast.success('Guardamos los cambios.'))
+
+    const notification = await screen.findByText('Guardamos los cambios.')
+    const list = notification.closest<HTMLElement>('[data-sonner-toaster]')!
+    expect(list.style.getPropertyValue('--offset-bottom')).toBe(
+      'var(--toast-bottom)',
+    )
+    expect(list.style.getPropertyValue('--mobile-offset-bottom')).toBe(
+      'var(--toast-bottom)',
     )
   })
 })

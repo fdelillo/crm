@@ -13,7 +13,8 @@ type EmptyStateAction =
   | {
       label: string
       to?: never
-      onClick: () => void
+      // The button itself, for a dialog that gives the focus back to it (001/INV-F10).
+      onClick: (trigger: HTMLButtonElement) => void
       disabled?: boolean
       ariaDescribedBy?: string
     }
@@ -49,7 +50,10 @@ export function EmptyState({
           </Button>
         ) : (
           <Button
-            onClick={action.onClick}
+            onClick={
+              action.onClick &&
+              ((event) => action.onClick?.(event.currentTarget))
+            }
             disabled={action.disabled}
             aria-describedby={action.ariaDescribedBy}
           >

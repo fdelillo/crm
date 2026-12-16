@@ -91,10 +91,16 @@
       --bottom-nav-height,
       calc(5.5rem + env(safe-area-inset-bottom))
     );
+    /* 001/DD-F37: the notices rest on the bottom bar, never over its destinations. The published height
+       already includes the safe area; the screens without the bar only leave that area free. */
+    --toast-bottom: calc(
+      var(--bottom-nav-height, env(safe-area-inset-bottom, 0px)) + 1rem
+    );
   }
   @media (min-width: 1024px) {
     html {
       scroll-padding-bottom: 2rem;
+      --toast-bottom: 1.5rem;
     }
   }
   body {
