@@ -412,20 +412,26 @@ test('the Operator requests no money and receives no sensitive field on any proj
   const operator = operatorSession.page
   const requests: string[] = []
   const bodies: Array<{ url: string; text: string }> = []
+  const redirects: string[] = []
   operator.on('request', (request) => {
     const { pathname } = new URL(request.url())
     if (pathname.startsWith('/api/'))
       requests.push(`${request.method()} ${pathname}`)
   })
   // Each answer is read on its way to the page. Reading it from the 'response' event loses the ones that
-  // a navigation interrupts, and Playwright may leave that read pending forever.
+  // a navigation interrupts, and Playwright may leave that read pending forever. A redirect is not
+  // followed here, because its destination would be requested without showing up in `requests`.
   await operator.route(
     ({ pathname }) => pathname.startsWith('/api/'),
     async (route) => {
-      const response = await route.fetch()
-      if (response.headers()['content-type']?.includes('json'))
+      const response = await route.fetch({ maxRedirects: 0 })
+      const { pathname } = new URL(response.url())
+      const { location, 'content-type': contentType } = response.headers()
+      if (response.status() >= 300 && response.status() < 400 && location)
+        redirects.push(`${pathname} -> ${location}`)
+      if (contentType?.includes('json'))
         bodies.push({
-          url: new URL(response.url()).pathname,
+          url: pathname,
           text: await response.text(),
         })
       await route.fulfill({ response })
@@ -510,6 +516,7 @@ test('the Operator requests no money and receives no sensitive field on any proj
   expect(requests.some((request) => request.includes('/api/v1/projects'))).toBe(
     true,
   )
+  expect(redirects, 'la API no redirige a otro recurso').toEqual([])
   expect(bodies.length, 'se leyeron respuestas JSON').toBeGreaterThan(5)
   // A field with the name of money is only accepted as a flag of what the record can do (capabilities).
   const sensitiveField =
