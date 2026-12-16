@@ -22,6 +22,7 @@ import (
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // systemProbe reads, inside each crm_worker transaction, who it runs as and whether it is bound to a company.
@@ -82,8 +83,19 @@ func TestCompanyIDsListsEveryCompanyAsWorker(t *testing.T) {
 			t.Errorf("the company %s is not in the list", id)
 		}
 	}
-	if !slices.IsSortedFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }) {
-		t.Errorf("the ids are not ordered: %v", ids)
+	// The database is shared with the other tests of the package, so the whole list is compared with the table itself: none
+	// missing, none repeated, and in order.
+	rows, err := pgtest.SuperuserPool(t).Query(context.Background(), "SELECT id FROM app.tenants")
+	if err != nil {
+		t.Fatal(err)
+	}
+	every, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(every, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	if !slices.Equal(ids, every) {
+		t.Errorf("ids = %v, want every company once, ordered by id: %v", ids, every)
 	}
 	runner.mu.Lock()
 	defer runner.mu.Unlock()

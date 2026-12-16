@@ -955,8 +955,8 @@ func TestAttachmentCleanupSweepStopsWhenTheDatabaseIsUnavailable(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], "reason=unavailable") {
 		t.Fatalf("company failure lines = %v", lines)
 	}
-	if gauge(t, "attachment_cleanup_pending") != -1 {
-		t.Fatal("the gauge published a number")
+	if gauge(t, "attachment_cleanup_pending") != -1 || gauge(t, "attachment_cleanup_oldest_pending_seconds") != -1 {
+		t.Fatal("the gauges published a number")
 	}
 	_ = files
 }

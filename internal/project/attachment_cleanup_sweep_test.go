@@ -2,7 +2,11 @@ package project
 
 import (
 	"context"
+	"expvar"
+	"os"
+	"os/exec"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -68,5 +72,29 @@ func TestAttachmentCleanupNextStart(t *testing.T) {
 				t.Fatalf("nextStart = %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// T-004-B610 (case 8; ADR-037 §8): a process that has just started publishes the four keys of the counter in 0 and the gauges in -1.
+// The counters are of the process and other tests add to them, so the check runs in a process of its own.
+// The variable names the process that started it: one inherited from the environment does not skip the new process.
+func TestAttachmentCleanupMetricsOfAFreshProcess(t *testing.T) {
+	const child = "CRM_TEST_FRESH_CLEANUP_METRICS"
+	if os.Getenv(child) != strconv.Itoa(os.Getppid()) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAttachmentCleanupMetricsOfAFreshProcess$", "-test.count=1")
+		cmd.Env = append(os.Environ(), child+"="+strconv.Itoa(os.Getpid()))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("a fresh process: %v\n%s", err, out)
+		}
+		return
+	}
+	for name, want := range map[string]string{
+		"attachment_cleanup_sweep_total":            `{"cleaned": 0, "company_failed": 0, "delete_failed": 0, "record_failed": 0}`,
+		"attachment_cleanup_pending":                "-1",
+		"attachment_cleanup_oldest_pending_seconds": "-1",
+	} {
+		if v := expvar.Get(name); v == nil || v.String() != want {
+			t.Errorf("%s = %v, want %s", name, v, want)
+		}
 	}
 }
