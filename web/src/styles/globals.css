@@ -87,9 +87,10 @@
     @apply border-border outline-ring;
   }
   html {
-    scroll-padding-bottom: var(
-      --bottom-nav-height,
-      calc(5.5rem + env(safe-area-inset-bottom))
+    /* The height of the bar and 1rem more: WebKit brings the caret of a text field into view and not its
+       box, which left the last 12px of the field under the bar (WCAG 2.4.11). */
+    scroll-padding-bottom: calc(
+      var(--bottom-nav-height, 5.5rem + env(safe-area-inset-bottom)) + 1rem
     );
     /* 001/DD-F37: the notices rest on the bottom bar, never over its destinations. The published height
        already includes the safe area; the screens without the bar only leave that area free. */

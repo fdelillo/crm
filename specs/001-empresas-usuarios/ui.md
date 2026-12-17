@@ -2762,7 +2762,7 @@ export function formatRetryAt(retryAfterSeconds: number, now: Date): { time: str
 | Semántica | HTML nativo primero (`<form>`, `<fieldset>`, `<legend>`, `<button>`, `<ul>`, `<nav>`, `<main>`); Radix aporta los patrones ARIA de diálogos, menús y radios | 1.3.1, 4.1.2 |
 | Teclado | Todo operable con teclado; orden de foco = orden visual; menús `⋮` con flechas, Esc y Enter; diálogos atrapan el foco y lo devuelven al cerrar (INV-F10) | 2.1.1, 2.4.3 |
 | Foco visible | Anillo de foco de 2 px con el token `ring` (contraste ≥ 3:1), nunca `outline: none` sin reemplazo | 2.4.7, 2.4.11 |
-| Foco no tapado | La barra inferior fija reserva su alto y `scroll-padding-bottom`; los toasts no tapan controles enfocados | 2.4.11 |
+| Foco no tapado | La barra inferior fija reserva su alto, y `scroll-padding-bottom` ese alto más 1 rem (WebKit acerca el cursor de un campo, no su caja: sin el margen, 12 px del campo quedaban bajo la barra); los toasts no tapan controles enfocados | 2.4.11 |
 | Saltar navegación | "Saltar al contenido" al inicio | 2.4.1 |
 | Cambio de ruta | Foco al `<h1>` (o al destino que declare la pantalla, 003/DD-F21) + `document.title` por pantalla | 2.4.2, 2.4.3 |
 | Formularios | `<label>` visible en cada campo (nunca solo *placeholder*); ayuda persistente con `aria-describedby`; errores de campo junto al campo y enlazados; error general `role="alert"`; requeridos marcados | 1.3.1, 3.3.1, 3.3.2 |

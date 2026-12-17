@@ -89,7 +89,7 @@ describe('height of the bottom bar', () => {
       height.mockRestore()
     }
     expect(readFileSync('src/styles/globals.css', 'utf8')).toMatch(
-      /scroll-padding-bottom:\s*var\(\s*--bottom-nav-height/u,
+      /scroll-padding-bottom:\s*calc\(\s*var\(--bottom-nav-height[^;]*\+ 1rem\s*\);/u,
     )
   })
 })
