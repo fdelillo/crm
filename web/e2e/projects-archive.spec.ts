@@ -163,6 +163,12 @@ test('archive a project with a note and files, retire a file while archived and 
   await expect(notice).toBeVisible()
 
   // Restoring keeps the number and the stage, and brings the actions back with the focus on Archivar.
+  // At the end of the page the notice rests over the button, and it stays while the pointer is on it:
+  // a person moves the pointer and waits for the notice to go.
+  await page.mouse.move(0, 0)
+  await expect(page.getByText('Retiraste el archivo.')).toHaveCount(0, {
+    timeout: 15_000,
+  })
   await page.getByRole('button', { name: 'Restaurar' }).click()
   await expect(page.getByText('Restauraste el proyecto.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Archivar' })).toBeFocused()

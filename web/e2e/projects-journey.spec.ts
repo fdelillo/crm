@@ -393,6 +393,12 @@ test('create, find, correct, move, annotate, attach, open files, archive and res
   ).toBeVisible()
 
   // Archive it: it leaves the usual list and its files still open. Restore it as it was.
+  // At the end of the page the notice rests over the button. It stays while the pointer is on it, and
+  // the click on "Abrir" can leave the pointer there: a person moves it, and waits for the notice to go.
+  await operator.mouse.move(0, 0)
+  await expect(operator.getByText('Agregaste el archivo.')).toHaveCount(0, {
+    timeout: 15_000,
+  })
   await operator.getByRole('button', { name: 'Archivar' }).click()
   await operator
     .getByRole('alertdialog')

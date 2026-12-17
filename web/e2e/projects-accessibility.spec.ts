@@ -1351,30 +1351,41 @@ async function obscuredFocusStops(page: Page, stops: number) {
   const seen = new Set<string>()
   for (let index = 0; index < stops; index += 1) {
     await pressTab(page)
-    const report = await page.evaluate(() => {
+    const report = await page.evaluate(async () => {
       const element = document.activeElement as HTMLElement | null
       if (!element || element === document.body) return null
       // The skip link of the shell slides in from above the page by design (001), and is not a stop of 004.
       if (element.getAttribute('href') === '#main') return null
-      const box = element.getBoundingClientRect()
       const nav = document.querySelector(
         'nav[aria-label="Navegación principal"]',
       )
-      const navTop = nav ? nav.getBoundingClientRect().top : Infinity
       const insideNav = nav?.contains(element) ?? false
       const label = (
-        element.getAttribute('aria-label') ??
-        element.innerText ??
-        element.tagName
+        element.getAttribute('aria-label') ||
+        element.innerText ||
+        element.id
       )
         .trim()
         .slice(0, 40)
-      const covered =
-        box.width > 0 &&
-        !insideNav &&
-        (box.bottom > navTop + 0.5 ||
-          box.top < -0.5 ||
-          box.bottom > innerHeight + 0.5)
+      const measure = () => {
+        const box = element.getBoundingClientRect()
+        const navTop = nav ? nav.getBoundingClientRect().top : Infinity
+        const covered =
+          box.width > 0 &&
+          !insideNav &&
+          (box.bottom > navTop + 0.5 ||
+            box.top < -0.5 ||
+            box.bottom > innerHeight + 0.5)
+        return { box, navTop, covered }
+      }
+      // WebKit brings a text field into view some frames after it takes the focus: what counts is where
+      // it ends, so a field that stays covered is still reported.
+      let { box, navTop, covered } = measure()
+      const limit = performance.now() + 1000
+      while (covered && performance.now() < limit) {
+        await new Promise(requestAnimationFrame)
+        ;({ box, navTop, covered } = measure())
+      }
       return {
         name: `${element.tagName.toLowerCase()}:${label}`,
         covered,
@@ -1484,6 +1495,15 @@ test('with reduced motion nothing runs, and the keyboard never loses the focus u
     expect(
       await obscuredFocusStops(page, 40),
       `foco tapado en la lista a ${size.height} px de alto`,
+    ).toEqual([])
+
+    // A long form of text fields, which WebKit brings into view by their caret and not by their box.
+    await page.goto('/settings/company')
+    await expect(page.getByLabel('Dirección', { exact: true })).toBeVisible()
+    await page.locator('#main').focus()
+    expect(
+      await obscuredFocusStops(page, 24),
+      `foco tapado en la empresa a ${size.height} px de alto`,
     ).toEqual([])
   }
 
