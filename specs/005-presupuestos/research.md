@@ -1,0 +1,127 @@
+# Research: Presupuestos (backend)
+
+**Fecha**: 2026-12-17 · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; primero se diseñan/aprueban 006/007 y después se revisa y aprueba 005. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+
+## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
+
+**Problema**: visión propone 004→005 antes del núcleo financiero; aprobar 005 exige deuda de 007 y cuotas de 004. Leer solo el borrador de 005 produciría un ciclo o un presupuesto aprobado sin cuenta corriente.
+
+| Alternativa | Evaluación |
+|---|---|
+| A, recomendación inicial no elegida | Diseñar 005 completo, entregar núcleo comercial, diseñar/aprobar 006/007 antes de fase financiera; permite presupuesto/PDF temprano sin libro paralelo. |
+| **B, decidida 2026-12-17** | Diseñar/aprobar 006/007 antes de volver a revisar y aprobar todo 005; menor incertidumbre de puertos a costa de postergar entrega comercial. |
+| C | Revisión/entrega coordinada grande; simplifica planificación conjunta y aumenta tamaño/espera. |
+
+Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → aprobación de 005. No es una pregunta reabierta. Plan de 004§4.7 y obligación después del checkpoint de fase 8 exigen pruebas reales de tres módulos, replay con plan y rollback de cada escritura/auditoría; tasks de 005§fase 7 lo enumera. Los borradores de 006–010 fueron leídos: 007 es autoridad del libro; 006 de caja; 010 rechazo es operación compensatoria distinta de anulación; 009 consume proyección de 004 y 008 no crea movimientos sin confirmación. No se inventa diseño físico de esos módulos aquí. Los puertos de libro consumidos por 005 se presentan como requisitos consumidores para diseñar 006/007, sujetos explícitamente a ajuste cuando estos se aprueben. Al volver a 005 se revisarán firmas/tipos/errores, idempotencia y COMMIT incierto, fuente única, guardas/historia de cobros y ajustes, locks/atomicidad/revisión con 004, aprobación/anulación/cuotas y artefactos afectados (plan §3). Esta puerta abarca también el núcleo autónomo.
+
+## R-2 Frontera con código real de 004 → DD-2, DD-11
+
+project/links.go define CommercialLinks y dos guardas históricas. Update ya lo invoca en su tx tras LockProject y antes de cambiar moneda/historial. Archive solo retira operativamente, no cancela presupuesto ni deuda. NoCommercialLinks es ausencia deliberada de módulos nunca instalados, no adaptador resiliente.
+
+Se recomienda satisfacer ese puerto desde 005 y combinar en app con vínculos de 007; los métodos InTx no toman settings/party después de project. Leer store ajeno, llamar servicios HTTP o comenzar otra tx rompe aislamiento/atomicidad. Accessor comercial de project y ApplyQuoteApprovalInTx todavía están **diseñados**, no implementados. El primero se puede entregar como frontera operativa al integrar 005; el segundo y las cuotas requieren 004 fase 8.
+
+Anular aprobación necesita una frontera nueva de retiro de plan/revisión de 004; no basta invocar ApplyQuoteApprovalInTx al revés. Se propone RetireQuoteApprovalInTx y se bloquea la fase de anulación hasta aprobar su delta. Esta documentación no edita plan de 004 Accepted.
+
+## R-3 Estados y emisión inmutable → P-2, ADR-038
+
+| Opción | Motivo |
+|---|---|
+| **A, decidida 2026-12-17** | Enviados inmutables, duplicación para cambiar; cancelled explícito y invalidación monetaria ortogonal; expired calculado. Un documento por emisión simplifica lo que el cliente vio. |
+| B | Revisiones editables de enviados requieren más identidad de documento/enlace y reglas para elegir versión aprobada. |
+| C | Descartado con subtipo cancelación conserva datos, pero mezcla alternativa comercial no elegida y corrección de error. |
+
+Un scheduler que escriba expired genera retrasos, más locks y carreras sin requisito de notificación automática. Fecha local derivada en cada lectura/aprobación evita la demora; no se actualizan revision/auditoría al consultar. Si se requirieran avisos de vencimiento, constituirían otro caso de uso. Vencimiento por sí solo no revoca lectura (P-2 A); invalidación/cancelación/descarte sí. Cliente fijo desde cualquier emisión, incluso terminal; volver a moneda anterior no rehabilita enviados anteriores.
+
+El usuario aclaró: «Se podría hacer que copie el presupuesto enviado así no se rehace todo, pero ahí podría cambiar el nuevo». El POST duplicate ya crea draft editable y admite enviado/vencido/descartado/cancelado/invalidado (además de draft); copia ítems, descuento, IVA, condiciones y textos, con número y fechas propios y moneda vigente. Si cambia moneda, copia centavos sin convertir y avisa revisión de precios como 004 (draft_quotes_currency_changed); original intacto. Corregir enviado = duplicar → editar → enviar. No hace falta acción combinada: duplicar y retirar el original automáticamente mezclaría una copia editable con una decisión comercial/correctiva de permisos y causa distintos, no pedida. Se conservan descarte/cancelación separados; no se inventa pregunta de producto.
+
+## R-4 Precisión y redondeo → P-3, DD-3/4, ADR-029
+
+Money existe en settings/catalog.go, int64 centavos y rango seguro MAX_SAFE; contrato compartido de 001. Se reutiliza su forma, no se introduce decimal para dinero. Cantidad/medidas son razones exactas distintas del dinero: string decimal en API y entero escalado 100 en dominio/DB. **P-3 B decidida**: hasta 2 decimales, 50 ítems y resto A. Mínimo 0,01 y máximo 1.000.000 (entero 1..100000000); porcentajes conservan escala 10000, distinta de cantidad. Se acepta menor precisión y máximo de líneas a cambio de carga más acotada. A (4 decimales/100 ítems) y C (6/300) no se eligieron; float sigue descartado por redondeos dependientes del binario. Intermedios pueden usar math/big estándar y validación antes de persistir; no se afirma que multiplicar int64 directamente sea seguro.
+
+Ejemplos de prueba sin datos personales: ítem de 1 centavo×0,5→1 centavo (mitad arriba); dos ítems con ese resultado suman 2, no 1 redondeando al final. Descuento porcentual sobre subtotal ya redondeado, IVA sobre neto después del descuento; none distinto de 0. Importes finales siempre 0..MAX_SAFE y emisión total>0. Copiar catálogo conserva precio final propio; conversión transitoria no se guarda ni audita. No se extrae un paquete money mientras no haya operaciones compartidas reales.
+
+Se revisaron los límites derivados: cuerpo 65.536 bytes UTF-8 reales se conserva (estructura y escapes incluidos), aunque 50×500 caracteres de cuatro bytes ya superan ese máximo; 413 por cuerpo y 422 por 51 ítems se prueban aislados. Se conservan 15 MiB/100 páginas porque P-3 B confirma el resto A y salida depende también de textos, 60 condiciones, logo y layout, no solo de filas. No se reduce a 50 páginas. Medición SC-002 pasa a 50 ítems dentro de cuerpo, con pruebas de bordes de bytes, páginas, precisión, acumulación y máximos monetarios. No hay benchmark que garantice esos topes.
+
+## R-5 Número y reenvíos → DD-5
+
+Contador por tenant con NO KEY UPDATE y UNIQUE, como proyectos, en misma tx de alta. MAX(number)+1 pierde carreras; secuencia global mezcla empresas y se aparta de la convención; correlativo fiscal sin huecos no es requisito. UUIDv7 público independiente. Repetir request/actor/cuerpo devuelve recibo confirmado, no un segundo número. Misma solicitud con plan diferente 409. Hash versionado de representación tipada, sin mapa JSON no determinista, conserva semántica histórica.
+
+## R-6 PDF Go, licencia y fuentes → P-3, ADR-040
+
+Se consultaron fuentes primarias el 2026-12-17; no se tomó una afirmación de un blog como garantía técnica. Recomendación **provisional**: github.com/signintech/gopdf, detrás de DocumentRenderer. Su [README del proyecto](https://github.com/signintech/gopdf) documenta incorporación de fuentes Unicode e imágenes JPEG/PNG y su [licencia original](https://raw.githubusercontent.com/signintech/gopdf/master/LICENSE) es MIT. Su [go.mod](https://raw.githubusercontent.com/signintech/gopdf/master/go.mod) declara gofpdi como dependencia; debe revisarse/pinnearse junto con su licencia al implementar, no ignorarla porque no se use importación de PDFs.
+
+| Alternativa | Ventaja | Costo/razón para no recomendarla aquí |
+|---|---|---|
+| gopdf, propuesta | Biblioteca Go con capacidad necesaria para texto/logo | Layout/paginación son responsabilidad del adaptador; medir y probar, no prometer render automático perfecto. |
+| go-pdf/fpdf | API de documento de nivel alto y licencia MIT | El [repositorio GitHub](https://github.com/go-pdf/fpdf) está archivado y su [commit de migración](https://github.com/go-pdf/fpdf/commit/9dec53e) dirige a Codeberg; no se afirma abandono del proyecto completo. Evaluar sucesor antes de elegirlo sería otra decisión. |
+| Chromium/headless o wkhtmltopdf | Plantillas HTML reutilizables | Proceso/binario extra, fuentes/recursos externos y despliegue mayor; no requerido por documento simple. |
+| Servicio PDF remoto | Reduce layout local | Dependencia de red, datos comerciales fuera y costo/operación; no justificado por volumen declarado. |
+| Implementar PDF a mano | Sin dependencia | Complejidad de tipografía/paginación/formato ajena al dominio; riesgo innecesario. |
+
+Fuente tipográfica propuesta Noto Sans estática, embebida con licencia: el [OFL del repositorio Google Fonts](https://raw.githubusercontent.com/google/fonts/main/ofl/notosans/OFL.txt) declara SIL OFL 1.1 y permite embedding bajo condiciones. No se descarga en runtime ni se asume que cualquier TTF del equipo se redistribuye. Hay que fijar archivo estático compatible, versión/hash/procedencia y avisos al implementar; comprobar caracteres ñ/acentos/monedas/m². No se ha verificado aquí un binario de fuente ni benchmark. Si se elige otro archivo debe verificarse su licencia propia.
+
+El logo ya se valida PNG/JPEG ≤2 MiB y ≤2000 por lado en tenant/logo.go. BrandingDocument es una frontera propuesta para materializar datos/logo desde el dueño, no una API existente. Cambiar logo mientras se lee puede producir error recuperable, jamás cambiar un PDF emitido. SC-002 <3 s sigue objetivo completo de generación/publicación; medir end-to-end y separar render/lectura logo/Put/tx, sin descontar etapas para declarar éxito.
+
+## R-7 Snapshot S3 y confirmación incierta → ADR-011/036, DD-6
+
+ObjectStorage actual solo Put/Get/Delete y usa minio-go; no tiene List, firma pública ni adjuntos de correo. Reutilizarlo y el patrón Put→referencia/audit→COMMIT del logo/adjunto es consistente. Bytes congelados más snapshot tipado preservan evidencia; regenerar al descargar puede cambiar logo, fuentes o layout y se descarta. Guardar PDF en DB duplica almacenamiento decidido y agranda backups.
+
+S3 y PostgreSQL no comparten transacción. Compensar solo rollback probado; frente a COMMIT incierto, releer request bajo lock y conservar objeto ante duda. Key distinta por intento impide que compensación perdedora borre PDF confirmado por otra solicitud. Cancelar/revocar conserva documento histórico; no se conecta al barrido ADR-037 de adjuntos retirados porque su política es otra. Huérfanos privados sin referencia pueden requerir inventario operativo del proveedor, ya admitido por ADR-036; no se finge una API List nueva.
+
+## R-8 Público sin sesión, claves y revocación → ADR-039
+
+| Alternativa | Evaluación |
+|---|---|
+| HMAC de tenant/link/versión con key dedicada, recomendada provisional | Capacidad de 256 bits, verificable antes de DB, reconstituible para replay y revocable por fila; exige proteger/rotar key dedicada. |
+| Random 32 bytes y solo hash | Excelente token opaco, pero no puede recuperar secreto tras respuesta perdida para el mismo request sin protocolo adicional. Se podría elegir aceptación explícita de reemisión o secreto cliente, ninguno requerido. |
+| Random cifrado en DB | Replay recuperable, incorpora cifrado en reposo y otra gestión de keys sin necesidad. |
+| URL prefirmada S3 | Descarga eficiente, revocación inmediata por fila no gobierna URL ya entregada; se aparta de ADR-036. |
+| UUID/número sin secreto o login del cliente | Primero adivinable; segundo introduce sesión/usuarios del cliente fuera del MVP. |
+
+No se inventa algoritmo criptográfico: HMAC-SHA256 estándar con codificación cerrada/dominio quote-pdf y comparación constante. Firma y tenant vinculados; locator no es autorización sin firma. Verificación antes de entrar al rol evita directorio privilegiado de tokens. Link válido pero revocado/inválido por estado produce 404, ninguna sesión. No-store/noindex/referrer y redacción del path en proxy/APM son verificaciones de despliegue, no garantías de que receptor no copie un PDF. Rate limiter existente soporta IP y clave; límites iniciales propuestos se miden y son por proceso.
+
+## R-9 Canales y email con adjunto → P-5, DD-10
+
+La [guía oficial WhatsApp click-to-chat](https://faq.whatsapp.com/5913398998672934) describe wa.me con número internacional y texto codificado. 003 ya deriva número WhatsApp del teléfono principal; no usar a ciegas formato de presentación con signos. Abrir el chat no prueba envío ni entrega; la emisión queda registrada cuando PDF/enlace se confirman.
+
+[RFC 6068§2](https://www.rfc-editor.org/rfc/rfc6068#section-2) define body de mailto como primer cuerpo text/plain, no MIME general para adjuntos. P-5 A, decidida por el usuario, usa destinatario/asunto/texto con enlace; descargar/adjuntar manualmente satisface alternativa de adjunto. B enviaría PDF desde backend con SMTP/outbox, pero puerto Mailer actual no demuestra ese soporte; habría que diseñar attachment metadata, carga S3 al worker, límite de bytes, conservación/reintentos y privacidad. C deja todo manual. Web Share API puede ofrecer compartir archivo según navegador, no sustituye contrato universal de adjuntar en cualquier cliente de correo; no se promete en backend 005.
+
+## R-10 Condiciones y cuotas → P-4, DD-9
+
+Texto libre QuoteDefaults.Terms de 002 es deliberado; no se parsea ni transforma retrospectivamente. Condiciones estructuradas propias de 005 guardan porcentaje y regla de vencimiento para precarga. API de aprobación envía ScheduleDraft con fechas concretas e inputs exactos de 004, que materializa sobre snapshot de la operación de 007 recién creada. Omitir plan conserva vigente; enviar null/vacío no significa quitarlo. Cuotas resultantes pueden diferir por redondeo de 004; no asignar residual oculto ni forzar igualdad que 004 no exige.
+
+Anulación: saldo neto cero no prueba ausencia de cobros vigentes (p. ej. cheque compensado por rechazo). Consultar existencia del hecho vigente y reimputación real. P-4 A decidida retira plan conservando historia, bloquea ajustes vigentes y conserva costos y alternativas; B (plan sin proyección) y C (retiro manual previo) no se eligieron. La política ya está resuelta; la frontera técnica de retiro de 004 sigue necesitando su delta aprobado e implementación, sin inventarla en código. Referencia opcional solo informativa en otra moneda, no tipo de cambio ni instrucción de cobro.
+
+## R-11 Permisos comerciales → pedido explícito, ADR-041
+
+Hallazgo verificado: FR-007 de 001 y Permission de 001 describen quotes.manage incluyendo aprobar a ambos roles; código authz otorga ese permiso a ambos. **Confirmado por el usuario: Operador no puede aprobar presupuestos, aprobación solo Admin.** El resto de la matriz sigue propuesto (incluidas anulación/cancelación/revocación). Se propone separar permisos estáticos quotes.approve, quotes.cancel y quotes.links.revoke, mantener quotes.manage de ambos para armar/enviar/ver precios y movements.void para anular. Cambiar 001 requiere spec/contrato/matriz y tests juntos al implementar, después de aprobar el conjunto y el delta técnico; no editar Accepted ADR-013 ni usar if role dispersos. No se pregunta si Operador ve costos: visión/ADR-035 ya los excluyen y DTO/PDF lo respetan.
+
+## R-12 Validación y convenciones → DD-12
+
+PR #119 incorporó 18 archivos con 5302 inserciones/169 eliminaciones; 004 incluye contrato, modelo, plan, research, spec refinada, tasks backend, ADR-034–036 e impacto documental. 005 adopta el conjunto y convención; no copia estados de implementación ni aprobación. Documentos Markdown y contracts/*.yaml solamente; no código, tests ejecutables ni configuración para validar.
+
+Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no lee todo OpenAPI nuevo. contract.Documents y web/redocly.yaml registran 001–004. CLI usada en 004: Redocly recomendado con config web/redocly.yaml; ejecutar sobre 005 explícito. No npm ci/install y ningún cambio a node_modules. Runner/CLI ya instalada puede reutilizarse desde otro worktree en lectura, anotando ruta/versión real.
+
+## Evidencia local y discrepancias
+
+| Fuente | Conclusión y efecto |
+|---|---|
+| links.go/update.go/Archive | Guarda histórica y tx actual lista para proveedor; integración real de 005 pendiente, no cerrarla con tests sustituidos de 004. |
+| project.go | FinanceSnapshot tiene solo Balance y no hay ApplyQuoteApprovalInTx actual; fases financieras bloqueadas. |
+| settings/catalog.go/preferences.go | Dinero/unidades/defaults reales reutilizables; métodos públicos abren tx propia, se necesita frontera InTx para la copia atómica donde corresponda. |
+| tenant/logo.go/objectstore | Logo/storage existentes, no publicar key ni copiar log arbitrario del adaptador a 005. |
+| authz/contrato de 001/spec 001 | Operador aprueba hoy en el diseño previo; delta explícito requerido por pedido actual. |
+| contract.go/Makefile/redocly.yaml | Nuevo 005 no cubierto por make lint ni Documents todavía; lint específico indispensable. |
+
+## Medición base y verificaciones del diseño
+
+No hay benchmark/PDF/implementación de 005. Ninguna SC ni fase se declara cumplida por estos documentos.
+
+- GOCACHE=/private/tmp/crm-005-design-go-cache make lint: ejecutado por hilo orquestador, **exit 0**, gofmt/vet, golangci-lint 0 issues, sqlc diff y sync-agents --check. Advertencias no fatales de cache de golangci-lint en ~/Library/Caches/golangci-lint por permisos del entorno.
+- Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
+- git diff --check: **exit 0** por hilo orquestador después de las ediciones. La sección aprobada de 004 se conserva sin cambios y ADR-038–041 siguen Status Proposed. Revisión documental independiente de esta ronda en curso; resultado final en el reporte de decisiones.
+- make check no se corre para cerrar fases ni se declara hecho: entrega documental; cada implementación deberá pasarlo con PostgreSQL real y code-reviewer.
+
+## Mantenimiento
+
+Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.

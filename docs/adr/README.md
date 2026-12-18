@@ -71,6 +71,12 @@ Reglas:
 | [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
+| [038](038-presupuestos-documento-inmutable-y-ciclo-de-vida.md) | Emisión inmutable de presupuestos y retiro con historia | Proposed | 005 |
+| [039](039-enlaces-publicos-pdf-capacidad-tenant-revocable.md) | PDF público por capacidad firmada y revocable por empresa | Proposed | 005 |
+| [040](040-generacion-pdf-go-gopdf.md) | Generación local PDF Go con gopdf | Proposed | 005 |
+| [041](041-permisos-comerciales-de-presupuestos.md) | Separación estática de permisos comerciales de presupuestos | Proposed | 005 |
+
+Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exige diseñar/aprobar primero 006/007 y volver luego a revisar/aprobar todo 005 y sus ADR. Puertos de libro de 005 son requisitos consumidores sujetos a ajuste al aprobar esos proveedores; el resto de la matriz de ADR-041 sigue propuesto.
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 

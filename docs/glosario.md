@@ -139,3 +139,24 @@ Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por e
 | Saldo a favor del proyecto | `ProjectCreditBalance` (concepto de diseño, F7 pendiente) | Presentación de un balance conocido negativo: muestra su magnitud con leyenda y moneda, preservando el valor firmado canónico; no se recorta a cero. No hay componente con ese nombre implementado. |
 
 La navegación muestra el plural configurado de Proyecto (por defecto “Proyectos”); “Tablero” y “Lista” nombran vistas. Cerrar describe una etapa ganada/perdida y no cancela deuda; archivar describe retiro de listas y no reemplaza cancelación/anulación con motivo en el módulo propietario.
+
+
+## Términos propuestos de 005 — pendientes de aprobación
+
+Esta sección describe el diseño propuesto con respuestas del 2026-12-17: P-1 B, P-2 A, P-3 B, P-4 A y P-5 A están decididas. 005 y ADR-038–041 siguen pendientes de aprobación: primero diseñar/aprobar 006/007 y después revisar/aprobar 005. No declara implementación ni reemplaza términos aprobados de 004.
+
+| Término (ES) | Código (EN) | Definición propuesta |
+|---|---|---|
+| Documento emitido | QuoteDocument | Snapshot comercial y PDF inmutables de una emisión; permanece tras retiro o cambio de moneda. |
+| Duplicar presupuesto | DuplicateQuote | Copiar borrador/enviado/vencido/descartado/cancelado/invalidado a un borrador nuevo editable, con todos los ítems, descuento, IVA, condiciones y textos. Número y fechas propios, moneda vigente; si difiere, precios sin convertir con aviso de revisión como 004. Original intacto. Corregir enviado = duplicar → editar → enviar. |
+| Enlace compartido | QuoteLink | Capacidad de lectura exclusiva del PDF, sin sesión y revocable por Admin; no permite aceptación online. |
+| Condiciones de pago | QuotePaymentTerm | Porcentaje y regla de fecha propios de 005 para precargar cuotas al aprobar; diferentes de terms libre de 002. |
+| Aprobación de presupuesto | QuoteApproval | Identidad comercial histórica vinculada a operación de 007 y plan opcional de 004, confirmada en una db.Tx. No es otro libro ni saldo. |
+| Recibo del comando | QuoteCommandReceipt | Resultado confirmado de request/actor/contenido; replay no repite emisión/deuda/plan aunque el estado actual cambie. |
+| Cancelar presupuesto | CancelQuote | Retiro correctivo con causa obligatoria; estado cancelled propuesto, no libera cliente histórico ni borra documento. |
+| Descartar alternativa | DiscardQuote | Decisión comercial de no usar una propuesta, conservando historia y revocando enlace. No sustituye cancelar un error de cliente. |
+| Propuesta vencida | Quote.status expired | Vista de sent después de valid_until en zona del documento; no scheduler. Admin puede confirmar aprobación por fecha, nunca por invalidación de moneda. |
+| Propuesta invalidada | Quote.invalidated_at | Invalidez irreversible por cambio de moneda de 004, separada del estado; impide aprobar incluso si vuelve la moneda anterior. |
+| Cantidad exacta | DecimalQuantity | Cantidad/ancho/alto/longitud con hasta 2 decimales (P-3 B): string en API, entero escalado 100 en dominio/DB, rango 1..100000000 que representa 0,01..1.000.000. No es dinero flotante ni basis_points. Máximo 50 ítems. |
+
+Está confirmado que Operador no puede aprobar; aprobación solo Admin. El resto de la matriz de ADR-041 sigue propuesto. 001 todavía describe aprobar dentro de quotes.manage para ambos roles: el delta coordinado de spec/contrato/authz queda pendiente para implementar el diseño aprobado, sin modificar 001 aquí. Puertos de libro de 005 son requisitos consumidores para diseñar 006/007, sujetos a ajuste cuando estos se aprueben.
