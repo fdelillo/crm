@@ -206,3 +206,22 @@ El [atlas de proyectos](diagramas/28-proyectos.html) separa estos alcances.
 - **Sin importes inventados**: mientras no estén instalados 007 (cuentas corrientes) y los costos, el proyecto no muestra
   monto, saldo ni margen, sus `capabilities` dicen `false` y las rutas financieras responden que la capacidad no está
   disponible. El Operador nunca ve costos ni margen.
+
+## Propuesta de integración de caja 006 (pendiente de aprobación)
+
+P-1 A conserva los tres libros anteriores y agrega identidad común `Operation`, cabecera/solicitud/anulación, sin convertir caja en autoridad de CC. CashMovement y LedgerEntry usan la misma operación cuando una acción afecta ambos y un `OperationVoid` append-only excluye todos sus efectos. El dueño completo coordina una sola db.Tx. Una transferencia se anula desde la operación, nunca una pata; un cobro de 007 no se anula solo desde caja. Rechazo de cheque sigue siendo nuevo hecho de 010.
+
+La tabla de efectos se precisa para 006 como propuesta, sin aprobar 007–010:
+
+| Operación de 006 | Cuenta de dinero | Cuenta corriente | Costo de proyecto |
+|---|---|---|---|
+| Apertura de cuenta | Entrada o salida según saldo inicial firmado; cero sin movimiento | — | — |
+| Gasto directo con tercero descriptivo opcional | Salida | —; referencia de contacto no crea compra/deuda | Imputación opcional en moneda original, hasta el importe del gasto |
+| Ingreso directo con tercero descriptivo opcional | Entrada | — | — |
+| Transferencia entre monedas | Dos importes originales, sin guardar tasa | — | — |
+| Arqueo | Ajuste por diferencia; diferencia cero solo constancia | — | — |
+| Anular operación | Sus movimientos dejan de contar todos juntos | Solo dueño 007 si participa, misma tx | Sus imputaciones dejan de contar, sin borrar historia |
+
+Aunque el modelo conceptual permite corregir descriptivos con auditoría, 006 propone movimientos/descripciones/imputaciones íntegramente inmutables: corregir = anular y registrar otro. No se edita el saldo de cuenta; siempre se deriva. La moneda y tipo de cuenta se fijan con cualquier historia monetaria, aun anulada. Archivo exige saldo cero; anulación puede restaurar la cuenta si vuelve a tener saldo y cumple unicidad de nombre, o rechazar íntegra hasta resolver el nombre.
+
+Caja efectivo se siembra una vez en moneda base del alta/backfill, sin recrearla por archivo/cambio de moneda base. Tipos especiales de cheques quedan reservados y 010 los crea cuando se usan. Arqueo propone dos claves de categoría de sistema por tipo fijo: cash_count_adjustment (egreso) y cash_count_surplus (ingreso), nombre inicial «Ajuste de arqueo». ADR-042…044 y documentos de 006 son Proposed; nada de esta sección acredita código actual ni aceptación de producto.

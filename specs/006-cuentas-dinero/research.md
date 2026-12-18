@@ -1,0 +1,308 @@
+# Research: Cuentas de dinero (backend)
+
+**Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Fecha**: 2026-12-18
+**Estado**: Proposed. P-1…P-6 A son recomendaciones/supuestos para revisar, no respuestas
+ni aprobación. Conserva íntegra sesión 2026-09-27. Se parte del borrador previo de spec/plan,
+no se reinicia el diseño ni se implementa software.
+
+Criterios: respetar dinero inmutable, tres libros separados, atomicidad y aislamiento;
+primer slice usable; no convertir el núcleo financiero en plataforma genérica. Fuentes
+locales abiertas y snapshots read-only de refs locales. No librerías nuevas ni evaluación
+de versiones por internet. Objetivos de latencia/volumen son propuestos, no resultados.
+
+## R-1 Frontera 006/007 → P-1, DD-1, ADR-035/042
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **A recomendada: caja autónoma + identidad común mínima** | Una acción caja+CC y una anulación, sin imponer tablas de CC | Pequeño módulo operation compartido; 007 debe revisar su participación antes de implementarla |
+| B: esperar entrega conjunta 006/007 | Menos supuestos de frontera al entregar | Posterga caja usable y agranda coordinación/revisión |
+| C: libro único financiero | Unifica vigencia/infraestructura | Cambia límites y autoridad ADR-035; requiere decisión explícita y diseño conjunto, no se asume |
+| Dos operaciones coordinadas por mensajes | Desacopla ejecución | Descartada: se confirma una pata sin otra, contradice Constitución IV |
+
+El usuario eligió 005 P-1 B el 2026-12-17: diseñar/aprobar primero 006/007 y volver luego a 005.
+Eso no elige ninguna P-n de 006. Esta propuesta diseña solo 006 y deja requisitos de 007, sin
+aprobar sus puertos/DDL. Cabecera/comandos/tombstone no son libro universal ni segunda fuente
+de deuda. CashMovement pertenece 006; futuro LedgerEntry pertenece 007; mismo operation_id
+y db.Tx. El dueño completo anula, nunca un hook después de confirmar ni una pata aislada.
+
+## R-2 Inmutabilidad y confirmación incierta → DD-3/8, ADR-042
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **Tombstone append-only único + recibo por request/actor/huella** | Un estado de vigencia para todos los efectos; reenvío reproducible | Toda lectura debe respetar tombstone, comando se retiene sin expirar |
+| Actualizar is_voided en cada movimiento | Consulta más local | Requiere coordinar varias marcas y grants UPDATE; riesgo parcialidad, se descarta |
+| Operación inversa automática como anulación | Saldo neto puede coincidir | No expresa exclusión histórica/reportes ni guarda comercial; no cumple anular original |
+| Reejecutar ante todo error de commit | Parece recuperar rápido | Puede duplicar dinero confirmado; descartado |
+
+Código db.TxRunner ejecuta callback una vez y no clasifica inequívocamente commit vs
+rollback. Patrón real project/attachment_upload.go: reconciliar con ctx independiente 5 s,
+lock estable y request antes de elegir respuesta/limpieza. Se extiende a comandos monetarios,
+sin cuerpo entero retenido, sin retry interno de negocio y sin devolver fracaso terminal
+si no se comprobó. Un error técnico no crea operation.failed. Reenvío mantiene status y
+recibo del comando, GET obtiene actualidad; Operador no recupera saldo de caja en recibo.
+
+Race de replay: una solicitud pudo confirmar mientras la segunda espera referencias.
+Las referencias nuevas deben bloquear/devolver estado, validar actividad solo tras lookup
+final. Si un proveedor actual rechaza temprano, reconciliar request antes de reportar ese
+rechazo. No usar RequireActiveCustomerInTx como si siempre permitiera este protocolo: hoy
+rechaza antes de replay; cualquier nuevo puerto se define expresamente en su implementación.
+
+## R-3 Consistencia derivada y locks → DD-2/4/7, ADR-043
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **CashBook mutex por empresa y saldo calculado** | Fotos panel/archivo/transfer/void coherentes con runner real | Serializa cuentas independientes; medir contención, sin IO bajo lock |
+| Locks solo cuenta | Más paralelo | Necesita protocolo adicional para panel y total por moneda |
+| Saldo cacheado/materializado | Lectura barata | Más invariantes e invalidaciones, sin evidencia que lo exija |
+| SERIALIZABLE global y callback retry | Consistencia declarativa | Afecta 001–004 y recuperaciones; no se cambia política global por 006 |
+
+004 DD-4 ya exige Project lock para lecturas/escritores financieros y costos. Se preserva
+party → role → project → operación → CashBook → cuentas, con niveles de settings antes; UUID ordenados.
+El lector de costo bajo Project no toma CashBook, el panel bajo CashBook no toma Project:
+sin inversión. NO KEY UPDATE respeta destinos FK y barrido vigente. Preparar referencias
+inmutables de void antes de bloquear evita descubrir locks superiores al final.
+
+Se validan todos los prefijos de cuenta y total actual por moneda, no solo saldo final.
+Intermedios enteros comprobados, respuestas seguras hasta MAX_SAFE (ADR-029). Un subtotal
+histórico de un conjunto de cuentas puede exceder rango sin que cada cuenta/default actual
+sea inválido; opción elegida es 422 en as_of de consulta íntegra, sin recorte ni declarar
+corrupción. Alternativa de limitar todos los subconjuntos/fechas en cada comando impone un
+límite de negocio mucho más fuerte y cálculo costoso sin necesidad de caja cotidiana.
+Caso Red M11: A+M día 1/−M día 3 y B+M retroactivo día 2; actualM, cada cuenta válida, histórico 2 M
+rechaza 422. M12 prueba void equivalente y filtros archivo. Totales del panel usan todas las
+cuentas filtradas, nunca solo la página; as_of usa vigencia actual, no bitemporalidad.
+
+## R-4 Apertura, archivo y tipos especiales → P-2, DD-5
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **Inicial firmado en hecho inmutable, cero sin movimiento** | Banco sobregirado migrable y saldo siempre derivado | Fecha mínima/apertura vigente y corrección por void, no importe editable |
+| Inicial solo positivo | Valida fácil | No representa descubierto previo; P-2 B |
+| Toda apertura como ingreso/gasto posterior | Menos subtipo | Clasifica mal apertura y agrega paso; P-2 C |
+| Permitir moneda después de anular historia | Flexible | Reinterpreta hechos históricos; descartado |
+
+Alta a cero guarda fecha original en cuenta y request, sin dinero artificial. Apertura
+explícita posterior guarda CashOpening incluso si cero; su historia fija identidad. Moneda/
+tipo fijos con historia, aun anulada; nombre sí corregible. Archivo solo saldo cero bajo
+mismo mutex, restauración explícita; no borrar. Void puede restaurar cuenta que recobra
+saldo, íntegramente; si nombre ocupado 409 hasta corregirlo. No se impone antigüedad/cierre.
+
+010 conserva dos tipos especiales: cartera por moneda, propios pendientes por banco.006
+los reserva y rechaza creación/post manual;010 crea al usar cheques. No sembrar carteras en
+006, no introducir FK bancaria incompleta sin diseño 010. Rechazo de cheque es hecho nuevo.
+
+## R-5 Costos originales y porcentajes → P-3, DD-6, ADR-035
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **0…100 proyectos, importes o porcentajes uniformes, moneda original** | Cumple uno/varios proyectos y costo multimoneda de 004 | Redondeo independiente puede dar cero/exceso y requiere corregir input |
+| Solo importes y moneda igual al proyecto | Menos cálculos | Quita porcentajes y caso de costos por moneda diferente, P-3 B |
+| Solo un proyecto | Menos cardinalidad | Cambia FR-004 y casos de 004, P-3 C |
+| Repartir residual automáticamente | Siempre cierra centavos | El usuario no informó esa distribución; se descarta para mantener importes auditables |
+| Crear costo al pagar | Coincide con caja | Doble cuenta compra/cargo y pago, contradice modelo dominio |
+
+Puntos base enteros 1…10000; mitad hacia arriba por fila, suma materializada≤gasto;101 centavos
+×50%×dos proyectos → 51+51, rechazo íntegro 422;51+50 por importes válido. Sin float/tasa/conversión
+al guardar. Proyecto cerrado permitido, archivado no para hecho nuevo; moneda diferente
+permitida. Tercero opcional solo referencia de contacto, sin cliente obligatorio ni deuda.
+
+Código project.CommercialLinks.HasCommittedLinks cubre costo histórico aun anulado.006
+instala proveedor compuesto de vínculos desde fase 2 sin activar FinanceSnapshot/Costs de 004.
+El snapshot futuro para 004 suma todas las imputaciones vigentes por moneda y pagina items,
+con error íntegro del proveedor;004 fase 9 combinará fuentes 006/007. Total original por moneda
+se comprueba antes de confirmar bajo Project lock. Pago no genera otra imputación.
+
+## R-6 Fechas y filtros → P-4, DD-7
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **Día local, hasta mañana; saldo actual todo registrado; acumulado toda cuenta** | Coincide con dinero registrado y no convierte filtros en otro saldo | Fecha futura corta ya cuenta, anulación cambia histórico consultado hoy |
+| Excluir futuros del saldo actual | Interpreta «hoy» literalmente | Necesita dinero de mañana separado; P-4 B |
+| Prohibir futuro y acumular solo filas filtradas | Consulta barata | Cambia caso borde original, acumulado deja de ser saldo real; P-4 C |
+
+LocationInTx existe en tenant y se usa en 004. created_at UTC distingue registro de fecha
+operativa. Historial tiene orden total fecha/created_at/id y acumulado ascendente aunque
+responda descendente. Filtros/offset no garantizan snapshot entre páginas; cada respuesta
+sí coherente. Consulta as_of limita fecha con tombstone actual; no promete auditoría de
+qué se sabía en el pasado.008 importará fechas, no creará dinero por subir un archivo.
+
+## R-7 Comprobantes y S3 → P-5, DD-9, ADR-011/036/037
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **Adjunto privado posterior y request separado, mismo flujo de pantalla futuro** | Dinero confirma atómico, upload puede recuperarse sin repetirlo | UI debe comunicar comprobante pendiente tras fallo de objeto |
+| Solo foto | Menos MIME | Excluye PDF, P-5 B |
+| Multipart con dinero/archivo en un paso | Una confirmación visual | Requiere revisar publicación/compensación antes de implementar, P-5 C |
+| Reutilizar tabla de adjuntos de proyecto | Menos tabla | Ambos roles leen esos archivos; filtraría comprobante financiero, descartado |
+
+Puerto ObjectStorage real solo Put/Get/Delete; no List ni presign. Se reutiliza almacén
+privado, key distinta por intento, metadata propia cash y owner cash. Sin conexión DB durante
+Put/Get/Delete. Privacidad por auth/tenant antes de ETag 304. JPEG/PNG/PDF hasta 15 MiB y
+límites de imágenes 12000/lado 40 M píxeles propuestos, sin prometer escaneo antivirus ni OCR.
+Retiro lógico/audit antes de Delete, unknown conserva blob y nunca compensa dinero. Un slot
+vigente; anulación conserva evidencia. Tarea periódica del Dispatcher y CompanyDirectory
+existentes reintentan retirados conocidos por empresa, presupuesto y resultado parcial
+explícitos. Huérfanos sin fila requieren inventario restringido fuera del puerto actual.
+
+## R-8 Arqueo y categorías → P-6, DD-10, ADR-028/044
+
+| Opción | Beneficio | Costo / motivo |
+|---|---|---|
+| **A recomendada: Historia 6 P3 última funcionalidad, regular activa, dos claves** | Cumple alcance de cuenta cualquiera y tipo fijo de categorías | Una clave nueva adicional y test de backfill/sembrado |
+| Solo efectivo contado≥0 | Flujo más simple | Reduce Historia 6, P-6 B |
+| Postergar arqueo | Entrega menor | Se declara fuera y cambia fases/FR, P-6 C |
+| Una categoría expense para todo | Solo una key | Contradice categoría de entrada para sobrante, descartada |
+
+Se conserva clave cash_count_adjustment expense de ADR-028 y se agrega cash_count_surplus
+income; ambas nombre inicial «Ajuste de arqueo», no se modifica ADR Accepted. Colisión de
+nombre no identifica ni renombra categoría usuario. Preview no reserva; activity_revision
+por cuenta evita confirmar foto obsoleta. Confirmar recalcula, diferencia 0 guarda constancia
+sin fila monetaria, positivo/negativo mueve diferencia; no costo/CC. Arqueo solo hoy local,
+anulación sin límite temporal. Bases contadas/esperadas siguen inmutables y autorizadas.
+
+## R-9 Caja efectivo y registro → DD-5/10, ADR-044
+
+002 Historia 5 está retirada y delega explícitamente 006, sin configuración de monedas. Código
+Seeder recibe template/tenant/tx, no BaseCurrency; settings.TemplateSeeder hace cuatro
+escrituras, sin cuentas. Se propone composición en app de settings.Seed y cash.Seed con
+puerto tenant.BaseCurrencyInTx nuevo y misma tx del registro. No suponer ARS ni importar
+cash desde settings/tenant. Backfill propio de 006 crea CashBook/default_cash en todas las
+empresas existentes, moneda base actual, cero sin operación. Clave, no nombre, impide
+recreación/duplicado y preserva renombres/archivo; cambiar base currency no convierte caja.
+
+Alternativas: crear en settings invade módulo financiero; crear al primer uso deja empresas
+sin cuenta y carreras; repetir plantilla destruye configuración. Se descartan. Se sigue
+procedimiento ADR-028 con FORCE restaurado en la misma tx y grants/reprovision existentes.
+
+## R-10 Permisos y exposición → DD-11, FR-008, ADR-013/035
+
+Código authz confirma 16 permisos: Admin todos; Operador customer_receipts.create/balances.view,
+pero no money_accounts.manage/financial_operations.manage/movements.void/project_costs.view.
+Sin permiso nuevo ni if role disperso. GET opciones solo id/name/tipo regular/moneda,
+activa, paginación; no saldo/revisión/actividad/sistema/cheques ni filtro de fondos. Registrar
+cobro lo decide 007, no este selector. balances.view no habilita caja; costs 004 requiere su
+permiso. Comprobantes cash no se mezclan con adjuntos operativos compartidos.
+
+Alternativas descartadas: ocultar saldo en UI conserva fuga JSON; DTO de cuenta con campos
+null filtra esquema y facilita regresión; selector filtrado por fondos revela saldo por
+inferencia. No se relaja autorización para recuperar replay o bytes 304.
+
+## R-11 Contrato y fases → DD-11, ADR-014
+
+OpenAPI 3.1 canónico,38 schemas/21 operaciones/17 paths, Money/Currency/Problem/cookie/respuestas
+reusadas de 001, SignedMoney local. No generar frontend ni editar configuración/loader en
+este turno. En implementación primer slice registra 21 rutas y 006 en Documents/manifest;
+rutas futuras 409 tras permiso/pertenencia, jamás 200 vacío, luego activan su fase. Última
+fase no deja ninguna función propia pendiente. Cada tipo llega corregible: apertura 1,
+directos+costos 2, transferencia 3, arqueo 6; fase 4 consolida participantes y robustez, no
+pospone void requerido para cerrar fases previas. Una fase por invocación mantiene checkpoints
+independientes y evita que B203 exija código futuro o tombstone manual.
+
+OperationDraft propuesto es handle opaco ligado a la misma db.Tx/tenant/actor/owner de
+CreateInTx, no un UUID arbitrario; PostInTx solo agrega patas de operación nueva del llamador.
+Reuso en otra tx se rechaza y no se permite agregar efectos después de confirmar. Alternativa
+solo UUID+convención no demuestra ese requisito en tests; se descarta como contrato débil.
+Este handle es mínimo contrato, no framework de transacciones ni callback persistido.
+
+## R-12 Lecturas de dominios ajenos por lote → DD-2, plan§7.1
+
+Autoridad de vigencia es operation; cash/store no hace JOIN con sus tombstones ni consulta
+categories/users. Operations.ValidityInTx entrega estado en lotes de hasta 1.000 ids distintos;
+ReferencesInTx trae cabecera/tombstone de página. CategoriesInTx/AuthorsInTx nuevos resuelven
+etiquetas/autoría histórica por lote sin locks; nunca LockCategories después de CashBook.
+Bajo mutex de caja o Project de costos, cash Service compone y agrega sus propios hechos.
+Fallo de lote aborta respuesta completa. Consistency usa otro puerto AuditFactsInTx con
+hechos crudos del módulo operation y recomputa independientemente de su booleano normal.
+
+Alternativas descartadas: JOIN cash/store con tablas ajenas viola ADR-001; GetInTx por fila
+convierte 20.000 operaciones en 20.000 queries; tomar categoría/autores después del mutex
+invierte locks. Se acepta que un renombre concurrente produzca etiqueta de antes/después,
+no un importe inconsistente: la foto fuerte prometida es de dinero y las referencias
+conservan ids. Tests B101/B203/B701 instrumentan lotes acotados, sin N+1 ni locks superiores.
+
+## R-13 Consistencia operable y performance → plan§12/13
+
+Una tarea al arrancar/cada 24 h con CompanyDirectory y rol de cada empresa compara cálculo
+canónico con recomputación independiente;20.000 movimientos por tenant,60 s por tenant/300 s
+corrida son objetivos propuestos. parcial gauge −1/last_complete no avanza, cursor justo;
+no datos globales por rol worker ni reparación automática. Alternativa comparar suma contra
+saldo cacheado no aplica porque no existe caché; reutilizar mismo cálculo para certificarse
+no es comprobación independiente. Anomalía es alerta y evaluación autorizada, no UPDATE de saldo.
+
+Targets propuestos p95≤500 ms,20 warmups+200 muestras/p95 posición 190; cinco escritores concurrentes
+para evaluar mutex. No se midió código inexistente. SC-001<20 s requiere frontend/usuario, no se
+cierra con tiempo de API. Primero optimizar lotes/índices y tx breve, no cache por anticipación.
+
+## Evidencia local y discrepancias
+
+| Archivo abierto | Hecho observado / consecuencia |
+|---|---|
+| AGENTS.md, CLAUDE.md, constitución 1.1.0 | Docs ES, Go/PG/REST, dinero entero, ambos importes, sin tasa, atomicidad/inmutabilidad |
+| go.mod, Makefile, README.md | Go 1.27/toolchain 1.27.5, chi 5.3.2/pgx 5.11.0/goose 3.28.0, sqlc; make check real y PostgreSQL 18 |
+| docs/vision.md, modelo-dominio.md, glosario.md | Tres libros, costo al origen y no pago; orden sugerido histórico no reemplaza decisión posterior 005 P-1 B |
+| ADR 028/029/035; índice ADR | Claves de sistema con backfill y tipo fijo; Money/MAX_SAFE;007 autoridad financiera, números 038–041 reservados por PR 151 |
+| specs 002/spec.md Historia 5 y FR 004 | Caja efectivo delegada 006, ARS/USD siempre disponibles, arqueo agrega configuración por su migración |
+| internal/settings/seeder.go/categories.go/text.go/references.go | Seeder sin caja;5 keys, tipo fijo y lower(name) por índice de migración; hay StageReference InTx, no CategoryReference financiero |
+| db/migrations/00010_company_configuration.sql | CHECK system_key/tipo; RLS FORCE, FK compuestas y UPDATE por columna; backfill restituye FORCE |
+| internal/tenant/service.go/location.go/company_directory.go, industrytemplate/catalog.go | Registro llama Seeder en tx; moneda no viene en firma Seed; timezone e inventario por rol ya disponibles |
+| internal/project/project.go/links.go/update.go/http_financial.go | FinanceSnapshot solo Balance, unavailable explícitos, guardas históricas y capacidades; rutas financieras registradas 409 |
+| internal/party/references.go y authz/authz.go | Locks party → role, RequireActiveCustomer rechaza actividad antes;16 permisos actuales, Operador sin caja/costo/void |
+| internal/platform/db/db.go | Callback máximo una vez, db.Tx no expone Commit, default isolation y sin prueba fiable del resultado de COMMIT |
+| platform/audit/audit.go, outbox/dispatcher.go, objectstore/s3.go | Auditoría InTx, PeriodicTask existente, ObjectStorage solo Put/Get/Delete |
+| project/attachment_upload.go y plan 004 DD-11 | Reconciliación 5 s independiente y conservación ante incertidumbre; patrón reutilizado |
+| internal/testsupport/contract/contract.go, app/route_contract_test.go | Documents 001–004 y paridad de rutas; lint actual no incorpora 006 por arte de escribir YAML |
+| specs 004 plan/tasks/research/data-model/contrato; stat985a92c PR 119 | Estructura, DD/INV/fasesTDD, dependencias libro 006/007 → 004 fase 7 → F8 → 005;F9 costos/margen |
+| specs 007/008/009/010/spec.md | Dos importes y cobro atómico; conciliación pendiente al anular; excluir transferencias/void en flujo; cuentas especiales y rechazo diferente de anulación |
+| snapshot origin/docs/005-quotes-design plan/spec/research/model/tasks | P-1 B decidida; ApprovalLedger provisional, no contrato aprobado; anular aprobación exige guardas de 007/delta 004 |
+
+No se editan ADR Accepted ni se declara obsoleta la autoridad de 007. Discrepancia explícita
+del pedido sobre guardar tipo de cambio: ConstituciónIV/ADR 029 lo prohíben; diseño conserva
+ambos importes informados y solo ayuda visual transitoria, sin pregunta para exceptuarlo.
+README/visión aún describen núcleo 004/F6 con sus pendientes propios: no se altera estado de
+implementación para hacer parecer que las finanzas están listas.
+
+## Requisitos para el futuro diseño de 007
+
+1. Revisar P-1 A/ADR 042 y diseñar su libro con PartyLedger por tercero/rol/moneda, fuente
+   base única de proyecto, ajustes/aperturas/receipts, aplicaciones FIFO y guardas propias.
+  006 no fija DDL ni confirma puertos del consumidor 005.
+2. Cobro/pago crean una sola operación con dueño completo, PostInTx usa OperationDraft y
+   misma tx, ambos importes originales; ningún saldo de caja/costo en recibo Operador.
+3. Locks settings → party → role → projects → operación → CashBook → cuentas y snapshot bajo Project,
+   guardas RoleBalances/identidad histórica incluso anulada. Fallo instalado 503, no cero.
+4. Anular entera por dueño conserva fuente/cobros/ajustes/planes/cheques y conciliación 008;
+   guarda de aprobación 005 se basa en existencia de cobros vigentes, no neto tras rechazo.
+   Rechazo 010 es nueva compensación y no libera historia ni aprobación por neto 0.
+5. Fuente ongoing y ajustes de 004 no mueven caja; costo solo compra/cargo/gasto original,
+   no pago.004 fase 9 combina fuentes originales por moneda sin doble contar y calcula margen
+   con referencia de consulta transitoria. Aprobar 005 espera 004 fase 8 real y delta pendiente.
+6. Diseñar idempotencia financiera/fuente y COMMIT incierto, vínculo con request de 005 sin
+   duplicar operaciones ni cuotas; pruebas reales de rollback y carreras, no solo dobles.
+7. Acordar medios mixtos/cheques 010, comprobantes y permisos según su spec; exponer puertos
+   exactos al volver a 005, actualizar sus documentos/ADR antes de aprobarla.
+
+## Verificaciones del diseño
+
+Ejecución por hilo orquestador (restricción del rol arquitecto: no comandos). Resultados
+comunicados el 2026-12-18, sobre cambios documentales; no tests nuevos ni implementación.
+
+| Comprobación | Resultado observado |
+|---|---|
+| GOCACHE=/private/tmp/crm-006-go-cache make lint | Exit 0: gofmt/vet/golangci-lint 0 issues/sqlc diff/sync-agents --check; advertencias de caché default golangci bloqueada por sandbox, sin fallo del check |
+| Redocly 2.64.0 externo, lint YAML 006 --config web/redocly.yaml | Exit 1: No rules were configured. Config local solo registra apis 001–004; no es error YAML |
+| Mismo lint + --extends recommended | Exit 0: contrato válido;1 warning info-license, no se inventó licencia ni se modificó configuración |
+| Revisión independiente orquestada | Tres hallazgos importantes corregidos: subtotal as_of fuera de rango (422 íntegro), void de directos disponible fase 2 y puertos batch de vigencia/categorías/autores sin locks superiores/SQL ajeno; casosM 11/M12, checkpoints independientes y plan§7.1 agregados |
+| git diff --check y repetición Redocly tras cambios de contrato | Exit 0 ambos; Redocly conserva solo warning info-license. El orquestador verificó también nuevos archivos con diff --no-index --check: sin errores de whitespace (exit 1 por contenido nuevo, no fallo de check) |
+
+Estos checks no validan runtime de 006: loader/rutas/código todavía no existen y make lint
+solo acredita no romper controles actuales. No npm install/ci ni modificaciones node_modules,
+operaciones git de escritura, migraciones, producción, tests ejecutables o ui.md.
+
+Revisión independiente final: los tres hallazgos están cerrados y no quedan Bloqueantes ni Importantes abiertos, según informe del code-reviewer al hilo orquestador.
+
+## Mantenimiento
+
+Nueva alternativa/producto actualiza Clarificaciones y matrizDD/ADR/tasks antes de código.
+Cambiar puertos/locks/vigencia exige revisión de consumidores 004/005/007/008/010 y pruebas
+reales de integración al activarse. Cambiar contrato actualiza plan/modelo/cliente derivado
+en su fase; observabilidad/targets requieren evidencia publicada y no resultados inventados.

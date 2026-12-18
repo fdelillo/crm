@@ -139,3 +139,21 @@ Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por e
 | Saldo a favor del proyecto | `ProjectCreditBalance` (concepto de diseño, F7 pendiente) | Presentación de un balance conocido negativo: muestra su magnitud con leyenda y moneda, preservando el valor firmado canónico; no se recorta a cero. No hay componente con ese nombre implementado. |
 
 La navegación muestra el plural configurado de Proyecto (por defecto “Proyectos”); “Tablero” y “Lista” nombran vistas. Cerrar describe una etapa ganada/perdida y no cancela deuda; archivar describe retiro de listas y no reemplaza cancelación/anulación con motivo en el módulo propietario.
+
+## Términos propuestos de caja (006)
+
+Diseño pendiente de aprobación P-1…P-6, sin implementación ni cambio a autoridad de 007 (ADR-035).
+
+| Término (ES) | Código (EN) | Definición |
+|---|---|---|
+| Libro de caja | `CashBook` | Mutex/revisión por empresa, sin saldo almacenado; coordina cálculos desde hechos vigentes. |
+| Apertura de cuenta | `CashOpening` | Saldo inicial firmado con fecha; hecho inmutable que se corrige anulando y registrando otra apertura. |
+| Anulación de operación | `OperationVoid` | Evidencia única de motivo/autor/UTC que excluye todos los efectos de una acción, sin editar movimientos. |
+| Comando de operación | `OperationCommand` | Identidad request/actor/huella y recibo mínimo estable; recuperar no vuelve a mover dinero ni revela saldo a Operador. |
+| Imputación de gasto directo | `CashCostAllocation` | Costo original de una salida directa en su moneda, por proyecto; pagar una deuda no lo repite. |
+| Arqueo | `CashCount` | Constancia de contado, saldo esperado y diferencia; confirma contra revisión vigente y genera ajuste si difiere de cero. |
+| Revisión de actividad | `ActivityRevision` | Versión de historia monetaria por cuenta; cambia con alta/anulación e invalida preview de arqueo. |
+| Comprobante financiero de caja | `CashAttachment` | Evidencia privada posterior a la operación; fallo de archivo no vuelve a cargar dinero. |
+| Opciones de cuenta para cobrar | `MoneyAccountOption` | Id/nombre/tipo regular/moneda de cuenta activa, accesible con customer_receipts.create sin saldo, actividad o historia. |
+
+Operación común no significa libro único: caja es de 006, cuenta corriente y finanzas de proyecto de 007, costo del hecho que lo origina. Ambos importes entre monedas se conservan; ninguna tasa se guarda.

@@ -72,6 +72,11 @@ Reglas:
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
 
+| 038–041 | Reservados por PR #151, diseño de 005 en origin/docs/005-quotes-design | Proposed; no archivos locales en esta rama | 005 |
+| [042](042-operaciones-compartidas-y-anulacion-integra.md) | Identidad común de operación y anulación íntegra entre libros | Proposed | 006 |
+| [043](043-consistencia-caja-y-orden-de-locks.md) | Saldos derivados y orden de locks compartido de caja | Proposed | 006 |
+| [044](044-caja-inicial-y-categorias-de-arqueo.md) | Caja efectivo por empresa y categorías de arqueo por sentido | Proposed | 006 |
+
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
 Los ADR 015–023 (frontend) se escribieron el 2026-09-29 junto con `specs/001-empresas-usuarios/ui.md`.
@@ -149,3 +154,5 @@ empresa, tarea periódica del `Dispatcher` de `crm serve`, que limpia los objeto
 devuelve las *gauges* de pendientes. Lista las empresas con `ListTenantIDs` como `crm_worker` y limpia con el rol de cada una, sin
 permisos ni migraciones nuevos. Complementa ADR-036 sin reemplazarlo: el pendiente "identificable para reintento por tenant" ahora
 también se reintenta solo. Revierte la frase "sin worker" del plan de 004 §12.2.
+
+ADR-042…044 (2026-12-18) son propuestas de 006 pendientes de aprobación; no reemplazan ADR-028/029/035. Se reserva 038…041 de PR #151 para evitar reutilizar numeración de 005. La revisión de 007 debe confirmar su participación transaccional antes de activar finanzas de 004 o aprobación de 005.
