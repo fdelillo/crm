@@ -1,7 +1,8 @@
 # Modelo de datos: Cuentas corrientes
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A registrado,
-diseño completo pendiente de revisión y aprobación.
+**Fecha**: 2026-12-18 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A/I-1 A registrado,
+correcciones de la revisión de diseño 1 aplicadas, diseño completo pendiente de
+revisión y aprobación.
 DDL conceptual, no migración ejecutable ni esquema actual. [OpenAPI](contracts/openapi.yaml)
 manda sobre HTTP; [plan](plan.md) sobre protocolos y propietarios.
 
@@ -19,11 +20,15 @@ erDiagram
     Operation ||--o| CustomerReceipt : origina
     Operation ||--o| Purchase : origina
     Operation ||--o| SupplierPayment : origina
+    Operation ||--o| SupplierCreditApplication : origina
     Operation ||--o| EmployeeCharge : origina
     Operation ||--o| EmployeePayment : origina
     Operation ||--o| PartnerMovement : origina
-    Purchase ||--o{ PaymentApplication : recibe
-    SupplierPayment ||--o{ PaymentApplication : aplica
+    Operation ||--o| PartyOpening : origina
+    Operation ||--o{ PaymentApplication : crea
+    SupplierPayment ||--o{ PaymentApplication : origen_credito
+    PartyOpening ||--o{ PaymentApplication : origen_o_destino
+    Purchase ||--o{ PaymentApplication : destino_deuda
     Purchase ||--o{ LedgerCostAllocation : genera
     EmployeeCharge ||--o{ LedgerCostAllocation : genera
     Project ||--o{ LedgerCostAllocation : recibe
@@ -31,14 +36,15 @@ erDiagram
     Operation ||--o| ProjectFinancialSource : origina
     Project ||--o{ ProjectAdjustment : modifica
     Operation ||--o| ProjectAdjustment : origina
-    Operation ||--o{ LedgerAttachment : evidencia
+    Operation ||--o| CashAttachment : evidencia_slot_006
 ```
 
-Operation/Command/Void son de 006; CashMovement/MoneyAccount de cash 006; Party/Role
-de 003; Project/plan de cobros de 004; Quote/Document/Command de 005 futuro. FK cruzada
-no autoriza leer store ajeno. LedgerEntry no apunta a cuota ni a una única pata de
-caja: una operación admite múltiples partes y entradas. Una compra de contado
-comparte operación entre Purchase y SupplierPayment; anulación siempre íntegra.
+Operation/Command/Void son de 006; CashMovement/MoneyAccount y el slot de comprobantes
+(CashAttachment) de cash 006; Party/Role de 003; Project/plan de cobros de 004;
+Quote/Document/Command de 005 futuro. FK cruzada no autoriza leer store ajeno.
+LedgerEntry no apunta a cuota ni a una única pata de caja: una operación admite
+múltiples partes y entradas. Una compra de contado comparte operación entre Purchase y
+SupplierPayment; anulación siempre íntegra.
 
 ## 2. Convenciones comunes
 
@@ -50,14 +56,18 @@ comparte operación entre Purchase y SupplierPayment; anulación siempre íntegr
   no en LedgerEntry/medios/costo/aplicación. No numeric/money/float/tasa/cotización.
 - effective_on date del día de empresa; instantes timestamptz UTC microsegundos.
   created_at/actor histórico por operación; no copiar contacto/nombre del tercero.
-- Vigente = operación sin OperationVoid; para aplicación se requieren ambos extremos
-  vigentes. No flags voided mutables por tabla. Estado se deriva, no se almacena saldo.
+- Vigente = operación sin OperationVoid; una aplicación requiere origen, destino y
+  operación creadora vigentes. No flags voided mutables por tabla. Estado se deriva, no
+  se almacena saldo ni pendiente.
 - Textos UTF-8 sin NUL, límites en runas antes de trim; conceptos/motivos 1…2.000,
   comprobante 0…120, descripción requerida de devengo 1…2.000. Nunca texto de usuario
   como log/audit.Data. Motivo financiero vive en OperationVoid inmutable.
-- Columnas monetarias, conceptos, comprobantes, referencias, firmas de archivo y
-  claves de objeto son sensibles; solo DTO/permisos explícitos. No PII duplicada
-  en recibos técnicos; actor/nombre actual se resuelve por proveedor identity.
+- Columnas monetarias, conceptos, comprobantes y referencias son sensibles; solo
+  DTO/permisos explícitos. No PII duplicada en recibos técnicos; actor/nombre actual se
+  resuelve por proveedor identity.
+- Ninguna tabla de esta spec recibe cláusulas de lock (FOR NO KEY UPDATE/SHARE): solo
+  tienen SELECT/INSERT. La serialización usa `party_roles` (003) y `projects` (004),
+  que tienen UPDATE por columna y por eso admiten row locks con el rol de empresa.
 
 ## 3. Tablas propias de ledger
 
@@ -82,10 +92,28 @@ de rol usa el mismo libro. Índice único cubre lookup; no otro mutex LedgerBook
 | id, tenant_id, ledger_id, operation_id | UUID y FK compuestas |
 | line_number | smallint positivo; UNIQUE(tenant_id, operation_id, line_number) |
 | kind | customer_receipt/supplier_purchase/supplier_payment/employee_charge/employee_payment/partner_contribution/partner_withdrawal/party_opening/project_base/project_previous_collection/project_adjustment; futuros check_reversal requieren diseño 010 |
+| source_id | UUID del documento de origen según kind (ver tabla debajo); NOT NULL |
 | signed_amount_cents, currency | bigint firmado no cero; moneda igual a PartyLedger |
 | effective_on, created_at | Fecha/UTC coherentes con Operation |
 | project_id | UUID opcional; solo customer en hechos financieros de proyecto |
 | description | Texto de concepto seguro para el rol autorizado |
+
+| kind | source_id apunta a |
+|---|---|
+| customer_receipt | customer_receipts.id |
+| supplier_purchase | purchases.id |
+| supplier_payment | supplier_payments.id |
+| employee_charge | employee_charges.id |
+| employee_payment | employee_payments.id |
+| partner_contribution, partner_withdrawal | partner_movements.id |
+| party_opening | party_openings.id |
+| project_base, project_previous_collection | project_financial_sources.id |
+| project_adjustment | project_adjustments.id |
+
+source_id es una referencia lógica dentro de la misma operación (la entrada y su
+documento comparten operation_id); la coherencia kind↔tabla se verifica en el servicio
+bajo locks y en la recomputación, no con una FK polimórfica. Es lo que permite pedir el
+recibo de un cobro a cuenta desde la fila del historial (I-2).
 
 INSERT/SELECT, sin UPDATE/DELETE. Signos: cobro−, compra−, pago proveedor+, cargo−,
 pago empleado+, aporte−, retiro+, apertura± solo customer/supplier, base+, cobrado
@@ -113,6 +141,10 @@ validar una referencia cruzada; la regla de servicio y sus pruebas son obligator
 Su coexistencia con ongoing/compras documentadas exige confirmación explícita del
 residual, no supuesta deduplicación externa. INSERT/SELECT sin UPDATE/DELETE.
 
+En un libro supplier, una apertura negativa (acreedora) es una deuda aplicable y una
+positiva (deudora, anticipo migrado) es un crédito aplicable (§3.7). En customer no
+participa de aplicaciones.
+
 ### 3.4 app.customer_receipts
 
 id/tenant/operation/ledger UUID, project_id nullable, total_cents positivo/currency,
@@ -138,8 +170,10 @@ cash_movement_id), una parte↔un movimiento caja. Todas las partes misma moneda
 suma settlement=total del receipt/payment/partner. Si monedas iguales importes iguales;
 distintas el usuario informa ambos. Constructor completa FK de cash_movement en el
 mismo INSERT final tras PostInTx; no UPDATE posterior de parte ni operación pending
-confirmada. Leer parte no toma lock de cuenta posterior al de rol; cash expone
-referencias mínimas por lote sin saldo, nunca su store desde ledger.
+confirmada. Leer parte no toma lock de cuenta; cash expone referencias mínimas por
+lote sin saldo, nunca su store desde ledger. La proyección de 004
+`GET /projects/{id}/receipts` lista el `cash_amount` de cada parte en orden de
+posición, sin la cuenta (delta I-3).
 
 Cheques 010 necesitarán discriminador y referencia a su propio hecho/medio sin
 forzar account_id de cuenta regular. Esta tabla no define todavía número, banco,
@@ -158,24 +192,66 @@ No pendiente guardado. Índice (tenant_id, ledger_id, effective_on, created_at, 
 conservar effective_on/created_at en esta fila de origen, iguales a Operation; evita
 JOIN de negocio ajeno al ordenar FIFO. Índice (tenant_id, operation_id).
 
-### 3.7 app.supplier_payments y app.payment_applications
+### 3.7 app.supplier_payments, app.supplier_credit_applications y app.payment_applications
 
-SupplierPayment: id/tenant/operation/ledger UUID; total_cents positivo/currency,
+**SupplierPayment**: id/tenant/operation/ledger UUID; total_cents positivo/currency,
 category_id, category_mode suggested/explicit, application_mode automatic/explicit/
-cash_purchase, description. UNIQUE operación; ledger supplier.1…20 partes, entrada
+cash_purchase, description. UNIQUE operación; ledger supplier. 1…20 partes, entrada
 +total, sin costo. Categoría se fija al confirmar, no cambia si se renombra o si
-posteriormente se anula una compra. Pago a cuenta puede tener 0 aplicaciones.
+posteriormente se anula una compra. En cash_purchase la categoría es la de la compra
+del atajo. Pago a cuenta puede tener 0 aplicaciones.
 
-PaymentApplication: id/tenant/payment_id/purchase_id UUID con FK compuestas propias,
-amount_cents positivo/currency; UNIQUE(tenant_id, payment_id, purchase_id), created_at.
-Proveedor/libro/moneda deben coincidir; compra fecha≤pago salvo compra de contado
-misma fecha/operación. Suma por pago≤total; por compra vigente≤total, bajo role lock.
-Sin UPDATE/DELETE ni estado mutable ni re-FIFO. Índice por purchase_id y payment_id
-siempre prefijado tenant. Aplicación participa si pago y compra no tienen tombstone;
-no un tombstone propio independiente. Void compra conserva pago/partes/caja y libera
-su aplicación por cómputo, no reasigna ese dinero a otra compra. Void pago libera
-compras sin retirar su costo. Compuesto contado comparte operación, ambos extremos
-se excluyen juntos. Texto/categoría de pago no modifica categoría de devengo.
+**SupplierCreditApplication** (decisión I-1 A): id/tenant/operation/ledger UUID;
+amount_cents positivo/currency (importe total aplicado), application_mode
+automatic/explicit, description 1…2.000, effective_on (hoy local del servidor) y
+created_at iguales a Operation. UNIQUE(tenant_id, operation_id); ledger supplier. Sin
+entrada de libro, sin SettlementPart, sin costo, sin caja. Suma de sus aplicaciones =
+amount. INSERT/SELECT sin UPDATE/DELETE.
+
+**PaymentApplication** (generalizada):
+
+| Campo | Tipo y restricción |
+|---|---|
+| id, tenant_id, ledger_id | UUID/FK compuestas; ledger supplier |
+| operation_id | Operación que creó la aplicación: el pago, la compra de contado o la aplicación de saldo |
+| source_payment_id, source_opening_id | Origen del crédito; exactamente uno no nulo; FK compuestas a supplier_payments / party_openings |
+| target_purchase_id, target_opening_id | Deuda destino; exactamente uno no nulo; FK compuestas a purchases / party_openings |
+| amount_cents, currency | Positivo, moneda del libro |
+| created_at | UTC |
+
+CHECKs: un solo origen, un solo destino y nunca apertura→apertura (en un libro no
+puede haber a la vez una apertura vigente deudora y otra acreedora). UNIQUE NULLS NOT
+DISTINCT (tenant_id, operation_id, source_payment_id, source_opening_id,
+target_purchase_id, target_opening_id): un mismo par origen/destino puede repetirse en
+operaciones distintas (por ejemplo, una aplicación parcial al pagar y otra posterior por
+aplicación de saldo), pero no dentro de una operación. Índices por destino y por origen,
+siempre prefijados por tenant, y (tenant_id, operation_id).
+
+Reglas, todas bajo el lock del rol proveedor:
+
+- Proveedor/libro/moneda iguales en origen, destino y aplicación.
+- Una aplicación cuenta si no tienen tombstone su origen, su destino y su operación
+  creadora. No hay tombstone propio ni estado mutable.
+- Por origen: Σ aplicaciones vigentes ≤ importe del crédito (total del pago o apertura
+  deudora). Por destino: Σ aplicaciones vigentes ≤ importe de la deuda (total de la
+  compra o |apertura acreedora|).
+- Restricción de fechas: solo para application_mode automatic de un pago, el destino
+  debe tener fecha no posterior a la del pago (la apertura por su effective_on). La
+  selección explícita del pago y la aplicación de saldo a favor no restringen fechas;
+  el atajo de contado aplica a su propia compra en la misma fecha y operación.
+- Orden automático de destinos: apertura acreedora primero; después compras por
+  effective_on/created_at/id. Orden de orígenes en una aplicación de saldo: apertura
+  deudora primero; después pagos por effective_on/created_at/id con crédito disponible.
+- Sin UPDATE/DELETE ni re-FIFO. Void de compra conserva pago/partes/caja y libera su
+  aplicación por cómputo, sin reasignar ese dinero a otra compra. Void de pago libera
+  las deudas sin retirar costos. Void de aplicación de saldo libera sus filas. Ninguna
+  anulación crea filas nuevas. Compuesto contado comparte operación: ambos extremos se
+  excluyen juntos. Texto/categoría de pago no modifica categoría de devengo.
+
+Pendiente derivado de una deuda = importe − Σ aplicaciones vigentes destino. Crédito
+disponible de un origen = importe − Σ aplicaciones vigentes que lo consumen. En cada
+libro supplier y moneda: Σ crédito disponible − Σ pendiente = saldo del libro
+(INV-18), comprobado por la recomputación.
 
 ### 3.8 app.employee_charges y app.employee_payments
 
@@ -230,15 +306,19 @@ cuando tablas 005 existan; puerto falla capacidad antes de aceptar un id no comp
 Hasta entonces solo ongoing se persiste en producción, approved_quote permanece
 contrato de proveedor probado con dependencia documental, no simulación aprobada.
 
+La guarda para anular una fuente ongoing es la existencia de cualquier otro efecto
+vigente del proyecto (aprobación, cobros, ajustes, compensaciones, costos 006/007),
+sin comparar effective_on ni created_at con los de la fuente (M-2).
+
 ### 3.11 app.project_adjustments
 
-id/tenant/operation/project/ledger UUID, kind additional/discount, amount positivo/
-currency, description, origin_command_id. UNIQUE operación y origen/request del
-coordinador. Entrada±amount, no caja. Fuente vigente necesaria, monto derivado≥0;
-void adicional también revalida monto restante. No UPDATE/DELETE. Índices tenant/
-project/effective_on/created_at/id y operación. Concepto/fecha/importe/autor/void
-son información comercial compartida con Operador por decisión P-6 aprobada de 004;
-no agregar costo/proveedor al DTO de ajuste.
+id/tenant/operation/project/ledger UUID, kind addition/discount (mismos valores del
+contrato aprobado de 004), amount positivo/currency, description, origin_command_id.
+UNIQUE operación y origen/request del coordinador. Entrada±amount, no caja. Fuente
+vigente necesaria, monto derivado≥0; void de addition también revalida monto restante.
+No UPDATE/DELETE. Índices tenant/project/effective_on/created_at/id y operación.
+Concepto/fecha/importe/autor/void son información comercial compartida con Operador
+por decisión P-6 aprobada de 004; no agregar costo/proveedor al DTO de ajuste.
 
 ### 3.12 app.ledger_cost_allocations
 
@@ -253,34 +333,46 @@ Categoría viene del origen inmutable. Costos vigentes solo si operación origen
 HasCommittedProjectLinks no filtra void. Agregado original por moneda seguro bajo
 Project lock; todas las fuentes 006/007 se validan al componer en 004 F 9.
 
-### 3.13 app.ledger_attachments
+### 3.13 Comprobantes: sin tabla propia (M-4)
 
-Misma forma privada/protocolo de cash_attachments 006, tabla propia sin reutilizar
-project: id/tenant/operation/author/request UUID, object_key privada única, media_type
-JPEG/PNG/PDF, size 1…15.728.640, sha256 bytea 32, imagen width/height 1…12.000 y
-producto≤40.000.000, PDF dimensiones null, created_at; removed_at/by y
-object_deleted_at escritos una vez. Slot único parcial tenant/operation WHERE
-removed_at IS NULL, request único. INSERT/SELECT y UPDATE solo retiro/limpieza,
-sin DELETE ni cambio del dinero. Solo owner ledger de operaciones propias; aprobaciones
-y hechos project conservan evidencia del módulo coordinador. Sin nombre original,
-URL ni dato binario en JSON/auditoría. Índice de retirados pendientes para limpieza.
+007 no crea `ledger_attachments`. Los comprobantes de operaciones owner ledger viven en
+el slot por operación de 006 (tabla de comprobantes de cash, §4.7 de su modelo), con el
+delta propuesto de que ese slot acepte dueño cash o ledger y el permiso lo decida el
+dueño. Se mantienen las reglas de P-7 A: un slot vigente por operación, historia
+retirada, Admin, sin nombre original/URL/key/digest en JSON ni auditoría, y la
+operación anulada conserva su evidencia. Aprobaciones y hechos project conservan la
+evidencia del módulo coordinador.
 
 ## 4. Ampliación de operation/cash de 006
 
-Ampliar CHECK owner-kind cerrado: ledger para propios; project para ongoing y
-project_adjustment; quote para quote_approval cuando su coordinación esté instalada.
-No escribir otra tabla operation en 007. operation_commands mantiene su unicidad
-tenant/request, actor/huella/recibo mínimo cerrado; recibo 007 tiene ids (operación,
-receipt/purchase/payment/charge/attachment según comando) y warnings no sensibles,
-sin importe/saldo/account_revisions. Root 005 conserva quote_commands completo y
-source correlaciona origin_command_id, sin recibo monetario competidor.
+Ampliar CHECK owner-kind cerrado: ledger para propios (party_opening, customer_receipt,
+supplier_purchase, supplier_payment, cash_purchase, supplier_credit_application,
+employee_charge, employee_payment, direct_employee_payment, partner_contribution,
+partner_withdrawal); project para ongoing y project_adjustment; quote para
+quote_approval cuando su coordinación esté instalada. project y quote quedan marcados
+como «anulación por ruta propia» (M-3): el dispatch de 006 no los delega. No escribir
+otra tabla operation en 007. operation_commands mantiene su unicidad tenant/request,
+actor/huella/recibo mínimo cerrado; recibo 007 tiene ids (operación, recibo/compra/
+pago/aplicación de saldo/cargo según comando) y warnings no sensibles, sin
+importe/saldo/account_revisions. Root 005 conserva quote_commands completo y source
+correlaciona origin_command_id, sin recibo monetario competidor.
 
 cash_movements acepta clasificaciones de 007 con mismo OperationDraft/fecha, cuenta
 moneda y categoría autorizadas. Prohíbe costo de pago; los costos propios de 007
 solo en su tabla anterior. Una parte recibe movement_id de PostInTx misma tx.
-Archivo/restauración de cuentas al anular pertenece cash: saldo distinto de cero
-restaura bajo su política; choque de nombre rechaza toda operación. No UPDATE de
-CashMovement ni de LedgerEntry; OperationVoid único excluye ambos libros.
+
+Anulación: ledger sigue el protocolo de 006 en una sola tx. `PrepareVoidInTx` antes de
+locks; `ValidateVoidInTx` toma CashBook y devuelve CashVoidPlan sin efectos;
+`operation.MarkVoidedInTx` inserta el tombstone y devuelve VoidToken;
+`ApplyVoidInTx` aplica en cash, y solo en cash, la subida de activity_revision una vez
+por cuenta, la restauración de cuentas archivadas que quedan con saldo, su revision y
+la auditoría account.restored. Un choque de nombre o cualquier error revierte todo,
+tombstone incluido. Ledger nunca escribe money_accounts, cash_movements ni auditoría de
+cash; tampoco UPDATE de CashMovement ni de LedgerEntry. OperationVoid único excluye
+ambos libros. Las operaciones sin caja siguen el mismo protocolo con referencias de
+caja vacías.
+
+Slot de comprobantes: delta propuesto para que acepte operaciones owner ledger (§3.13).
 
 Estos son deltas **propuestos**, no cambios aplicados a specs 006 o ADR-042–044.
 
@@ -288,23 +380,26 @@ Estos son deltas **propuestos**, no cambios aplicados a specs 006 o ADR-042–04
 
 Todas las tablas ENABLE+FORCE RLS, USING/WITH CHECK tenant_id=app.current_tenant_id(),
 grants tenant existentes/futuros y FK compuestas, sin BYPASS ni rol de negocio global.
-Solo INSERT/SELECT en hechos/source/applications; excepciones por columna de retiro
-de evidencia. Owner de migración puede alterar esquema, runtime nunca UPDATE/DELETE
-de hechos. Sin triggers ni migraciones ejecutables en este documento.
+Solo INSERT/SELECT en todas las tablas de esta spec, incluidas fuentes y aplicaciones;
+ninguna recibe UPDATE ni cláusula de lock. Owner de migración puede alterar esquema,
+runtime nunca UPDATE/DELETE de hechos. Sin triggers ni migraciones ejecutables en este
+documento.
 
 Primera migración 007 crea libro/entradas/aperturas/recibos/partes y amplía operación/
-cash para ese slice. Fases siguientes añaden subtipos/costos. No backfill monetario
-automático desde configuración o Project: proyectos operativos sin fuente siguen
-none/zero real; importación residual customer/supplier requiere comando consciente.
-Employee/partner no se backfillean: parten de cero y generan saldo por P-5 A. Proveedor real
-RoleBalances sustituye NoLedgers sin borrar RoleUsage; arranque falla si schema/dueño/
-adaptador requerido falta, no degrada a saldo cero.
+cash para ese slice. Fases siguientes añaden subtipos/costos/aplicaciones. No backfill
+monetario automático desde configuración o Project: proyectos operativos sin fuente
+siguen none/zero real; importación residual customer/supplier requiere comando
+consciente. Employee/partner no se backfillean: parten de cero y generan saldo por
+P-5 A. Proveedor real RoleBalances sustituye NoLedgers sin borrar RoleUsage; arranque
+falla si schema/dueño/adaptador requerido falta, no degrada a saldo cero.
 
 Consultas de rol bajo party/role; ProjectFinance/Costs bajo Project recibido, sin
-locks superiores. Toda escritura/void respeta ambos mutex según referencias; FIFO
-solo rol, costos proyectos ordenados. Validity/References/AuditFacts de operation y
-referencias históricas de terceros/categorías/autores por lote≤1.000, sin JOIN de
-negocio ajeno. Error de lote falla respuesta completa, nunca total parcial.
+locks superiores. Toda escritura/void respeta ambos mutex según referencias; FIFO y
+aplicaciones solo rol, costos proyectos ordenados. Reconciliación de COMMIT incierto
+toma la misma fila party_roles del intento antes de buscar el request (DD-3).
+Validity/References/AuditFacts de operation y referencias históricas de
+terceros/categorías/autores por lote≤1.000, sin JOIN de negocio ajeno. Error de lote
+falla respuesta completa, nunca total parcial.
 
 Rango seguro en todos los prefijos del libro y snapshots de proyectos; operaciones
 compuestas validan prefijos como grupo indivisible con orden de entradas estable,

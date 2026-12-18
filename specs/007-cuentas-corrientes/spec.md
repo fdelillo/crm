@@ -2,7 +2,7 @@
 
 **Rama**: `007-cuentas-corrientes`
 **Creada**: 2026-09-27
-**Estado**: Decisiones de producto registradas (2026-12-18); diseño backend pendiente de revisión y aprobación del conjunto
+**Estado**: Decisiones de producto registradas (2026-12-18, incluida la decisión I-1 A de la revisión de diseño 1); diseño backend pendiente de revisión y aprobación del conjunto
 **Entrada**: La empresa necesita saber quién le debe y a quién le debe. Cada tercero
 tiene una cuenta corriente por rol y moneda, alimentada por cobros, compras, pagos,
 cargos a empleados, aportes y retiros de socios. Ver la
@@ -90,6 +90,8 @@ de nuevo. El importe no imputado sigue siendo gasto de la empresa, sin costo de 
 | C | Recalcular todas las aplicaciones históricas ante cada alta/anulación, incluyendo anticipos. Reduce tareas manuales pero cambia qué compra se pagó sin una decisión explícita. |
 
 **Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
+La sesión siguiente (I-1 A) agrega una acción manual para aplicar saldo a favor y
+precisa el orden automático frente al saldo inicial acreedor; no reemplaza P-4 A.
 
 A conserva evidencia estable de aplicación. La consulta previa es una sugerencia, no
 reserva pendientes; un pago nuevo recalcula bajo concurrencia y una selección que ya no
@@ -161,6 +163,41 @@ aprueba DDL ni contrato de cheques; nunca se ignora silenciosamente un medio des
 
 A acota recursos y deja historial completo paginado. SC-001 requiere conciliación
 con planillas del primer cliente y SC-002 prueba móvil real; ningún lint los acredita.
+Los tres límites del PDF se aplican juntos y el primero que se alcanza rechaza el
+pedido: las filas se cuentan sobre la foto antes de renderizar y las páginas y los
+bytes después. Con el formato real, las 100 páginas se alcanzan antes que las 10.000
+filas; el límite de filas sigue acotando la foto en memoria antes del render.
+
+### Sesión 2026-12-18 — revisión de diseño 1, decisión I-1
+
+La revisión 1 del diseño (hallazgo I-1) mostró que un anticipo a proveedor nunca se
+podía aplicar a la compra que llega después, y que el pago automático salteaba el
+saldo inicial acreedor. El usuario eligió **A** el 2026-12-18:
+
+- **Acción nueva «aplicar saldo a favor a compras»** para proveedores. Es una
+  operación sin caja que solo crea aplicaciones entre el saldo a favor de la empresa
+  con ese proveedor (pagos a cuenta, anticipos, pagos liberados por la anulación de
+  una compra y la apertura residual deudora del proveedor) y una o más deudas
+  pendientes (compras y apertura residual acreedora). Tiene las mismas guardas que la
+  aplicación de un pago, corre bajo el bloqueo del rol del proveedor, es idempotente
+  por solicitud y se anula íntegra con motivo. No hay reasignación automática: P-4 A
+  sigue vigente y nada se reaplica solo, ni al anular la acción, ni al anular una
+  compra o un pago.
+- **La aplicación automática considera primero el saldo inicial acreedor del
+  proveedor**, antes que las compras; después siguen las compras por antigüedad
+  (fecha de compra, registro, id).
+- **Regla de fechas**: la restricción «compra no posterior al pago» aplica solo al
+  pago con aplicación automática. La selección explícita de un pago y la acción nueva
+  permiten aplicar a compras posteriores al pago o al anticipo.
+- Lo que consume pendientes (pagos esperados de 009, sugerencia de categoría de P-4)
+  usa el pendiente que resulta de todas las aplicaciones vigentes, incluidas las de
+  esta acción.
+
+Supuesto de interpretación registrado: «primero el saldo inicial acreedor» se aplica
+como regla fija (la apertura va antes que cualquier compra, aun una compra cargada
+con fecha anterior al corte de la apertura), porque la apertura representa la deuda
+anterior a empezar a usar el sistema. Si el usuario prefiere ordenar todo por fecha,
+es un cambio de una regla del FIFO sin impacto de modelo.
 
 ## Alcance y lenguaje del diseño
 
@@ -169,13 +206,14 @@ a un proyecto/compra, no otra cuenta. La convención interna es saldo positivo=t
 debe, negativo=empresa debe. Socios muestran además aportado/retirado/neto por moneda;
 empleados/socios parten de cero y no admiten saldo inicial general.
 
-Incluye libro, aperturas residuales, cobros, compras/pagos, empleados, socios,
-aplicaciones, costos originales, anulaciones, consultas/PDF y comprobantes bajo
-P-1 B y P-2…P-9 A. Las aperturas generales son solo de clientes/proveedores.
-Provee fronteras ongoing/ajustes/aprobación; sus rutas son de 004/005 y
-se activan en sus fases. Fuera: nómina, stock, ítems de compra, interés, utilidades,
-factura fiscal, reasignaciones/devoluciones, API bancaria, reportes 009 y UI.
-Cheque real espera 010; importación 008 no genera dinero por subir un extracto.
+Incluye libro, aperturas residuales, cobros, compras/pagos, aplicación de saldo a
+favor de proveedores, empleados, socios, aplicaciones, costos originales,
+anulaciones, consultas/PDF y comprobantes bajo P-1 B, P-2…P-9 A e I-1 A. Las
+aperturas generales son solo de clientes/proveedores. Provee fronteras
+ongoing/ajustes/aprobación; sus rutas son de 004/005 y se activan en sus fases.
+Fuera: nómina, stock, ítems de compra, interés, utilidades, factura fiscal,
+reimputación de cobros/devoluciones, API bancaria, reportes 009 y UI. Cheque real
+espera 010; importación 008 no genera dinero por subir un extracto.
 
 ## Escenarios de usuario y pruebas
 
@@ -222,8 +260,9 @@ pendiente y sube la caja.
 2. **Dado** una compra, **cuando** se imputa total o parcialmente a uno o más
    proyectos, **entonces** suma a sus costos.
 3. **Dado** un proveedor con deuda, **cuando** se registra un pago desde una cuenta de
-   dinero, **entonces** la caja disminuye y la deuda baja. El pago se aplica a las
-   compras pendientes más antiguas, salvo que el usuario elija a cuáles.
+   dinero, **entonces** la caja disminuye y la deuda baja. El pago se aplica primero
+   al saldo inicial acreedor pendiente y después a las compras pendientes más
+   antiguas, salvo que el usuario elija a cuáles.
 4. **Dado** una compra pagada en el momento, **cuando** se usa "Compra de contado",
    **entonces** en un solo paso se registran la compra y el pago.
 5. **Dado** una compra en USD pagada desde una cuenta en ARS, **entonces** el usuario
@@ -270,9 +309,10 @@ pendiente y sube la caja.
 
 **Escenarios de aceptación**:
 
-1. **Dado** un cobro, pago, compra, cargo, aporte o retiro, **cuando** un Administrador
-   lo anula con motivo, **entonces** se revierten todos sus efectos (caja, cuenta
-   corriente, imputaciones) en una sola transacción.
+1. **Dado** un cobro, pago, compra, cargo, aporte, retiro o aplicación de saldo a
+   favor, **cuando** un Administrador lo anula con motivo, **entonces** se revierten
+   todos sus efectos (caja, cuenta corriente, aplicaciones, imputaciones) en una sola
+   transacción.
 2. **Dado** una compra con pagos aplicados, **cuando** se anula, **entonces** los pagos
    quedan como saldo a favor de la empresa con ese proveedor.
 
@@ -291,23 +331,31 @@ pendiente y sube la caja.
 | US-1.10 | Dado un cobro mixto ARS/USD para un proyecto USD, cuando la suma de importes cancelados no coincide con total, entonces se rechaza completo sin ninguna entrada de caja/CC. Con importes válidos y falla en segunda pata o auditoría, todo revierte. |
 | US-1.11 | Dado un saldo que cambió entre consultar y cobrar, cuando el nuevo cobro lo excede sin confirmación, entonces se rechaza; con confirmación expresa se conserva el excedente. Operador nunca recibe saldo/advertencia de caja. |
 | US-1.12 | Dado un reenvío tras respuesta perdida, cuando request/actor/contenido coinciden, entonces se recupera mismo recibo aun después de anulación/archivo, sin otro efecto; si difieren, conflicto. |
-| US-2.6 | Dadas dos compras con distinto vencimiento, cuando se paga automáticamente, entonces manda fecha de compra; si el pago antecede a la compra no se le aplica. Si una selección concurrente ya consumió pendiente, se rechaza íntegra. |
+| US-1.13 | Dado un cobro cuyo COMMIT quedó incierto, cuando el sistema reconcilia, entonces espera a que termine la transacción original antes de buscar el pedido: informa el recibo si se confirmó, o que no se registró si se revirtió; nunca informa un fracaso mientras el original sigue en curso. |
+| US-2.6 | Dadas dos compras con distinto vencimiento, cuando se paga automáticamente, entonces manda fecha de compra; si la compra es posterior al pago automático no se le aplica. Si una selección concurrente ya consumió pendiente, se rechaza íntegra. |
 | US-2.7 | Dada compra anulada con pago aplicado, cuando se consulta, entonces compra/costo no cuentan y pago/caja siguen vigentes a favor, sin reasignar a otra compra. |
 | US-2.8 | Dado costo de compra/cargo/gasto directo de 006, cuando se paga, entonces costos/margen de proyecto no se duplican; Operador no recibe sus categorías, empleados ni comprobantes. |
+| US-2.9 | Dado un anticipo de ARS 100.000 pagado a cuenta el 1/12 y una compra de ARS 100.000 del 10/12, cuando el Administrador aplica el saldo a favor a esa compra, entonces la compra queda con pendiente cero, el saldo sigue en cero y no hay movimiento de caja ni de cuenta corriente nuevo. |
+| US-2.10 | Dada una compra de ARS 1.000 pagada, anulada y recargada por ARS 1.100, cuando se aplica el saldo a favor liberado, entonces la compra nueva queda pendiente por ARS 100, igual al saldo, sin anular el pago ni tocar su caja o conciliación. |
+| US-2.11 | Dado un proveedor con saldo inicial acreedor de 500 y una compra posterior de 300, cuando se registra un pago automático de 500, entonces se aplica 500 al saldo inicial y la compra queda pendiente por 300, igual a lo adeudado. |
+| US-2.12 | Dada una aplicación de saldo a favor, cuando el Administrador la anula con motivo, entonces las compras vuelven a quedar pendientes y el crédito vuelve a estar disponible, sin reaplicarse solo; la caja y el saldo no cambian. |
 | US-3.5 | Dado ReferencePay de 003, cuando se consulta empleado, entonces puede precargar cargo sin generar uno automáticamente; cargo y pago directo confirman o revierten juntos. |
 | US-4.5 | Dado tercero empleado y socio, cuando se registra aporte y adelanto, entonces sus libros siguen separados y su presentación usa el signo del libro de cada rol. |
 | US-5.3 | Dado historial filtrado, cuando se pagina, entonces acumulados incluyen toda historia anterior; anulados aportan cero, se muestra primer motivo y no se mezclan monedas. |
 | US-5.4 | Dado tercero/rol archivado o retirado, cuando Admin consulta historia, entonces la conserva; una operación nueva exige referencia activa y la anulación correctiva se permite con referencias archivadas. |
 | US-5.5 | Dado un cliente/proveedor con remanente no representado, cuando Admin confirma saldo inicial residual no cero por moneda, entonces se crea como máximo uno vigente sin caja/costo; corregirlo exige anular y registrar otro. |
 | US-5.6 | Dado un empleado/socio de la empresa, cuando Admin intenta un saldo inicial general, entonces se rechaza sin ningún hecho; empieza en cero y solo las operaciones reales de P-5 generan su saldo. Un tercero multirrol no habilita apertura en sus roles employee/partner por tener también customer/supplier. |
+| US-5.7 | Dado un cobro a cuenta registrado ayer, cuando el Operador abre el historial del cliente, entonces la fila del cobro trae la referencia al cobro y con ella descarga el recibo en PDF, sin acceder al detalle privado de la operación. |
 | US-6.3 | Dada aprobación con cheque rechazado y cobrado neto cero, cuando se intenta anular aprobación, entonces se rechaza por cobro original vigente. |
 | US-6.4 | Dada compra de contado/pago directo, cuando se anula desde cualquiera de sus efectos, entonces se excluye toda operación y todos sus costos, no solo el pago. |
 | US-6.5 | Dada operación conciliada o cheque con hechos posteriores, cuando se anula, entonces liberación/guardas ocurren en la misma transacción; falla de participante deja todo vigente. |
+| US-6.6 | Dado un cobro o un ajuste a un proyecto que después se anularon, cuando se intenta anular la aprobación del presupuesto, entonces la guarda queda libre; los anulados no bloquean para siempre. |
 
 Pruebas independientes que completan las historias: US-2 compra de dos proyectos→pago
-parcial→anulación de compra; US-3 cargo→pago mayor→saldo adelanto; US-4 aporte→retiro en
-otra moneda con ambos importes; US-5 apertura→movimientos→historial/PDF por moneda;
-US-6 anular cobro y atajo con fallo inyectado y comprobar los tres libros.
+parcial→anulación de compra→aplicación de saldo a favor a otra compra; US-3
+cargo→pago mayor→saldo adelanto; US-4 aporte→retiro en otra moneda con ambos
+importes; US-5 apertura→movimientos→historial/PDF por moneda; US-6 anular cobro y
+atajo con fallo inyectado y comprobar los tres libros.
 
 ## Requisitos
 
@@ -316,8 +364,9 @@ US-6 anular cobro y atajo con fallo inyectado y comprobar los tres libros.
 - **FR-001**: El sistema DEBE mantener una cuenta corriente por tercero, rol y moneda,
   cuyo saldo se deriva de sus movimientos vigentes.
 - **FR-002**: El sistema DEBE soportar las operaciones: aprobación de presupuesto,
-  ajuste de proyecto, cobro, compra, pago a proveedor, compra de contado, cargo a
-  empleado, pago a empleado, pago directo a empleado, aporte y retiro.
+  ajuste de proyecto, cobro, compra, pago a proveedor, compra de contado, aplicación
+  de saldo a favor a compras, cargo a empleado, pago a empleado, pago directo a
+  empleado, aporte y retiro.
 - **FR-003**: Cada operación DEBE generar, de forma atómica, los registros indicados en
   la [tabla de efectos](../../docs/modelo-dominio.md#efectos-de-cada-operación).
 - **FR-004**: Toda operación que vincule una cuenta de dinero y una cuenta corriente
@@ -326,8 +375,9 @@ US-6 anular cobro y atajo con fallo inyectado y comprobar los tres libros.
   cambio; solo lo muestra, implícito, como ayuda durante la carga.
 - **FR-005**: El sistema DEBE permitir imputar compras y cargos a uno o más proyectos
   sin superar su importe.
-- **FR-006**: El sistema DEBE aplicar los pagos a compras pendientes por antigüedad
-  (FIFO) o según la selección del usuario.
+- **FR-006**: El sistema DEBE aplicar los pagos primero al saldo inicial acreedor
+  pendiente y después a compras pendientes por antigüedad (FIFO), o según la selección
+  del usuario.
 - **FR-007**: El sistema DEBE sugerir como categoría del pago la de la compra que
   cancela si es una sola; si no, la categoría de sistema correspondiente.
 - **FR-008**: El Operador solo puede registrar cobros de clientes y ver saldos de
@@ -336,7 +386,8 @@ US-6 anular cobro y atajo con fallo inyectado y comprobar los tres libros.
 
 - **FR-010 (propuesto)**: Todo comando DEBE reconocer request/actor/contenido idénticos,
   sin duplicar efectos/auditoría; resultado de confirmación incierto exige reconciliar
-  antes de afirmar éxito o fracaso y conservar la misma solicitud si no se puede probar.
+  después de que termine la transacción original, antes de afirmar éxito o fracaso, y
+  conservar la misma solicitud si no se puede probar.
 - **FR-011 (propuesto)**: El sistema DEBE anular siempre la operación completa con
   motivo/autor/UTC y guardas de dueño; no desanular, editar ni borrar hechos financieros.
 - **FR-012 (propuesto)**: El libro DEBE proveer finanzas de proyecto y saldos de rol en
@@ -344,10 +395,16 @@ US-6 anular cobro y atajo con fallo inyectado y comprobar los tres libros.
   históricas aun anuladas. Cobrado previo de ongoing no mueve caja ni duplica apertura.
 - **FR-013 (propuesto)**: Los comprobantes DEBEN ser privados de Admin; PDF de cliente
   compartible DEBE contener solo datos del cliente/libro solicitado, sin caja/costos.
+  Cada fila del historial DEBE identificar su documento de origen para poder pedir su
+  recibo o detalle autorizado.
 - **FR-014 (propuesto)**: Sugerencias y selecciones de aplicación DEBEN revalidarse al
-  confirmar; anular compra/pago NO DEBE reasignar aplicaciones vigentes silenciosamente.
+  confirmar; anular compra/pago/aplicación de saldo NO DEBE reasignar aplicaciones
+  vigentes silenciosamente.
 - **FR-015 (propuesto)**: Cheques DEBEN rechazarse completos hasta disponer de 010;
   al activarse se conserva atomicidad y rechazo como nuevo hecho compensatorio.
+- **FR-016 (decisión I-1 A)**: El Administrador DEBE poder aplicar el saldo a favor de
+  un proveedor a compras pendientes y a su saldo inicial acreedor, aunque sean
+  posteriores al crédito, en una operación sin caja, idempotente y anulable íntegra.
 
 ### Reglas de negocio propuestas
 
@@ -355,8 +412,10 @@ BR-01: saldo = suma firmada de entradas vigentes del libro; cero «Saldado».
 BR-02: medios siempre positivos, moneda de cuenta; ambos importes si difieren, sin tasa.
 BR-03: una operación agrupa todos sus hechos; tombstone único determina vigencia.
 BR-04: costo al origen y moneda original, suma imputada≤origen; pago no crea costo.
-BR-05: pendiente de compra = total menos aplicaciones cuyos pago y compra sigan
-vigentes; excedente de pago queda a cuenta, no es ingreso de la empresa.
+BR-05: pendiente de una deuda de proveedor (compra o saldo inicial acreedor) = importe
+menos aplicaciones vigentes. Una aplicación es vigente si su origen de crédito, su
+deuda destino y la operación que la creó siguen vigentes. Excedente de pago queda a
+cuenta, no es ingreso de la empresa.
 BR-06: cuotas son de 004 y se cubren por cobrado neto del proyecto en orden de fecha;
 007 no guarda aplicaciones a cuotas ni permite que a cuenta cubra proyectos.
 BR-07: RoleBalances impide retirar rol con cualquier saldo por moneda no cero;
@@ -366,6 +425,10 @@ permanecen consultables. Nuevos efectos requieren referencias activas.
 BR-09: saldo inicial general no cero, residual confirmado y uno vigente por libro,
 solo customer/supplier; employee/partner parten de cero, sin migración de adelantos/
 aportes previos mediante apertura. No limita los excedentes ni operaciones de P-5 A.
+BR-10: en el libro de un proveedor, saldo = crédito disponible − deuda pendiente.
+Aplicar saldo a favor no cambia el saldo: solo reduce por igual crédito y pendiente.
+Orden automático: saldo inicial acreedor primero, después compras por fecha/registro/id;
+el pago automático solo alcanza deudas con fecha no posterior al pago.
 
 ### Requisitos no funcionales propuestos
 
@@ -381,12 +444,15 @@ aportes previos mediante apertura. No limita los excedentes ni operaciones de P-
 - **Cuenta corriente (PartyLedger)**: tercero, rol, moneda.
 - **Movimiento de cuenta corriente (LedgerEntry)**: cuenta corriente, fecha, tipo de
   operación, importe con signo en la moneda de la cuenta corriente, proyecto
-  (opcional), operación de origen, estado. Si la operación involucró otra moneda, el
-  importe en esa moneda está en el movimiento de caja vinculado.
+  (opcional), operación y documento de origen, estado. Si la operación involucró otra
+  moneda, el importe en esa moneda está en el movimiento de caja vinculado.
 - **Compra (Purchase)**: proveedor, fecha, comprobante, importe, moneda, categoría,
   vencimiento, saldo pendiente derivado.
 - **Cargo a empleado (EmployeeCharge)**: empleado, fecha, concepto, importe, categoría.
-- **Aplicación de pago (PaymentApplication)**: pago, compra, importe.
+- **Aplicación (PaymentApplication)**: origen de crédito (pago o saldo inicial deudor),
+  deuda destino (compra o saldo inicial acreedor), importe y operación que la creó.
+- **Aplicación de saldo a favor (SupplierCreditApplication)**: proveedor, moneda,
+  importe aplicado y sus aplicaciones; sin caja ni movimiento de cuenta corriente.
 
 ## Criterios de éxito
 
@@ -397,6 +463,7 @@ aportes previos mediante apertura. No limita los excedentes ni operaciones de P-
 - **SC-003 (propuesto)**: En todos los escenarios transaccionales, saldos de rol,
   proyecto, compras y caja coinciden exactamente con recomputación independiente;
   cero operaciones parciales/duplicadas en concurrencia, anulación y COMMIT incierto.
+  En cada libro de proveedor, crédito disponible − pendiente = saldo.
 - **SC-004 (propuesto)**: Operador completa cobro/consulta/PDF de cliente y recibe
   cero campos sensibles, verificado por contrato y canarios HTTP/log/auditoría.
 
@@ -413,3 +480,5 @@ ni por un benchmark de API. PDF/cheques/capacidades 004/005 tienen gates propios
 - Las compras se cargan por importe total, sin detalle de ítems.
 - No se calculan intereses por mora.
 - No se reparten utilidades entre socios en el MVP.
+- El saldo inicial acreedor del proveedor va primero en la aplicación automática como
+  regla fija (ver decisión I-1).

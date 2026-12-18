@@ -161,27 +161,29 @@ Operación común no significa libro único: caja es de 006, cuenta corriente y 
 
 ## Términos propuestos de cuentas corrientes (007)
 
-Producto registrado el 2026-12-18: P-1 B y P-2…P-9 A. Diseño completo pendiente
+Producto registrado el 2026-12-18: P-1 B, P-2…P-9 A e I-1 A. Diseño completo pendiente
 de revisión/aprobación; sin implementación ni aprobación de ADR-045…047, deltas
-de los consumidores 004/005/006/003/001 o cheques 010.
+de los consumidores 004/005/006/009/003/001 o cheques 010.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
 | Libro por rol/moneda | `PartyLedger` | Un registro estable por tercero, rol y moneda; saldo derivado, incluso tras quitar/reactivar rol. |
-| Apertura residual | `PartyOpening` | Saldo inicial general solo de cliente/proveedor, no representado por proyectos/compras históricos; sin caja/costo, no cero, confirmado residual y uno vigente por libro. Se corrige anulando y registrando otro. Empleado/socio parte de cero y no admite apertura para migrar adelantos/aportes previos (P-1 B). |
+| Apertura residual | `PartyOpening` | Saldo inicial general solo de cliente/proveedor, no representado por proyectos/compras históricos; sin caja/costo, no cero, confirmado residual y uno vigente por libro. Se corrige anulando y registrando otro. Empleado/socio parte de cero y no admite apertura para migrar adelantos/aportes previos (P-1 B). En proveedor, la acreedora es una deuda aplicable y la deudora un crédito aplicable. |
 | Parte del medio de pago | `SettlementPart` | Importe original de caja y cuánto cancela en moneda del libro; varias partes pertenecen a una operación, sin tasa guardada. |
 | Importe cancelado | `SettlementAmount` | Parte de un cobro/pago en moneda de CC; no conversión automática del importe movido en caja. |
 | Pago a proveedor | `SupplierPayment` | Salida de caja y reducción de deuda de rol proveedor; sin costo nuevo. |
-| Aplicación a compra | `PaymentApplication` | Parte de un pago asignada a compra de misma moneda/proveedor, conservada; computa si ambos extremos siguen vigentes. |
+| Aplicación a deuda | `PaymentApplication` | Parte de un crédito del proveedor (pago o apertura deudora) asignada a una deuda (compra o apertura acreedora) de misma moneda, conservada; computa si origen, destino y la operación que la creó siguen vigentes. |
+| Aplicación de saldo a favor | `SupplierCreditApplication` | Acción explícita que aplica crédito disponible del proveedor a deudas pendientes; solo crea aplicaciones, sin caja, entradas ni costo, y se anula completa. No cambia el saldo (I-1 A). |
 | Pendiente de compra | `Purchase.pending` | Total menos aplicaciones vigentes; no saldo mutable ni antigüedad del vencimiento. |
-| A cuenta | `OnAccount` | Saldo sin asignación a proyecto/compra; no cubre cuotas ni futuras compras automáticamente. |
+| Crédito disponible | `AvailableCredit` | Parte de pagos y apertura deudora del proveedor no aplicada a deudas vigentes; con el pendiente cumple crédito − pendiente = saldo. |
+| A cuenta | `OnAccount` | Saldo sin asignación a proyecto/compra; no cubre cuotas ni futuras compras automáticamente: en proveedor se aplica con la acción de saldo a favor. |
 | Adelanto de empleado | `EmployeeAdvance` | Saldo positivo de rol empleado originado en pago mayor que deuda; no liquidación ni cargo automático. |
 | Fuente financiera de proyecto | `ProjectFinancialSource` | Base ongoing o approved_quote del libro 007, una vigente por proyecto; no copia de saldo en Project. |
-| Guarda de aprobación | `ApprovalGuard` | Fuente y existencia de cobros/ajustes vigentes bajo Project lock; neto cero no prueba ausencia de cobros. |
-| Estado de apertura en curso | `OpeningState` | never_opened/active/voided; puerto para Restore 004, no inferido de balance0. |
-| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; propuesta de ampliación de 006. |
+| Guarda de aprobación | `ApprovalGuard` | Fuente y existencia de cobros/ajustes vigentes bajo Project lock; neto cero no prueba ausencia de cobros y los anulados no bloquean. |
+| Estado de apertura en curso | `OpeningState` | never_opened/active/voided; puerto para Restore 004, no inferido de balance 0. |
+| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; cada uno con una sola ruta de anulación. Propuesta de ampliación de 006. |
 | Imputación de costo de libro | `LedgerCostAllocation` | Costo original de compra/cargo en su moneda, distinto del gasto directo de 006 y nunca del pago. |
-| Comprobante privado del libro | `LedgerAttachment` | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; no adjunto operativo compartido. |
+| Comprobante privado de operación | `CashAttachment` (slot de 006) | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; 007 lo usa mediante delta a 006, sin tabla propia. No adjunto operativo compartido. |
 | Resumen descargable | `StatementSnapshot` | Foto autorizada por rol/moneda materializada antes de render PDF; no documento fiscal ni enlace público. |
 
 La presentación de saldo cero elegida es «Saldado»; positivo «Te debe», negativo
