@@ -139,3 +139,23 @@ Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por e
 | Saldo a favor del proyecto | `ProjectCreditBalance` (concepto de diseño, F7 pendiente) | Presentación de un balance conocido negativo: muestra su magnitud con leyenda y moneda, preservando el valor firmado canónico; no se recorta a cero. No hay componente con ese nombre implementado. |
 
 La navegación muestra el plural configurado de Proyecto (por defecto “Proyectos”); “Tablero” y “Lista” nombran vistas. Cerrar describe una etapa ganada/perdida y no cancela deuda; archivar describe retiro de listas y no reemplaza cancelación/anulación con motivo en el módulo propietario.
+
+
+## Términos propuestos de 005 — pendientes de aprobación
+
+Esta sección describe el diseño propuesto del 2026-12-17, no implementación ni decisiones aceptadas. No reemplaza los términos aprobados de 004.
+
+| Término (ES) | Código (EN) | Definición propuesta |
+|---|---|---|
+| Documento emitido | QuoteDocument | Snapshot comercial y PDF inmutables de una emisión; permanece tras retiro o cambio de moneda. |
+| Enlace compartido | QuoteLink | Capacidad de lectura exclusiva del PDF, sin sesión y revocable por Admin; no permite aceptación online. |
+| Condiciones de pago | QuotePaymentTerm | Porcentaje y regla de fecha propios de 005 para precargar cuotas al aprobar; diferentes de terms libre de 002. |
+| Aprobación de presupuesto | QuoteApproval | Identidad comercial histórica vinculada a operación de 007 y plan opcional de 004, confirmada en una db.Tx. No es otro libro ni saldo. |
+| Recibo del comando | QuoteCommandReceipt | Resultado confirmado de request/actor/contenido; replay no repite emisión/deuda/plan aunque el estado actual cambie. |
+| Cancelar presupuesto | CancelQuote | Retiro correctivo con causa obligatoria; estado cancelled propuesto, no libera cliente histórico ni borra documento. |
+| Descartar alternativa | DiscardQuote | Decisión comercial de no usar una propuesta, conservando historia y revocando enlace. No sustituye cancelar un error de cliente. |
+| Propuesta vencida | Quote.status expired | Vista de sent después de valid_until en zona del documento; no scheduler. Admin puede confirmar aprobación por fecha, nunca por invalidación de moneda. |
+| Propuesta invalidada | Quote.invalidated_at | Invalidez irreversible por cambio de moneda de 004, separada del estado; impide aprobar incluso si vuelve la moneda anterior. |
+| Cantidad exacta | DecimalQuantity | String decimal en API y entero escalado 10000 en dominio/DB, hasta 4 decimales propuestos; no es dinero flotante. |
+
+El pedido actual reserva aprobar/cancelar/revocar a Admin y mantiene armado/envío/precios para ambos roles. 001 hoy también otorga aprobar a Operador: ADR-041 Proposed documenta el delta coordinado, todavía no aplicado.

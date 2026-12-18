@@ -206,3 +206,18 @@ El [atlas de proyectos](diagramas/28-proyectos.html) separa estos alcances.
 - **Sin importes inventados**: mientras no estén instalados 007 (cuentas corrientes) y los costos, el proyecto no muestra
   monto, saldo ni margen, sus `capabilities` dicen `false` y las rutas financieras responden que la capacidad no está
   disponible. El Operador nunca ve costos ni margen.
+
+
+### Presupuestos — diseño propuesto de 005, pendiente de aprobación
+
+Propuesta del 2026-12-17, P-1…P-5 A provisionales. Conserva la integración de 004 aprobada del 2026-12-09 y la autoridad financiera de 007 de ADR-035. No declara implementación ni aprueba 006–010.
+
+Un Quote es una alternativa de un proyecto, con ítems copiados del catálogo o libres. El borrador se edita; al emitir se conserva QuoteDocument con PDF/snapshot/cliente/moneda/fechas propios. Para modificar un enviado se duplica a otro presupuesto. Estados propuestos draft/sent/approved/discarded/expired/cancelled; expired se calcula y la invalidación por moneda es una propiedad irreversible separada. Condiciones estructuradas de pago de 005 precargan, pero no crean cuotas antes de aprobar ni interpretan texto libre de 002.
+
+La tabla de efectos conserva su regla aprobada: aprobar genera solo +total en cuenta corriente customer, ninguna caja ni costo. Duplicar, generar PDF, enviar, descartar, cancelar o revocar enlace no mueve ninguno de los tres libros. La aprobación registra QuoteApproval comercial de 005, operación de 007 y plan opcional de 004 en la misma db.Tx; siempre llama ApplyQuoteApprovalInTx y espera 004 fase 8/007 reales. No se aprueba ahora para crear deuda después.
+
+Anular aprobación sin cobros vigentes imputados revierte su operación de 007 completa y devuelve sent/expired con causa/historia. Cobro original compensado por rechazo de 010 sigue vigente y bloquea; no basta cobrado neto cero. P-4 A propone retirar plan conservando versiones y bloquear ajustes vigentes; requiere delta de 004 aprobado antes de implementación. No reactiva alternativas descartadas ni enlaces revocados, no altera costos ni caja y no desanula movimientos. Una nueva aprobación es otra operación.
+
+Primer envío fija históricamente el cliente aunque luego venza/se descarte/cancele. Cliente erróneo exige cancelar/anular con causa, archivar y crear otro proyecto. Cambio de moneda de 004 permitido recodifica borradores sin convertir precios, invalida sent/expired y revoca enlaces en la misma tx que moneda/historial/auditoría; ida y vuelta no rehabilita. Documento histórico se conserva. HasCommittedLinks incluye fuentes/hechos originales aun anulados y todas las versiones de cuotas aun retiradas.
+
+QuoteLink solo entrega bytes del documento por una capacidad secreta verificable y revocable; no acepta aprobación pública. Admin puede revocar aun archivado; no recupera archivos ya descargados. WhatsApp/mailto precargan enlace, no prueban entrega ni adjuntan automáticamente PDF. Ambos roles ven precios comerciales; el pedido reserva aprobación/anulación/cancelación/revocación a Admin y nunca expone costos/margen/caja o finanzas sensibles al Operador (delta de 001 propuesto en ADR-041).
