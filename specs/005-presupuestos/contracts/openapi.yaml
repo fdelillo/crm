@@ -1,0 +1,1916 @@
+openapi: 3.1.0
+info:
+  title: CRM - API 005 Presupuestos
+  version: 0.1.0
+  summary: Propuesta comercial autónoma y aprobación financiera dependiente.
+  description: >-
+    PROPUESTA PENDIENTE DE APROBACIÓN. P-1 a P-5 A provisionales; no habilita implementación ni aprueba
+    006/007. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
+    autónomo fases 1–6; aprobar/anular solo tras dependencias reales y delta de 004, sin mocks de cierre. Base
+    /api/v1, JSON<=65536 bytes, snake_case, Money compartido de 001 hasta 2^53-1, sin float ni tipo de cambio
+    guardado. Tipos JSON/campos desconocidos 400; valores/formato/rango 422; UUID de ruta ajeno/malformado
+    404, query inválida 400. Error RFC 9457 de 001. Todos los privados quotes.manage/projects.manage con
+    sesión/CSRF; Admin exige permisos nuevos propuestos ADR-041, sin finanzas sensibles en DTO/PDF. Estado
+    expired calculado, invalidación de moneda irreversible. Todo GET/POST devuelve no-store;405 global con
+    Allow. Idempotencia por tenant/actor/request/huella: lookup temprano y bajo lock antes de precondiciones
+    nuevas, sin otro efecto tras COMMIT incierto. Body de aprobación incluye plan. El YAML describe destino
+    acumulado, no estado implementado.
+servers:
+  - url: /api/v1
+    description: Mismo origen de la aplicación.
+tags:
+  - name: Presupuestos
+    description: Núcleo autónomo comercial.
+  - name: Presupuestos - aprobación financiera
+    description: Operaciones bloqueadas hasta libro de 007 y fronteras de 004 reales.
+  - name: Presupuestos - acceso público
+    description: Solo lectura de PDF por capacidad secreta revocable, sin sesión.
+security:
+  - sessionCookie: []
+x-integration-contracts:
+  quote_approval:
+    provider: project.Service
+    method: ApplyQuoteApprovalInTx
+    reference: ../plan.md#46-aprobación-financiera--bloqueada
+    atomicity: >-
+      Siempre misma db.Tx de presupuesto/deuda de 007/cuotas de 004 y auditorías; plan omitido conserva
+      vigente, porcentajes contra snapshot recién aprobado. Nunca PUT HTTP.
+    verification: >-
+      Obligación004 fase 8 cubierta por T-005-B703 real: fallos en cada escritura/auditoría, reenvío tras
+      edición plan, mismo request otro plan, concurrencia, COMMIT incierto e identidad/moneda.
+  currency_change:
+    provider_spec: '005'
+    consumer_spec: '004'
+    methods:
+      - CheckIdentityChangeInTx
+      - ChangeProjectCurrencyInTx
+    atomicity: >-
+      Misma tx y project lock de Update004. Draft recodificado sin conversión; sent/expired invalidados y
+      enlaces revocados; no rehabilitar al volver; fallo revierte también moneda/historial/audit004.
+  approval_void:
+    status: Proposed - bloqueo independiente
+    provider_spec: '004'
+    method: RetireQuoteApprovalInTx
+    atomicity: >-
+      Delta pendiente de aprobación P-4: retirar plan vigente y revisión junto con void007 y quote. No
+      reinterpretar ApplyQuoteApprovalInTx como anulación.
+paths:
+  /projects/{projectId}/quotes:
+    get:
+      operationId: listQuotes
+      summary: Listar presupuestos de un proyecto
+      tags:
+        - Presupuestos
+      x-delivery-phase: 1
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Orden number DESC,id DESC; limit+1 y has_more. Incluye
+        proyecto archivado; no busca por texto personal.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/QuoteStatus'
+          description: Omitido todos. sent excluye los expired calculados.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteList'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createQuote
+      summary: Crear borrador con número propio
+      tags:
+        - Presupuestos
+      x-delivery-phase: 1
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Reenvío confirmado se reconoce antes de defaults y
+        precondiciones nuevas. Proyecto activo; puede tener origen ongoing para preparar propuesta, pero
+        aprobar exige resolver su fuente base. Sin cuota ni movimiento financiero.
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteCreate'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}:
+    get:
+      operationId: getQuote
+      summary: Consultar agregado comercial
+      tags:
+        - Presupuestos
+      x-delivery-phase: 1
+      description: 'Permisos base: quotes.manage y projects.manage. '
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: replaceQuote
+      summary: Reemplazar contenido de borrador
+      tags:
+        - Presupuestos
+      x-delivery-phase: 2
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Un cambio real avanza revision; estado emitido es
+        inmutable. El servidor recalcula todos los totales.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteReplace'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/duplicate:
+    post:
+      operationId: duplicateQuote
+      summary: Duplicar en una propuesta nueva
+      tags:
+        - Presupuestos
+      x-delivery-phase: 3
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Propuesta del mismo proyecto activo en su moneda
+        actual, con fechas propias. Origen puede estar retirado o invalidado; se copian valores sin convertir
+        y sin enlaces.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteDuplicateRequest'
+      responses:
+        '201':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/discard:
+    post:
+      operationId: discardQuote
+      summary: Descartar una alternativa comercial
+      tags:
+        - Presupuestos
+      x-delivery-phase: 3
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Ambos roles. Revoca enlace si existe. No se permite
+        approved/cancelled ni proyecto archivado para un nuevo descarte.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteDiscardRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/cancel:
+    post:
+      operationId: cancelQuote
+      summary: Cancelar con causa conservada
+      tags:
+        - Presupuestos
+      x-delivery-phase: 3
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Solo Admin; quotes.cancel propuesto en ADR-041. Se
+        permite corrección aun archivado. approved requiere primero anular aprobación; nunca libera cliente
+        histórico.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteReasonRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-permissions:
+        - quotes.manage
+        - projects.manage
+        - quotes.cancel
+  /quotes/{quoteId}/preview:
+    post:
+      operationId: previewQuotePDF
+      summary: Generar vista previa de borrador
+      tags:
+        - Presupuestos
+      x-delivery-phase: 4
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Sin S3/enlace/estado enviado. Exige draft activo,
+        ítems y total positivo; se identifica como borrador y usa branding actual.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRevisionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/PDF'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/send:
+    post:
+      operationId: sendQuote
+      summary: Emitir PDF inmutable y enlace compartible
+      tags:
+        - Presupuestos
+      x-delivery-phase: 5
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Lookup de replay tenant/actor/huella antes de
+        render/branding/Put y antes de precondiciones de emisión nueva; segundo lookup bajo lock antes de
+        revisar draft/revisiones. Resultado confirmado se recupera aunque S3 caiga o estado cambie luego.
+        Nueva emisión conserva snapshot/PDF/enlace/audit en una sola tx tras Put; primer envío fija cliente
+        para siempre. No confirma entrega por WhatsApp/email ni reabre enlaces revocados. El lock de
+        referencias devuelve su estado sin rechazar actividad antes del replay final; validar cliente activo
+        solo para emisión nueva.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteSendRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/pdf:
+    get:
+      operationId: downloadQuotePDF
+      summary: Descargar copia emitida con sesión
+      tags:
+        - Presupuestos
+      x-delivery-phase: 5
+      description: >-
+        Permisos base: quotes.manage y projects.manage. También en archivado/descartado/cancelado/invalidado,
+        si es de la empresa. Draft sin documento 404; objeto referenciado ausente 503 e integridad, nunca se
+        regenera.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          $ref: '#/components/responses/PDF'
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/share:
+    get:
+      operationId: getQuoteShare
+      summary: Obtener enlace activo y canales precargados
+      tags:
+        - Presupuestos
+      x-delivery-phase: 5
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Solo documento emitido con enlace activo y propuesta
+        no retirada/invalidada. Expired sigue compartible. Revocado 409 sin URL; no crea o renueva enlaces.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteShare'
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /quotes/{quoteId}/revoke-link:
+    post:
+      operationId: revokeQuoteLink
+      summary: Revocar acceso público con causa
+      tags:
+        - Presupuestos
+      x-delivery-phase: 5
+      description: >-
+        Permisos base: quotes.manage y projects.manage. Solo Admin. Cierre irreversible para ese documento,
+        incluso archivado; no borra PDF. Replay no reescribe causa ni reactiva.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteReasonRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-permissions:
+        - quotes.manage
+        - projects.manage
+        - quotes.links.revoke
+  /quotes/{quoteId}/approve:
+    post:
+      operationId: approveQuote
+      summary: Aprobar con deuda y cuotas en una transacción
+      tags:
+        - Presupuestos - aprobación financiera
+      x-delivery-phase: 7
+      description: >-
+        Permisos base: quotes.manage y projects.manage. BLOQUEADA hasta dependencias reales. Una db.Tx para
+        aprobación, alternativas descartadas, revocación, operación cliente de 007, ApplyQuoteApprovalInTx de
+        004 siempre y todas las auditorías. Plan omitido conserva anterior; no PUT HTTP de cuotas. Fuente base
+        única y total de documento. Replay incluye plan y se reconoce antes de escribir o consultar
+        proveedores nuevos. Sin capacidad 409 sin cambios; fallo instalado 503. No se cierra integración con
+        mocks.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteApproveRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-permissions:
+        - quotes.manage
+        - projects.manage
+        - quotes.approve
+      x-dependencies:
+        - 006/007 aprobados e implementados
+        - 004 fases 7/8 y ApplyQuoteApprovalInTx reales
+  /quotes/{quoteId}/void-approval:
+    post:
+      operationId: voidQuoteApproval
+      summary: Anular aprobación y sus efectos íntegros
+      tags:
+        - Presupuestos - aprobación financiera
+      x-delivery-phase: 8
+      description: >-
+        Permisos base: quotes.manage y projects.manage. BLOQUEADA. Guard existencia de cobros vigentes
+        imputados, no collected neto: rechazo de cheque no anula el cobro original. Con cobros 409 hasta
+        anular/reimputar. Misma tx anula operación de 007, retira plan vigente de 004 conservando historia y
+        vuelve a sent/expired. No toca caja/costos ni reactiva alternativas. Motivo obligatorio. Ajustes
+        vigentes bloquean por P-4 A propuesto.
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteVoidApprovalRequest'
+      responses:
+        '200':
+          description: Resultado autorizado. Cache-Control no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResult'
+        '400':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
+        '401':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated
+        '403':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '413':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/PayloadTooLarge
+        '415':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-permissions:
+        - quotes.manage
+        - projects.manage
+        - quotes.approve
+        - movements.void
+      x-dependencies:
+        - 005 fase 7 y libro de 007 reales
+        - Delta de anulación InTx004 aprobado e implementado
+  /public/quotes/{tenantId}/{linkId}/{signature}/pdf:
+    get:
+      operationId: downloadPublicQuotePDF
+      summary: Descargar exclusivamente PDF por capacidad revocable
+      tags:
+        - Presupuestos - acceso público
+      x-delivery-phase: 5
+      description: >-
+        Sin sesión, security vacía. signature contiene versión y HMAC-SHA256 de tenant/link/propósito,
+        verificado antes de DB. Solo bytes del documento vinculado. 404 uniforme si firma/referencia inválida,
+        revocada, cancelada, descartada o invalidada; no login ni aprobación pública. Rate limit IP antes de
+        validar y link después de firma válida; no registrar path bruto, firma, tokens o URLs. Expired no
+        revoca lectura por sí solo; archivo proyecto no cancela enlace. No-store/noindex/nosniff/no-referrer y
+        sin ETag/304/ranges.
+      security: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: signature
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 45
+            maxLength: 60
+            pattern: ^[A-Za-z0-9_-]{1,16}\.[A-Za-z0-9_-]{43}$
+          description: >-
+            Versión pública de key, punto y firma base64url de 32 bytes. Secreto bearer, jamás registrar ni
+            reflejar en error.
+      responses:
+        '200':
+          $ref: '#/components/responses/PDF'
+        '404':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound
+        '429':
+          $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/RateLimited
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie
+  responses:
+    ServiceUnavailable:
+      description: >-
+        503 service_unavailable recuperable: base, sesión, storage o proveedor instalado. Resultado incierto
+        se reconcilia por request, nunca se asume rollback ni se repite callback.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Internal:
+      description: 500 internal por bug/invariante inesperada, sin valores personales ni detalles del proveedor.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    QuoteConflict:
+      description: >-
+        409 invalid_state: revisión vieja, archivo, transición, request incompatible, fuente existente,
+        cobros/ajustes que bloquean o capacidad financiera aún ausente. Ningún efecto parcial.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PDF:
+      description: >-
+        PDF generado o copia inmutable según operación. Cache-Control no-store, attachment sin datos
+        personales en filename, nosniff, no indexación ni referrer.
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+        Content-Disposition:
+          schema:
+            type: string
+        X-Content-Type-Options:
+          schema:
+            type: string
+            const: nosniff
+        X-Robots-Tag:
+          schema:
+            type: string
+            const: noindex, nofollow, noarchive
+        Referrer-Policy:
+          schema:
+            type: string
+            const: no-referrer
+      content:
+        application/pdf:
+          schema:
+            type: string
+            format: binary
+  schemas:
+    Money:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money
+    Currency:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency
+    Problem:
+      $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem
+    QuoteStatus:
+      type: string
+      enum:
+        - draft
+        - sent
+        - approved
+        - discarded
+        - expired
+        - cancelled
+      description: >-
+        expired es vista calculada de stored_status sent y valid_until en document_timezone; approved no
+        vence. Invalidación por moneda es propiedad ortogonal e irreversible.
+    QuoteDecimal:
+      type: string
+      minLength: 1
+      maxLength: 12
+      pattern: ^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,4})?$
+      description: >-
+        Cantidad o metros exactos, hasta 4 decimales, valor mayor que 0 y menor o igual a 1000000. Es string;
+        cero/exceso semántico recibe 422 y JSON number recibe 400.
+    QuoteUnit:
+      type: string
+      enum:
+        - unit
+        - square_meter
+        - linear_meter
+        - hour
+        - other
+    QuoteDiscount:
+      oneOf:
+        - type: object
+          required:
+            - kind
+            - basis_points
+          additionalProperties: false
+          properties:
+            kind:
+              type: string
+              const: percent
+            basis_points:
+              type: integer
+              minimum: 0
+              maximum: 10000
+        - type: object
+          required:
+            - kind
+            - amount
+          additionalProperties: false
+          properties:
+            kind:
+              type: string
+              const: amount
+            amount:
+              $ref: '#/components/schemas/Money'
+      description: >-
+        Descuento antes del IVA: porcentaje entero o Money de quote. Nunca ambos ni mayor al subtotal; null en
+        contenedor significa ninguno.
+    QuoteVAT:
+      oneOf:
+        - type: object
+          required:
+            - kind
+          additionalProperties: false
+          properties:
+            kind:
+              type: string
+              const: none
+        - type: object
+          required:
+            - kind
+            - basis_points
+          additionalProperties: false
+          properties:
+            kind:
+              type: string
+              const: rate
+            basis_points:
+              type: integer
+              enum:
+                - 0
+                - 1050
+                - 2100
+      description: >-
+        none muestra solo total; rate 0, 1050 o 2100 muestra neto/IVA/total. Informativo, no comprobante
+        fiscal.
+    QuoteItemInput:
+      type: object
+      description: >-
+        Copia editable del catálogo de 002 o libre. Origen opcional, nunca precio vivo. id presente debe ser
+        ítem actual del presupuesto. Nueva selección exige catálogo activo; conservar copia existente o
+        duplicada no exige reactivarlo. m² requiere ancho/alto y prohíbe longitud; lineal requiere longitud y
+        sin ancho/alto; resto sin medidas. other requiere unit_label. Precio final en moneda de quote, sin
+        tipo de cambio.
+      required:
+        - description
+        - unit
+        - quantity
+        - unit_price
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalog_item_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        unit:
+          $ref: '#/components/schemas/QuoteUnit'
+        unit_label:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 20
+            - type: 'null'
+        quantity:
+          $ref: '#/components/schemas/QuoteDecimal'
+        width_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        height_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        length_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        unit_price:
+          $ref: '#/components/schemas/Money'
+    QuoteItem:
+      type: object
+      required:
+        - id
+        - catalog_item_id
+        - description
+        - unit
+        - unit_label
+        - quantity
+        - width_m
+        - height_m
+        - length_m
+        - unit_price
+        - position
+        - subtotal
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalog_item_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        unit:
+          $ref: '#/components/schemas/QuoteUnit'
+        unit_label:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 20
+            - type: 'null'
+        quantity:
+          $ref: '#/components/schemas/QuoteDecimal'
+        width_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        height_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        length_m:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDecimal'
+            - type: 'null'
+        unit_price:
+          $ref: '#/components/schemas/Money'
+        position:
+          type: integer
+          minimum: 1
+          maximum: 100
+        subtotal:
+          $ref: '#/components/schemas/Money'
+    QuotePaymentTerm:
+      oneOf:
+        - type: object
+          required:
+            - basis_points
+            - due_kind
+            - due_date
+          additionalProperties: false
+          properties:
+            description:
+              oneOf:
+                - type: string
+                  minLength: 0
+                  maxLength: 120
+                - type: 'null'
+            basis_points:
+              type: integer
+              minimum: 1
+              maximum: 10000
+            due_kind:
+              type: string
+              const: fixed_date
+            due_date:
+              type: string
+              format: date
+        - type: object
+          required:
+            - basis_points
+            - due_kind
+            - offset_days
+          additionalProperties: false
+          properties:
+            description:
+              oneOf:
+                - type: string
+                  minLength: 0
+                  maxLength: 120
+                - type: 'null'
+            basis_points:
+              type: integer
+              minimum: 1
+              maximum: 10000
+            due_kind:
+              type: string
+              const: approval_offset
+            offset_days:
+              type: integer
+              minimum: 0
+              maximum: 3650
+        - type: object
+          required:
+            - basis_points
+            - due_kind
+            - offset_days
+          additionalProperties: false
+          properties:
+            description:
+              oneOf:
+                - type: string
+                  minLength: 0
+                  maxLength: 120
+                - type: 'null'
+            basis_points:
+              type: integer
+              minimum: 1
+              maximum: 10000
+            due_kind:
+              type: string
+              const: delivery_offset
+            offset_days:
+              type: integer
+              minimum: 0
+              maximum: 3650
+      description: >-
+        Condiciones propias de 005. Lista opcional no vacía suma 10000 basis_points. No analiza terms de 002
+        ni crea cuotas antes de aprobar; delivery_offset necesita entrega o fecha explícita al aprobar.
+    QuoteTotals:
+      type: object
+      description: >-
+        Servidor suma líneas ya redondeadas a centavos; aplica descuento y luego IVA con mitad hacia arriba.
+        Todas las monedas coinciden; cliente no envía totales como autoridad.
+      required:
+        - subtotal
+        - discount
+        - net
+        - vat
+        - total
+      additionalProperties: false
+      properties:
+        subtotal:
+          $ref: '#/components/schemas/Money'
+        discount:
+          $ref: '#/components/schemas/Money'
+        net:
+          $ref: '#/components/schemas/Money'
+        vat:
+          $ref: '#/components/schemas/Money'
+        total:
+          $ref: '#/components/schemas/Money'
+    QuoteCapabilities:
+      type: object
+      description: >-
+        Disponibilidad por permiso, estado y proveedores implementados. approve/void_approval false hasta
+        libro de 007 y 004 fase 8 reales; false no es saldo cero.
+      required:
+        - edit
+        - duplicate
+        - discard
+        - cancel
+        - preview
+        - send
+        - download_pdf
+        - share
+        - revoke_link
+        - approve
+        - void_approval
+      additionalProperties: false
+      properties:
+        edit:
+          type: boolean
+        duplicate:
+          type: boolean
+        discard:
+          type: boolean
+        cancel:
+          type: boolean
+        preview:
+          type: boolean
+        send:
+          type: boolean
+        download_pdf:
+          type: boolean
+        share:
+          type: boolean
+        revoke_link:
+          type: boolean
+        approve:
+          type: boolean
+        void_approval:
+          type: boolean
+    QuoteDocumentMetadata:
+      type: object
+      description: >-
+        Emisión inmutable, sin key, hash, URL S3 ni snapshot personal. valid_until inclusive, fechas propias
+        de esta emisión.
+      required:
+        - id
+        - customer_id
+        - currency
+        - sent_at
+        - issued_on
+        - valid_until
+        - document_timezone
+        - byte_size
+        - page_count
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        currency:
+          $ref: '#/components/schemas/Currency'
+        sent_at:
+          type: string
+          format: date-time
+        issued_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        document_timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+        byte_size:
+          type: integer
+          minimum: 1
+          maximum: 15728640
+        page_count:
+          type: integer
+          minimum: 1
+          maximum: 100
+    QuoteLinkMetadata:
+      type: object
+      description: Bearer solo por getQuoteShare si sigue activo.
+      required:
+        - id
+        - status
+        - revoked_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - active
+            - revoked
+        revoked_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+    QuoteRetirement:
+      type: object
+      description: Último retiro interno autorizado; motivo no se registra en logs/audit.Data ni se entrega al público.
+      required:
+        - event_id
+        - kind
+        - reason
+        - created_at
+        - actor_user_id
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - discarded
+            - cancelled
+            - currency_invalidated
+            - link_revoked
+            - approval_voided
+        reason:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 2000
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        actor_user_id:
+          type: string
+          format: uuid
+    QuoteApprovalMetadata:
+      type: object
+      description: Metadatos de aprobación vigente y referencia opcional; sin saldos, cobros, costos ni caja.
+      required:
+        - id
+        - operation_id
+        - approved_at
+        - approved_by
+        - reference_amount
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        approved_at:
+          type: string
+          format: date-time
+        approved_by:
+          type: string
+          format: uuid
+        reference_amount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+    Quote:
+      type: object
+      description: >-
+        Agregado comercial; ambos roles ven precios propios, nunca costos/margen/caja ni movimientos
+        sensibles. Enviados conservan moneda histórica/PDF. Primera emisión fija cliente para siempre.
+      required:
+        - id
+        - project_id
+        - number
+        - title
+        - currency
+        - status
+        - revision
+        - duplicated_from_id
+        - validity_days
+        - terms
+        - observations
+        - discount
+        - vat
+        - items
+        - payment_terms
+        - totals
+        - invalidated_at
+        - invalidation_code
+        - document
+        - link
+        - approval
+        - last_retirement
+        - capabilities
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: ^PR-[0-9]{4,16}$
+          maxLength: 19
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        currency:
+          $ref: '#/components/schemas/Currency'
+        status:
+          $ref: '#/components/schemas/QuoteStatus'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        duplicated_from_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        validity_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        terms:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        observations:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        discount:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDiscount'
+            - type: 'null'
+        vat:
+          $ref: '#/components/schemas/QuoteVAT'
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/QuoteItem'
+        payment_terms:
+          type: array
+          minItems: 0
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/QuotePaymentTerm'
+        totals:
+          $ref: '#/components/schemas/QuoteTotals'
+        invalidated_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        invalidation_code:
+          oneOf:
+            - type: string
+              const: currency_change
+            - type: 'null'
+        document:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDocumentMetadata'
+            - type: 'null'
+        link:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteLinkMetadata'
+            - type: 'null'
+        approval:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteApprovalMetadata'
+            - type: 'null'
+        last_retirement:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteRetirement'
+            - type: 'null'
+        capabilities:
+          $ref: '#/components/schemas/QuoteCapabilities'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    QuoteList:
+      type: object
+      required:
+        - items
+        - has_more
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Quote'
+        has_more:
+          type: boolean
+    QuoteCommandReceipt:
+      type: object
+      description: >-
+        Recibo estable confirmado. Replay se reconoce antes de precondiciones de un comando nuevo y antes de
+        renderer/S3; no repite efectos aunque luego cambió plan, revisión, estado o enlace.
+      required:
+        - request_id
+        - kind
+        - quote_id
+        - status
+        - quote_revision
+        - project_revision
+        - document_id
+        - approval_id
+        - operation_id
+        - schedule_id
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - create
+            - duplicate
+            - send
+            - discard
+            - cancel
+            - revoke_link
+            - approve
+            - void_approval
+        quote_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/QuoteStatus'
+        quote_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        document_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        approval_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        operation_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+        schedule_id:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: 'null'
+    QuoteResult:
+      type: object
+      description: >-
+        quote es lectura actual autorizada; receipt conserva resultado del comando, con sus revisiones
+        históricas. Ninguna dependencia de render/S3/libro se invoca para recuperar recibo ya confirmado.
+      required:
+        - quote
+        - receipt
+        - warnings
+      additionalProperties: false
+      properties:
+        quote:
+          $ref: '#/components/schemas/Quote'
+        receipt:
+          $ref: '#/components/schemas/QuoteCommandReceipt'
+        warnings:
+          type: array
+          minItems: 0
+          maxItems: 1
+          items:
+            type: string
+            enum:
+              - schedule_difference
+    QuoteCreate:
+      type: object
+      description: >-
+        Draft vacío en moneda del proyecto con defaults de 002. Replay idéntico conserva identidad/número/201;
+        otro actor/cuerpo 409. Inicialmente descuento null, IVA none y payment_terms vacío; totals en cero.
+      required:
+        - request_id
+        - title
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+    QuoteReplace:
+      type: object
+      description: >-
+        PUT completo solo draft/proyecto activo, máximo 65536 bytes. Revisión vieja 409; contenido igual con
+        revisión actual no-op. No acepta currency/customer/totals.
+      required:
+        - expected_revision
+        - title
+        - validity_days
+        - terms
+        - observations
+        - discount
+        - vat
+        - items
+        - payment_terms
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        validity_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        terms:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        observations:
+          oneOf:
+            - type: string
+              minLength: 0
+              maxLength: 2000
+            - type: 'null'
+        discount:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteDiscount'
+            - type: 'null'
+        vat:
+          $ref: '#/components/schemas/QuoteVAT'
+        items:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/QuoteItemInput'
+        payment_terms:
+          type: array
+          minItems: 0
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/QuotePaymentTerm'
+    QuoteRevisionRequest:
+      type: object
+      required:
+        - expected_revision
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    QuoteDuplicateRequest:
+      type: object
+      description: >-
+        Nuevo UUID/número/created_at y moneda actual, copia valores sin conversión. No copia
+        envío/vencimiento/aprobación/referencia/enlace.
+      required:
+        - request_id
+        - expected_revision
+        - expected_project_revision
+        - title
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        expected_project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+    QuoteDiscardRequest:
+      type: object
+      description: >-
+        Draft puede omitir motivo; sent/expired lo exige. No sustituye cancelación por cliente erróneo.
+        approved/cancelled 409.
+      required:
+        - request_id
+        - expected_revision
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        reason:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 2000
+            - type: 'null'
+    QuoteReasonRequest:
+      type: object
+      description: Causa obligatoria conservada sin logs. Replay idéntico retorna recibo; otro actor/cuerpo 409.
+      required:
+        - request_id
+        - expected_revision
+        - reason
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    QuoteSendRequest:
+      type: object
+      description: >-
+        Emite documento/enlace y fija cliente, no prueba entrega externa. Nueva emisión exige ítems/total
+        positivo, revisiones/identidad/día local actual. Replay confirmado se resuelve antes de validar
+        draft/revisiones y antes de leer logo/render/Put; funciona con S3 caído y no reactiva enlace.
+      required:
+        - request_id
+        - expected_revision
+        - expected_project_revision
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        expected_project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+    QuoteShare:
+      type: object
+      description: >-
+        Enlace activo; WhatsApp usa teléfono principal derivado por 003 y mensaje codificado, null si falta.
+        mailto precarga enlace, nunca adjunto automático; null sin email. Revocación permanente no se deshace
+        en lectura.
+      required:
+        - public_pdf_url
+        - whatsapp_url
+        - email_url
+        - attachment_download_path
+      additionalProperties: false
+      properties:
+        public_pdf_url:
+          type: string
+          format: uri
+        whatsapp_url:
+          oneOf:
+            - type: string
+              format: uri
+            - type: 'null'
+        email_url:
+          oneOf:
+            - type: string
+              format: uri
+            - type: 'null'
+        attachment_download_path:
+          type: string
+          format: uri-reference
+    QuoteScheduleDraft:
+      type: object
+      description: >-
+        Inputs exactos de ScheduleReplace de 004 sin expected_revision anidado. Omitir conserva plan;
+        null/vacío inválido.004 materializa sobre monto recién aprobado en 007.
+      required:
+        - items
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            oneOf:
+              - $ref: ../../004-proyectos/contracts/openapi.yaml#/components/schemas/ScheduleAmountInput
+              - $ref: ../../004-proyectos/contracts/openapi.yaml#/components/schemas/SchedulePercentInput
+    QuoteApproveRequest:
+      type: object
+      description: >-
+        Admin quotes.approve. confirm_expired solo excepciona fecha, nunca invalidación. Referencia positiva
+        en otra moneda sin efectos. Huella incluye plan; mismo request con otro plan 409.
+      required:
+        - request_id
+        - expected_revision
+        - expected_project_revision
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        expected_project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        confirm_expired:
+          type: boolean
+          default: false
+        reference_amount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        schedule:
+          $ref: '#/components/schemas/QuoteScheduleDraft'
+    QuoteVoidApprovalRequest:
+      type: object
+      description: >-
+        Admin y movements.void, sin cobros vigentes imputados ni ajustes vigentes P-4 A. Anula operación de
+        007 y retira plan de 004 con historia; vuelve a sent/expired sin reactivar alternativas/enlaces.
+        Depende de delta de 004 aprobado.
+      required:
+        - request_id
+        - approval_id
+        - expected_revision
+        - expected_project_revision
+        - reason
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        approval_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        expected_project_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
