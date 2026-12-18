@@ -3,6 +3,27 @@
 Modelo **conceptual** (no es el esquema de base de datos, que se define en cada
 `plan.md`). Todas las entidades, salvo `Tenant`, pertenecen a una empresa.
 
+Propuesta de 007 (2026-12-18), pendiente de P-1…P-9 y aprobación: ver detalle en
+[plan de cuentas corrientes](../specs/007-cuentas-corrientes/plan.md) y
+[modelo de datos](../specs/007-cuentas-corrientes/data-model.md). La tabla conceptual
+de efectos de abajo se conserva; esta nota precisa mecanismo y no declara código.
+
+- Una acción caja+CC conserva una sola Operation de la base 006 y todos sus medios
+  originales en la misma tx; libros separados, autoridad financiera de proyectos 007.
+- PartyLedger usa tercero/rol/moneda; positivo «Te debe», negativo «Le debés», cero
+  «Saldado». Aplicación de pago a compra no es otro movimiento/costo. Anular compra
+  libera aplicación por vigencia y deja pago a favor sin reasignarlo a otra compra.
+- Costo al origen compra/cargo/gasto directo; pago/atajo no lo cuenta otra vez.
+  Cuotas siguen siendo acuerdo de 004, cubierto desde cobrado neto sin aplicaciones
+  duplicadas del libro. A cuenta no cubre proyectos/cuotas automáticamente.
+- Anulación se representa con evidencia append-only única de operación propuesta
+  por 006; «marcar anulado» en el texto conceptual no implica UPDATE por cada fila.
+  Coordinador completo es ledger para propios, project para apertura/ajuste y quote
+  para aprobación: ampliación propuesta del catálogo 006, sin cambiar ADR042–044.
+- Fuente ongoing y ajuste no mueven caja. Anular aprobación requiere ausencia de
+  cobros vigentes y ajustes vigentes; cheque rechazado con neto0 no libera esa guarda.
+  Apertura residual general excluye lo ya representado por proyectos/compras/cargos.
+
 Vistas complementarias: [modelo conceptual por áreas](diagramas/08-dominio.html) y
 [esquema físico actual](diagramas/09-esquema.html). El primero distingue el núcleo operativo actual de proyectos
 y el negocio financiero especificado;

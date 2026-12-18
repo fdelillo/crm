@@ -158,3 +158,31 @@ P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. Diseño aprobado e
 | Opciones de cuenta para cobrar | `MoneyAccountOption` | Id/nombre/tipo regular/moneda de cuenta activa, accesible con customer_receipts.create sin saldo, actividad o historia. |
 
 Operación común no significa libro único: caja es de 006, cuenta corriente y finanzas de proyecto de 007, costo del hecho que lo origina. Ambos importes entre monedas se conservan; ninguna tasa se guarda.
+
+## Términos propuestos de cuentas corrientes (007)
+
+Diseño 2026-12-18 pendiente P-1…P-9 y aprobación; no implica implementación ni
+aprobación de los consumidores 004/005 o cheques 010.
+
+| Término (ES) | Código (EN) | Definición |
+|---|---|---|
+| Libro por rol/moneda | `PartyLedger` | Un registro estable por tercero, rol y moneda; saldo derivado, incluso tras quitar/reactivar rol. |
+| Apertura residual | `PartyOpening` | Saldo inicial general no representado por proyectos/compras/cargos históricos; sin caja/costo y confirmado como residual. |
+| Parte del medio de pago | `SettlementPart` | Importe original de caja y cuánto cancela en moneda del libro; varias partes pertenecen a una operación, sin tasa guardada. |
+| Importe cancelado | `SettlementAmount` | Parte de un cobro/pago en moneda de CC; no conversión automática del importe movido en caja. |
+| Pago a proveedor | `SupplierPayment` | Salida de caja y reducción de deuda de rol proveedor; sin costo nuevo. |
+| Aplicación a compra | `PaymentApplication` | Parte de un pago asignada a compra de misma moneda/proveedor, conservada; computa si ambos extremos siguen vigentes. |
+| Pendiente de compra | `Purchase.pending` | Total menos aplicaciones vigentes; no saldo mutable ni antigüedad del vencimiento. |
+| A cuenta | `OnAccount` | Saldo sin asignación a proyecto/compra; no cubre cuotas ni futuras compras automáticamente. |
+| Adelanto de empleado | `EmployeeAdvance` | Saldo positivo de rol empleado originado en pago mayor que deuda; no liquidación ni cargo automático. |
+| Fuente financiera de proyecto | `ProjectFinancialSource` | Base ongoing o approved_quote del libro 007, una vigente por proyecto; no copia de saldo en Project. |
+| Guarda de aprobación | `ApprovalGuard` | Fuente y existencia de cobros/ajustes vigentes bajo Project lock; neto cero no prueba ausencia de cobros. |
+| Estado de apertura en curso | `OpeningState` | never_opened/active/voided; puerto para Restore 004, no inferido de balance0. |
+| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; propuesta de ampliación de 006. |
+| Imputación de costo de libro | `LedgerCostAllocation` | Costo original de compra/cargo en su moneda, distinto del gasto directo de 006 y nunca del pago. |
+| Comprobante privado del libro | `LedgerAttachment` | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; no adjunto operativo compartido. |
+| Resumen descargable | `StatementSnapshot` | Foto autorizada por rol/moneda materializada antes de render PDF; no documento fiscal ni enlace público. |
+
+La presentación de saldo cero propuesta es «Saldado»; positivo «Te debe», negativo
+«Le debés». Socio muestra aportado/retirado/neto por moneda, con apertura anterior
+separada. A cuenta y adelanto son situaciones del mismo libro, no cuentas nuevas.

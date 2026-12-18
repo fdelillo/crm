@@ -75,6 +75,9 @@ Reglas:
 | [042](042-operaciones-compartidas-y-anulacion-integra.md) | Identidad común de operación y anulación íntegra entre libros | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [043](043-consistencia-caja-y-orden-de-locks.md) | Saldos derivados y orden de locks compartido de caja | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [044](044-caja-inicial-y-categorias-de-arqueo.md) | Caja efectivo por empresa y categorías de arqueo por sentido | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
+| [045](045-libro-por-rol-y-coordinacion-financiera.md) | Libro por rol y coordinación financiera sin segunda autoridad | Proposed | 007 |
+| [046](046-aplicaciones-de-pago-y-costos-al-origen.md) | Aplicaciones estables de pago y costos en el hecho de origen | Proposed | 007 |
+| [047](047-documentos-financieros-privados-y-pdf-local.md) | Evidencia privada posterior y PDF financiero autenticado local | Proposed | 007 |
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -155,3 +158,8 @@ permisos ni migraciones nuevos. Complementa ADR-036 sin reemplazarlo: el pendien
 también se reintenta solo. Revierte la frase "sin worker" del plan de 004 §12.2.
 
 ADR-042…044 (2026-12-18) quedaron Accepted el 2026-12-19 con spec y plan de 006, aprobados junto con 007; no reemplazan ADR-028/029/035. Se reserva 038…041 de PR #151 para evitar reutilizar numeración de 005. La implementación de 007 debe probar su participación transaccional antes de activar finanzas de 004 o aprobación de 005.
+
+ADR-045…047 (2026-12-18) son propuestas de 007 pendientes de aprobación: libro por
+rol/moneda y coordinador completo con caja 006, aplicaciones estables/costo al origen,
+evidencia/PDF privados. No editan ni reemplazan ADR Accepted ni ADR042–044 de 006;
+los deltas de004005006 se enumeran en plan 007 y requieren aprobación de sus dueños.
