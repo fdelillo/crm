@@ -1,6 +1,7 @@
 # Modelo de datos: Cuentas de dinero
 
-**Estado**: Proposed, pendiente de aprobar spec 006 P-1…P-6 y ADR-042…044.
+**Estado**: Proposed, pendiente de revisión y aprobación del diseño y ADR-042…044.
+P-1…P-6 A están registradas en la sesión 2026-12-18 de spec.md.
 **Fecha**: 2026-12-18. DDL conceptual; no migración ejecutable ni tablas actuales.
 [OpenAPI](contracts/openapi.yaml) es canónico para HTTP; este archivo define persistencia.
 

@@ -1,8 +1,9 @@
 # Plan técnico (backend): Cuentas de dinero
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-17 · **Autor**: backend-architect
-**Estado**: Propuesta pendiente de aprobación. P-1…P-6 A son supuestos recomendados;
-ADR-042…044 son Proposed. Ningún documento habilita implementación por sí solo.
+**Estado**: Diseño pendiente de revisión y aprobación. P-1…P-6 A son decisiones
+registradas en la sesión 2026-12-18 de spec.md; ADR-042…044 siguen Proposed.
+Ningún documento habilita implementación por sí solo.
 
 ## 1. Constitution Check
 
@@ -12,13 +13,13 @@ ADR-042…044 son Proposed. Ningún documento habilita implementación por sí s
 | II. Configuración genérica | ✅ Categorías/monedas/nombres existentes, sin reglas por rubro. Caja efectivo en moneda base al alta. |
 | III. Aislamiento | ✅ tenant_id en cada tabla/consulta; FK compuestas, FORCE RLS y rol de empresa. Barridos DB/HTTP/S3 reales previstos. |
 | IV. Integridad del dinero | ✅ int64 + moneda, rango ADR-029, ambos importes originales, sin float/tasa guardada; saldo derivado, tombstone único e InTx completo. |
-| V. SDD | ⚠️ Diseño provisional: las preguntas de producto se conservan explícitas y bloquean implementación hasta aprobación. Entregar alternativas ahora no equivale a resolverlas ni a exceptuar la Constitución. |
+| V. SDD | ⚠️ P-1…P-6 A resueltas y registradas el 2026-12-18; el diseño sigue pendiente de revisión y aprobación de sus artefactos antes de implementar. Sin excepción constitucional. |
 | VI. Tests primero | ✅ Cada fase lleva [T] Red/Green/Refactor y prueba de sus invariantes. SQL/locks reales; contrato canónico validado por borde. |
 | VII. Mobile-first | ✅ JSON acotado, paginación y selector reducido; SC-001 requiere frontend posterior. Sin offline. |
 | Stack/convenciones | ✅ Go/REST/PostgreSQL/React-TypeScript/OpenAPI/S3; monolito, docs ES/código EN, fechas UTC para instantes. |
 
-No se solicita excepción constitucional. La señal de V es una puerta de aprobación,
-no permiso para implementar con clarificaciones pendientes. La tasa implícita es
+No se solicita excepción constitucional. La señal de V es una puerta de revisión y
+aprobación del diseño; las clarificaciones P-1…P-6 ya están resueltas. La tasa implícita es
 solo visual: ni tabla, payload persistido, auditoría, huella retenida o log la guardan.
 
 ## 2. Contexto técnico
@@ -53,7 +54,7 @@ S3 + comprobación periódica de consistencia. Sin integración bancaria externa
 ## 3. Resumen ejecutivo
 
 cash es autoridad de cuentas, movimientos e imputaciones de gastos directos. Una
-pequeña base `operation`, propuesta por 006, identifica la acción, su solicitud y
+pequeña base `operation`, conforme a P-1 A registrada, identifica la acción, su solicitud y
 anulación, sin llevar cuentas corrientes ni reglas de sus saldos. 007 conserva el
 libro/autoridad financiera de proyectos del ADR-035 y usa esa misma identidad al
 registrar caja y cuenta corriente en una db.Tx. Cada saldo se calcula desde hechos
@@ -328,7 +329,8 @@ con referencia activa es 503 y alerta de integridad. Nada de URL S3/presign púb
 
 No se cambia autoridad de CC ni operaciones financieras de proyecto del ADR-035.
 La propuesta incorpora operación técnica compartida, guarda de costos en 004 y
-sembrado en 001/002: son deltas explícitos sujetos a P-1/P-6 y aprobación del diseño.
+sembrado en 001/002: son deltas explícitos de P-1/P-6 A registradas, sujetos a revisión
+y aprobación del diseño.
 
 ## 6. Decisiones locales (DD-n)
 
@@ -852,16 +854,18 @@ tenant/project/operation, referencias por lote y sin transferencia S3 bajo DB lo
 Si falla 500 ms optimizar query/lotes antes de proponer caché o cambiar garantías.
 SC-001<20 s se verifica luego con frontend/usuario real; no se deriva de p95 API.
 
-## 14. Supuestos y preguntas abiertas
+## 14. Decisiones registradas y aprobaciones pendientes
 
 Canónicas en spec: P-1 operación común/007; P-2 apertura/archivo/identidad; P-3
 imputaciones y proyectos multimoneda; P-4 fechas/acumulado; P-5 comprobantes;
-P-6 arqueo/categorías. TodasA recomendadas provisionales. Resolverlas y aprobar
-artefactos bloquea implementación, no la entrega documental de este turno.
+P-6 arqueo/categorías. Todas en opción A, registradas en la sesión 2026-12-18.
+Las seis preguntas quedan resueltas; revisar y aprobar los artefactos sigue siendo
+requisito antes de implementar.
 
 007 debe diseñar/aprobar antes de implementar su integración y antes de activar 004
-fases 7/8. 006 puede implementarse conA sin tablasCC, pero no acreditar operación
-caja+CC solo con doble de prueba. No aprobar 005 con puertos provisionales. Cheques 010
+fases 7/8. Tras aprobar su diseño, 006 puede implementarse bajo P-1 A sin tablas CC,
+pero no acreditar operación caja+CC solo con doble de prueba. No aprobar 005 con puertos
+provisionales. Cheques 010
 y extractos 008 tienen gates propios; interfaces NeverInstalled solo para módulos
 que nunca tuvieron datos, no para ocultar fallas/desinstalaciones.
 
@@ -900,5 +904,6 @@ arqueo y separar moneda;010 crear cuentas especiales y guardas de dependencias.
 
 Resultados reales del lint/contrato/diff y limitaciones se registran en research y
 en `/Users/federicodelillo/Documents/Codex/crm-progreso/codex-006-diseno-backend.md`.
-No hay código/migraciones/tests ejecutables/ui.md ni aprobación de producto en este
-entregable. El índiceADR reserva 038–041 dePR#151 y agrega 042–044 Proposed.
+No hay código/migraciones/tests ejecutables/ui.md ni aprobación global del diseño en
+este entregable; P-1…P-6 A sí quedaron registradas el 2026-12-18. El índice ADR reserva
+038–041 de PR #151 y agrega 042–044 Proposed.

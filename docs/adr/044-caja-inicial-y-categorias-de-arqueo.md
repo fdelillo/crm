@@ -1,6 +1,8 @@
 # ADR-044: Caja efectivo por empresa y categorías de arqueo por sentido
 
-**Status**: Proposed (P-2/P-6 A pendientes)
+**Status**: Proposed
+**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006;
+el diseño sigue pendiente de revisión y aprobación.
 **Fecha**: 2026-12-18
 **Origen**: 002 Historia 5 trasladada, FR-004; 006 Historias 1/6; complementa ADR-028.
 
@@ -23,7 +25,7 @@ en todas las empresas, conserva renombres/archivo/configuración y restaura FORC
 antes de commit, según procedimiento ADR-028. Cambiar moneda base o archivar caja no
 la recrea ni convierte dinero. Cuenta con historia no cambia moneda/tipo.
 
-Arqueo propone mantener cash_count_adjustment de tipo expense para faltante y agregar
+P-6 A registra mantener cash_count_adjustment de tipo expense para faltante y agregar
 cash_count_surplus de tipo income para sobrante, ambos con nombre inicial «Ajuste de
 arqueo». Clave/tipo fijos, renombrables y no archivables. La migración de fase de arqueo
 amplía CHECK y siembra ambas para existentes; Seeder las incluye para nuevas. Colisión
@@ -50,7 +52,7 @@ costo ni CC. Solo Admin y cuenta regular activa; fecha hoy local, contado firmad
 - Categoría sin tipo o nuevo tipo adjustment: cambia el modelo aprobado de 002 para
   resolver un caso que dos claves existentes expresan con menos impacto.
 - Posponer arqueo: P-6 C válida, pero deja Historia 6 P3 fuera de esta entrega; el diseño
-  recomienda incluirlo como última funcionalidad y no ocultarlo en robustez.
+  lo incluye en P-6 A elegida como última funcionalidad y no lo oculta en robustez.
 
 ## Consecuencias
 

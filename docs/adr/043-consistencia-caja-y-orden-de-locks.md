@@ -1,6 +1,8 @@
 # ADR-043: Saldos derivados y orden de locks compartido de caja
 
 **Status**: Proposed
+**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006;
+el diseño sigue pendiente de revisión y aprobación.
 **Fecha**: 2026-12-18
 **Origen**: spec 006 FR-005/007, SC-002; plan DD-2/4/7; complementa ADR-029/031/035.
 

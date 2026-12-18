@@ -1,6 +1,8 @@
 # ADR-042: Identidad común de operación y anulación íntegra entre libros
 
-**Status**: Proposed (pendiente de aprobación de 006 P-1 A y revisión del diseño de 007)
+**Status**: Proposed
+**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006;
+el diseño sigue pendiente de revisión y aprobación.
 **Fecha**: 2026-12-18
 **Origen**: spec 006 FR-006/007, plan DD-1/3/8; complementa ADR-001/029/035/036.
 
@@ -50,7 +52,7 @@ mismo request, sin retry automático del callback ni compensación de dinero inv
   anulaciones parciales, contradice Constitución IV.
 - Cabecera y movimientos mínimos de CC en 006: invade 007 y congela su modelo sin revisión.
 - Bloquear toda caja hasta construir 007: opción B de P-1, válida pero posterga primera
-  entrega autónoma. Propuesta A permite caja usable sin afirmar integración real de 007.
+  entrega autónoma. La opción A elegida permite caja usable sin afirmar integración real de 007.
 - Marcar cada fila voided con UPDATE: más estados que mantener, permite parcialidad;
   se prefiere evidencia append-only común y hechos sin UPDATE/DELETE.
 
@@ -60,4 +62,5 @@ Se gana correlación/anulación/reenvío únicos con costo de un módulo pequeñ
 y disciplina de participantes. El SQL de lectura debe aplicar la misma vigencia. 007
 revisa y aprueba la frontera antes de integrarla; 004 fases 7/8 y aprobación 005 esperan
 sus implementaciones reales y tests conjuntos. Este ADR no reemplaza ADR-035 ni aprueba
-007: si P-1 cambia, revisar diseño antes de implementar. No modifica ADR Accepted.
+007: P-1 A quedó registrada el 2026-12-18 y el diseño sigue pendiente de revisión y
+aprobación antes de implementar. No modifica ADR Accepted.

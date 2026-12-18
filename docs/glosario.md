@@ -142,7 +142,8 @@ La navegación muestra el plural configurado de Proyecto (por defecto “Proyect
 
 ## Términos propuestos de caja (006)
 
-Diseño pendiente de aprobación P-1…P-6, sin implementación ni cambio a autoridad de 007 (ADR-035).
+P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. El diseño sigue pendiente de
+revisión y aprobación, sin implementación ni cambio a autoridad de 007 (ADR-035).
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|

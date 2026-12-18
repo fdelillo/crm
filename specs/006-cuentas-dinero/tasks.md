@@ -4,9 +4,10 @@
 
 ### Puerta de entrada y estado
 
-**Propuesta pendiente de aprobación** de spec 006 P-1…P-6 A, plan, contrato y ADR-042…044.
+**Diseño pendiente de revisión y aprobación** de plan, contrato y ADR-042…044.
+P-1…P-6 A están registradas en la sesión 2026-12-18 de spec.md.
 Todos los casilleros abiertos. Este documento solo planifica backend: no implementa ni
-aprueba producto/007. Una fase por invocación de backend-developer; code-reviewer revisa
+aprueba 007. Una fase por invocación de backend-developer; code-reviewer revisa
 cada diff antes de cierre. Hallazgo de diseño vuelve al arquitecto y usuario, no se
 resuelve inventando negocio en código. No hay sección de frontend ni ui.md en esta entrega.
 
@@ -279,7 +280,8 @@ incluida conservación ante COMMIT incierto y dinero no duplicado. Frontend qued
 
 **Objetivo**: Historia 6 P3 completa con ajuste seguro. **Prueba independiente**: contar una
 cuenta con faltante/sobrante/cero diferencia, invalidar preview con otro movimiento y anular
-el ajuste sin borrar contado anterior. Depende de aprobación expresa P-6 A.
+el ajuste sin borrar contado anterior. P-6 A quedó registrada el 2026-12-18;
+la fase sigue sujeta a revisión y aprobación del diseño.
 
 - [ ] **T-006-B601 [T]** — Red: US-6, FR-005/006/012, P-6 A, ADR-028/044,
   INV-3/12/17; Q1–Q8 y tabla K.

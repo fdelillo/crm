@@ -1,9 +1,9 @@
 # Research: Cuentas de dinero (backend)
 
 **Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Fecha**: 2026-12-18
-**Estado**: Proposed. P-1…P-6 A son recomendaciones/supuestos para revisar, no respuestas
-ni aprobación. Conserva íntegra sesión 2026-09-27. Se parte del borrador previo de spec/plan,
-no se reinicia el diseño ni se implementa software.
+**Estado**: Proposed, pendiente de revisión y aprobación del diseño. P-1…P-6 A son
+decisiones registradas en la sesión 2026-12-18 de spec.md. Conserva íntegra sesión
+2026-09-27. Se parte del borrador previo de spec/plan, sin reiniciar el diseño ni implementar software.
 
 Criterios: respetar dinero inmutable, tres libros separados, atomicidad y aislamiento;
 primer slice usable; no convertir el núcleo financiero en plataforma genérica. Fuentes
@@ -14,14 +14,14 @@ de versiones por internet. Objetivos de latencia/volumen son propuestos, no resu
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **A recomendada: caja autónoma + identidad común mínima** | Una acción caja+CC y una anulación, sin imponer tablas de CC | Pequeño módulo operation compartido; 007 debe revisar su participación antes de implementarla |
+| **A elegida: caja autónoma + identidad común mínima** | Una acción caja+CC y una anulación, sin imponer tablas de CC | Pequeño módulo operation compartido; 007 debe revisar su participación antes de implementarla |
 | B: esperar entrega conjunta 006/007 | Menos supuestos de frontera al entregar | Posterga caja usable y agranda coordinación/revisión |
 | C: libro único financiero | Unifica vigencia/infraestructura | Cambia límites y autoridad ADR-035; requiere decisión explícita y diseño conjunto, no se asume |
 | Dos operaciones coordinadas por mensajes | Desacopla ejecución | Descartada: se confirma una pata sin otra, contradice Constitución IV |
 
 El usuario eligió 005 P-1 B el 2026-12-17: diseñar/aprobar primero 006/007 y volver luego a 005.
-Eso no elige ninguna P-n de 006. Esta propuesta diseña solo 006 y deja requisitos de 007, sin
-aprobar sus puertos/DDL. Cabecera/comandos/tombstone no son libro universal ni segunda fuente
+En 006, el usuario eligió P-1…P-6 A el 2026-12-18. El diseño sigue pendiente de revisión y
+aprobación; diseña solo 006 y deja requisitos de 007, sin aprobar sus puertos/DDL. Cabecera/comandos/tombstone no son libro universal ni segunda fuente
 de deuda. CashMovement pertenece 006; futuro LedgerEntry pertenece 007; mismo operation_id
 y db.Tx. El dueño completo anula, nunca un hook después de confirmar ni una pata aislada.
 
@@ -76,7 +76,7 @@ cuentas filtradas, nunca solo la página; as_of usa vigencia actual, no bitempor
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Inicial firmado en hecho inmutable, cero sin movimiento** | Banco sobregirado migrable y saldo siempre derivado | Fecha mínima/apertura vigente y corrección por void, no importe editable |
+| **A elegida: Inicial firmado en hecho inmutable, cero sin movimiento** | Banco sobregirado migrable y saldo siempre derivado | Fecha mínima/apertura vigente y corrección por void, no importe editable |
 | Inicial solo positivo | Valida fácil | No representa descubierto previo; P-2 B |
 | Toda apertura como ingreso/gasto posterior | Menos subtipo | Clasifica mal apertura y agrega paso; P-2 C |
 | Permitir moneda después de anular historia | Flexible | Reinterpreta hechos históricos; descartado |
@@ -95,7 +95,7 @@ los reserva y rechaza creación/post manual;010 crea al usar cheques. No sembrar
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **0…100 proyectos, importes o porcentajes uniformes, moneda original** | Cumple uno/varios proyectos y costo multimoneda de 004 | Redondeo independiente puede dar cero/exceso y requiere corregir input |
+| **A elegida: 0…100 proyectos, importes o porcentajes uniformes, moneda original** | Cumple uno/varios proyectos y costo multimoneda de 004 | Redondeo independiente puede dar cero/exceso y requiere corregir input |
 | Solo importes y moneda igual al proyecto | Menos cálculos | Quita porcentajes y caso de costos por moneda diferente, P-3 B |
 | Solo un proyecto | Menos cardinalidad | Cambia FR-004 y casos de 004, P-3 C |
 | Repartir residual automáticamente | Siempre cierra centavos | El usuario no informó esa distribución; se descarta para mantener importes auditables |
@@ -116,7 +116,7 @@ se comprueba antes de confirmar bajo Project lock. Pago no genera otra imputaci�
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Día local, hasta mañana; saldo actual todo registrado; acumulado toda cuenta** | Coincide con dinero registrado y no convierte filtros en otro saldo | Fecha futura corta ya cuenta, anulación cambia histórico consultado hoy |
+| **A elegida: Día local, hasta mañana; saldo actual todo registrado; acumulado toda cuenta** | Coincide con dinero registrado y no convierte filtros en otro saldo | Fecha futura corta ya cuenta, anulación cambia histórico consultado hoy |
 | Excluir futuros del saldo actual | Interpreta «hoy» literalmente | Necesita dinero de mañana separado; P-4 B |
 | Prohibir futuro y acumular solo filas filtradas | Consulta barata | Cambia caso borde original, acumulado deja de ser saldo real; P-4 C |
 
@@ -130,7 +130,7 @@ qué se sabía en el pasado.008 importará fechas, no creará dinero por subir u
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **Adjunto privado posterior y request separado, mismo flujo de pantalla futuro** | Dinero confirma atómico, upload puede recuperarse sin repetirlo | UI debe comunicar comprobante pendiente tras fallo de objeto |
+| **A elegida: Adjunto privado posterior y request separado, mismo flujo de pantalla futuro** | Dinero confirma atómico, upload puede recuperarse sin repetirlo | UI debe comunicar comprobante pendiente tras fallo de objeto |
 | Solo foto | Menos MIME | Excluye PDF, P-5 B |
 | Multipart con dinero/archivo en un paso | Una confirmación visual | Requiere revisar publicación/compensación antes de implementar, P-5 C |
 | Reutilizar tabla de adjuntos de proyecto | Menos tabla | Ambos roles leen esos archivos; filtraría comprobante financiero, descartado |
@@ -138,7 +138,7 @@ qué se sabía en el pasado.008 importará fechas, no creará dinero por subir u
 Puerto ObjectStorage real solo Put/Get/Delete; no List ni presign. Se reutiliza almacén
 privado, key distinta por intento, metadata propia cash y owner cash. Sin conexión DB durante
 Put/Get/Delete. Privacidad por auth/tenant antes de ETag 304. JPEG/PNG/PDF hasta 15 MiB y
-límites de imágenes 12000/lado 40 M píxeles propuestos, sin prometer escaneo antivirus ni OCR.
+límites de imágenes 12000/lado 40 M píxeles decididos en P-5 A, sin prometer escaneo antivirus ni OCR.
 Retiro lógico/audit antes de Delete, unknown conserva blob y nunca compensa dinero. Un slot
 vigente; anulación conserva evidencia. Tarea periódica del Dispatcher y CompanyDirectory
 existentes reintentan retirados conocidos por empresa, presupuesto y resultado parcial
@@ -148,7 +148,7 @@ explícitos. Huérfanos sin fila requieren inventario restringido fuera del puer
 
 | Opción | Beneficio | Costo / motivo |
 |---|---|---|
-| **A recomendada: Historia 6 P3 última funcionalidad, regular activa, dos claves** | Cumple alcance de cuenta cualquiera y tipo fijo de categorías | Una clave nueva adicional y test de backfill/sembrado |
+| **A elegida: Historia 6 P3 última funcionalidad, regular activa, dos claves** | Cumple alcance de cuenta cualquiera y tipo fijo de categorías | Una clave nueva adicional y test de backfill/sembrado |
 | Solo efectivo contado≥0 | Flujo más simple | Reduce Historia 6, P-6 B |
 | Postergar arqueo | Entrega menor | Se declara fuera y cambia fases/FR, P-6 C |
 | Una categoría expense para todo | Solo una key | Contradice categoría de entrada para sobrante, descartada |

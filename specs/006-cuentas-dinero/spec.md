@@ -2,7 +2,7 @@
 
 **Rama**: `006-cuentas-dinero`
 **Creada**: 2026-09-27
-**Estado**: Propuesta de refinamiento y diseño backend, pendiente de aprobación (2026-12-17)
+**Estado**: P-1…P-6 A registradas (2026-12-18); refinamiento y diseño backend pendientes de revisión y aprobación
 **Entrada**: La empresa necesita saber cuánto dinero tiene y dónde (efectivo, bancos,
 billeteras virtuales), en pesos y en dólares, y registrar ingresos, gastos y
 transferencias entre sus cuentas.
@@ -14,35 +14,41 @@ transferencias entre sus cuentas.
 - P: ¿Hay fecha de cierre que bloquee cargas o anulaciones? → R: No. Solo el Administrador anula, sin límite de antigüedad.
 - P: ¿Cómo se manejan los cheques? → R: Con una cartera de cheques; se modela con tipos especiales de cuenta de dinero (spec 010).
 
-### Propuesta 2026-12-17 — pendiente de aprobación
+### Sesión 2026-12-18 — decisiones registradas
 
-Las respuestas de 2026-09-27 se conservan. Las opciones recomendadas siguientes son
-**supuestos para revisar el diseño**, no respuestas del usuario ni autorización para
-implementar. Se entregan juntas para revisión; no se solicita resolverlas en este turno.
+Las respuestas de 2026-09-27 se conservan. El usuario eligió las opciones A de
+P-1…P-6 de la propuesta 2026-12-17, con el contenido que se transcribe debajo. Las
+seis preguntas quedan resueltas. El refinamiento y el diseño backend siguen
+pendientes de revisión y aprobación; estas respuestas no autorizan implementación.
 La decisión del usuario en 005, P-1 B (2026-12-17), es diseñar/aprobar primero 006 y
 007 y volver después a aprobar 005. Orden de implementación: 006/007 → 004 fase 7 →
 004 fase 8 → aprobación de 005. Aquí se diseña exclusivamente 006.
 
 #### P-1 — Frontera entre caja y cuentas corrientes
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 ¿006 incorpora la identidad común de operación necesaria para que un futuro cobro
 genere caja y cuenta corriente en una sola confirmación y se anule entero?
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | 006 entrega caja autónoma y una base mínima de operaciones compartida (identidad, autor, fecha, solicitud repetible y anulación). 007 conserva su libro de cuentas corrientes y autoridad financiera de proyectos (ADR-035), crea una sola operación y agrega sus efectos junto con caja en la misma transacción. 006 no implementa cobros, pagos, deuda ni tablas de cuenta corriente. Una anulación de una operación de 007 se delega íntegra al dueño; sin ese módulo se rechaza, nunca se anula solo caja. |
+| **A — Elegida (2026-12-18)** | 006 entrega caja autónoma y una base mínima de operaciones compartida (identidad, autor, fecha, solicitud repetible y anulación). 007 conserva su libro de cuentas corrientes y autoridad financiera de proyectos (ADR-035), crea una sola operación y agrega sus efectos junto con caja en la misma transacción. 006 no implementa cobros, pagos, deuda ni tablas de cuenta corriente. Una anulación de una operación de 007 se delega íntegra al dueño; sin ese módulo se rechaza, nunca se anula solo caja. |
 | B | Diseñar ambos módulos primero y entregar 006 solo junto con 007, cuya operación común sería prerrequisito. No habría primera caja usable independiente; se revisan las fases de entrega de 006 antes de implementarlas. |
 | C | Unificar la implementación financiera en un módulo de libro común para caja y cuentas corrientes. Requiere aprobar explícitamente ese cambio de límites y un ADR que precise o reemplace ADR-035 antes de implementar; este diseño de 006 solo no lo autoriza. |
 
-Recomendación A: evita deuda ficticia o dos operaciones coordinadas por mensajes,
+Decisión A: evita deuda ficticia o dos operaciones coordinadas por mensajes,
 y permite revisar 006 sin congelar el DDL de 007. Incorporar la pequeña base común
-es una propuesta de alcance técnico explícita, no un contrato de 007 aprobado.
+es una decisión de alcance técnico registrada; el diseño sigue pendiente de revisión
+y aprobación y no aprueba el contrato de 007.
 
 #### P-2 — Saldo inicial y ciclo de vida de las cuentas
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Saldo inicial con signo, incluido cero o negativo, y fecha obligatoria: representa una apertura, no un ingreso/gasto. Un inicial distinto de cero origina un movimiento inmutable por su valor absoluto y sentido; cero no crea movimiento. Para corregir, anular y registrar otra apertura, como máximo una vigente y sin movimientos anteriores a ella. Moneda modificable solo si nunca hubo movimientos ni una apertura explícita posterior al alta, aun anulados; tipo regular también queda fijo con historia. Archivo con saldo cero, restauración explícita y consultas históricas preservadas. Si anular deja saldo en una archivada se restaura en la misma operación; si su nombre está ocupado se rechaza íntegra hasta resolver el nombre. Caja efectivo sembrada sigue esas mismas reglas; no se recrea al archivarla ni cambia si cambia la moneda base. |
+| **A — Elegida (2026-12-18)** | Saldo inicial con signo, incluido cero o negativo, y fecha obligatoria: representa una apertura, no un ingreso/gasto. Un inicial distinto de cero origina un movimiento inmutable por su valor absoluto y sentido; cero no crea movimiento. Para corregir, anular y registrar otra apertura, como máximo una vigente y sin movimientos anteriores a ella. Moneda modificable solo si nunca hubo movimientos ni una apertura explícita posterior al alta, aun anulados; tipo regular también queda fijo con historia. Archivo con saldo cero, restauración explícita y consultas históricas preservadas. Si anular deja saldo en una archivada se restaura en la misma operación; si su nombre está ocupado se rechaza íntegra hasta resolver el nombre. Caja efectivo sembrada sigue esas mismas reglas; no se recrea al archivarla ni cambia si cambia la moneda base. |
 | B | Solo saldo inicial no negativo; resto igual a A. Un descubierto al migrar no se puede representar como apertura y exige revisar el proceso de migración. |
 | C | Saldo inicial siempre cero; ingreso/egreso posterior expresa la apertura con una acción adicional, y moneda/tipo quedan fijos desde el alta. Cambia la Historia 1 y agrega un paso al uso. |
 
@@ -53,11 +59,13 @@ informativa, sin segundo pedido de confirmación. Renombrar siempre conserva his
 
 #### P-3 — Imputación de gastos a proyectos
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Hasta 100 proyectos distintos por gasto, todos de la empresa y no archivados al registrar; puede haber proyectos cerrados o de moneda diferente. Un pedido completo usa importes o porcentajes, sin mezcla; porcentaje en puntos base (0,01 %), materializado con redondeo de mitad hacia arriba por proyecto. Cada imputación resulta positiva y la suma no supera el gasto; si redondear excede el gasto o produce cero se pide corregir, sin repartir residuos silenciosamente. Se guarda la moneda original del gasto; no se convierten costos ni se guarda tipo de cambio. Un tercero opcional es referencia descriptiva, no genera deuda ni exige que sea cliente del proyecto. |
+| **A — Elegida (2026-12-18)** | Hasta 100 proyectos distintos por gasto, todos de la empresa y no archivados al registrar; puede haber proyectos cerrados o de moneda diferente. Un pedido completo usa importes o porcentajes, sin mezcla; porcentaje en puntos base (0,01 %), materializado con redondeo de mitad hacia arriba por proyecto. Cada imputación resulta positiva y la suma no supera el gasto; si redondear excede el gasto o produce cero se pide corregir, sin repartir residuos silenciosamente. Se guarda la moneda original del gasto; no se convierten costos ni se guarda tipo de cambio. Un tercero opcional es referencia descriptiva, no genera deuda ni exige que sea cliente del proyecto. |
 | B | Solo importes exactos y proyectos de la moneda del gasto; mantiene tope 100/empresa/archivo/tercero de A. Reduce errores pero quita porcentajes y costos en moneda distinta contemplados por 004. |
-| C | Solo un proyecto por gasto, por importe. Requiere cambiar Historia 2/FR-004 y el consumidor de costos de 004; no es el supuesto del diseño. |
+| C | Solo un proyecto por gasto, por importe. Requiere cambiar Historia 2/FR-004 y el consumidor de costos de 004; no es la opción elegida. |
 
 A respeta el alcance de varios proyectos y la autoridad del hecho de costo. El margen
 de 004 convierte solo al consultar con referencia transitoria; no convierte la imputación.
@@ -65,9 +73,11 @@ Las imputaciones no se editan: anular la operación y registrar otra corrige el 
 
 #### P-4 — Fechas, saldo acumulado y filtros
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Fecha de negocio por día local de la empresa; se admite hasta mañana local y cualquier fecha pasada posterior o igual a la apertura vigente. El saldo actual incluye todo movimiento vigente registrado, incluso mañana. Consulta a fecha usa solo hechos hasta ese día con su estado de anulación actual (no reconstruye qué se sabía antes). Historial ordenado por fecha/instante de registro/id; acumulado usa toda la cuenta hasta cada fila, aunque filtros oculten otras filas. Anulados se pueden ver con motivo y aportan cero. |
+| **A — Elegida (2026-12-18)** | Fecha de negocio por día local de la empresa; se admite hasta mañana local y cualquier fecha pasada posterior o igual a la apertura vigente. El saldo actual incluye todo movimiento vigente registrado, incluso mañana. Consulta a fecha usa solo hechos hasta ese día con su estado de anulación actual (no reconstruye qué se sabía antes). Historial ordenado por fecha/instante de registro/id; acumulado usa toda la cuenta hasta cada fila, aunque filtros oculten otras filas. Anulados se pueden ver con motivo y aportan cero. |
 | B | El saldo actual excluye fechas futuras; demás igual A. Requiere mostrar separado el dinero registrado para mañana para que no parezca perdido. |
 | C | Prohibir fechas futuras y usar acumulado solo de las filas filtradas. Cambia el caso borde original y ese acumulado deja de representar saldo de cuenta. |
 
@@ -78,9 +88,11 @@ crear dinero por subir un archivo.
 
 #### P-5 — Comprobantes privados y momento de adjuntarlos
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Un comprobante vigente por operación propia de 006, JPEG/PNG/PDF hasta 15 MiB, imagen hasta 12.000 por lado y 40 millones de píxeles. Se adjunta después de confirmar dinero, en la misma pantalla con un pedido separado y repetible. Falla de archivo informa comprobante pendiente; no duplica ni revierte el gasto confirmado. Solo Admin lee/sube/retira; retiro conserva metadatos y auditoría, puede adjuntar uno nuevo. Una anulación conserva evidencia legible. No se usan adjuntos operativos de proyectos para comprobantes financieros. |
+| **A — Elegida (2026-12-18)** | Un comprobante vigente por operación propia de 006, JPEG/PNG/PDF hasta 15 MiB, imagen hasta 12.000 por lado y 40 millones de píxeles. Se adjunta después de confirmar dinero, en la misma pantalla con un pedido separado y repetible. Falla de archivo informa comprobante pendiente; no duplica ni revierte el gasto confirmado. Solo Admin lee/sube/retira; retiro conserva metadatos y auditoría, puede adjuntar uno nuevo. Una anulación conserva evidencia legible. No se usan adjuntos operativos de proyectos para comprobantes financieros. |
 | B | Solo foto JPEG/PNG con los mismos límites y protocolo de A, sin PDF. |
 | C | El comprobante debe confirmarse junto con dinero en un único pedido multipart. Obliga a revisar API y protocolo de publicación/compensación antes de implementar; un fallo de archivo impide guardar el gasto. |
 
@@ -90,16 +102,19 @@ una acción propia que no mueve dinero. El frontend debe dejar visible ese resul
 
 #### P-6 — Arqueo y categoría de sistema
 
+**Respuesta del usuario (2026-12-18)**: A.
+
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Se incluye Historia 6 P3 como última fase de 006. Vista previa informa saldo contado/diferencia y versión de actividad de la cuenta; confirmación exige la misma versión, vuelve a calcular y registra ajuste por diferencia. Diferencia cero deja constancia de arqueo, sin movimiento cero. Disponible solo en cuentas regulares activas, permite contado con signo y no genera costo/CC. Se agregan dos claves de sistema (entrada/salida) con nombre inicial «Ajuste de arqueo», porque Category tiene tipo fijo ingreso/egreso; claves no archivables, renombrables, sembradas y backfill por migración conforme ADR-028. |
+| **A — Elegida (2026-12-18)** | Se incluye Historia 6 P3 como última fase de 006. Vista previa informa saldo contado/diferencia y versión de actividad de la cuenta; confirmación exige la misma versión, vuelve a calcular y registra ajuste por diferencia. Diferencia cero deja constancia de arqueo, sin movimiento cero. Disponible solo en cuentas regulares activas, permite contado con signo y no genera costo/CC. Se agregan dos claves de sistema (entrada/salida) con nombre inicial «Ajuste de arqueo», porque Category tiene tipo fijo ingreso/egreso; claves no archivables, renombrables, sembradas y backfill por migración conforme ADR-028. |
 | B | Arqueo solo de efectivo y contado no negativo; resto igual A, incluyendo las dos categorías. Reduce alcance de la Historia 6 que hoy dice cualquier cuenta. |
 | C | Postergar Historia 6 fuera de esta entrega. No se crean rutas ni categorías aún; se revisan FR/tasks antes de implementar y se declara la exclusión expresamente. |
 
 A completa el cabo suelto P3 sin forzar una única categoría de egreso a clasificar
 entradas. Se conserva la clave `cash_count_adjustment` anticipada por ADR-028 para
-salidas y se propone además `cash_count_surplus` para entradas. Esta ampliación es
-pendiente (ADR-044), no una edición del ADR Accepted ni un cambio ya aplicado a 002.
+salidas y se registra además `cash_count_surplus` para entradas. P-6 A registra esta
+ampliación; ADR-044 sigue Proposed, pendiente de revisión y aprobación, sin editar el
+ADR Accepted ni aplicar un cambio a 002.
 
 **No hay pregunta sobre guardar tipo de cambio**: la Constitución IV ya lo prohíbe.
 Solo se guardan los dos importes informados. La tasa implícita se deduce como ayuda
@@ -113,7 +128,7 @@ Imputación: parte del costo original de un gasto, nunca de un pago. Anular reti
 cómputo todos los efectos sin borrar el hecho; un rechazo de cheque es otro hecho.
 
 006 incluye cuentas, aperturas, ingresos/gastos directos, transferencias, consultas,
-anulación completa, comprobantes y arqueo bajo los supuestos anteriores. No incluye
+anulación completa, comprobantes y arqueo según las decisiones anteriores. No incluye
 cobros/pagos/compras/cargos/socios de 007, cheques de 010, importación de 008,
 reportes consolidados de 009 ni el frontend. 006 reserva los tipos especiales de
 cuenta, pero **010 los crea al usar cheques**, no al instalar 006.
@@ -212,7 +227,7 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 - Fechas futuras: se permiten hasta 1 día después de hoy para contemplar zonas horarias.
 - Importes cero o negativos no se permiten; el sentido lo da el tipo de operación.
 
-### Escenarios adicionales propuestos (bajo P-1…P-6 A)
+### Escenarios adicionales derivados de P-1…P-6 A
 
 | ID | Given / When / Then observable |
 |---|---|
@@ -249,27 +264,28 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 - **FR-008**: Los movimientos de caja solo son visibles para Administradores. Un
   Operador que registra un cobro elige la cuenta de destino, pero no ve su saldo.
 
-Los siguientes requisitos precisan el borrador bajo los supuestos pendientes; no
-cambian los permisos de 001 ni aprueban los módulos consumidores.
+Los siguientes requisitos precisan el borrador según P-1…P-6 A registradas; el
+refinamiento sigue pendiente de revisión y aprobación. No cambian los permisos de
+001 ni aprueban los módulos consumidores.
 
-- **FR-009 (propuesto)**: Un reenvío idéntico de una solicitud confirmada DEBE
+- **FR-009**: Un reenvío idéntico de una solicitud confirmada DEBE
   recuperar su resultado sin otro efecto, incluso después de archivo o anulación.
   La misma identidad con contenido/actor distinto DEBE rechazarse.
-- **FR-010 (propuesto)**: Las cuentas y sus referencias NO DEBEN borrarse. Archivo
+- **FR-010**: Las cuentas y sus referencias NO DEBEN borrarse. Archivo
   exige saldo cero bajo el mismo control de concurrencia que un movimiento; moneda
   y tipo NO cambian después de cualquier movimiento, aunque esté anulado.
-- **FR-011 (propuesto)**: Caja efectivo DEBE crearse una vez por empresa nueva o
+- **FR-011**: Caja efectivo DEBE crearse una vez por empresa nueva o
   existente en la moneda base del alta. Los tipos de cheques solo los usa 010.
-- **FR-012 (propuesto)**: El arqueo confirmado DEBE volver a comprobar el saldo y
+- **FR-012**: El arqueo confirmado DEBE volver a comprobar el saldo y
   rechazar una vista previa obsoleta; su ajuste no genera costo ni cuenta corriente.
-- **FR-013 (propuesto)**: El comprobante DEBE ser privado por empresa y accesible
+- **FR-013**: El comprobante DEBE ser privado por empresa y accesible
   solo con permiso de caja; una falla de publicación NO DEBE perder ni duplicar
   dinero ya confirmado. Su retiro no borra evidencia de la operación financiera.
-- **FR-014 (propuesto)**: El selector para cobrar DEBE devolver solo id, nombre,
+- **FR-014**: El selector para cobrar DEBE devolver solo id, nombre,
   tipo regular y moneda de cuentas activas, sin saldo, historial, versión de
   actividad ni datos de cheques. El cobro se registra exclusivamente en 007.
 
-### Reglas de negocio propuestas
+### Reglas de negocio según las decisiones registradas
 
 | Regla | Comportamiento |
 |---|---|
