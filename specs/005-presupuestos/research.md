@@ -1,6 +1,6 @@
 # Research: Presupuestos (backend)
 
-**Fecha**: 2026-12-17 · **Estado**: propuesta, pendiente de P-1…P-5 y aprobación. Las recomendaciones se usan provisionalmente para hacer revisable el diseño. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+**Fecha**: 2026-12-17 · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; primero se diseñan/aprueban 006/007 y después se revisa y aprueba 005. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
 
 ## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
 
@@ -8,11 +8,11 @@
 
 | Alternativa | Evaluación |
 |---|---|
-| A, recomendada provisional | Diseñar 005 completo, entregar núcleo comercial, diseñar/aprobar 006/007 antes de fase financiera; permite presupuesto/PDF temprano sin libro paralelo. |
-| B | Diseñar 006/007 antes de aprobar 005; menor incertidumbre de puertos a costa de postergar entrega comercial. |
+| A, recomendación inicial no elegida | Diseñar 005 completo, entregar núcleo comercial, diseñar/aprobar 006/007 antes de fase financiera; permite presupuesto/PDF temprano sin libro paralelo. |
+| **B, decidida 2026-12-17** | Diseñar/aprobar 006/007 antes de volver a revisar y aprobar todo 005; menor incertidumbre de puertos a costa de postergar entrega comercial. |
 | C | Revisión/entrega coordinada grande; simplifica planificación conjunta y aumenta tamaño/espera. |
 
-Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → aprobación de 005. No es una pregunta reabierta. Plan de 004§4.7 y obligación después del checkpoint de fase 8 exigen pruebas reales de tres módulos, replay con plan y rollback de cada escritura/auditoría; tasks de 005§fase 7 lo enumera. Los borradores de 006–010 fueron leídos: 007 es autoridad del libro; 006 de caja; 010 rechazo es operación compensatoria distinta de anulación; 009 consume proyección de 004 y 008 no crea movimientos sin confirmación. No se inventa diseño físico de esos módulos aquí.
+Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → aprobación de 005. No es una pregunta reabierta. Plan de 004§4.7 y obligación después del checkpoint de fase 8 exigen pruebas reales de tres módulos, replay con plan y rollback de cada escritura/auditoría; tasks de 005§fase 7 lo enumera. Los borradores de 006–010 fueron leídos: 007 es autoridad del libro; 006 de caja; 010 rechazo es operación compensatoria distinta de anulación; 009 consume proyección de 004 y 008 no crea movimientos sin confirmación. No se inventa diseño físico de esos módulos aquí. Los puertos de libro consumidos por 005 se presentan como requisitos consumidores para diseñar 006/007, sujetos explícitamente a ajuste cuando estos se aprueben. Al volver a 005 se revisarán firmas/tipos/errores, idempotencia y COMMIT incierto, fuente única, guardas/historia de cobros y ajustes, locks/atomicidad/revisión con 004, aprobación/anulación/cuotas y artefactos afectados (plan §3). Esta puerta abarca también el núcleo autónomo.
 
 ## R-2 Frontera con código real de 004 → DD-2, DD-11
 
@@ -26,17 +26,21 @@ Anular aprobación necesita una frontera nueva de retiro de plan/revisión de 00
 
 | Opción | Motivo |
 |---|---|
-| A, recomendada | Enviados inmutables, duplicación para cambiar; cancelled explícito y invalidación monetaria ortogonal; expired calculado. Un documento por emisión simplifica lo que el cliente vio. |
+| **A, decidida 2026-12-17** | Enviados inmutables, duplicación para cambiar; cancelled explícito y invalidación monetaria ortogonal; expired calculado. Un documento por emisión simplifica lo que el cliente vio. |
 | B | Revisiones editables de enviados requieren más identidad de documento/enlace y reglas para elegir versión aprobada. |
 | C | Descartado con subtipo cancelación conserva datos, pero mezcla alternativa comercial no elegida y corrección de error. |
 
 Un scheduler que escriba expired genera retrasos, más locks y carreras sin requisito de notificación automática. Fecha local derivada en cada lectura/aprobación evita la demora; no se actualizan revision/auditoría al consultar. Si se requirieran avisos de vencimiento, constituirían otro caso de uso. Vencimiento por sí solo no revoca lectura (P-2 A); invalidación/cancelación/descarte sí. Cliente fijo desde cualquier emisión, incluso terminal; volver a moneda anterior no rehabilita enviados anteriores.
 
+El usuario aclaró: «Se podría hacer que copie el presupuesto enviado así no se rehace todo, pero ahí podría cambiar el nuevo». El POST duplicate ya crea draft editable y admite enviado/vencido/descartado/cancelado/invalidado (además de draft); copia ítems, descuento, IVA, condiciones y textos, con número y fechas propios y moneda vigente. Si cambia moneda, copia centavos sin convertir y avisa revisión de precios como 004 (draft_quotes_currency_changed); original intacto. Corregir enviado = duplicar → editar → enviar. No hace falta acción combinada: duplicar y retirar el original automáticamente mezclaría una copia editable con una decisión comercial/correctiva de permisos y causa distintos, no pedida. Se conservan descarte/cancelación separados; no se inventa pregunta de producto.
+
 ## R-4 Precisión y redondeo → P-3, DD-3/4, ADR-029
 
-Money existe en settings/catalog.go, int64 centavos y rango seguro MAX_SAFE; contrato compartido de 001. Se reutiliza su forma, no se introduce decimal para dinero. Cantidad/medidas son razones exactas distintas del dinero: string decimal en API y entero escalado 1e4 en dominio/DB. Alternativas: 2 decimales limita medidas; 6 amplía precisión/costo de bordes; float introduce redondeos dependientes del binario. A propone 4 con límite explícito. Intermedios pueden usar math/big estándar y validación antes de persistir; no se afirma que multiplicar int64 directamente sea seguro.
+Money existe en settings/catalog.go, int64 centavos y rango seguro MAX_SAFE; contrato compartido de 001. Se reutiliza su forma, no se introduce decimal para dinero. Cantidad/medidas son razones exactas distintas del dinero: string decimal en API y entero escalado 100 en dominio/DB. **P-3 B decidida**: hasta 2 decimales, 50 ítems y resto A. Mínimo 0,01 y máximo 1.000.000 (entero 1..100000000); porcentajes conservan escala 10000, distinta de cantidad. Se acepta menor precisión y máximo de líneas a cambio de carga más acotada. A (4 decimales/100 ítems) y C (6/300) no se eligieron; float sigue descartado por redondeos dependientes del binario. Intermedios pueden usar math/big estándar y validación antes de persistir; no se afirma que multiplicar int64 directamente sea seguro.
 
 Ejemplos de prueba sin datos personales: ítem de 1 centavo×0,5→1 centavo (mitad arriba); dos ítems con ese resultado suman 2, no 1 redondeando al final. Descuento porcentual sobre subtotal ya redondeado, IVA sobre neto después del descuento; none distinto de 0. Importes finales siempre 0..MAX_SAFE y emisión total>0. Copiar catálogo conserva precio final propio; conversión transitoria no se guarda ni audita. No se extrae un paquete money mientras no haya operaciones compartidas reales.
+
+Se revisaron los límites derivados: cuerpo 65.536 bytes UTF-8 reales se conserva (estructura y escapes incluidos), aunque 50×500 caracteres de cuatro bytes ya superan ese máximo; 413 por cuerpo y 422 por 51 ítems se prueban aislados. Se conservan 15 MiB/100 páginas porque P-3 B confirma el resto A y salida depende también de textos, 60 condiciones, logo y layout, no solo de filas. No se reduce a 50 páginas. Medición SC-002 pasa a 50 ítems dentro de cuerpo, con pruebas de bordes de bytes, páginas, precisión, acumulación y máximos monetarios. No hay benchmark que garantice esos topes.
 
 ## R-5 Número y reenvíos → DD-5
 
@@ -80,17 +84,17 @@ No se inventa algoritmo criptográfico: HMAC-SHA256 estándar con codificación 
 
 La [guía oficial WhatsApp click-to-chat](https://faq.whatsapp.com/5913398998672934) describe wa.me con número internacional y texto codificado. 003 ya deriva número WhatsApp del teléfono principal; no usar a ciegas formato de presentación con signos. Abrir el chat no prueba envío ni entrega; la emisión queda registrada cuando PDF/enlace se confirman.
 
-[RFC 6068§2](https://www.rfc-editor.org/rfc/rfc6068#section-2) define body de mailto como primer cuerpo text/plain, no MIME general para adjuntos. P-5 A usa destinatario/asunto/texto con enlace; descargar/adjuntar manualmente satisface alternativa de adjunto. B enviaría PDF desde backend con SMTP/outbox, pero puerto Mailer actual no demuestra ese soporte; habría que diseñar attachment metadata, carga S3 al worker, límite de bytes, conservación/reintentos y privacidad. C deja todo manual. Web Share API puede ofrecer compartir archivo según navegador, no sustituye contrato universal de adjuntar en cualquier cliente de correo; no se promete en backend 005.
+[RFC 6068§2](https://www.rfc-editor.org/rfc/rfc6068#section-2) define body de mailto como primer cuerpo text/plain, no MIME general para adjuntos. P-5 A, decidida por el usuario, usa destinatario/asunto/texto con enlace; descargar/adjuntar manualmente satisface alternativa de adjunto. B enviaría PDF desde backend con SMTP/outbox, pero puerto Mailer actual no demuestra ese soporte; habría que diseñar attachment metadata, carga S3 al worker, límite de bytes, conservación/reintentos y privacidad. C deja todo manual. Web Share API puede ofrecer compartir archivo según navegador, no sustituye contrato universal de adjuntar en cualquier cliente de correo; no se promete en backend 005.
 
 ## R-10 Condiciones y cuotas → P-4, DD-9
 
 Texto libre QuoteDefaults.Terms de 002 es deliberado; no se parsea ni transforma retrospectivamente. Condiciones estructuradas propias de 005 guardan porcentaje y regla de vencimiento para precarga. API de aprobación envía ScheduleDraft con fechas concretas e inputs exactos de 004, que materializa sobre snapshot de la operación de 007 recién creada. Omitir plan conserva vigente; enviar null/vacío no significa quitarlo. Cuotas resultantes pueden diferir por redondeo de 004; no asignar residual oculto ni forzar igualdad que 004 no exige.
 
-Anulación: saldo neto cero no prueba ausencia de cobros vigentes (p. ej. cheque compensado por rechazo). Consultar existencia del hecho vigente y reimputación real. A propone retirar plan y bloquear ajustes vigentes, conservar costos y alternativas; B conserva plan sin proyección; C exige retiro manual. Son decisiones de producto P-4, no se resuelven en implementación. Referencia opcional solo informativa en otra moneda, no tipo de cambio ni instrucción de cobro.
+Anulación: saldo neto cero no prueba ausencia de cobros vigentes (p. ej. cheque compensado por rechazo). Consultar existencia del hecho vigente y reimputación real. P-4 A decidida retira plan conservando historia, bloquea ajustes vigentes y conserva costos y alternativas; B (plan sin proyección) y C (retiro manual previo) no se eligieron. La política ya está resuelta; la frontera técnica de retiro de 004 sigue necesitando su delta aprobado e implementación, sin inventarla en código. Referencia opcional solo informativa en otra moneda, no tipo de cambio ni instrucción de cobro.
 
 ## R-11 Permisos comerciales → pedido explícito, ADR-041
 
-Hallazgo verificado: FR-007 de 001 y Permission de 001 describen quotes.manage incluyendo aprobar a ambos roles; código authz otorga ese permiso a ambos. Pedido actual exige Admin para aprobar/anular/cancelar/revocar. Se propone separar permisos estáticos quotes.approve, quotes.cancel y quotes.links.revoke, mantener quotes.manage de ambos para armar/enviar/ver precios y movements.void para anular. Cambiar 001 requiere spec/contrato/matriz y tests juntos después de aprobación; no editar Accepted ADR-013 ni usar if role dispersos. No se pregunta si Operador ve costos: visión/ADR-035 ya los excluyen y DTO/PDF lo respetan.
+Hallazgo verificado: FR-007 de 001 y Permission de 001 describen quotes.manage incluyendo aprobar a ambos roles; código authz otorga ese permiso a ambos. **Confirmado por el usuario: Operador no puede aprobar presupuestos, aprobación solo Admin.** El resto de la matriz sigue propuesto (incluidas anulación/cancelación/revocación). Se propone separar permisos estáticos quotes.approve, quotes.cancel y quotes.links.revoke, mantener quotes.manage de ambos para armar/enviar/ver precios y movements.void para anular. Cambiar 001 requiere spec/contrato/matriz y tests juntos al implementar, después de aprobar el conjunto y el delta técnico; no editar Accepted ADR-013 ni usar if role dispersos. No se pregunta si Operador ve costos: visión/ADR-035 ya los excluyen y DTO/PDF lo respetan.
 
 ## R-12 Validación y convenciones → DD-12
 
@@ -113,12 +117,11 @@ Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no le
 
 No hay benchmark/PDF/implementación de 005. Ninguna SC ni fase se declara cumplida por estos documentos.
 
-- make lint sin GOCACHE temporal: intento falló al acceder a ~/Library/Caches/go-build por sandbox, sin diagnóstico de código.
 - GOCACHE=/private/tmp/crm-005-design-go-cache make lint: ejecutado por hilo orquestador, **exit 0**, gofmt/vet, golangci-lint 0 issues, sqlc diff y sync-agents --check. Advertencias no fatales de cache de golangci-lint en ~/Library/Caches/golangci-lint por permisos del entorno.
-- Redocly de 005 final: **exit 0**, contrato válido en 92 ms. CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
-- git diff --check: **exit 0** por hilo orquestador. Enlaces Markdown relativos válidos; sin espacios finales; integración aprobada de 004 conservada literalmente contra HEAD y cuatro ADR nuevos con Status Proposed. Revisión independiente acotada confirmó resuelto el hallazgo de replay temprano; no es revisión ni ejecución de código.
+- Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
+- git diff --check: **exit 0** por hilo orquestador después de las ediciones. La sección aprobada de 004 se conserva sin cambios y ADR-038–041 siguen Status Proposed. Revisión documental independiente de esta ronda en curso; resultado final en el reporte de decisiones.
 - make check no se corre para cerrar fases ni se declara hecho: entrega documental; cada implementación deberá pasarlo con PostgreSQL real y code-reviewer.
 
 ## Mantenimiento
 
-Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Resultado final de checks y archivos en reporte de progreso solicitado.
+Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.

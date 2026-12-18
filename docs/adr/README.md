@@ -82,6 +82,8 @@ Reglas:
 | [046](046-aplicaciones-de-pago-y-costos-al-origen.md) | Aplicaciones estables de pago y costos en el hecho de origen | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [047](047-documentos-financieros-privados-y-pdf-local.md) | Evidencia privada posterior y PDF financiero autenticado local | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 
+Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exige diseñar/aprobar primero 006/007 y volver luego a revisar/aprobar todo 005 y sus ADR. Puertos de libro de 005 son requisitos consumidores sujetos a ajuste al aprobar esos proveedores; el resto de la matriz de ADR-041 sigue propuesto.
+
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
 Los ADR 015–023 (frontend) se escribieron el 2026-09-29 junto con `specs/001-empresas-usuarios/ui.md`.

@@ -1,6 +1,6 @@
 # Modelo de datos: Presupuestos
 
-**Fecha**: 2026-12-17 · **Estado**: Proposed; depende de P-1…P-5 y aprobación del conjunto 005.
+**Fecha**: 2026-12-17 · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. Primero diseño/aprobación de 006/007; luego revisión y aprobación del conjunto 005.
 DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Ninguna tabla de este documento existe todavía. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
 
 ## 1. Diagrama ER
@@ -25,15 +25,15 @@ erDiagram
     PaymentSchedule ||--o{ PaymentScheduleItem : "cuotas de 004"
 ```
 
-LedgerOperation es **concepto proveedor de 007 pendiente**, no nombre/DDL aprobado de una tabla; PaymentSchedule y sus items son de 004, no se crean desde 005. PartyRole customer sigue perteneciendo a 003 y el customer_id del proyecto es su referencia viva; QuoteDocument congela solo los datos de contacto que muestra el PDF.
+LedgerOperation es **concepto proveedor de 007 pendiente**, no nombre/DDL aprobado de una tabla. Sus puertos son requisitos consumidores para diseñar 006/007, sujetos a ajuste cuando se aprueben; P-1 B exige volver a revisar/aprobar todo 005 después. PaymentSchedule y sus items son de 004, no se crean desde 005. PartyRole customer sigue perteneciendo a 003 y el customer_id del proyecto es su referencia viva; QuoteDocument congela solo los datos de contacto que muestra el PDF.
 
 ## 2. Convenciones compartidas y límites propuestos
 
 - Cada tabla de negocio lleva tenant_id uuid NOT NULL. IDs de recursos UUIDv7; número comercial int64 independiente y propio por tenant.
 - Dinero <nombre>_cents bigint y <nombre>_currency text, CHECK 0..9007199254740991 y ARS/USD. Si opcional, ambos nulos o ambos presentes. La moneda de cada ítem/total coincide con la de quote; no numeric/money/float.
-- Cantidad/medidas entero escalado a diezmilésimas (1→10000), rango 1..10000000000 (máximo 1.000.000,0000). API decimal string positivo con hasta 4 lugares; no decimal binario. No confundir escala de cantidad con centavos de dinero.
+- Cantidad/medidas entero escalado a centésimas (1→100), rango 1..100000000 (0,01..1.000.000,00). API decimal string positivo con hasta 2 lugares; no decimal binario. No confundir escala de cantidad con centavos de dinero; los porcentajes conservan basis_points 0..10000.
 - revision int64 entre 1 y MAX_SAFE. Numeración entre 1 y MAX_SAFE; no llenar huecos confirmados ni limitar a cuatro dígitos.
-- Textos planos, trim donde corresponde y conteo por runas; rechazar NUL. title 1..120, descripción ítem 1..500, unit_label 1..20 para other, términos/observaciones/motivos≤2000; motivo requerido donde se declara. Hasta 100 ítems, 60 condiciones de pago. Body JSON≤65536 bytes puede limitar el contenido antes que el número de filas.
+- Textos planos, trim donde corresponde y conteo por runas; rechazar NUL. title 1..120, descripción ítem 1..500, unit_label 1..20 para other, términos/observaciones/motivos≤2000; motivo requerido donde se declara. Hasta 50 ítems, 60 condiciones de pago. Body JSON ≤65.536 bytes UTF-8 reales (incluye estructura/escapes) puede limitar el contenido antes que el número de filas; no promete todos los máximos textuales simultáneos. PDF conserva topes independientes de 15 MiB/100 páginas tras revisar P-3 B, no una página por ítem.
 - Fecha de creación/envío UTC; issued_on/valid_until date, document_timezone IANA 1..64 fijada al emitir. valid_until≥issued_on; validez 1..365 días. UI convierte instantes a zona de empresa; la vigencia documental usa su zona congelada.
 - created_by/updated_by/closed_by/revoked_by/voided_by apuntan a usuarios de la misma empresa con FK compuesta; se conserva referencia aunque el usuario se desactive. No FK a sesión ni a datos personales mutables.
 - Dato personal: nombre/contacto/documento/dirección de empresa/cliente, motivos y textos libres. Sensible comercial: precios/totales/condiciones. Secreto: key de firma fuera de tablas; firmas/URL no se almacenan. Key S3/digest internos no se exponen/loguean.
@@ -60,7 +60,7 @@ Lock NO KEY UPDATE antes de project; alta/duplicación+incremento en la misma tx
 | currency | text ARS/USD NOT NULL | Actual del draft; histórica al emitirse. |
 | stored_status | text draft/sent/approved/discarded/cancelled | expired es derivado; nunca enum guardado. |
 | revision | bigint 1..MAX_SAFE NOT NULL | Concurrencia del agregado completo. |
-| duplicated_from_id | uuid nullable, FK compuesta Quote | Solo trazabilidad, no comparte filas/objetos/enlaces. |
+| duplicated_from_id | uuid nullable, FK compuesta Quote | Solo trazabilidad. Origen draft/sent/expired/discarded/cancelled o invalidado, intacto; destino siempre draft editable y sin compartir filas/objetos/enlaces. |
 | validity_days | integer 1..365 | Copia editable de 002 antes de emisión. |
 | terms,observations | text nullable≤2000 | Texto plano propio, no parser de porcentajes. |
 | discount_kind | text none/percent/amount | Modalidades excluyentes. |
@@ -76,6 +76,8 @@ Lock NO KEY UPDATE antes de project; alta/duplicación+incremento en la misma tx
 | created_at,updated_at | timestamptz NOT NULL | UTC/microsegundos como convención existente. |
 
 Constraints conceptuales: descuento none sin entradas, percent solo basis_points, amount solo input_cents; vat none con basis_points null/vat_cents=0; vat rate con valor admitido; net=subtotal−discount, total=net+vat, discount≤subtotal. La escritura de currency de un draft recodifica todos sus Money sin convertir cents. La coherencia intertabla de moneda/estado/documento se verifica bajo project+quote lock y tests reales, no se promete un CHECK con SELECT que PostgreSQL no soporta.
+
+Duplicar copia título, todos los ítems con IDs nuevos, descuento, IVA, validity_days, condiciones y textos a un borrador editable, en moneda vigente del proyecto; no reaplica catálogo/defaults. Si la moneda difiere, mantiene los centavos de precios y descuento por importe sin conversión, recalcula totales y conserva el aviso draft_quotes_currency_changed en el comando. Otro UUID/número/created_at, revision inicial; sin invalidación, retiros, aprobación o documento/enlace heredados. Su envío y vencimiento se fijarán al emitirlo. El original y sus fechas permanecen intactos; corregir enviado = duplicar → editar → enviar.
 
 stored_status=approved exige aprobación vigente/documento existente por protocolo y UNIQUE de §4; sent exige documento; draft no tiene documento/invalidation. Invalidación no cambia PDF ni borra status histórico: approvable=false para siempre, incluso si currency de proyecto vuelve. Discard/cancel no limpian invalidación. No DELETE de quotes. UPDATE permitido solo a columnas de estado/revisión/campos draft por el servicio; identity/tenant/number/project/created inmutables por grants. Inmutabilidad de contenido tras emisión es regla del servicio bajo lock, no se afirma que el rol SQL discrimina Admin/Operador.
 
@@ -95,12 +97,12 @@ No índice de búsqueda sobre textos/contactos, fuera del alcance.
 | Columna | Tipo/restricción | Semántica |
 |---|---|---|
 | tenant_id,id,quote_id | UUID, PK compuesta y FK Quote | Ítem propio. |
-| position | integer 1..100, UNIQUE tenant/quote/position | Orden visual explícito. |
+| position | integer 1..50, UNIQUE tenant/quote/position | Orden visual explícito. |
 | catalog_item_id | uuid nullable FK compuesta CatalogItem | Origen opcional; nunca precio vivo. |
 | description | text 1..500 NOT NULL | Copia editable de catálogo o libre. |
 | unit | text unit/square_meter/linear_meter/hour/other | Mismos valores 002. |
 | unit_label | text nullable 1..20 | Requerido solo other, nulo para resto. |
-| quantity_scaled | bigint 1..10000000000 | Cantidad exacta a escala 10000. |
+| quantity_scaled | bigint 1..100000000 | Cantidad exacta a escala 100. |
 | width_scaled,height_scaled,length_scaled | bigint nullable mismo rango | m² exige ancho/alto y ninguna longitud; lineal exige longitud y sin ancho/alto; otras sin medidas. |
 | unit_price_cents,unit_price_currency | bigint 0..MAX_SAFE + ARS/USD | Precio final propio en moneda quote. |
 | subtotal_cents,subtotal_currency | bigint 0..MAX_SAFE + ARS/USD | Línea redondeada, ambas monedas iguales. |
@@ -134,8 +136,8 @@ Lista opcional vacía o 1..60 filas; si existe suma 10000 por regla del agregado
 | total_cents,total_currency | bigint 1..MAX_SAFE+ARS/USD | Total congelado; autoridad comercial de aprobación. |
 | object_key | text NOT NULL UNIQUE | Generada por servidor/intento, nunca URL ni entrada del usuario. |
 | content_type | text const application/pdf | Tipo fijo. |
-| byte_size | bigint 1..15728640 | Límite salida de 15 MiB propuesto P-3 A. |
-| page_count | integer 1..100 | Salida máxima propuesta P-3 A. |
+| byte_size | bigint 1..15728640 | Límite salida 15 MiB confirmado P-3 B, independiente del número de ítems. |
+| page_count | integer 1..100 | Hasta 100 páginas confirmado P-3 B; textos/condiciones/logo también afectan paginación. |
 | content_digest | bytea 32 NOT NULL | Integridad/reconciliación; no token/log/payload. |
 | issued_on,valid_until | date NOT NULL | Propias de nueva emisión, no del original duplicado. |
 | document_timezone | text IANA 1..64 | Zona comercial congelada. |
@@ -188,6 +190,7 @@ La lectura comprueba link, documento y quote del mismo tenant. Un estado cancela
 | result_quote_revision,result_project_revision | bigint 1..MAX_SAFE | Revisiones al confirmar, distintas del estado actual. |
 | document_id,approval_id | uuid nullable | Resultado específico con FK propias. |
 | result_status | estado comercial | Recibo estable del comando. |
+| result_warning_code | text nullable schedule_difference/draft_quotes_currency_changed | Aviso confirmado de aprobación o duplicación con otra moneda; se conserva para replay, no se recalcula desde estado posterior. |
 | created_at | timestamptz UTC | Confirmación. |
 
 Append-only SELECT/INSERT. No se almacena payload completo ni respuesta con saldos. La huella incluye actor/tenant/comando/recurso/revisiones y contenido, incluido plan omitido o presente, referencia y motivo. No incluye fecha del servidor, branding posterior, resultado de render o valor transitorio de conversión. Así un reenvío idéntico no falla por cambios externos posteriores. Cambiar normalización exige conservar su versión para históricos. No se inventa TTL de deduplicación en el MVP.
@@ -227,7 +230,7 @@ Anular conserva referencia, documento, actor y operación. Reaprobar crea fila y
 
 - 007 registra +total en cuenta corriente customer y moneda del documento, sin caja/costo; conserva operación inmutable y anulación con causa.
 - ApplyQuoteApprovalInTx de 004 verifica fuente recién escrita. Plan omitido conserva vigente; presente cierra/reemplaza versión preservando centavos e historia. LedgerEntry no referencia una cuota: cobertura es derivada.
-- RetireQuoteApprovalInTx es un delta propuesto de 004 para P-4 A: cierra el plan como removed y actualiza revisión. No se cambia el enum o contrato de 004 sin aprobación de ese delta.
+- P-4 A está decidida: retirar plan con historia y bloquear ajustes vigentes al anular, sin bloqueo por costos. RetireQuoteApprovalInTx sigue siendo un delta propuesto de 004: cierra el plan como removed y actualiza revisión. No se cambia el enum o contrato de 004 sin aprobación de ese delta.
 - El recibo de 005 permite replay después de editar el plan: no aplica otro reemplazo sobre el plan actual.
 
 ## 5. RLS y privilegios

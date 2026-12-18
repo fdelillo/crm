@@ -1,14 +1,14 @@
 # Tasks: Presupuestos
 
-**Fecha**: 2026-12-17 · **Estado**: propuesta pendiente de aprobación de spec, plan, P-1…P-5 y ADR.
+**Fecha**: 2026-12-17 · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR siguen pendientes de aprobación.
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-Ninguna tarea está ejecutada por esta redacción. Se usan las alternativas A como supuestos revisables. Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta de permisos de 001. La integración de 004 del 2026-12-09 conserva su aprobación.
+Ninguna tarea está ejecutada por esta redacción. P-1 B exige diseñar y aprobar primero 006/007 y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). Los puertos de libro de 005 son requisitos consumidores sujetos a ajuste al aprobarse 006/007: revisar firmas/tipos/errores, idempotencia, guardas/fuente e historia, locks/atomicidad/revisión con 004 y artefactos afectados según plan §3. Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
-Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por 006/007 y 004 fases 7/8 reales. La fase 8 de anulación también espera P-4 y el delta InTx de retiro del plan de 004, aprobado e implementado.
+Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por 006/007 y 004 fases 7/8 reales. La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado.
 
 Una fase por invocación del desarrollador, rama/PR por cambio desde main, merge del usuario y modo de .claude/dev-mode. Los huecos encontrados vuelven al arquitecto; no se resuelven inventando reglas en el código.
 
@@ -40,9 +40,10 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Sin sesión; permiso insuficiente, con id válido o inventado | 401; 403 antes de buscar. Ninguna consulta autorizada al recurso restringido. |
 | UUID de ruta malformado/ajeno, o hijo cruzado de proyecto/tenant | 404 uniforme y ninguna escritura ajena. |
 | Query inválida; JSON roto/tipo incorrecto/campo extra; cuerpo excesivo; media incorrecta | 400; 400; 413 por más de 65.536 bytes; 415. Respuestas Problem. |
+| Cuerpos 65.535/65.536/65.537 bytes y caracteres UTF-8/escapes JSON | Hasta el límite válido si estructura/contenido cumplen; +1 da 413 sin mutación. Aislarlo del máximo de 50 ítems: contar bytes reales y runas por separado. |
 | Nulo en requerido, texto vacío, límite exacto/límite+1, NUL | 400 por tipo; 422 por formato/rango, sin reflejar valores. |
 | Money 0/MAX_SAFE/MAX_SAFE+1/fracción/moneda inválida | Precio cero permitido, total cero no emitible; máximo si cálculo válido; exceso 422, fracción 400, moneda 422. |
-| Decimal 0, mínimo positivo, 1.000.000, exceso, exponente/signo/coma/5 decimales | Exactos válidos; cero/exceso/formato 422. JSON number en lugar de string: 400. |
+| Decimal 0/0,01/1.000.000/1.000.000,01, exponente/signo/coma/3 decimales | 0,01 y 1.000.000 válidos (escala 100: 1 y 100000000); cero/exceso/formato 422. 0.001 y 1.001 se rechazan, sin redondeo de entrada. JSON number en lugar de string: 400. |
 | Revisión vieja o dos comandos con la misma revisión | 409 sin sobrescribir; un ganador cuando compiten. |
 | Request idéntico, otro cuerpo/actor/plan | Mismo recibo confirmado; incompatibilidad 409. Replay antes de precondiciones nuevas. |
 | Método ausente, origen cruzado inseguro, cache | 405 con Allow; 403 CSRF; no-store. |
@@ -86,12 +87,12 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 |---|---|
 | unit/hour/other con cantidad fraccional; other sin etiqueta | Cantidad por precio; other exige etiqueta 1..20. Etiqueta en otra unidad se rechaza por inválida. |
 | m² con ancho/alto/cantidad; lineal con longitud/cantidad | Fórmulas exactas. Medida faltante, extra o mezclada: 422; nunca asumir 1. |
-| Dos líneas de 0,5 por 1 centavo; mitad exacta en medidas | Cada línea da 1 centavo y subtotal 2. Redondear por ítem, sin redondear superficie antes. |
+| Dos líneas de 0,50 por 1 centavo; m² 0,01 × 0,01 × 0,01 | Cada primera línea da 1 centavo y subtotal 2. Base m² exacta 0,000001, sin redondear superficie antes de multiplicar precio. |
 | Precio cero, cantidad mínima/máxima, intermedio mayor a int64 | Exactitud comprobada, ningún float/overflow. Salida fuera de rango: 422 atómico. |
 | Descuento percent 0/10000/10001; amount 0/subtotal/subtotal+1 | Cero/100%/igual aceptados; exceso rechazado; total cero no emitible. |
 | Ambas modalidades o moneda de descuento distinta | 422, sin neto negativo ni suma de monedas. |
 | IVA none/rate 0/1050/2100 con descuento previo | none distinto de 0; impuesto sobre neto y suma exacta. |
-| Acumulado o neto+IVA mayor a MAX_SAFE, 100/101 ítems | 422 por rango/exceso; 100 válidos si caben en el cuerpo. |
+| Acumulado o neto+IVA mayor a MAX_SAFE, 49/50/51 ítems | 422 por rango/exceso; 49 y 50 válidos si caben en el cuerpo. |
 
 **Green**: enteros exactos con salidas Money seguras. **Refactor**: una calculadora compartida por casos de uso/PDF.
 - [ ] **T-005-B202** — Implementar cantidades escaladas, cálculo y constraints propios, sin float ni librería decimal para dinero (mismas referencias).
@@ -123,8 +124,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 | Caso | Resultado esperado |
 |---|---|
-| Duplicar draft/sent/expired/discarded/cancelled/invalidado | Nuevo UUID/número/created_at; mismos valores y condiciones, sin emisión/aprobación/referencia/enlace. |
-| Moneda actual diferente del original | Nuevo draft en moneda actual, cents iguales sin conversión; revisión explícita del usuario. |
+| Duplicar draft/sent/expired/discarded/cancelled/invalidado | Draft editable con nuevos UUID/número/created_at e IDs de ítems; copiar todos los ítems, descuento, IVA, validez en días, condiciones y textos, sin emisión/aprobación/referencia/enlace/invalidation. Origen intacto. |
+| Moneda actual diferente del original | Nuevo draft en moneda vigente, precios y descuento por importe con cents iguales sin conversión; warning draft_quotes_currency_changed para revisar, incluso en replay posterior. Sin paso adicional obligatorio. |
+| Corregir enviado duplicando, luego editar y enviar copia | Original/ítems/PDF/enlace/fechas/revisión intactos; copia editable independiente. Nuevo envío/vencimiento propios, sin retiro automático del original ni reaplicar catálogo/defaults. |
 | Proyecto archivado, recurso ajeno, revisión vieja | 409/404/409 sin alta. |
 | Discard draft sin causa; sent/expired con/sin causa; approved | Draft permite; emitido exige causa; approved rechaza. |
 | Cancel con causa vacía/límite/exceso, Operador o approved | 422/aceptado/422; 403; 409 hasta anular aprobación. |
@@ -150,11 +152,11 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Caso | Resultado esperado |
 |---|---|
 | Empresa con/sin logo y datos opcionales; customer con otros roles sensibles | Solo identidad/contacto permitido; sin costos, margen, saldos, reference pay u otros roles. |
-| ñ/acentos/ARS/USD/m², textos largos y 100 ítems | Sin caracteres perdidos, recorte, solapamiento ni líneas ausentes; páginas/totales correctos. |
+| ñ/acentos/ARS/USD/m², textos largos y 50 ítems dentro de cuerpo | Sin caracteres perdidos, recorte, solapamiento ni líneas ausentes; páginas/totales correctos. |
 | none, IVA 0/10,5/21 y descuento | none solo total; rates con desglose exacto de la calculadora. |
 | Preview y validez 1/365 en zona de empresa | Marca de borrador y fechas candidatas; ninguna emisión registrada. |
 | Logo reemplazado durante Get, S3 caído o render fallido | Error recuperable apropiado; no esconder logo existente como ausente. |
-| Salida 15 MiB/100 páginas y exceso | Límite aceptado, exceso 422 sin estado; no HTML ni recursos remotos. |
+| Salida 15 MiB−1/15 MiB/15 MiB+1 y 99/100/101 páginas | Hasta cada tope aceptado; exceso 422 sin estado, sin truncar. Límites independientes de 50 ítems; cubrir textos/60 condiciones/logo/saltos. No HTML ni recursos remotos. |
 
 **Green**: extracción textual más render e inspección visual de fixtures; bytes volátiles no son la única prueba. **Refactor**: dominio separado del layout y materialización de branding fuera de tx.
 - [ ] **T-005-B402** — Implementar adaptador gopdf y fuente estática licenciada, avisos/procedencia/pin y revisión de dependencias transitivas. Aplicar ADR-026 al incorporar dependencia; no instalar durante diseño. Nuevo proveedor tenant de branding sin publicar keys (mismas referencias).
@@ -225,7 +227,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Green**: evidencias reales o pendientes explícitos antes de producción. **Refactor**: eventos seguros y métricas sin alta cardinalidad.
 - [ ] **T-005-B602** — Implementar instrumentación/runbook y controles de despliegue; actualizar operacion-despliegue.md dentro del cambio aprobado (mismas referencias).
-- [ ] **T-005-B603 [T]** — Red de medición reproducible: 5 y 100 ítems que caben en 64 KiB, logo 2 MiB, concurrencia 5 y 10.000 quotes para lista. SC-002: p95 de generación/publicación completa <3s, incluyendo logo/render/Put/tx, con desglose adicional. Lista/ficha objetivo <500ms. Registrar entorno, versiones, iteraciones, tamaños y fallos. Incumplimiento vuelve al diseño antes de recortar alcance (SC-001/002, plan§13).
+- [ ] **T-005-B603 [T]** — Red de medición reproducible: 5 y 50 ítems con textos distribuidos que caben en 64 KiB, logo 2 MiB, concurrencia 5 y 10.000 quotes para lista. SC-002: p95 de generación/publicación completa <3s, incluyendo logo/render/Put/tx, con desglose adicional. Lista/ficha objetivo <500ms. Registrar entorno, versiones, iteraciones, tamaños y fallos. Incumplimiento vuelve al diseño antes de recortar alcance (SC-001/002, plan§13).
 - [ ] **T-005-B604** — Optimizar solo cuellos medidos y conservar evidencia. SC-001 permanece pendiente hasta UI y usuario móvil; no convertir objetivo en benchmark afirmado (mismas referencias).
 - [ ] **T-005-B605 [T]** — Red de caída S3/DB/context cancel/espera de lock y concurrencia: sin conexiones retenidas en render/red, efectos parciales ni retry automático de callback; resultado incierto reconciliable (ADR-036, INV-8/14).
 - [ ] **T-005-B606** — Corregir hallazgos operativos y mantenimiento sin activar proveedores ficticios (mismas referencias).
@@ -234,7 +236,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 ### Fase 7 — Aprobación con libro y cuotas reales (BLOQUEADA)
 
-**Dependencias**: P-1 aprobado, diseño e implementación real de 006/007, 004 fases 7/8 con make check/code-reviewer y ApplyQuoteApprovalInTx real. Confirmar compatibilidad de puertos consumidores antes de código. Una interfaz o bandera true no satisface esta puerta.
+**Dependencias**: P-1 B cumplida (006/007 diseñados/aprobados y conjunto 005 revisado/aprobado de nuevo), implementación real de 006/007, 004 fases 7/8 con make check/code-reviewer y ApplyQuoteApprovalInTx real. Confirmar compatibilidad de puertos consumidores antes de código. Una interfaz o bandera true no satisface esta puerta.
 **Objetivo**: quote, alternativas, entrada cliente, plan y auditorías en una db.Tx.
 **Prueba independiente**: aprobación con cuotas precargadas y rollback completo ante fallo de cuota.
 
@@ -283,7 +285,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 ### Fase 8 — Anulación íntegra de aprobación (BLOQUEADA)
 
-**Dependencias**: fase 7, P-4 aprobado, delta RetireQuoteApprovalInTx de 004 aprobado/implementado y guard/void real de 007. Cualquier hueco vuelve al arquitecto.
+**Dependencias**: fase 7, P-4 A decidida, delta RetireQuoteApprovalInTx de 004 aprobado/implementado y guard/void real de 007. Cualquier hueco vuelve al arquitecto.
 **Objetivo**: anular con causa, preservando coherencia e historia.
 **Prueba independiente**: anular sin cobros, comprobar operación anulada y estado sent/expired; con cobro, comprobar bloqueo.
 
@@ -295,7 +297,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Cobro parcial/total/excedente ARS/USD/cheque | 409 hasta anular o reimputar cada cobro vigente. Error sin saldos/cuentas sensibles. |
 | Cobro vigente compensado por rechazo de cheque, o neto cero | Sigue bloqueado: rechazo no es Void del cobro. |
 | Cobros anulados/reimputados; cobro a cuenta fuera del proyecto | Permite si demás guardas cumplen; a cuenta no bloquea este proyecto. |
-| Ajuste vigente/anulado y costos vigentes | Vigente bloquea por P-4 A; anulado no; costos no bloquean ni se anulan. |
+| Ajuste vigente/anulado y costos vigentes | Vigente bloquea por P-4 A decidida; anulado no; costos no bloquean ni se anulan. |
 | Motivo vacío/excesivo, Operador, approval_id viejo | 422/403 antes de recurso/409, sin mutación. |
 | Proyecto archivado y plan vigente con versiones anteriores | Corrección permitida; cerrar plan como removed, preservar acuerdo/historia, sin restaurar proyecto ni cambiar etapa. |
 | Alternativas descartadas, enlace propio activo/revocado, referencia anterior | No reactivar alternativas o enlaces; referencia permanece solo en historia anulada. |

@@ -1,17 +1,20 @@
 openapi: 3.1.0
 info:
   title: CRM - API 005 Presupuestos
-  version: 0.1.0
+  version: 0.1.1
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
-    PROPUESTA PENDIENTE DE APROBACIÓN. P-1 a P-5 A provisionales; no habilita implementación ni aprueba
-    006/007. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
+    PROPUESTA PENDIENTE DE APROBACIÓN GLOBAL. Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
+    Primero diseñar/aprobar 006/007 y volver a revisar/aprobar todo 005; ADR-038–041 siguen Proposed.
+    Puertos de libro son requisitos consumidores para 006/007 sujetos a ajuste cuando estos se aprueben.
+    No habilita implementación ni aprueba 006/007. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
     autónomo fases 1–6; aprobar/anular solo tras dependencias reales y delta de 004, sin mocks de cierre. Base
-    /api/v1, JSON<=65536 bytes, snake_case, Money compartido de 001 hasta 2^53-1, sin float ni tipo de cambio
+    /api/v1, JSON <= 65.536 bytes, snake_case, Money compartido de 001 hasta 2^53-1, sin float ni tipo de cambio
     guardado. Tipos JSON/campos desconocidos 400; valores/formato/rango 422; UUID de ruta ajeno/malformado
     404, query inválida 400. Error RFC 9457 de 001. Todos los privados quotes.manage/projects.manage con
-    sesión/CSRF; Admin exige permisos nuevos propuestos ADR-041, sin finanzas sensibles en DTO/PDF. Estado
-    expired calculado, invalidación de moneda irreversible. Todo GET/POST devuelve no-store;405 global con
+    sesión/CSRF; Operador no puede aprobar (confirmado), resto de matriz y permisos nuevos ADR-041 propuestos.
+    Sin finanzas sensibles en DTO/PDF. Estado
+    expired calculado, invalidación de moneda irreversible. Todo GET/POST devuelve no-store; 405 global con
     Allow. Idempotencia por tenant/actor/request/huella: lookup temprano y bajo lock antes de precondiciones
     nuevas, sin otro efecto tras COMMIT incierto. Body de aprobación incluye plan. El YAML describe destino
     acumulado, no estado implementado.
@@ -28,6 +31,15 @@ tags:
 security:
   - sessionCookie: []
 x-integration-contracts:
+  approval_ledger:
+    provider_specs:
+      - '006'
+      - '007'
+    status: Requisito consumidor provisional
+    compatibility: >-
+      P-1 B exige diseñar/aprobar primero 006/007 y volver a revisar/aprobar todo 005. Los puertos de libro
+      consumidos por 005 están sujetos a ajuste al aprobar esos proveedores: firmas/tipos/errores, fuente
+      única, cobros/ajustes e historia, idempotencia y COMMIT incierto, locks/atomicidad/revisión con 004.
   quote_approval:
     provider: project.Service
     method: ApplyQuoteApprovalInTx
@@ -36,7 +48,7 @@ x-integration-contracts:
       Siempre misma db.Tx de presupuesto/deuda de 007/cuotas de 004 y auditorías; plan omitido conserva
       vigente, porcentajes contra snapshot recién aprobado. Nunca PUT HTTP.
     verification: >-
-      Obligación004 fase 8 cubierta por T-005-B703 real: fallos en cada escritura/auditoría, reenvío tras
+      Obligación de 004 fase 8 cubierta por T-005-B703 real: fallos en cada escritura/auditoría, reenvío tras
       edición plan, mismo request otro plan, concurrencia, COMMIT incierto e identidad/moneda.
   currency_change:
     provider_spec: '005'
@@ -45,14 +57,15 @@ x-integration-contracts:
       - CheckIdentityChangeInTx
       - ChangeProjectCurrencyInTx
     atomicity: >-
-      Misma tx y project lock de Update004. Draft recodificado sin conversión; sent/expired invalidados y
-      enlaces revocados; no rehabilitar al volver; fallo revierte también moneda/historial/audit004.
+      Misma tx y project lock de Update de 004. Draft recodificado sin conversión; sent/expired invalidados y
+      enlaces revocados; no rehabilitar al volver; fallo revierte también moneda/historial/auditoría de 004.
   approval_void:
     status: Proposed - bloqueo independiente
     provider_spec: '004'
     method: RetireQuoteApprovalInTx
     atomicity: >-
-      Delta pendiente de aprobación P-4: retirar plan vigente y revisión junto con void007 y quote. No
+      P-4 A decidida; delta técnico de 004 pendiente de aprobación: retirar plan vigente y revisión junto
+      con anulación de 007 y quote. No
       reinterpretar ApplyQuoteApprovalInTx como anulación.
 paths:
   /projects/{projectId}/quotes:
@@ -270,8 +283,12 @@ paths:
       x-delivery-phase: 3
       description: >-
         Permisos base: quotes.manage y projects.manage. Propuesta del mismo proyecto activo en su moneda
-        actual, con fechas propias. Origen puede estar retirado o invalidado; se copian valores sin convertir
-        y sin enlaces.
+        actual. Origen draft/sent/expired/discarded/cancelled o invalidado por moneda queda intacto. Crea
+        borrador editable con todos los ítems, descuento, IVA, condiciones y textos copiados; UUID/número y
+        creación propios. Envío/vencimiento se fijan al emitir la copia; sin documento/enlaces/aprobación
+        heredados. Moneda distinta copia centavos sin convertir (también descuento por importe), con warning
+        draft_quotes_currency_changed para revisar precios como en 004. Corregir enviado = duplicar, editar
+        y enviar; no retira el original automáticamente.
       parameters:
         - name: quoteId
           in: path
@@ -747,7 +764,7 @@ paths:
         imputados, no collected neto: rechazo de cheque no anula el cobro original. Con cobros 409 hasta
         anular/reimputar. Misma tx anula operación de 007, retira plan vigente de 004 conservando historia y
         vuelve a sent/expired. No toca caja/costos ni reactiva alternativas. Motivo obligatorio. Ajustes
-        vigentes bloquean por P-4 A propuesto.
+        vigentes bloquean por P-4 A decidida; costos no bloquean.
       parameters:
         - name: quoteId
           in: path
@@ -929,11 +946,12 @@ components:
     QuoteDecimal:
       type: string
       minLength: 1
-      maxLength: 12
-      pattern: ^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,4})?$
+      maxLength: 10
+      pattern: ^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$
       description: >-
-        Cantidad o metros exactos, hasta 4 decimales, valor mayor que 0 y menor o igual a 1000000. Es string;
-        cero/exceso semántico recibe 422 y JSON number recibe 400.
+        Cantidad o metros exactos P-3 B, hasta 2 decimales, mínimo 0.01 y máximo 1000000. Es string,
+        escala entera 100 en dominio/DB (1..100000000), sin redondeo de entrada ni float. Cero, tercer
+        decimal o exceso semántico recibe 422 y JSON number recibe 400. No confundir con basis_points.
     QuoteUnit:
       type: string
       enum:
@@ -1106,7 +1124,7 @@ components:
         position:
           type: integer
           minimum: 1
-          maximum: 100
+          maximum: 50
         subtotal:
           $ref: '#/components/schemas/Money'
     QuotePaymentTerm:
@@ -1189,7 +1207,8 @@ components:
       type: object
       description: >-
         Servidor suma líneas ya redondeadas a centavos; aplica descuento y luego IVA con mitad hacia arriba.
-        Todas las monedas coinciden; cliente no envía totales como autoridad.
+        Todas las monedas coinciden; cliente no envía totales como autoridad. P-3 B usa escala 100 por
+        cantidad/medida, sin redondeo intermedio de superficie/longitud; dinero siempre en centavos enteros.
       required:
         - subtotal
         - discount
@@ -1464,7 +1483,7 @@ components:
         items:
           type: array
           minItems: 0
-          maxItems: 100
+          maxItems: 50
           items:
             $ref: '#/components/schemas/QuoteItem'
         payment_terms:
@@ -1595,7 +1614,8 @@ components:
       type: object
       description: >-
         quote es lectura actual autorizada; receipt conserva resultado del comando, con sus revisiones
-        históricas. Ninguna dependencia de render/S3/libro se invoca para recuperar recibo ya confirmado.
+        históricas. Ninguna dependencia de render/S3/libro se invoca para recuperar recibo ya confirmado. Los warnings
+        son los confirmados por el comando, incluso después de cambiar moneda/plan.
       required:
         - quote
         - receipt
@@ -1607,6 +1627,10 @@ components:
         receipt:
           $ref: '#/components/schemas/QuoteCommandReceipt'
         warnings:
+          description: >-
+            schedule_difference corresponde a aprobación; draft_quotes_currency_changed a duplicación en
+            otra moneda con precios copiados sin conversión. Son resultados de comandos distintos, máximo
+            un aviso por comando, conservado en su replay; revisar precios como con borradores de 004.
           type: array
           minItems: 0
           maxItems: 1
@@ -1614,6 +1638,7 @@ components:
             type: string
             enum:
               - schedule_difference
+              - draft_quotes_currency_changed
     QuoteCreate:
       type: object
       description: >-
@@ -1634,8 +1659,9 @@ components:
     QuoteReplace:
       type: object
       description: >-
-        PUT completo solo draft/proyecto activo, máximo 65536 bytes. Revisión vieja 409; contenido igual con
-        revisión actual no-op. No acepta currency/customer/totals.
+        PUT completo solo draft/proyecto activo, máximo 50 ítems y 65.536 bytes UTF-8 reales, incluidos
+        estructura y escapes. Caracteres máximos por campo no garantizan caber en cuerpo; exceso 413.
+        Revisión vieja 409; contenido igual con revisión actual no-op. No acepta currency/customer/totals.
       required:
         - expected_revision
         - title
@@ -1682,7 +1708,7 @@ components:
         items:
           type: array
           minItems: 0
-          maxItems: 100
+          maxItems: 50
           items:
             $ref: '#/components/schemas/QuoteItemInput'
         payment_terms:
@@ -1705,13 +1731,15 @@ components:
     QuoteDuplicateRequest:
       type: object
       description: >-
-        Nuevo UUID/número/created_at y moneda actual, copia valores sin conversión. No copia
-        envío/vencimiento/aprobación/referencia/enlace.
+        Nuevo borrador editable con UUID/número/created_at propios y moneda vigente del proyecto. Copia todos
+        los ítems, descuento, IVA, validez en días, condiciones y textos; title omitido conserva el original,
+        presente lo reemplaza solo en la copia. Origen enviado/vencido/descartado/cancelado/invalidado o draft
+        permanece intacto. No copia envío/vencimiento/aprobación/referencia/enlace/invalidation. Moneda
+        distinta recodifica centavos sin convertir y avisa draft_quotes_currency_changed; replay conserva aviso.
       required:
         - request_id
         - expected_revision
         - expected_project_revision
-        - title
       additionalProperties: false
       properties:
         request_id:
