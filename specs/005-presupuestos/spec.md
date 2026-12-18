@@ -27,9 +27,21 @@ Esta anotación incorpora el requisito aprobado de 004 P-3 y revisión 2; **005 
 - Ese diseño debe probar envío/vencimiento/descarte/cancelación, ida y vuelta de moneda, revocación, nuevo presupuesto con fechas independientes y carrera con aprobación, con rollback de todos los módulos. No se habilita aprobación antes de 004 fase 8 y 007 ni se llama al PUT HTTP de cuotas: integrar ApplyQuoteApprovalInTx en la misma db.Tx (plan 004 §4.7).
 
 
-### Propuesta de refinamiento 2026-12-17 — pendiente de aprobación
+### Sesión 2026-12-17
 
-Esta sección es una **propuesta para revisión**, no una sesión resuelta ni aprobación de la spec. Se conserva íntegra la integración exigida por 004 del 2026-12-09. Los documentos técnicos y el contrato usan provisionalmente las alternativas recomendadas para poder revisar un diseño concreto. No habilitan implementación; antes de ella deben resolverse estas preguntas y aprobarse spec/plan/tasks/ADR. Las opciones se pueden ajustar por apartado; las recomendaciones no se convierten en decisiones por estar escritas.
+Respuestas del usuario aplicadas al diseño propuesto: **P-1 B, P-2 A, P-3 B, P-4 A y P-5 A**. Estas respuestas están decididas; **005 sigue Borrador** y sus documentos y ADR-038–041 siguen Proposed. Primero se diseñan y aprueban 006 y 007; después se vuelve a revisar y aprobar el diseño completo de 005, incluido su núcleo autónomo. Se conserva íntegra la integración aprobada de 004 del 2026-12-09.
+
+- **P-1 — R: B.** Diseñar y aprobar primero 006/007 y volver luego a aprobar el diseño de 005. Los puertos de libro consumidos por 005 son requisitos del consumidor para los diseños de 006/007, **sujetos a ajuste cuando estos se aprueben**. Al volver a 005 se revisarán firmas, datos, errores, idempotencia, fuente base única, cobros/ajustes vigentes, guardas históricas, locks, atomicidad y revisión compartida con 004; también aprobación/anulación, cuotas, contrato, modelo, tareas y ADR afectados. No se inicia implementación de 005 con esta respuesta.
+- **P-2 — R: A.** Editar solo borradores; para modificar un enviado se duplica y envía un presupuesto nuevo. Se agrega estado terminal *cancelado* con causa obligatoria, separado de *descartado*. El vencimiento de *enviado* se calcula por el día de la empresa, sin tarea periódica; sigue consultable y solo Administrador puede aprobarlo confirmando explícitamente. Descartar un enviado/vencido exige motivo y cancelar siempre exige causa. Descartar/cancelar e invalidar por moneda revocan el enlace; vencer por sí solo no lo revoca. La revocación administrativa es irreversible para ese documento; para compartir otra propuesta se duplica. Conserva un documento por emisión e historia clara.
+  **Aclaración textual del usuario:** «Se podría hacer que copie el presupuesto enviado así no se rehace todo, pero ahí podría cambiar el nuevo». Duplicar un enviado, vencido, descartado, cancelado o invalidado por moneda crea un **borrador nuevo y editable**, copiando todos los ítems, descuento, IVA, condiciones y textos; conserva también la posibilidad de duplicar borradores. Tiene UUID y número correlativo propios, fecha de creación propia y, cuando se envíe, envío y vencimiento propios. Usa la moneda vigente del proyecto; si difiere de la original, copia precios sin conversión y advierte que deben revisarse, igual que los borradores de 004. El original queda intacto. **Corregir un enviado = duplicar → editar → enviar**. La duplicación existente basta: retirar el original sigue siendo una acción explícita con sus permisos y causa, sin agregar una acción combinada.
+- **P-3 — R: B.** Cantidad, ancho, alto y longitud con hasta **2 decimales** y hasta **50 ítems**; resto igual a A: m² usa ancho × alto × cantidad; metro lineal usa longitud × cantidad; otras unidades usan cantidad. Cantidad/medidas estrictamente positivas; precio cero permitido; enviar/aprobar exige al menos un ítem y total positivo. Descripción 500 caracteres, título 120, textos generales 2.000 y salida PDF hasta 15 MiB/100 páginas. JSON hasta 65.536 bytes, independiente del máximo de ítems y del conteo de caracteres UTF-8. **El descuento siempre antes del IVA**: porcentual en centésimas de porcentaje o importe en moneda del proyecto, nunca ambos ni mayor al subtotal. Redondeo mitad hacia arriba por ítem a centavos; descuento porcentual e IVA se redondean una vez sobre sus bases; totales suman ítems ya redondeados. Dinero entero sin conversión a float. Se conservan los máximos de valor propuestos; el diseño técnico adapta escala y bordes a dos decimales.
+- **P-4 — R: A.** Condiciones de pago opcionales estructuradas con descripción, porcentaje y vencimiento por fecha fija o desplazamiento desde aprobación/entrega; hasta 60 líneas, suma 100 % si se cargan. Son distintas del texto comercial libre de 002. Al aprobar se muestran fechas concretas editables y se envía plan opcional a 004; no se analiza texto ni se guarda cuota antes de aprobar. Si falta fecha de entrega, esa línea necesita fecha explícita. El redondeo por cuota es el de 004 y puede advertir una diferencia de centavos; no se fuerza un residual oculto. Anular sin cobros vigentes imputados revierte solo la operación de aprobación de 007, vuelve a enviado (o vencido derivado), conserva alternativas descartadas, retira el plan vigente conservando su historia y deja la referencia anterior como historia. Ajustes vigentes bloquean la anulación hasta corregirlos; costos no la bloquean. Mantiene coherencia sin dejar ajustes sin una fuente base.
+- **P-5 — R: A.** Abrir el cliente de correo con destinatario, asunto y enlace al PDF; permitir descargar el PDF y adjuntarlo manualmente. WhatsApp usa el teléfono principal derivado por 003 y wa.me con mensaje codificado. Enviar registra emisión y disponibilidad del documento; no demuestra que se abrió la app ni que el destinatario lo recibió. Cumple el "PDF adjunto o su enlace" existente sin prometer adjuntos desde mailto.
+- **Permisos — decisión confirmada:** el **Operador no puede aprobar presupuestos**; no es un supuesto. El resto de la matriz de ADR-041 sigue como propuesta. El delta correspondiente de spec/contrato/authz de 001 queda pendiente para la implementación coordinada, después de la aprobación del diseño; 001 no se modifica aquí.
+
+### Alternativas evaluadas en la propuesta inicial del 2026-12-17
+
+Se conservan las opciones originales y sus recomendaciones como antecedente. Las respuestas de la sesión anterior gobiernan el diseño actualizado; las opciones no elegidas no son límites ni decisiones vigentes. La aprobación global de spec/plan/tasks/ADR sigue pendiente de la vuelta posterior a 006/007.
 
 #### P-1 — ¿Cuándo diseñar 006/007 respecto de la aprobación de 005?
 
@@ -37,7 +49,7 @@ Esta sección es una **propuesta para revisión**, no una sesión resuelta ni ap
 - **B**: diseñar/aprobar primero 006/007 y volver luego a aprobar el diseño de 005. Reduce incertidumbre de sus puertos, posterga el núcleo comercial.
 - **C**: revisar 005–007 como una única entrega coordinada antes de implementar cualquiera. Facilita revisar todo junto, aumenta tamaño y espera.
 
-Las tres respetan la dependencia ya aprobada: ninguna permite aprobar sin 004 fase 8 y 007 reales. El contrato de los puertos de libro de 005 es un requisito consumidor provisional para 007; su DDL y sus operaciones se decidirán en su propio diseño. No se aprueban 006–010 aquí.
+Las tres respetan la dependencia ya aprobada: ninguna permite aprobar sin 004 fase 8 y 007 reales. Con B elegida, los puertos de libro de 005 son requisitos consumidores para el diseño de 006/007, sujetos explícitamente a ajuste al aprobarlos; su DDL y sus operaciones se deciden en sus propios diseños. No se aprueban 006–010 aquí.
 
 #### P-2 — ¿Cómo se conservan y retiran las propuestas enviadas?
 
@@ -71,13 +83,13 @@ El bloqueo con cobros y la reversión de la entrada cliente son requisitos exist
 
 No se presume teléfono de WhatsApp o email cuando 003 no lo tiene: se permite copiar enlace y descargar, y se informa qué canal no está disponible. Revocar un enlace no recupera copias PDF ya descargadas ni adjuntos enviados.
 
-#### Reglas y aceptación propuestas con A — sin alterar la aprobación de 004
+#### Reglas y aceptación del diseño propuesto con las respuestas aplicadas
 
 - **BR-01**: presupuesto y todos sus ítems tienen tenant y moneda coherentes; UUID público independiente del correlativo PR-0001. El correlativo continúa después de PR-9999 y no se reutiliza si fue confirmado; no se promete ausencia de huecos.
-- **BR-02**: borrador editable; enviado y documento comercial inmutables; duplicar crea otro UUID/número/fecha de creación y usa moneda actual, sin reutilizar envío/vencimiento ni enlaces.
+- **BR-02**: borrador editable; enviado y documento comercial inmutables. Duplicar borrador/enviado/vencido/descartado/cancelado/invalidado crea un borrador editable con todos los ítems, descuento, IVA, condiciones y textos, otro UUID/número/fecha de creación y moneda actual, sin reutilizar envío/vencimiento ni enlaces. Si cambia la moneda, precios copiados sin conversión con advertencia de revisión. El original no cambia; corregir enviado = duplicar → editar → enviar.
 - **BR-03**: estados observables draft/sent/approved/discarded/expired/cancelled; expired deriva de sent y fecha local. Invalidación por cambio de moneda y revocación son propiedades separadas, no estados que rehabiliten una propuesta.
 - **BR-04**: cada mutación pide revisión del presupuesto; envío/aprobación piden también revisión del proyecto. request_id distingue reenvío idéntico de otro comando y conserva su resultado confirmado; mismo id con otro actor/cuerpo/plan da conflicto.
-- **BR-05**: Operador y Administrador pueden armar, duplicar, descartar borradores o enviados, generar PDF, enviar y ver precios comerciales; únicamente Administrador aprueba, anula aprobación, cancela con causa o revoca enlaces. Ningún DTO/PDF expone costos, margen, caja ni cuentas de proveedores/empleados/socios. Este requisito del pedido actual cambia la fila histórica de FR-007 de 001, que hoy permite aprobar a Operador: el ajuste de spec/contrato/matriz se hará coordinado tras aprobación explícita, según ADR-041 Proposed. Aquí no se modifica 001.
+- **BR-05**: **Confirmado: el Operador no aprueba; aprobación reservada a Administrador.** El resto de la matriz sigue propuesto: ambos arman, duplican, descartan borradores o enviados, generan PDF, envían y ven precios comerciales; Administrador anula aprobación, cancela con causa o revoca enlaces. Ningún DTO/PDF expone costos, margen, caja ni cuentas de proveedores/empleados/socios. El delta de la fila histórica FR-007, contrato y authz de 001 se aplicará coordinado al implementar el diseño aprobado, según ADR-041 Proposed; 001 no se modifica aquí.
 - **BR-06**: aprobación y anulación financieras no están disponibles mientras falten sus proveedores reales; no se confirma una aprobación para crear deuda después ni se usa un mock en producción.
 
 Escenarios complementarios propuestos:
@@ -96,9 +108,9 @@ Escenarios complementarios propuestos:
 
 Requisitos propuestos adicionales: **FR-012** edición/duplicación y estados según P-2; **FR-013** revisión y solicitudes repetibles; **FR-014** aislamiento del acceso público y revocación; **FR-015** cancelación/anulación con causa e historia; **FR-016** condiciones de pago estructuradas, cuotas de 004 en la misma aprobación; **FR-017** matriz de BR-05 y capacidades explícitas; **FR-018** copia inmutable y envío sin garantía de entrega externa.
 
-Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representativo en celular, incluyendo abrir wa.me, con objetivo <5 min y resultado documentado; no se afirma logrado en diseño. SC-002 se verifica en fase autónoma con 100 ítems/textos máximos, logo de 2 MiB y concurrencia 5 sobre el entorno documentado: generación y publicación completas p95 <3 s, incluyendo lectura de logo, render, Put y confirmación. Desglosar esos tiempos además del total; no excluir etapas para declarar cumplido SC-002. Si no cumple, volver al diseño antes de prometerlo. Lista/ficha objetivo propuesto p95 <500 ms con 10.000 presupuestos/tenant; accesos públicos y secretos no se registran en logs/proxy/analítica.
+Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representativo en celular, incluyendo abrir wa.me, con objetivo <5 min y resultado documentado; no se afirma logrado en diseño. SC-002 se verifica en fase autónoma con 50 ítems y textos distribuidos dentro de 65.536 bytes, logo de 2 MiB y concurrencia 5 sobre el entorno documentado: generación y publicación completas p95 <3 s, incluyendo lectura de logo, render, Put y confirmación. Los topes PDF de 15 MiB/100 páginas siguen independientes del número de ítems; textos, condiciones, logo y paginación deben probarse, sin afirmar que 50 ítems aseguren caber. Desglosar esos tiempos además del total; no excluir etapas para declarar cumplido SC-002. Si no cumple, volver al diseño antes de prometerlo. Lista/ficha objetivo propuesto p95 <500 ms con 10.000 presupuestos/tenant; accesos públicos y secretos no se registran en logs/proxy/analítica.
 
-**Pendientes**: responder P-1…P-5, aprobar esta propuesta y sus documentos; aprobar después diseño de proveedores 006/007 y el delta de anulación de 004. La integración 004 aprobada conserva autoridad y no queda sustituida por estas opciones.
+**Pendientes**: diseñar y aprobar primero 006/007; luego revisar los puntos de P-1 y aprobar el conjunto 005 y ADR-038–041. El delta de anulación de 004 y la aplicación coordinada en 001 también siguen pendientes. No quedan preguntas nuevas de producto en esta ronda. La integración 004 aprobada conserva autoridad y no queda sustituida por estas respuestas.
 
 ## Escenarios de usuario y pruebas
 
@@ -168,8 +180,11 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 **Escenarios de aceptación**:
 
 1. **Dado** un presupuesto, **cuando** se lo duplica, **entonces** se crea una nueva
-   versión en *borrador* con los mismos ítems (ej. "Alternativa con DVH").
-2. **Dado** un proyecto con varios presupuestos, **cuando** un Administrador aprueba uno (precisión propuesta), **entonces**
+   versión editable en *borrador* con todos los ítems, descuento, IVA, condiciones y textos copiados,
+   número y fechas propios y moneda vigente, conservando el original intacto. Se admite origen
+   enviado, vencido, descartado, cancelado o invalidado por moneda, además de borrador;
+   otra moneda conserva precios sin convertir y advierte revisión como 004.
+2. **Dado** un proyecto con varios presupuestos, **cuando** un Administrador aprueba uno (permiso confirmado; Operador no puede), **entonces**
    queda *aprobado*, las demás alternativas activas pasan a *descartado*, el monto del proyecto se fija y la
    cuenta corriente del cliente aumenta por el total.
 3. **Dado** la aprobación, **cuando** el usuario lo desea, **entonces** puede anotar el
@@ -194,7 +209,7 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 ### Casos borde
 
 - Un presupuesto vencido (fecha de validez pasada) se marca *vencido*, pero puede
-  aprobarse si el Administrador lo confirma (precisión propuesta), salvo invalidación por cambio de moneda de 004.
+  aprobarse si el Administrador lo confirma (P-2 A decidida), salvo invalidación por cambio de moneda de 004.
 - Cambiar los datos de la empresa no altera los PDF ya generados: se guarda una copia
   del PDF al enviarlo.
 - Los importes se redondean a 2 decimales por ítem; los totales se calculan sumando
@@ -205,18 +220,19 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 ### Requisitos funcionales
 
 - **FR-001**: El sistema DEBE permitir múltiples presupuestos por proyecto, con estados
-  *borrador*, *enviado*, *aprobado*, *descartado* y *vencido*.
+  *borrador*, *enviado*, *aprobado*, *descartado*, *vencido* y *cancelado* según P-2 A.
 - **FR-002**: El sistema DEBE permitir ítems del catálogo o libres, con descripción,
-  cantidad, unidad, ancho y alto opcionales, precio unitario y subtotal.
+  cantidad, unidad, ancho, alto y longitud según unidad, precio unitario y subtotal.
+  Hasta 50 ítems, cantidad/medidas positivas con hasta 2 decimales según P-3 B.
 - **FR-003**: El sistema DEBE calcular automáticamente la superficie para unidades m²
   y la longitud para metro lineal.
-- **FR-004**: El sistema DEBE permitir descuento general e IVA opcional.
+- **FR-004**: El sistema DEBE permitir descuento general e IVA opcional; el descuento siempre se aplica antes del IVA, con bases y redondeos de P-3 B.
 - **FR-005**: El sistema DEBE generar un PDF con la identidad de la empresa.
-- **FR-006**: El sistema DEBE permitir compartir por WhatsApp (enlace `wa.me`) y por email.
+- **FR-006**: El sistema DEBE permitir compartir por WhatsApp (enlace `wa.me`) y por email mediante cliente de correo con destinatario, asunto y enlace; permite descargar PDF para adjuntarlo manualmente (P-5 A), sin garantía de entrega.
 - **FR-007**: El sistema DEBE permitir un único presupuesto aprobado por proyecto.
 - **FR-008**: La aprobación DEBE generar, de forma atómica, el movimiento en la cuenta
   corriente del cliente en la moneda del presupuesto.
-- **FR-009**: El sistema DEBE permitir duplicar presupuestos.
+- **FR-009**: El sistema DEBE permitir duplicar presupuestos a un borrador nuevo editable con copia completa y original intacto según P-2 A; corregir enviado = duplicar → editar → enviar.
 - **FR-010**: Los borradores y nuevas emisiones DEBEN usar la moneda del proyecto; los enviados conservan la moneda histórica, y un cambio de moneda los vuelve no aprobables según la integración 004 del 2026-12-09.
 - **FR-011**: El sistema DEBE permitir registrar, al aprobar, un equivalente de
   referencia opcional en la otra moneda, sin efecto sobre saldos.
@@ -239,7 +255,7 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 - Aceptación/firma online del cliente, facturación fiscal, stock e impuestos contables.
 - Entrega certificada por WhatsApp/email, automatización de mensajes y cotizaciones externas.
 - Editar documentos ya emitidos, trasladar deuda a otro cliente o reactivar una invalidación por moneda.
-- Diseñar o implementar caja, libro financiero, reportes o cheques de las specs 006–010 dentro de esta propuesta. Sus fronteras necesarias se verifican antes de activar aprobación.
+- Diseñar o implementar caja, libro financiero, reportes o cheques de las specs 006–010 dentro de esta propuesta. P-1 B exige diseñar/aprobar primero 006/007 y verificar sus fronteras al volver a aprobar todo 005.
 
 ## Supuestos
 

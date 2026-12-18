@@ -4,6 +4,8 @@
 **Fecha**: 2026-12-17
 **Origen**: spec 005, FR-014 propuesto, DD-7. Aplica aislamiento ADR-005 y almacenamiento ADR-011/036 sin editarlos.
 
+Las respuestas del 2026-12-17 no aceptan este ADR: sigue Proposed. P-1 B exige primero diseñar/aprobar 006/007 y volver a revisar/aprobar el conjunto 005 y ADR-038–041.
+
 ## Contexto
 
 Un cliente sin sesión necesita descargar exclusivamente su presupuesto. El Administrador puede revocar el acceso y el servidor debe recuperar el mismo enlace tras respuesta perdida, sin un directorio global privilegiado ni publicar S3. El UUID y el correlativo por sí solos no son secretos.

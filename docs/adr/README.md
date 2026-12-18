@@ -76,6 +76,8 @@ Reglas:
 | [040](040-generacion-pdf-go-gopdf.md) | Generación local PDF Go con gopdf | Proposed | 005 |
 | [041](041-permisos-comerciales-de-presupuestos.md) | Separación estática de permisos comerciales de presupuestos | Proposed | 005 |
 
+Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exige diseñar/aprobar primero 006/007 y volver luego a revisar/aprobar todo 005 y sus ADR. Puertos de libro de 005 son requisitos consumidores sujetos a ajuste al aprobar esos proveedores; el resto de la matriz de ADR-041 sigue propuesto.
+
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
 Los ADR 015–023 (frontend) se escribieron el 2026-09-29 junto con `specs/001-empresas-usuarios/ui.md`.
