@@ -147,12 +147,12 @@ revisión y aprobación, sin implementación ni cambio a autoridad de 007 (ADR-0
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
-| Libro de caja | `CashBook` | Mutex/revisión por empresa, sin saldo almacenado; coordina cálculos desde hechos vigentes. |
+| Bloqueo de caja de la empresa (detalle técnico) | `CashBook` | Fila estable sin saldo ni revisión; escritores NO KEY UPDATE y lectores SHARE coordinan cálculos de caja. No nombra la lista de movimientos del negocio. |
 | Apertura de cuenta | `CashOpening` | Saldo inicial firmado con fecha; hecho inmutable que se corrige anulando y registrando otra apertura. |
 | Anulación de operación | `OperationVoid` | Evidencia única de motivo/autor/UTC que excluye todos los efectos de una acción, sin editar movimientos. |
 | Comando de operación | `OperationCommand` | Identidad request/actor/huella y recibo mínimo estable; recuperar no vuelve a mover dinero ni revela saldo a Operador. |
 | Imputación de gasto directo | `CashCostAllocation` | Costo original de una salida directa en su moneda, por proyecto; pagar una deuda no lo repite. |
-| Arqueo | `CashCount` | Constancia de contado, saldo esperado y diferencia; confirma contra revisión vigente y genera ajuste si difiere de cero. |
+| Arqueo | `CashCount` | Constancia del contado frente al saldo a hoy local, excluyendo movimientos de mañana; confirma mismo día/revisión y genera ajuste si la diferencia no es cero. |
 | Revisión de actividad | `ActivityRevision` | Versión de historia monetaria por cuenta; cambia con alta/anulación e invalida preview de arqueo. |
 | Comprobante financiero de caja | `CashAttachment` | Evidencia privada posterior a la operación; fallo de archivo no vuelve a cargar dinero. |
 | Opciones de cuenta para cobrar | `MoneyAccountOption` | Id/nombre/tipo regular/moneda de cuenta activa, accesible con customer_receipts.create sin saldo, actividad o historia. |

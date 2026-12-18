@@ -37,8 +37,7 @@ Makefile fija versión y `make check` = lint + unitarias -race + integración -r
 
 | Evidencia leída | Qué existe y qué exige el cambio |
 |---|---|
-| internal/settings/seeder.go, industrytemplate/catalog.go, tenant/service.go | Seed(ctx,tx,tenant,template) participa en el registro, cuatro escrituras de configuración. No crea cuentas; 006 compone sembrado de caja sin importar cash desde settings ni rehacer configuración. La firma Seed no trae moneda;
-  cash usa un puerto BaseCurrencyInTx de tenant en esa tx, no supone ARS. |
+| internal/settings/seeder.go, industrytemplate/catalog.go, tenant/service.go y cmd/crm/serve.go | Seed(ctx, tx, tenant, template) participa en el registro, cuatro escrituras de configuración. No crea cuentas ni recibe moneda. Se amplía el contrato con SeedInput (TenantID, Template, BaseCurrency, Location) construido por Register; app compone settings y cash antes de construir tenant.Service. No depende del servicio que se está construyendo ni supone ARS. |
 | internal/settings/categories.go/references.go y migración 00010_company_configuration.sql | Category income/expense y tipo inmutable, cinco system_keys, archivo lógico y claves únicas. Hay referencias InTx de etapas, **no** de categorías financieras; se proponen nuevas firmas. |
 | internal/project/project.go/links.go/http_financial.go | FinanceSnapshot real solo tiene Balance; Finance/Costs unavailable, CommercialLinks real y NoCommercialLinks explícito. No existen snapshot completo de costos ni ApplyQuoteApprovalInTx. |
 | internal/project/update.go y plan 004 DD-4/5 | LockProject y guarda histórica. Una imputación de 006 debe bloquear cambio de identidad aun anulada, sin activar resumen financiero de 007. |
@@ -125,13 +124,14 @@ sequenceDiagram
         end
     end
     A->>C: GET cuenta e historial
-    C->>D: lock cash_book y leer hechos vigentes
+    C->>D: cash_book FOR SHARE y leer hechos vigentes
     C-->>A: saldo y movimientos exactos
 ```
 
 No saldo inicial mutable en money_accounts. Se almacena como operación opening y
 movimiento positivo/dirección, salvo cero. La fecha de apertura cero se conserva
-en cuenta como límite inicial hasta una apertura posterior explícita. Primer
+en cuenta manual como límite alternativo hasta una apertura posterior explícita. La caja
+sembrada tiene opening_date null: no posee piso mientras no haya apertura vigente. Primer
 slice incluye anular esa apertura para que el primer dinero ya sea corregible. Cada tipo
 se entrega con su propia anulación completa: directos/costos en fase 2, transferencias
 en fase 3 y arqueo en fase 6. Fase 4 consolida fronteras/guardas de participantes; no
@@ -150,7 +150,7 @@ sequenceDiagram
     C->>D: BEGIN tenant y lookup replay
     C->>S: categorías y tercero requeridos en orden
     C->>P: bloquear proyectos UUID y revalidar referencias
-    C->>D: cash_book y cuentas UUID NO KEY UPDATE
+    C->>D: cash_book NO KEY UPDATE
     C->>D: lookup replay bajo mutex
     alt cuenta archivada categoría retirada o rango inválido
         C->>D: ROLLBACK
@@ -175,7 +175,8 @@ tercero no registra cobro/pago ni toca su cuenta corriente.
 llama `cash.PostInTx` con la misma tx y operación, luego auditorías y comando
 únicos. cash no abre tx ni confirma ni crea una segunda operación. La publicación
 requiere que el llamador haya tomado referencias/roles/project en orden; cash
-toma únicamente su mutex/cuentas al nivel inferior. Ningún HTTP interno ni outbox.
+toma únicamente CashBook al nivel inferior. Las cuentas se revalidan bajo ese
+lock, sin otro lock de fila redundante. Ningún HTTP interno ni outbox.
 
 ```mermaid
 sequenceDiagram
@@ -199,8 +200,20 @@ sequenceDiagram
     end
     U->>O: Admin solicita anular operación
     O->>L: delegar al dueño completo
-    L->>D: mismos locks guardas y tombstone audit comando
-    L-->>U: operación completa anulada o ningún cambio
+    L->>C: PrepareVoidInTx antes de locks
+    L->>D: locks superiores ordenados y guardas del dueño
+    L->>C: ValidateVoidInTx toma CashBook y entrega CashVoidPlan
+    L->>O: MarkVoidedInTx inserta tombstone y entrega VoidToken
+    L->>C: ApplyVoidInTx con plan y token
+    C->>D: revisiones restauraciones y audit propios de cash
+    L->>D: liberar conciliación efectos propios audit y comando
+    alt falla cualquier participante
+        L->>D: ROLLBACK toda la anulación
+        L-->>U: ningún efecto parcial
+    else todos aplicados
+        L->>D: COMMIT único
+        L-->>U: operación completa anulada
+    end
 ```
 
 Contrato futuro a 007, **no implementación ni aprobación de 007**.
@@ -214,8 +227,7 @@ stateDiagram-v2
 
 La ausencia tras rollback no es una operación fallida persistida. Un resultado incierto
 es estado del intento del cliente y no una transición monetaria. No hay transición de
-Voided a Committed: la corrección crea otra identidad.
- Una única fila
+Voided a Committed: la corrección crea otra identidad. Una única fila
 operation_voids excluye todos los efectos asociados por operación; no se actualiza
 cada CashMovement/LedgerEntry. 007 debe usar esa misma definición de vigencia.
 Antes de instalar 007, no pueden existir operaciones ledger legítimas. Si quedan
@@ -229,13 +241,15 @@ correspondiente y las restricciones de 004/005 en su diseño.
 
 ### 4.5 Archivo y consulta consistente
 
-Todo escritor de caja y todo lector de saldos toma cash_book por empresa con
-NO KEY UPDATE. Así múltiples queries bajo READ COMMITTED ven una sola foto de
-caja sin exigir cambiar TxRunner. Listar cuentas/saldos/totales usa ese lock y
-lee datos por lotes; no hace un pedido por cuenta. Una operación de varios
-proyectos toma primero todos sus proyectos, manteniendo snapshots de costos de 004.
+Todo escritor toma cash_book con FOR NO KEY UPDATE. Los lectores de panel, ficha,
+historial y vista previa toman FOR SHARE: pueden leer simultáneamente y excluyen
+escritores durante sus consultas bajo READ COMMITTED. Listar cuentas/saldos/totales
+lee por lotes, sin un pedido por cuenta. Ningún lector convierte SHARE en lock de
+escritura. Una operación de varios proyectos toma primero todos sus proyectos,
+manteniendo snapshots de costos de 004. El control diario usa una foto REPEATABLE
+READ READ ONLY sin bloquear CashBook, conforme §12.2.
 
-Archivo comprueba saldo cero y expected_revision bajo ese mutex/cuenta, sin
+Archivo comprueba saldo cero y expected_revision bajo ese mutex, sin
 concurrir con una entrada. Anular puede afectar una cuenta archivada: si dejaría
 saldo distinto de cero, la restaura en esa misma tx y devuelve advertencia
 `account_restored`; el archivo exige cero en todo estado confirmado. Este detalle
@@ -243,10 +257,13 @@ forma parte de P-2 A. Nunca se bloquea una anulación por antigüedad o fecha de
 
 ### 4.6 Arqueo
 
-Vista previa de solo lectura recibe contado SignedMoney y fecha, devuelve saldo
-actual/diferencia/version de actividad. Confirmar envía esos mismos datos y
-expected_activity_revision; bloqueo cash_book+cuenta, recalcular, comparar versión,
-crear operación cash_count y prueba del contado/saldo anterior/diferencia. Diferencia
+Vista previa de solo lectura recibe contado SignedMoney. El servidor obtiene hoy
+local con LocationInTx y Clock, y devuelve effective_on, saldo esperado a esa fecha,
+diferencia y revisión de actividad. El esperado excluye movimientos de mañana y
+usa la vigencia de anulación actual; no usa el saldo actual del panel. Confirmar
+envía contado, effective_on devuelto y expected_activity_revision. Bajo CashBook
+FOR NO KEY UPDATE compara día y revisión, vuelve a calcular a hoy y conserva
+operación cash_count y constancia del contado/esperado/diferencia. Diferencia
 cero conserva operación/arqueo sin movimiento cero; diferencia no cero produce un
 movimiento con categoría sistema de su sentido. No genera ingreso operativo, costo
 ni CC; 009 decidirá presentación de ajustes separada, no mezclarlos sin etiqueta.
@@ -255,7 +272,7 @@ ni CC; 009 decidirá presentación de ajustes separada, no mezclarlos sin etique
 
 Después de dinero confirmado, POST multipart a la operación cash, con request_id
 y file, sin transacción abierta durante Put. Validar firma/tamaño/dimensiones,
-guardar key nueva por intento, luego tx breve bajo operación para revalidar dueño,
+guardar key nueva por intento, luego tx breve bajo CashBook FOR NO KEY UPDATE para revalidar dueño,
 slot vigente y request, insertar referencia/auditoría/comando y confirmar. Un
 replay ya confirmado se responde antes de tocar S3. No se exige operación vigente:
 la evidencia de una operación anulada sigue permitida, y no modifica su dinero.
@@ -269,12 +286,12 @@ sequenceDiagram
     A->>C: adjuntar a operación confirmada
     C->>D: preflight breve y replay
     C->>S: Put objeto privado de intento
-    C->>D: BEGIN operación slot request referencia audit
+    C->>D: BEGIN CashBook NO KEY UPDATE slot request referencia audit
     C->>D: COMMIT
     alt commit conocido
         C-->>A: 201 mismo comprobante
     else commit incierto
-        C->>D: releer bajo operación y request
+        C->>D: CashBook NO KEY UPDATE y releer request
         alt rollback y ausencia de referencia probados
             C->>S: Delete solo objeto propio no referenciado
         else imposible probar
@@ -283,6 +300,13 @@ sequenceDiagram
         C-->>A: resultado probado o 503 recuperable
     end
 ```
+
+La publicación, el retiro y la reconciliación adquieren siempre la fila de
+app.cash_books de esa empresa. Nunca bloquean operations: su cabecera conserva
+únicamente SELECT/INSERT. Esperar el mismo CashBook antes de buscar request prueba
+que la publicación anterior terminó; una ausencia sin esa espera no prueba rollback.
+La consulta de cabecera se hace por Operations, sin locks ni SQL ajeno. No hay IO S3
+bajo CashBook ni conexión retenida durante Put/Get/Delete.
 
 Retirar confirma removed_at/audit antes de Delete. Fallo Delete deja pendiente;
 tarea de limpieza del mismo Dispatcher reintenta filas retiradas conocidas. Reusar
@@ -299,7 +323,7 @@ con referencia activa es 503 y alerta de integridad. Nada de URL S3/presign púb
 | EXIST-2 | FK tenant/id y FORCE RLS, grants por columna | Todas las tablas nuevas siguen patrón; sin DELETE de hechos. |
 | EXIST-3 | settings Category tipo / key estables y archivo | Referencia activa bajo NO KEY UPDATE; sin acceso a store ajeno. |
 | EXIST-4 | party → role antes de project en 004 | Referencia descriptiva o contable antes de project; guardas de uso sin locks inversos. |
-| EXIST-5 | LockProject protege identidad y snapshots | Cada costo/anulación toma todos los proyectos antes de operación/caja. |
+| EXIST-5 | LockProject protege identidad y snapshots | Cada costo/anulación toma todos los proyectos antes de CashBook. |
 | EXIST-6 | UnavailableFinance/Costs distingue ausencia de falla | 006 no activa finanzas de 004; instala guarda histórica de costos independiente. |
 | EXIST-7 | authz matriz, CSRF y NoStore de 001 | Mismos permisos y DTO reducido para selector. |
 | EXIST-8 | audit en tx, logging por patrón sin cuerpos | Ningún importe, texto, motivo, digest ni key en audit genérico/log. |
@@ -320,8 +344,8 @@ con referencia activa es 503 y alerta de integridad. Nada de URL S3/presign púb
 | INV-9 | Operador nunca recibe caja/costo/comprobante/saldo por selector, errores o recibos de 007 | B103/B203/B701 |
 | INV-10 | Identidad de cuenta fija con cualquier historia; archivo solo saldo cero en estado confirmado | B301/B401 |
 | INV-11 | Todo escritor respeta orden de locks; lectura panel y costos consistente bajo respectivos mutex | B201/B301/B403/B701 |
-| INV-12 | Arqueo no confirma preview obsoleta, cero no produce movimiento, diferencia auditable | B601 |
-| INV-13 | Historial/costos nunca permite cambiar identidad deproject aun anulado; no activa proveedor falso | B203 |
+| INV-12 | Arqueo compara saldo a hoy local sin futuros; rechaza preview de otro día o actividad vieja, cero no produce movimiento, diferencia auditable | B601 |
+| INV-13 | Historial/costos nunca permite cambiar identidad de project aun anulado; no activa proveedor falso | B203 |
 | INV-14 | Referencia de archivo activa tiene objeto publicado; resultado incierto conserva evidencia | B501/B503 |
 | INV-15 | Ningún dato monetario/texto/tasa / key/digest se registra en infraestructura o auditoría genérica | B701 |
 | INV-16 | Todos los saldos prefijos/totales expuestos están en rango SignedMoney; agregación entera comprobada | B301/B701 |
@@ -345,25 +369,34 @@ migración y diseño de su spec, no enum que autorice desde ya todos los casos.
 ### DD-2 — Orden global de locks y consistencia → ADR-043
 
 Tomar solo niveles necesarios: settings (tenant_settings si se usa, luego categorías
-por UUID) → parties UUID y roles → contador deproject si alta futura → projects UUID
-→ subrecursos comerciales/operación UUID → cash_book de empresa → money_accounts UUID
-→ hechos propios/auditoría/comando. Solo NO KEY UPDATE en filas referenciables. No
-lock tardío de settings/party/project después de cash_book. Snapshot de costos 004
-ya tiene project lock y lee imputaciones sin tomar cash_book; escritores lo
-respetan, no se produce ciclo lectorproject → cash_book/lectorpanel → project.
+por UUID) → parties UUID y roles → contador de project si alta futura → projects UUID
+→ subrecursos comerciales propios bloqueables → CashBook de empresa → hechos propios,
+auditoría y comando. Todo recurso comercial debe nombrar su fila/privilegio en su
+spec; 006 no inventa un nivel de lock sobre operations. Cabeceras, tombstones y
+comandos conservan solo SELECT/INSERT y nunca reciben un SELECT con locking clause.
 
-Plan de anulación obtiene previamente, sin locks, referencias inmutables de todos
-los participantes; luego adquiere niveles en orden y revalida operación/guardas.
-No descubre y bloquea proyectos adicionales después de tomar cash_book. Adjuntos
-solo operación, no cash_book ni cuentas. Edición/archivo/restauración de cuenta
-solo cash_book → cuenta. Consulta panel solo cash_book, sin bloquear operaciones o
-proyectos después. No lock de tenant/user inventado por cash; Authenticate existente
-revalida actor y su protocolo de 001 se preserva.
+Escritores y reconciliadores de caja toman CashBook FOR NO KEY UPDATE; lectores
+interactivos toman FOR SHARE, compatibles entre sí. No se toman locks de cuenta:
+CashBook ya serializa toda mutación de cuentas del tenant. Se conserva únicamente
+activity_revision de cada cuenta para arqueo, además de revision de metadatos.
+CashBook no tiene contador ni incrementa nada por comando. Su lock_anchor boolean
+constante true, con CHECK true y grant UPDATE solo de esa columna, habilita los locks
+que PostgreSQL exige; ninguna operación de negocio actualiza esa columna.
 
-Mutex por tenant serializa incluso movimientos de cuentas diferentes: costo
-consciente de simplicidad para pyme y permite comprobar totales por moneda seguros.
-No es caché: cash_book guarda solo revisión de actividad, nunca centavos. Si la
-medición demuestra contención se vuelve al diseño, no se cambia a cache en código.
+Anulación prepara referencias inmutables antes de bloquear, adquiere todos los
+proyectos en UUID ascendente y revalida guardas bajo los locks. No descubre proyectos
+ni roles nuevos después de CashBook. Adjuntos toman solo CashBook, sin proyectos ni
+cuentas adicionales; edición/archivo/restauración de cuenta también solo CashBook.
+Panel/historial no bloquean después proyectos ni otras referencias. El lector de
+costos de 004 conserva Project lock y no toma CashBook; no hay ciclo entre el lector
+de proyecto y el de panel. Nunca usar FOR UPDATE fuerte en destinos FK ni promover
+un lector SHARE a escritor.
+
+La exclusión por empresa simplifica totales y consistencia, pero serializa escritores
+de cuentas independientes y la breve publicación de comprobantes. Se mide esa
+contención. La comprobación diaria usa un snapshot sin locks (§12.2), para no retener
+el mutex durante el presupuesto de 60 s. No hay caché ni retry automático de negocio.
+No se inventan locks tenant/user: Authenticate y su protocolo de 001 se preservan.
 
 ### DD-3 — Reenvíos y COMMIT incierto
 
@@ -385,8 +418,10 @@ concurrentes; conflicto de unicidad tras callback provoca rollback completo y
 relectura, nunca una segunda ejecución automática de negocio.
 
 Si runner devuelve error después de escrituras candidatas, nueva tx con presupuesto
-5 s independiente de cancelación y mismo lock estable (cash_book, u operación para
-archivo) espera fin anterior y busca comando. Presencia/huella prueba confirmación,
+5 s independiente de cancelación y el mismo CashBook FOR NO KEY UPDATE para comandos
+de caja, incluidos comprobantes. Espera el fin anterior y después busca comando.
+Para una futura operación sin caja, el dueño debe definir una fila propia bloqueable
+o reconciliación por unicidad en su spec; operations nunca es ese mutex. Presencia/huella prueba confirmación,
 ausencia después de adquirir mutex prueba rollback. Si no se consigue lock/DB,
 503 outcome unknown, conservar request/payload; usuario reenvía el mismo request.
 No devolver falso fracaso definitivo ni compensar una operación monetaria inversa.
@@ -403,7 +438,7 @@ de bigint y tipos NUMERIC como modelo monetario.
 
 Antes de confirmar, bajo cash_book, validar saldo final y cada prefijo cronológico
 afectado por alta retroactiva/anulación; además total actual de todas las cuentas
-por moneda. Rechazar 422 si un comando nuevo excede rango,409 si anulación no se
+por moneda. Rechazar 422 si un comando nuevo excede rango, 409 si anulación no se
 puede representar; jamás confirmar algo que después rompe el JSON. La misma regla
 se impone al PostInTx de 007/010. Corrupción previa detectada en lectura es 500+alerta,
 no se recorta importe ni se retorna éxito parcial. Una consulta histórica con filtro
@@ -412,10 +447,29 @@ actual son válidos; se rechaza esa consulta íntegra con 422 en as_of, no se de
 corrupción ni se devuelve subtotal recortado. Costos agregados siguen rango y
 errores del contrato 004 al integrarlos; no limitar solo el tamaño de una página.
 
+Se mantienen todos los controles de rangos por decisión M-3 (2026-12-18). Su costo
+incluye leer movimientos y resolver vigencia por lotes bajo CashBook. Si B703 supera
+500 ms, ese recálculo completo es el primer tramo a medir y optimizar; no se recortan
+prefijos ni el total por moneda desde la implementación.
+
+006 valida sus costos originales vigentes por proyecto/moneda bajo Project lock;
+no garantiza por sí sola el total combinado con compras/cargos de 007. Antes de
+activar costos en 004 fase 9, los diseños de 004/007 deben cubrir ese límite común:
+todos los escritores de costos adquieren los mismos Project locks y validan, por
+puertos de cada fuente en la misma tx, la suma de todas las fuentes instaladas más
+el cambio candidato. Un comando que excede MAX_SAFE se rechaza 422 antes de commit;
+anular reduce costos. Proveedor instalado que falla da 503, nunca un cero sustituto.
+El snapshot completo de 006 sirve como aporte a ese cálculo, no como validación de
+007. La integración debe probar que dos fuentes válidas por separado que exceden
+el límite juntas rechazan la segunda escritura, incluso concurrente y en ambos
+órdenes. Hasta acordar/aprobar/implementar ese protocolo en los consumidores, la
+vista combinada sigue sin activarse. No se cambia aquí el 500 de 004 para un agregado
+previo inválido ni se convierte en 422 de lectura por analogía con as_of.
+
 ### DD-5 — Cuentas y apertura → P-2
 
 Tipos regulares cash/bank/wallet/other; cheques third_party_checks/own_checks_pending
-son reservados al futuro 010.006 rechaza crearlos o moverlos por API manual. Campo
+son reservados al futuro 010. 006 rechaza crearlos o moverlos por API manual. Campo
 system_key `default_cash` identifica sembrado, no nombre; un renombre no duplica.
 Nombre trim 1…120, único entre cuentas activas por tenant (normalización definida
 por lower(name) de PostgreSQL, igual al índice de categorías); archivadas pueden repetir y restaurar debe resolver choque. Si una anulación requiere restaurar y el nombre está ocupado,
@@ -428,12 +482,17 @@ POST /money-accounts incluye opening_balance SignedMoney y opening_date. Cero
 no genera movimiento; saldo inicial no cero genera cabecera y movimiento. POST
 opening permite corregir después de anular previa o agregar primer inicial a cuenta
 de cero; cada apertura explícita se conserva en cash_openings, aun si es cero y no genera movimiento.
-La creación de cuenta a cero solo conserva opening_date en cuenta, sin operación.
+La creación manual de cuenta a cero conserva opening_date en cuenta, sin operación.
+Caja efectivo sembrada guarda opening_date null: no se inventa una apertura en
+la fecha de alta o migración.
 Una apertura explícita, aun cero, fija identidad por historia; máximo una apertura
 vigente por cuenta y su fecha no posterior al primer
 movimiento ordinario vigente. Cargar retroactivo antes de apertura se rechaza 422;
 anular apertura está permitido y deja historial, no fecha de cierre. Estado de
-cuenta cero inicial usa opening_date del alta hasta una apertura nueva válida.
+cuenta manual a cero usa opening_date del alta hasta una apertura nueva válida.
+Caja sembrada sin apertura vigente no tiene fecha mínima y acepta hechos anteriores
+al alta/migración. Una apertura explícita fija el piso mientras esté vigente; si
+se anula vuelve a no haber piso, conservando toda la historia.
 
 No edición de movimientos/descripciones/imputaciones. Nombre de cuenta y archivo
 sí mutables con revisión, request y auditoría. Sistema base no cambia moneda por
@@ -466,12 +525,12 @@ una foto bajo project lock, pero capacidades/rutas de costos 004 esperan su fase
 
 effective_on date; created_at timestamptz UTC microsegundos. Fecha validada con
 LocationInTx de tenant ya usada por 004 y Clock una vez; máximo hoy local+1 día.
-Historial descendente por effective_on,created_at,id; acumulado matemático en orden
+Historial descendente por effective_on, created_at, id; acumulado matemático en orden
 ascendente equivalente. Filtros from/to/category/party/project/status son combinables,
 acumulado usa filas ocultas y saldo actual independiente del rango. Proyecto filtra
 movimientos con imputación o referencia aportada por 007, no suma costos como caja.
 status all default, active/voided optativos; anulados aportan 0 y muestran motivo.
-Paginación 20,1…100, offset≤1000000, has_more por limit+1; cambios entre páginas pueden
+Paginación 20, 1…100, offset≤1000000, has_more por limit+1; cambios entre páginas pueden
 repetir/saltar filas, cada respuesta internamente consistente. as_of opcional en
 panel/cuenta limita fecha con estado vigente hoy; no libro bitemporal ni cierre.
 
@@ -486,8 +545,8 @@ por el mismo tombstone y bloquea projects implicados. Solo Admin movements.void.
 
 008 debe proporcionar participante transaccional que devuelva líneas conciliadas
 a pendiente conservando historia; usar misma tx y guard de movimiento vigente al
-conciliar.006 incluye puerto explícito NeverInstalled y falla cerrado si hay
-conciliaciones reales sin adaptador; no acceso a statement store ajeno.010 debe
+conciliar. 006 incluye puerto explícito NeverInstalled y falla cerrado si hay
+conciliaciones reales sin adaptador; no acceso a statement store ajeno. 010 debe
 aportar guard de dependencias de cheque y su propio dueño; rechazo no inserta
 tombstone del cobro original. No un registro abierto de hooks tras Commit.
 
@@ -498,7 +557,7 @@ request_id y una file, body ≤ 15 MiB+64 KiB; MIME por firma, no filename. JPEG
 12000/lado y 40M píxeles con DecodeConfig; PDF solo firma/tamaño, sin prometer antivirus
 ni parseo completo. No nombre original persistido ni devuelto; key UUID privada por
 intento, digest para huella, bytes fuera de logs. Descarga auth antes de ETag/304,
-private,no-cache,nosniff,imagen inline/PDF attachment, filename servidor. Metadatos
+private, no-cache, nosniff, imagen inline/PDF attachment, filename servidor. Metadatos
 no-store. Solo Admin money_accounts.manage; retiro también requiere ese permiso.
 Comprobante de ledger futuro lo decide 007, no se mezcla en respuestas 006 por accidente.
 
@@ -527,6 +586,10 @@ pertenece a esa cuenta, no al libro entero para evitar conflictos por otra cuent
 La preview no es reserva: una mutación de esa cuenta la invalida. Categoría elegida
 por sentido; no hay importe 0 ni costo aun si el Admin pide project. Fecha del arqueo
 es hoy local (no se usa para corregir meses anteriores); anular sí sin antigüedad.
+El esperado se calcula como saldo as_of hoy, con vigencia actual, excluyendo mañana.
+La preview recibe solo contado y devuelve effective_on; confirmar la devuelve como
+control, no como elección de fecha. Si el día local cambió, responde 409 aunque la
+revisión no haya cambiado: el esperado puede variar al llegar la fecha de un futuro.
 
 ### DD-11 — API/activación
 
@@ -572,7 +635,7 @@ type Operations interface {
     ValidityInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]OperationValidity, error)
     ReferencesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]OperationReference, error)
     AuditFactsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (OperationAuditFacts, error)
-    MarkVoidedInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, VoidInput) (VoidReceipt, error)
+    MarkVoidedInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, VoidInput) (VoidToken, error)
 }
 // Declarada por operation, satisfecha por cash y futuros dueños completos.
 type VoidOwner interface {
@@ -582,14 +645,15 @@ type VoidOwner interface {
 type CashPosting interface {
     PostInTx(context.Context, db.Tx, authz.Principal, Posting) (PostingReceipt, error)
     PrepareVoidInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (CashVoidReferences, error)
-    ValidateVoidInTx(context.Context, db.Tx, authz.Principal, CashVoidReferences) (CashVoidResult, error)
+    ValidateVoidInTx(context.Context, db.Tx, authz.Principal, CashVoidReferences) (CashVoidPlan, error)
+    ApplyVoidInTx(context.Context, db.Tx, authz.Principal, CashVoidPlan, VoidToken) (CashVoidResult, error)
 }
 // Declarada por consumidor project; cash implementa y app combina con 007.
 type DirectCosts interface {
     SnapshotInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, CostPageFilter) (DirectCostSnapshot, error)
     HasCommittedProjectLinksInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (bool, error)
 }
-// Declarada por dueño de anulación;008 implementará tras aprobar su diseño.
+// Declarada por dueño de anulación; 008 implementará tras aprobar su diseño.
 type Reconciliations interface {
     Available() bool
     ReleaseCashMatchesInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID, uuid.UUID) error
@@ -597,8 +661,20 @@ type Reconciliations interface {
 type Authors interface {
     AuthorsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]AuthorReference, error)
 }
-type CompanySettings interface {
-    BaseCurrencyInTx(context.Context, db.Tx, uuid.UUID) (string, error)
+// Nuevo contrato de industrytemplate; Register ya conoce estos datos validados.
+type SeedInput struct {
+    TenantID uuid.UUID
+    Template industrytemplate.Template
+    BaseCurrency string
+    Location *time.Location
+}
+// Reemplaza Seed(ctx, tx, tenantID, template) en su fase de implementación.
+type Seeder interface {
+    Seed(context.Context, db.Tx, SeedInput) error
+}
+// Nuevo puerto de platform/db para consistencia; no existe en el runner actual.
+type TenantReadSnapshots interface {
+    InTenantReadSnapshot(context.Context, uuid.UUID, func(context.Context, db.Tx) error) error
 }
 type CompanyDirectory interface {
     CompanyIDs(context.Context) ([]uuid.UUID, error)
@@ -610,38 +686,90 @@ la misma db.Tx y ligado a esa instancia de tx/tenant/actor/dueño; no se reconst
 desde un UUID ni se reutiliza en otra transacción. Posting exige ese handle.
 
 Posting contiene la identidad de cabecera nueva, EffectiveOn, movimientos
-ordenados {AccountID,Direction,Money,CategoryID?,PartyID?,ProjectID?} y clasificación
+ordenados {AccountID, Direction, Money, CategoryID?, PartyID?, ProjectID?} y clasificación
 tipada compatible con dueño. PostInTx **no acepta** usuario arbitrario/tenant en
 JSON, ni crea/anula cabecera, ni fija CC. Comprueba operación del mismo tenant,
 no anulada y dueño autorizado, referencia cuenta/moneda, rango y no publicación
-duplicada: UNIQUE(tenant,operation,line_number). Un grupo repetido debe ser idéntico
+duplicada: UNIQUE(tenant, operation, line_number). Un grupo repetido debe ser idéntico
 o conflicto; no agregar nuevas patas después de confirmar la operación. Su uso se
 permite solo dentro de construcción de operación nueva por la aplicación.
 
-CashVoidReferences trae ids inmutables de cuentas/movimientos/proyectos para plan de
-locks; no saldos capturados como autoridad. ValidateVoidInTx corre tras locks
-superiores y toma cash_book/cuentas, calcula estado hipotético y devuelve cuentas
-a restaurar; el dueño inserta tombstone/restauraciones/audit en la misma tx. No
-separa publicación del hecho de su anulación en otra confirmación. Reconciliaciones
-008 lockea después de cuentas sin lock superior; conciliar deberá mismo orden.
+CashVoidReferences contiene TenantID, OperationID y todos los ids inmutables de
+cuentas, movimientos y proyectos; incluye cuentas de aperturas/arqueos de valor cero
+aunque no tengan CashMovement. No lleva saldos como autoridad. Es el plan de
+referencias para adquirir locks superiores, no una autorización para tocar tablas.
+Los efectos de la operación confirmada no pueden crecer después de COMMIT.
+
+El dueño completo, incluidos los casos propios de cash, sigue este protocolo en
+**una sola db.Tx**, sin Commit interno ni callback de negocio reintentado:
+
+1. Buscar replay y preparar referencias propias/de cash antes de tomar locks. Adquirir
+   settings/party/role/projects y cualquier fila propia bloqueable del dueño en orden.
+2. ValidateVoidInTx toma CashBook FOR NO KEY UPDATE y lo conserva hasta fin de tx.
+   Revalida pertenencia, operación por Operations, referencias completas y estado de
+   anulación; calcula estado hipotético, rangos, revisiones y posibles restauraciones.
+   Si ya estaba anulada devuelve un plan no-op sin volver a exigir estado activo ni
+   recalcular una restauración anterior; conserva permisos y pertenencia.
+   No restaura ni aumenta revisiones. Devuelve CashVoidPlan opaco ligado a la instancia
+   de tx, tenant, actor, operación y referencias. Nunca bloquea operations o cuentas.
+3. El dueño valida sus demás dependencias y llama MarkVoidedInTx. Solo operation
+   inserta el tombstone y devuelve VoidToken opaco ligado a esa misma tx/tenant/actor/
+   operación y al tombstone persistido, con indicador de inserción nueva o ya existente.
+   No se acepta un UUID arbitrario ni un token reconstruido de una tx anterior.
+4. El dueño llama siempre ApplyVoidInTx con plan y token, también para operaciones
+   propias de 006. cash comprueba sus vínculos y el tombstone mediante Operations bajo
+   CashBook retenido; aplica exclusivamente sus tablas y auditoría: incrementa una vez
+   activity_revision por cuenta afectada (también apertura/arqueo sin movimiento),
+   restaura cada archivada que queda con saldo
+   no cero, incrementa revision de la cuenta restaurada y audita account.restored.
+   Un choque de nombre, revisión agotada, rango o audit fallido devuelve error y exige
+   rollback completo. El estado posterior se valida con la operación ya excluida.
+5. El dueño aplica efectos propios y liberación de conciliación 008 en esa tx, audita
+   la anulación completa y registra un comando con resultado compuesto. CashVoidResult
+   aporta ids restaurados, revisiones resultantes y advertencias, sin saldos para un
+   recibo compartible. Solo entonces el runner puede confirmar.
+
+ApplyVoidInTx consume el plan/token una sola vez; repetir el mismo par en la misma tx
+recupera el mismo resultado sin repetir revisiones/audit. Un token existente de una
+anulación anterior es no-op: conserva primer motivo/autor, no restaura ni vuelve a
+incrementar. Reusar plan o token en otra tx, otro actor, operación o tenant se rechaza.
+La unicidad del tombstone es defensa final, no permiso para ignorar sus errores.
+Un error de cualquier participante, incluso después de insertar tombstone, revierte
+restauraciones, revisiones, liberación, audit y comando juntos. Ningún dueño externo
+escribe money_accounts, cash_counts, cash_movements ni auditoría propia de cash.
+Reconciliaciones de 008 solo pueden tomar locks por debajo de CashBook; su diseño
+no debe descubrir entonces proyectos/roles adicionales.
+
+La idempotencia entre transacciones la da operation_commands y el estado persistido,
+no los handles en memoria. Un nuevo intento reconstruye referencias/plan bajo locks;
+la reconciliación de COMMIT incierto busca el comando sin volver a aplicar efectos.
 
 DirectCostSnapshot: items paginados con operación/origen/fecha/importe/categoría,
 totales de **todas** las imputaciones vigentes por moneda y has_more; no MoneyAccount,
 saldo caja, contacto de empleados ni costo de un pago. HasCommitted… no filtra void.
 Una futura interfaz ProjectCosts completa la define 004/007, no se afirma que existe.
-Las proyecciones fuente 006 se agregan sin doble conteo con 007 en 004 fase 9.
+Las proyecciones fuente 006 se agregan sin doble conteo con 007 en 004 fase 9,
+condicionada al control combinado de DD-4.
+
+Seeder recibe SeedInput en el nuevo contrato de industrytemplate: Register pasa la
+moneda base y la zona ya validadas de Signup. App construye settings.TemplateSeeder
+y cash.Seeder sin tenant.Service, los compone y recién después construye
+tenant.NewService con ese compuesto. cash.Seeder necesita tx/input/Clock, no puertos
+del servicio todavía inexistente; el cash.Service de ejecución normal se construye
+después y puede consumir LocationInTx. La ampliación de firma y sus adaptadores se
+planifica en B102 sin inicialización tardía ni import cash desde tenant/settings.
 
 ### 7.1 Lecturas por lote sin invertir locks
 
 Todos los métodos *InTx de lectura siguientes son contratos nuevos, sin lock, sin tx
 propia y sin acceso desde cash/store a tablas ajenas. Cash consulta sus hechos y reúne
 operation_ids distintos; Operations.ValidityInTx lee operations/tombstones en lotes de
-hasta 1.000 ids y devuelve {OperationID,Exists,Voided}. Un id faltante frente a una FK
+hasta 1.000 ids y devuelve {OperationID, Exists, Voided}. Un id faltante frente a una FK
 válida es integridad 500, no «vigente por defecto». No llamar GetInTx por movimiento.
 Con 20.000 operaciones hay como máximo 20 lotes, no 20.000 consultas individuales.
 
 ReferencesInTx resuelve en lote las cabeceras/tombstones de la página/operación autorizada
-con kind/owner/effective_on/created_at/actor_id y void{ID,reason,actor_id,created_at};
+con kind/owner/effective_on/created_at/actor_id y void{ID, reason, actor_id, created_at};
 no devuelve nombres ni importes de caja/CC. Para página 20/100, un lote. CategoriesInTx
 lee id/name/type/system_key/archived para ids históricos incluso archivados, sin usar
 LockCategoriesInTx después de CashBook/Project. AuthorsInTx, puerto nuevo satisfecho
@@ -734,12 +862,20 @@ Un deadline/cancel del cliente puede impedir enviar respuesta, no garantiza roll
 | Capacidad | Permiso de matriz 001 | Operador |
 |---|---|---|
 | Panel/ficha/historial/operación de caja | money_accounts.manage | No |
-| Crear/editar/archivar/restaurar cuenta | money_accounts.manage | No |
+| Crear cuenta a cero / editar / archivar / restaurar | money_accounts.manage | No |
+| Crear cuenta con apertura distinta de cero | money_accounts.manage + financial_operations.manage | No |
 | Ingreso/gasto/transferencia/apertura/arqueo | money_accounts.manage + financial_operations.manage | No |
-| Anular completa | movements.void (y lectura de caja para ruta 006) | No |
+| Ruta compartida de anulación | movements.void; el dueño exige además sus permisos/guardas completos | No |
 | Comprobante financiero | money_accounts.manage | No |
 | Opciones para cobrar sin saldo | customer_receipts.create | Sí |
 | Consultar costo a través 004 | projects.manage + project_costs.view | No |
+
+Para crear cuenta, el middleware exige money_accounts.manage antes de lookup/body;
+el servicio exige además financial_operations.manage si el inicial es distinto de
+cero, antes de escribir. El contrato declara ese requisito condicional. La apertura
+explícita mantiene ambos permisos. La ruta común de void solo exige movements.void
+antes del dispatch; dueño cash exige además money_accounts.manage, y un dueño sin
+caja aplica sus permisos propios sin exigir permiso de cuenta de dinero.
 
 Auth/permiso antes de lookup y decodificar; InTx valida pertenencia aunque handler
 ya lo hizo. tenant desde Principal, nunca body/query. FK compuesta cubre referencias
@@ -807,17 +943,33 @@ Trazas tx/ref/project_lock/cash_lock/read/publish, sin parámetros sensibles.
 
 ### 12.2 Comprobación SC-002
 
-`cash_consistency` PeriodicTask al arrancar/cada 24 h; CompanyDirectory reutiliza
-inventario existente. Por empresa, tx propia y cash_book, máximo 60 s/tenant,300 s total,
-cursor justo retoma en siguiente corrida. Comparar cada saldo calculado por lector
-canónico con recomputación independiente de movimientos+tombstones en orden; validar
-monedas/rangos/prefijos, transferencias dos patas y apertura vigente única, sumas de
-costos ≤ origen. No UPDATE/DELETE ni reparación automática. Sin caché, esta tarea prueba
-implementación y corrupción/violación de invariantes, no compara dos saldos guardados.
+`cash_consistency` es PeriodicTask al arrancar y cada 24 h; CompanyDirectory reutiliza
+el inventario existente. Por empresa usa una tx REPEATABLE READ READ ONLY con el rol
+de esa empresa y **sin row locks** de CashBook, cuentas, proyectos ni operations.
+Todos los lotes y ambos caminos de cálculo observan ese mismo snapshot. El presupuesto
+es 60 s por empresa y 300 s total; cursor justo retoma en la siguiente corrida.
+
+Se introduce el puerto explícito TenantReadSnapshots.InTenantReadSnapshot (§7),
+satisfecho en platform/db durante fase 7. El runner fija aislamiento/acceso en BEGIN
+mediante opciones de pgx **antes** de setRole, que hoy ya ejecuta SELECT sobre
+pg_auth_members. No vale ejecutar SET TRANSACTION en el callback después de esa
+consulta. Mantiene SET LOCAL, vínculo tenant, callback a lo sumo una vez y el único
+retry de entrada pre-callback del runner actual; no cambia InTenantTx ni habilita
+Commit desde db.Tx. Tampoco configura defaults de sesión que puedan fugar al pool.
+La tarea exige este proveedor y falla explícitamente si falta; no cae silenciosamente
+a READ COMMITTED ni toma el mutex por 60 s. cash sigue consultando solo sus tablas;
+OperationAuditFacts/Validity se piden a operation con esa misma db.Tx.
+
+Compara el lector canónico con recomputación independiente de movimientos y tombstones
+en orden; valida monedas, rangos, prefijos, transferencias de dos patas, apertura
+vigente única y suma de costos ≤ origen. No UPDATE/DELETE ni reparación automática.
+Sin caché, prueba implementación/corrupción, no dos saldos materializados. Las
+transacciones de snapshot pueden retener versiones MVCC y recursos hasta el deadline;
+se miden duración y carga sin bloquear los escritores interactivos de caja.
+
 Métrica última corrida completa UTC, empresas revisadas y anomalías; resultado
-incompleto→−1/desconocido. No prometer que cada día revisó todo si agotó el presupuesto.
-Alertar antigüedad>26 h para backlog y cualquier anomalía; revisar capacidad antes de
-ampliar a muchas empresas, no declarar SC cumplido con una muestra parcial.
+incompleto → −1/desconocido, last_complete no avanza. Alertar antigüedad >26 h y
+cualquier anomalía. No declarar SC cumplido con una muestra parcial.
 
 ### 12.3 Runbook
 
@@ -825,7 +977,7 @@ ampliar a muchas empresas, no declarar SC cumplido con una muestra parcial.
 |---|---|
 | Commit unknown/cliente sin respuesta | Buscar tenant/request con lock de reconciliación; si hay recibo devolverlo; conservar request si no se puede probar. No reenviar con id nuevo ni crear contra-movimiento. |
 | Saldo/transferencia/costo inconsistente | Alertar y restringir operación afectada; cotejar hechos/tombstones/audit en acceso autorizado, último despliegue y escritor de 007/010. No editar saldo ni borrar filas. Corrección por nuevo diseño/operación válida. |
-| Mutex lento/deadlock | Revisar tiempos por nivel, orden project → operation → cash_book → cuentas; N+1/consultas sin índice y IO bajo lock. No reintentar callback a ciegas. |
+| Mutex lento/deadlock | Revisar tiempos por nivel, orden projects UUID → subrecursos propios → CashBook; N+1/consultas sin índice y IO bajo lock. No reintentar callback a ciegas. |
 | Selector muestra saldo o tipo especial | Incidente de autorización, deshabilitar ruta/exposición hasta corregir DTO y probar ambos roles. |
 | Comprobante pending/missing | Separar Put/commit/Get/Delete; no borrar objeto si referencia activa; recuperar backup ante missing. Dinero confirmado no se vuelve a cargar. |
 | Consistency incomplete o gauge −1 | Revisar inventario/DB/tenant/grants/backlog/última corrida completa; no interpretar como cero anomalías. |
@@ -845,13 +997,15 @@ entorno real y muestra completa. Son requisitos, no verificaciones ya ejecutadas
 ## 13. Performance y verificación
 
 Targets NFR-001/003 de spec son propuestos y no medidos. Dataset 100 cuentas,
-20000 movimientos/3 años,100 proyectos, categorías/tenants separados;20 calentamientos
-y 200 muestras secuenciales por operación, p95muestra190, entorno/CPU/Go/PG declarados.
+20000 movimientos/3 años, 100 proyectos, categorías/tenants separados; 20 calentamientos
+y 200 muestras secuenciales por operación, p95 en la muestra 190, entorno/CPU/Go/PG declarados.
 Medir panel/historial simple+filtros, gasto 100 imputaciones, transferencias/void
 retroactivo con recomputación de prefijos, arqueo y contención 5 escritores por tenant.
 Preservar exactitud antes que optimizar. Índices tenant/account/date y
 tenant/project/operation, referencias por lote y sin transferencia S3 bajo DB lock.
-Si falla 500 ms optimizar query/lotes antes de proponer caché o cambiar garantías.
+Si supera 500 ms, instrumentar primero el recálculo completo de prefijos/vigencia/
+total por moneda bajo CashBook y optimizar consultas/lotes/índices. M-3 conserva
+estas garantías; recortarlas exige volver al diseño y no es decisión de implementación.
 SC-001<20 s se verifica luego con frontend/usuario real; no se deriva de p95 API.
 
 ## 14. Decisiones registradas y aprobaciones pendientes
@@ -859,7 +1013,8 @@ SC-001<20 s se verifica luego con frontend/usuario real; no se deriva de p95 API
 Canónicas en spec: P-1 operación común/007; P-2 apertura/archivo/identidad; P-3
 imputaciones y proyectos multimoneda; P-4 fechas/acumulado; P-5 comprobantes;
 P-6 arqueo/categorías. Todas en opción A, registradas en la sesión 2026-12-18.
-Las seis preguntas quedan resueltas; revisar y aprobar los artefactos sigue siendo
+Las seis preguntas quedan resueltas. También se registraron M-5 A (caja sembrada sin
+piso), I-3 (arqueo a hoy) y M-3 (conservar rangos) el 2026-12-18. Revisar y aprobar los artefactos sigue siendo
 requisito antes de implementar.
 
 007 debe diseñar/aprobar antes de implementar su integración y antes de activar 004
@@ -873,10 +1028,10 @@ que nunca tuvieron datos, no para ocultar fallas/desinstalaciones.
 
 | Riesgo | Mitigación/trade-off |
 |---|---|
-| Frontera 006/007 congelada sin revisión 007 | Base mínima Proposed, requisitos de integración explícitos, volver a aprobar 005 después; no DDL deCC en 006. |
-| Serialización de toda caja del tenant | Simplicidad/consistencia de agregados; medir contención 5, limitar tx y ningún IO bajo lock. |
+| Frontera 006/007 congelada sin revisión 007 | Base mínima Proposed, requisitos de integración explícitos, volver a aprobar 005 después; no DDL de CC en 006. |
+| Serialización de escritores de caja del tenant | Simplicidad/consistencia de agregados; lectores SHARE compatibles y consistency sin mutex. Medir contención de cinco escritores y comprobantes; ningún IO bajo lock. |
 | Redondeo porcentajes que excede gasto | Rechazo íntegro 422 explicado por P-3, usuario corrige por importes; no pérdida silenciosa de centavos. |
-| Anular historia cambia saldo de cuenta archivada | Restaurar atómicamente con aviso bajoP-2, conserva archivo con saldo cero y sin restricción de antigüedad. |
+| Anular historia cambia saldo de cuenta archivada | Restaurar atómicamente con aviso bajo P-2, conserva archivo con saldo cero y sin restricción de antigüedad. |
 | Comprobante separado confundido con gasto perdido | Recibo estable y estado visible al frontend; request de archivo distinto al monetario, no recargar dinero. |
 | SQL suma/reporte cambia reglas de vigencia | Una definición de tombstone, pruebas independientes/consistency, consumidor 007/009 debe respetarla. |
 | Costos 006 sin guard 004 | Guarda histórica compuesta desde fase 2, aunque resumen financiero siga unavailable. |
@@ -896,14 +1051,16 @@ que nunca tuvieron datos, no para ocultar fallas/desinstalaciones.
 
 ## 17. Integraciones pendientes y validación de diseño
 
-004 fases 7–9 siguen pendientes;006 provee referencias/vínculos/costos, no llena
+004 fases 7–9 siguen pendientes; 006 provee referencias/vínculos/costos, no llena
 FinanceSnapshot operativo con supuestos. 005 plan/research/modelo/puertos en rama
 remota leídos como antecedente provisional, su P-1 B decide orden, no DDL financiero.
-008 necesita soltar conciliación en misma tx;009 clasificar apertura/transferencia/
-arqueo y separar moneda;010 crear cuentas especiales y guardas de dependencias.
+008 necesita soltar conciliación en misma tx; 009 clasificar apertura/transferencia/
+arqueo y separar moneda; 010 crear cuentas especiales y guardas de dependencias.
 
-Resultados reales del lint/contrato/diff y limitaciones se registran en research y
-en `/Users/federicodelillo/Documents/Codex/crm-progreso/codex-006-diseno-backend.md`.
+Resultados reales del lint/contrato/diff y limitaciones se registran en
+[research.md](research.md), sección Verificaciones del diseño. El reporte de la
+ronda de correcciones se entrega por separado al usuario, sin rutas de equipo en
+los documentos del proyecto.
 No hay código/migraciones/tests ejecutables/ui.md ni aprobación global del diseño en
 este entregable; P-1…P-6 A sí quedaron registradas el 2026-12-18. El índice ADR reserva
 038–041 de PR #151 y agrega 042–044 Proposed.

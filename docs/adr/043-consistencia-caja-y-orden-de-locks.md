@@ -16,31 +16,53 @@ archivar a saldo cero, anular retroactivo y consultar panel deben coordinarse.
 
 ## Decisión
 
-Se propone CashBook, una fila por empresa sin importes, como mutex NO KEY UPDATE de
-todo escritor y lector de saldos de caja. Se calculan desde movimientos sin tombstone,
-no se persiste caché. Panel/ficha/historial mantienen ese lock para todas sus lecturas
-y resuelven referencias sin locks superiores. El costo de un proyecto se lee bajo su
-Project lock sin tomar CashBook; sus escritores toman todos los proyectos antes de caja.
+Se propone CashBook, una fila propia de cash por empresa, sin importes ni contador.
+Su lock_anchor boolean es constante true (NOT NULL/CHECK true), con UPDATE solo de
+esa columna para permitir row locks de PostgreSQL y sin UPDATE por comando. No se
+agregan privilegios de UPDATE a operations, operation_voids ni operation_commands;
+esas tablas son SELECT/INSERT y nunca son destino de locking clauses.
 
-Orden total cuando corresponda: settings/categorías UUID → parties/roles ordenados →
-contador de alta si existe → projects UUID → operaciones/subrecursos UUID → CashBook
-→ money_accounts UUID → hechos/audit/comando. Anulación prepara referencias inmutables
-sin locks, toma niveles en orden y revalida. No descubrir después otro proyecto/rol que
-haya que bloquear por encima. PostInTx y futuros módulos respetan el mismo protocolo.
+Escritores de caja, publicación/retiro/reconciliación de comprobantes toman esa fila
+CashBook FOR NO KEY UPDATE. Lectores interactivos de panel/ficha/historial/preview
+toman FOR SHARE y pueden coexistir entre sí, sin promover luego a escritura. El
+mismo lock en publicación y reconciliación obliga a esperar la tx en vuelo antes
+de interpretar ausencia de request como rollback. No se hace IO S3 bajo el lock.
+Se calculan saldos desde movimientos sin tombstone y no se persiste caché. No locks
+adicionales de money_accounts: CashBook ya excluye sus mutaciones; se conserva
+activity_revision por cuenta para arqueo y revision de metadatos, no del libro.
 
-Bajo mutex se comprueban saldos finales, prefijos cronológicos afectados, totales
-actuales por moneda y rango de revisiones. Agregados de costos se comprueban bajo
-Project lock. Todo resultado debe caber en rango firmado seguro de ADR-029; intermedios
-son enteros comprobados, sin float/numeric. Una anulación fuera de rango se rechaza
-íntegra; saldo negativo representable se permite y advierte. Tarea de consistencia
-recalcula independientemente, nunca repara hechos ni presenta una corrida parcial
-como cero anomalías.
+Orden total: settings/categorías UUID → parties/roles ordenados → contador de alta
+si corresponde → projects UUID → subrecursos comerciales propios bloqueables →
+CashBook → hechos/audit/comando. Una spec que necesite un subrecurso debe identificar
+su fila y sus privilegios; operations no lo es. Anulación prepara todas las
+referencias inmutables sin locks, toma niveles en orden y revalida. No descubre luego
+otro proyecto/rol superior. PostInTx y ApplyVoidInTx respetan ese protocolo. Costos
+de 004 se leen bajo Project lock sin CashBook; sus escritores toman todos los
+proyectos en UUID ascendente antes de caja.
+
+Bajo CashBook se comprueban saldos finales, todos los prefijos cronológicos afectados,
+total actual por moneda y revisiones de cuentas. Esas validaciones se conservan por
+M-3 (2026-12-18); se mide primero su recálculo completo si B703 supera 500 ms. Costos
+propios de 006 se comprueban bajo Project; el control combinado con 007 es requisito
+de integración pendiente de DD-4 y no garantía de 006 sola. Toda respuesta debe caber
+en rango ADR-029; intermedios enteros comprobados, nunca float/numeric. Anulación
+fuera de rango se rechaza íntegra; saldo negativo representable se permite y advierte.
+
+La tarea diaria usa una tx REPEATABLE READ READ ONLY del rol empresa sin row locks.
+El nuevo puerto db.TenantReadSnapshots se implementa en fase 7: fija opciones en BEGIN
+antes de setRole y su SELECT, preserva SET LOCAL y callback a lo sumo una vez. No altera
+InTenantTx ni aislamiento global. Todos los puertos de lectura usan esa misma tx y
+sus tablas propias. Recalcula independientemente, sin bloquear caja hasta 60 s,
+sin reparar hechos ni presentar corrida parcial como cero anomalías.
 
 ## Fundamento
 
 - Es suficiente para escala pyme propuesta y compatible con TxRunner real sin cambiar
   aislamiento global de 001 ni añadir otro framework transaccional.
-- Orden y locks por UUID evitan inversiones entre costo, identidad de proyecto y caja.
+- Orden de Project locks por UUID evita inversiones reales entre costo e identidad.
+  Quitar locks de cuentas evita coordinación redundante bajo el mismo mutex de empresa.
+- SHARE permite lectores concurrentes; snapshot de consistencia evita retener el mutex
+  durante la comprobación completa.
 - No cachear elimina invalidaciones, escrituras dobles y reconciliación de importes.
 - Validar prefijos evita que retroactividad deje un historial imposible de serializar.
 
@@ -52,6 +74,12 @@ como cero anomalías.
   requeriría diseñar conflictos de serialización y COMMIT incierto más ampliamente.
 - Saldo materializado en cuenta: válido constitucionalmente si coincide/recalcula,
   pero añade invariantes y no está justificado por evidencia de rendimiento.
+- Lock de operations para comprobantes: requiere privilegio UPDATE en PostgreSQL y
+  rompería su inmutabilidad. Se elige CashBook existente frente a una nueva fila por
+  operación o reconciliación con INSERT ON CONFLICT; es más simple y ya cubre comandos
+  monetarios, a cambio de serializar brevemente publicaciones del mismo tenant.
+- Conservar revisión de CashBook: no la consume ningún contrato; solo agrega escritura
+  y desborde innecesarios. Se mantiene únicamente la revisión útil por cuenta.
 - Advisory locks por hash: evitan fila pero introducen claves/colisiones/protocolo
   distinto; fila tenant estable es visible y suficiente.
 - SELECT sin locks porque suma una query: no cubre respuestas de varias consultas ni
@@ -59,7 +87,8 @@ como cero anomalías.
 
 ## Consecuencias
 
-Se serializa incluso caja de cuentas independientes en la misma empresa. Es un trade-off
+Se serializan escritores de cuentas independientes y publicaciones breves de
+comprobantes en la misma empresa; los lectores SHARE son compatibles. Es un trade-off
 consciente que se mide con cinco escritores y 20.000 movimientos, objetivos propuestos,
 no rendimiento ya acreditado. No IO S3/HTTP bajo esos locks. Futuro cambio por contención
 requiere revisión de snapshots/void/totales y ADR, no optimización silenciosa del código.

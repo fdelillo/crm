@@ -40,7 +40,7 @@ se ejecutan por nombre funcional y luego make check. Redocly usa instalación ex
 
 ```sh
 make check
-/Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly lint specs/006-cuentas-dinero/contracts/openapi.yaml --config web/redocly.yaml
+web/node_modules/.bin/redocly lint specs/006-cuentas-dinero/contracts/openapi.yaml --config web/redocly.yaml --extends recommended
 git diff --check
 ```
 
@@ -77,15 +77,15 @@ y reenviar cada request sin duplicar nada. Caja no espera CC ni presupuesto.
 
 | Caso A | Entrada / condición | Salida esperada |
 |---|---|---|
-| A1 | Empresa nueva base ARS o USD, plantilla cualquiera | CashBook y una Caja efectivo cero en base; configuración intacta |
-| A2 | Empresas previas sin caja, backfill repetido, renombre/caja archivada | Crear faltante por clave; no duplicar/recrear ni pisar configuración |
+| A1 | Empresa nueva base ARS o USD, plantilla cualquiera; gasto con fecha anterior al alta en Caja efectivo | CashBook y una Caja efectivo cero en base, opening_date null y sin piso hasta apertura explícita; acepta retroactivo; configuración intacta y seeder compuesto construible sin tenant.Service |
+| A2 | Empresas previas sin caja, gasto de diciembre tras migrar en enero, backfill repetido y renombre/caja archivada | Crear faltante por clave con opening_date null; acepta gasto anterior a migración. Apertura explícita fija piso mientras vigente; anularla devuelve ausencia de piso. No duplicar/recrear ni pisar configuración |
 | A3 | Alta inicial positivo/negativo/cero, fecha válida, monedas correctas | Cuenta+operación/apertura/movimiento de sentido exacto salvo cero; cero solo cuenta/comando |
 | A4 | Fecha >mañana local, balance de otra moneda, nombre repetido activo | 422/409 sin cuenta/origen/audit parcial |
 | A5 | Historial 0/1/101 filas, límite 20/100, página 2 y filtros | Paginación estable dentro respuesta; acumulados de cuenta completa y saldo actual exacto |
 | A6 | Panel de más cuentas que página y varias monedas | Totales de conjunto completo por moneda, ninguna suma ARS+USD |
 | A7 | Anular apertura con motivo, replay, nuevo request anulación ya alcanzada | Tombstone único, saldo recalculado, motivo/autor primeros intactos, no desanulación |
 | A8 | COMMIT incierto tras cuenta, audit o comando | Relectura con CashBook prueba mismo resultado o ausencia; unknown 503 si no puede probar |
-| A9 | Seeder de caja falla tras configuración o viceversa | Registro entero revierte; no empresa configurada a medias |
+| A9 | SeedInput con moneda/zona validadas; construir compuesto antes de tenant.Service; falla caja tras configuración o viceversa | Composición sin ciclo ni setters tardíos; registro entero revierte; no empresa configurada a medias |
 | A10 | Panel/historial con múltiples operaciones y tombstones, categorías archivadas/autores desactivados | Validity/References/Categories/Authors por lote sin locks superiores ni SQL ajeno; ningún Get por fila; fallo de lote rechaza respuesta entera |
 
 **Green**: dinero exacto, cabecera/hechos/comando/audit atómicos, RLS/grants y API 21 rutas
@@ -93,8 +93,9 @@ por fases verificables; rutas de fase posterior registradas con 409 invalid_stat
 permiso/pertenencia, manteniendo manifest de 21 operaciones sin éxitos ficticios. **Refactor**: tipos pequeños,
 separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
 - [ ] **T-006-B102** — Implementar en su fase migración conceptual de operation/cash,
-  seeder compuesto en app con puerto base currency InTx y backfill, alta/lectura/apertura
-  y su void mínimo. Implementar puertos por lote de operation/settings/identity y agregación
+  seeder compuesto en app y nuevo industrytemplate.SeedInput (TenantID/Template/BaseCurrency/Location), más backfill, alta/lectura/apertura
+  y su void mínimo por el mismo protocolo Validate/Mark/Apply de plan §7, sin diferir
+  restauraciones ni actividad de aperturas hasta fase 4. Implementar puertos por lote de operation/settings/identity y agregación
   de servicio sin JOIN ajeno, conforme plan§7.1. Registrar contrato/capacidades existentes y mantener dueño completo
   desde primer dinero (mismas referencias; data-model§3/4.1–4.4/5).
 - [ ] **T-006-B103 [T]** — Red: Q3/4/7 por HTTP/SQL y selector ambos roles, estados
@@ -126,8 +127,8 @@ ingreso separado, consulta hechos y guarda de identidad del proyecto aun al anul
 | C4 | 0/1/100/101 imputaciones, duplicado, mezcla de modos, proyecto ajeno/archivado | 0…100 válidas; exceso/duplicado/mezcla 422; ajeno 404; archivado 409 |
 | C5 | Proyecto cerrado o de moneda distinta, importe total/parcial del gasto | Aceptar costo en moneda original; no conversión ni tasa |
 | C6 | 101 centavos y dos 50%; 51+50 por importes | 51+51 excede:422 íntegro; 51+50 válido; ningún residual silencioso |
-| C7 | Porcentaje 1/10000,0/10001, sumas>10000, cálculo 0 o multiplicación amplia | Exacto mitad arriba o 422, nunca float/overflow; suma materializada≤gasto |
-| C8 | Imputaciones por importe suma 0, suma>gasto, moneda distinta | 422 sin salida ni costo; entero máximo válido y total agregado seguro |
+| C7 | Porcentaje 1/10000, 0/10001, sumas>10000, cálculo 0 o multiplicación amplia | Exacto mitad arriba o 422, nunca float/overflow; suma materializada≤gasto |
+| C8 | Imputaciones por importe suma 0, suma>gasto, moneda distinta; aporte 006 al proyecto en MAX_SAFE/exceso | 422 sin salida ni costo para inválidos; entero máximo válido y total propio 006 seguro. Total conjunto 006/007 requiere protocolo de integración DD-4 antes de activar 004 |
 | C9 | Fallo segunda imputación/audit, archivo proyecto/tercero concurrente | Nada parcial; una serialización válida con Project locks ordenados |
 
 **Green**: gasto/costos siempre un commit, interfaz de categorías/party devuelve estado
@@ -147,7 +148,11 @@ InTx sin store ajeno ni snapshot financiero ficticio.
   hay costos (FR-004/008, ADR-035, INV-8/9/13/16).
 - [ ] **T-006-B204** — Implementar proveedor de vínculos históricos/costos propio y composición
   app con proveedores existentes. Exponer frontera de costo para futura 004 fase 9, sin activar
-  sus rutas/capabilities ni ampliar FinanceSnapshot operativo por suposición.
+  sus rutas/capabilities ni ampliar FinanceSnapshot operativo por suposición. Dejar requisito
+  DD-4 para integración: ambos escritores 006/007 validan total combinado con puertos reales
+  y Project locks antes de activar 004; segundo costo que lleva suma conjunta sobre MAX_SAFE
+  debe rechazar 422 aun si cada aporte aislado cabe, en ambos órdenes y concurrente. No se
+  acredita ese caso con el proveedor 007 inexistente ni se modifica su diseño en esta tarea.
 
 **Checkpoint**: make check + Redocly + diff + code-reviewer; directos/replay/locks/guarda 004
 reales y costos correctos. Crear gasto multiproyecto → anular por HTTP → intentar cambiar identidad
@@ -167,7 +172,7 @@ reanular apertura y corregirla, archivar cuenta vacía, provocar carrera archivo
 | M1 | Transferencia misma moneda/importes iguales y cuentas distintas | Exactamente dos patas con una operación; suma moneda inalterada, no ingreso/gasto |
 | M2 | Misma cuenta, distinta moneda de cuenta/payload, iguales monedas/importes desiguales | 422 sin ninguna pata |
 | M3 | ARS → USD y USD → ARS con ambos importes exactos | Guardar solo importes originales, nunca cotización/float ni coste |
-| M4 | Error segunda pata/audit, requests simultáneos, transferencias inversas | Rollback/replay único; no deadlock por UUID ordenados |
+| M4 | Error segunda pata/audit y requests simultáneos de transferencia; dos gastos concurrentes con proyectos {P1, P2} y {P2, P1} (retomar C9/B203 con barreras) | Transferencia revierte/replay único. Instrumentar que ambos gastos adquieren proyectos en UUID ascendente antes de CashBook y finalizan sin deadlock; no atribuir esa garantía a locks de cuentas inexistentes |
 | M5 | Renombre y cambio moneda/tipo sin historia; con movimiento/apertura explícita aun anulados | Cambio válido solo antes de historia; luego 409; nombre puede corregirse con revisión |
 | M6 | Apertura explícita cero/no cero, otra vigente, fecha posterior al primer ordinario, corregida tras void | Cero conserva constancia sin fila 0; máximo una vigente; inválida 422/409; historia preservada |
 | M7 | Archivo saldo 0/no 0, entrada concurrente, restauración con nombre ocupado/revisión vieja | Solo cero atómico; conflicto conserva todo; no recrear default_cash |
@@ -175,7 +180,7 @@ reanular apertura y corregirla, archivar cuenta vacía, provocar carrera archivo
 | M9 | Filtro fecha/categoría/tercero/proyecto/estado oculta filas y hay anuladas | Acumulados de toda cuenta, anuladas 0, panel misma foto; as_of vigente hoy |
 | M10 | Retroactivo o void deja prefijo de cuenta o total actual fuera de rango aunque saldo individual final cabe | Nuevo 422/void 409 íntegro; nunca respuesta monetaria insegura |
 | M11 | M=MAX_SAFE; A +M día 1/−M día 3, B +M retroactivo día 2 | Comandos válidos; panel as_of día 2 include total 2 M rechaza 422 en as_of, sin parcial. Cuenta A/B a fecha válida por separado. Filtro que cabe responde exacto. |
-| M12 | A +M día 1/−M día 2/−M día 3, B +M día 2; anular primera salida A | Void válido, total actualM; as_of día 2 total 2 M → 422 íntegro. Probar exclude/include/only con A archivada después de quedar 0 y ambas monedas separadas. |
+| M12 | A +M día 1/−M día 2/−M día 3, B +M día 2; anular primera salida A | Void válido, total actual M; as_of día 2 total 2 M → 422 íntegro. Probar exclude/include/only con A archivada después de quedar 0 y ambas monedas separadas. |
 
 **Green**: prefijos/totales seguros y saldos derivados sin caché; archivo/revisión/actividad
 coherentes. **Refactor**: una rutina de validación de post y lecturas sin N+1/locks superiores.
@@ -221,17 +226,30 @@ inyectar fallo del participante y observar cero cambio parcial.
 **Green**: una sola transición terminal y tombstone, corrección por identidad nueva;
 **Refactor**: dueño completo explícito, sin hooks postCommit ni DELETE/UPDATE de dinero.
 - [ ] **T-006-B402** — Consolidar anulación existente cash y dispatcher operation por dueño,
-  guards y restauraciones/audit/recibo en misma db.Tx (mismas referencias).
-- [ ] **T-006-B403 [T]** — Red: PostInTx del consumidor en tx real prueba rollback conjunto
-  cabecera/movimientos (no representa integración 007 real), repetición misma pata idéntica
-  vs distinta, OperationDraft opaco de misma tx, no reusar handle en otra ni agregar efectos a operación
-ya confirmada, tenant/owner inválidos. Dueño
-  desconocido o con datos sin adaptador falla cerrado. Participante 008 simulado devuelve
-  error → ningún tombstone; ausencia NeverInstalled válida solo sin datos históricos. Con
-  007/008/010 reales después, test de cobro caja+CC y de conciliación/liberación y dependencias
-  cheque en su fase, sin marcarlo verde aquí. **Green**: no Commit/tx nueva/locks superiores
-  del puerto. **Refactor**: interfaces del consumidor y composición sin ciclos (P-1 A,
-  FR-006/007, INV-7/11).
+  guards y restauraciones/audit/recibo en misma db.Tx. Usar PrepareVoidInTx → ValidateVoidInTx
+  (CashVoidPlan) → MarkVoidedInTx (VoidToken) → ApplyVoidInTx también para owner cash;
+  ningún dueño externo escribe tablas de caja (plan §7, mismas referencias).
+- [ ] **T-006-B403 [T]** — Red: PostInTx de un dueño de prueba en tx PostgreSQL real
+  prueba rollback conjunto de cabecera/movimientos (no acredita integración 007).
+  OperationDraft es opaco de misma tx; rechazar reutilización en otra tx, patas de una
+  operación ya confirmada, tenant/owner inválidos y repetición de pata distinta.
+  El mismo dueño de prueba registra una salida, compensa su saldo con otro hecho y
+  archiva la cuenta a cero. Después anula la salida usando el protocolo completo
+  Validate/Mark/Apply: la cuenta vuelve a tener saldo, cash la restaura, aumenta
+  activity_revision **una vez por cuenta**, incrementa revision de restauración,
+  audita account.restored una sola vez y devuelve ids/revisiones en el recibo.
+  Probar replay/no-op, invocación repetida en misma tx y plan/token de otra operación,
+  actor, tenant o tx; no duplicar audit/revisiones. Falla de restore/audit/comando o
+  nombre ocupado revierte incluso el tombstone y los efectos del dueño. Desde fase 6,
+  completar el mismo escenario con preview anterior a ese void y confirmar después
+  de la restauración: HTTP 409 por activity_revision anterior; B601 lo retoma sin
+  exigir código futuro para cerrar fase 4. Dueño desconocido/con datos sin adaptador
+  falla cerrado. Participante 008 simulado falla → ningún efecto; NeverInstalled solo
+  sin datos. Los tests con 007/008/010 reales quedan para sus propias fases.
+  **Green**: cash aplica sus cuentas/audit; dueño coordina una tx y ningún puerto hace
+  Commit/tx nueva/lock superior. **Refactor**: interfaces del consumidor sin ciclos
+  (P-1 A, FR-006/007/010/012, INV-7/10/11/12).
+
 - [ ] **T-006-B404** — Publicar puertos/protocolo y guardas de arranque para dueños instalados;
   documentar requisitos 007/008/010. Conectar NeverInstalled solo en despliegue nunca instalado,
   conservar rutas externas bajo sus dueños y errores seguros, sin implementar esos módulos.
@@ -255,15 +273,15 @@ reenviar sin otro gasto, descargar con sesión, retirar y limpiar tras falla tem
 | F3 | Operador/tenant ajeno/hijo cruzado/If-None-Match válido |403/404 antes de 304; jamás URL/key/digest/filename original |
 | F4 | Mismo request/contenido/actor o contenido diferente, dos uploads slot | Mismo recibo/una activa o 409 sin pérdida; objeto perdedor solo borrar si no referenciado |
 | F5 | Operación anulada, retirada evidencia, nuevo adjunto | Evidencia permitida/conservada, no afecta dinero; un slot vigente |
-| F6 | Put falla, tx referencia/audit falla, COMMIT incierto | Dinero previo intacto; compensar solo tras prueba, unknown conserva blob |
+| F6 | Put falla, tx referencia/audit falla; COMMIT de publicación retenido por barrera en PG real con rol empresa y reconciliación concurrente | Reconciliación intenta mismo CashBook FOR NO KEY UPDATE y espera hasta liberar COMMIT; entonces ve referencia confirmada y no llama Delete del objeto activo en MinIO. Sin UPDATE/lock de operations. Rollback probado permite compensar solo intento no referenciado; timeout/unknown conserva blob y dinero previo intacto |
 | F7 | Get missing con referencia activa; S3 down; PDF/imagen descarga |503+alerta integridad/mismo error recuperable; headers privados/nosniff/disposition correctos |
 | F8 | Retiro confirmado, Delete falla, replay y tarea al reinicio/hora | Referencia inaccesible; cleanup_pending hasta Delete probado, fecha/autor primeros intactos |
 
 **Green**: pruebas con MinIO real en Put/Get/Delete y DB real para publicación, fault injection
 solo para ventanas de fallo. **Refactor**: reutilizar ObjectStorage/Dispatcher, sin store de
-project ni IO bajo DBlock ni listas inventadas de objetos.
+project ni IO bajo lock de BD ni listas inventadas de objetos.
 - [ ] **T-006-B502** — Implementar publicación/lectura autenticada/retiro lógico y permisos
-  de comprobantes cash, tabla y límites; reconciliar COMMIT por operación/request (mismas refs).
+  de comprobantes cash, tabla y límites; reconciliar COMMIT por CashBook/request (mismas refs).
 - [ ] **T-006-B503 [T]** — Red: CompanyDirectory falla, falta rol de un tenant, limpieza parcial,
   timeout por empresa/global, >50 candidatas y cursor justo, objeto ausente idempotente,
   unknown sin fila y sin List; no borrar activo/anulado por error de inventario. Verificar
@@ -288,9 +306,9 @@ la fase sigue sujeta a revisión y aprobación del diseño.
 
 | Caso K | Entrada / condición | Salida esperada |
 |---|---|---|
-| K1 | Diferencia positiva/negativa/cero y contado firmado | Entrada/salida exacta o constancia sin movimiento 0; ninguna CC/costo |
-| K2 | Preview y post/void concurrente misma cuenta, otra cuenta sin cambio en esta | Misma cuenta invalida 409; otra no invalida activity_revision de esta |
-| K3 | Contado en moneda ajena, especial/archivada, fecha distinta de hoy local |422/409 sin arqueo; solo regular activa y día local |
+| K1 | Diferencia positiva/negativa/cero y contado firmado; saldo a hoy 100.000, gasto de mañana 30.000, contado 100.000 (también entrada futura y banco) | expected_balance es 100.000 a hoy aunque saldo actual sea 70.000; diferencia 0, constancia sin ajuste. Otros casos entrada/salida exacta; ninguna CC/costo |
+| K2 | Preview y post/void concurrente misma cuenta (incluido dueño de prueba B403 con cuenta archivada/restaurada), otra cuenta sin cambio en esta | Misma cuenta invalida 409, revisión aumenta una vez por cuenta; otra no invalida activity_revision de esta. Completa subcaso arqueo de B403 |
+| K3 | Preview solo contado; cliente envía effective_on extra; confirmación con día de preview anterior a medianoche sin cambio de revisión; movimiento futuro con contado igual al saldo a hoy | Preview con campo extra 400; preview válida devuelve hoy local y excluye mañana. Confirmación de otro día 409 sin arqueo; moneda ajena 422, especial/archivada 409. Futuros no producen ajuste ficticio |
 | K4 | Cuenta/categoría renombradas, categoría usuario ocupa nombre sistema, backfill repetido | Buscar clave/sentido; no apropiarse/renombrar fila usuario; no duplicar claves |
 | K5 | Nueva/existente empresa, arqueo de ambos sentidos; intento archivar/cambiar key/type | Ambas claves existen con tipos fijos; SQL y servicio rechazan alteración/archivo |
 | K6 | Confirmar/void fallan en ajuste/constancia/audit/comando, anulación completa de arqueo por HTTP y replay después de void | Rollback íntegro o recibo confirmado, primer contado conservado |
@@ -323,21 +341,25 @@ movimientos/100 cuentas/3 años, recomputación exacta de cada cuenta y fallos d
 |---|---|
 | Cadena de apertura/directos/transferencias/void/arqueos con retroactividad | Recomputación independiente usa AuditFacts crudos distinto de Validity normal y coincide por cuenta/moneda y cada prefijo; máximo 20 lotes de vigencia para 20.000 operaciones, no una query por movimiento |
 | Corrupción previa o escritor que viola moneda/cardinalidad/rango, sin saldo materializado | Anomalía/500+alerta segura, nunca reparar dinero ni entregar parcial |
-| Barrido inicio/cada 24 h, CompanyDirectory/rol/query falla, presupuesto agotado | Corrida incompleta/desconocida, gauge −1, last_complete no avanza; cursor justo |
+| Barrido inicio/cada 24 h con TenantReadSnapshots nuevo, CompanyDirectory/rol/query falla o presupuesto agotado | BEGIN fija REPEATABLE READ READ ONLY antes de SELECT de setRole; todos los proveedores reciben misma db.Tx/rol tenant y ven una foto aunque un escritor confirme entre lotes. No row locks de CashBook ni operations; escrituras desde callback rechazadas. Sin proveedor/fallo: incompleto, gauge −1, last_complete no avanza; cursor justo |
 | 2 tenants con todos los hijos, roles existentes/futuros, SQL/HTTP/S3 y pool reutilizado | Cero acceso cruzado y mínimos grants; selector exacto sin datos sensibles |
 | Canarios en nombre/importe/descripción/motivo/archivo/query/contado | Cero aparición en app/proxy/CDN/APM/trazas/audit genérico; endpoint 405/500 incluido |
-| Cinco escritores de una empresa y lecturas panel/historial/costos | Fotos coherentes, sin deadlock ni doble efecto; medir espera real de locks |
+| Cinco escritores, dos lectores panel/historial y control diario de la misma empresa | Dos lectores FOR SHARE avanzan juntos y bloquean al escritor hasta terminar, sin promoción a escritor. Snapshot de control no retiene CashBook y permite confirmar comandos durante el barrido. Fotos coherentes, sin doble efecto; medir espera real por nivel |
 
 **Green**: evidencia financiera y privacidad completa. **Refactor**: un lector canónico y
 recomputación independiente no reutilizan el mismo cálculo para certificarlo a sí mismo.
-- [ ] **T-006-B702** — Implementar consistency PeriodicTask y señales/runbook/canarios de
+- [ ] **T-006-B702** — Implementar nuevo db.TenantReadSnapshots.InTenantReadSnapshot con
+  opciones de BEGIN, rol tenant y política de entrada pre-callback del runner; no alterar
+  InTenantTx global ni SET TRANSACTION tardío. Conectarlo a consistency PeriodicTask y señales/runbook/canarios de
   despliegue, readiness y reprovision conforme modelos; ninguna reparación automática.
 - [ ] **T-006-B703 [T]** — Red/evidencia: 20 calentamientos +200 muestras secuenciales por
   alta/ingreso/gasto 100 imputaciones/transfer/void/ficha/panel/historial (simple/filtros),
   dataset anterior. p95 posición 190 objetivo≤500 ms sin IO archivos. Barrido≤60 s por empresa,
   presupuesto 300 s global sin afirmar cobertura completa si parcial. Publicar entorno CPU/
   Go/PG y latencias; no fabricar resultados. SC-001<20 s exige frontend/usuario posterior.
-  **Green**: metas o limitación explícita verificable; **Refactor**: optimizar lotes/índices
+  **Green**: metas o limitación explícita verificable; instrumentar como primer sospechoso
+  el recálculo completo de prefijos, vigencia por lotes y total por moneda bajo CashBook.
+  **Refactor**: optimizar lotes/índices
   antes de proponer caché o reducir consistencia (NFR-001/003, SC-001/002, ADR-043).
 - [ ] **T-006-B704** — Cerrar contrato/manifest/trazabilidad/evidencias y documentación viva.
   Registrar pendientes reales 007/004/005/008/009/010 y de frontend/usuario; no activar

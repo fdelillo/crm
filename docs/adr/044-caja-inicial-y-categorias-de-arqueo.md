@@ -17,10 +17,14 @@ semántica de configuración y reportes.
 ## Decisión
 
 Se propone crear CashBook y MoneyAccount tipo cash con system_key default_cash,
-saldo cero y moneda base al alta/migración. App compone Seeder de configuración y de
-caja en la misma db.Tx del registro, sin import cash desde tenant/settings y sin
-reaplicar configuración. La moneda se obtiene por puerto tenant InTx: no viene en
-Template ni en la firma actual de Seeder. Backfill propio de 006 crea lo faltante
+saldo cero, opening_date null y moneda base al alta/migración. M-5 A (2026-12-18)
+permite fechas anteriores al alta o migración hasta una apertura explícita vigente;
+anular esa apertura deja de nuevo la caja sembrada sin piso. Las cuentas manuales a
+cero conservan su fecha como piso alternativo. App compone Seeder de configuración
+y caja en la misma db.Tx, sin import cash desde tenant/settings ni reaplicar
+configuración. Se amplía industrytemplate.Seeder para recibir SeedInput con TenantID,
+Template, BaseCurrency y Location ya validados en Register. Se construye el compuesto
+antes de tenant.Service, sin puertos hacia ese servicio ni inicialización tardía. Backfill propio de 006 crea lo faltante
 en todas las empresas, conserva renombres/archivo/configuración y restaura FORCE RLS
 antes de commit, según procedimiento ADR-028. Cambiar moneda base o archivar caja no
 la recrea ni convierte dinero. Cuenta con historia no cambia moneda/tipo.
@@ -32,8 +36,9 @@ amplía CHECK y siembra ambas para existentes; Seeder las incluye para nuevas. C
 de nombre del usuario no se apropia: usa nombre sistema alternativo con sufijo estable
 y longitud válida. No se edita ADR-028 ni configuración aprobada como si ya existieran.
 
-Preview devuelve diferencia y activity_revision, sin reservar. Confirmar exige misma
-revisión y recalcula bajo lock; guarda contado/esperado/diferencia/autor/UTC. Cero
+Preview recibe solo contado y devuelve effective_on de hoy local, saldo a hoy
+(excluye movimientos de mañana), diferencia y activity_revision, sin reservar.
+Confirmar devuelve fecha como control y exige mismo día/revisión; recalcula bajo lock; guarda contado/esperado/diferencia/autor/UTC. Cero
 guarda constancia sin movimiento; no cero usa categoría de su sentido y no genera
 costo ni CC. Solo Admin y cuenta regular activa; fecha hoy local, contado firmado.
 
@@ -45,6 +50,10 @@ costo ni CC. Solo Admin y cuenta regular activa; fecha hoy local, contado firmad
 
 ## Alternativas consideradas
 
+- Fijar fecha mínima en alta/migración de la caja sembrada: impide cargar gastos
+  históricos; M-5 A elige ausencia de piso hasta una apertura explícita vigente.
+- Leer moneda del tenant.Service para construir su propio seeder: ciclo de construcción;
+  Register ya dispone de moneda/zona y las entrega en SeedInput.
 - Crear caja al primer ingreso: empresas sin caja y carreras; contradice alta inicial.
 - Recrearla si se archiva o cambia moneda base: duplica intención y puede producir dinero
   en otra moneda; se conserva la identidad inicial.

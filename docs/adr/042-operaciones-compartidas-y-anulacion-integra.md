@@ -30,6 +30,26 @@ es capacidad ausente; datos de dueño instalado sin adaptador impiden arranque/o
 nunca autorizan anulación parcial. 008 libera conciliaciones en la misma tx; 010
 impone dependencias y trata rechazo como nuevo hecho, no tombstone del cobro original.
 
+El dueño no recibe permiso para escribir tablas de otro módulo. Para anular efectos
+de caja, tanto dueños externos como cash usan PrepareVoidInTx → ValidateVoidInTx →
+ApplyVoidInTx de cash. El primer método reúne referencias inmutables antes de locks;
+Validate toma CashBook tras los locks superiores, revalida y devuelve CashVoidPlan
+opaco de esa tx/tenant/actor/operación. operation.MarkVoidedInTx inserta el tombstone
+y devuelve VoidToken opaco con la misma identidad y evidencia de inserción nueva o
+previa. Apply verifica plan/token bajo CashBook y aplica solo las tablas/audit de
+cash: activity_revision una vez por cuenta, restauración de archivada si queda con
+saldo, revision de la restauración y account.restored. Devuelve ids/revisiones y
+advertencias para el recibo. El dueño aplica sus otros efectos y comando en esa tx;
+cualquier error revierte incluso tombstone y restauración.
+
+Plan/token no son UUID reconstruibles ni reutilizables fuera de su tx/actor/operación.
+Repetir el mismo par en la misma tx recupera resultado sin repetir efectos; replay
+y tombstone ya existente son no-op y conservan primera razón/autor. El dueño externo
+nunca escribe money_accounts ni auditoría de cash. Una única ruta para anulaciones
+propias y ajenas evita que 007 olvide invalidar arqueos o restaurar una cuenta. La
+ruta HTTP común exige movements.void; cada dueño valida los demás permisos de su
+operación completa, sin exigir permiso de caja a una operación sin caja.
+
 Cada comando mutante tiene request_id, actor y huella tipada/versionada; el recibo
 inmutable conserva ids/revisiones/status/advertencias sin saldo ni cuerpos sensibles.
 Mismo request/cuerpo/actor recupera el resultado aunque luego se archive/anule; distinto
@@ -53,6 +73,10 @@ mismo request, sin retry automático del callback ni compensación de dinero inv
 - Cabecera y movimientos mínimos de CC en 006: invade 007 y congela su modelo sin revisión.
 - Bloquear toda caja hasta construir 007: opción B de P-1, válida pero posterga primera
   entrega autónoma. La opción A elegida permite caja usable sin afirmar integración real de 007.
+- Devolver cuentas a restaurar y delegar esas escrituras al dueño externo: viola
+  ADR-001 y deja revisión/audit de caja sin autoridad; cash aplica sus efectos por puerto.
+- Un hook de caja después de COMMIT: permite arqueo obsoleto y archivo con saldo en
+  un estado confirmado; los efectos deben compartir la misma tx.
 - Marcar cada fila voided con UPDATE: más estados que mantener, permite parcialidad;
   se prefiere evidencia append-only común y hechos sin UPDATE/DELETE.
 

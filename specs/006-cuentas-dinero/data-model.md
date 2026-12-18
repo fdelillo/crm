@@ -33,15 +33,15 @@ múltiple en ambos libros; un tombstone excluye todos los efectos.
 ## 2. Convenciones y reglas transversales
 
 - Esquema app. Cada fila lleva tenant_id NOT NULL y FK a Tenant; PK UUIDv7, salvo
-  CashBook cuya PK es tenant_id. Todas las tablas referenciables tienen UNIQUE(tenant_id,id).
+  CashBook cuya PK es tenant_id. Todas las tablas referenciables tienen UNIQUE(tenant_id, id).
   Cada FK a otro negocio incluye tenant_id; sin CASCADE/SET NULL ni borrado de hechos.
 - Money = bigint en centavos 1…9.007.199.254.740.991 en movimientos; ARS/USD. Apertura,
   contado y derivados usan rango firmado −MAX_SAFE…MAX_SAFE. Ninguna columna numeric,
   float, rate, exchange_rate, cotización ni cuerpo JSON con tasas.
 - effective_on es date del día local de empresa; instantes timestamptz UTC. Se valida
-  hasta hoy local + 1 día, salvo arqueo solo hoy. Orden total effective_on,created_at,id.
+  hasta hoy local + 1 día, salvo arqueo solo hoy. Orden total effective_on, created_at, id.
   Fecha de apertura vigente es mínimo para nuevas operaciones de la cuenta.
-- La vigencia es ausencia de OperationVoid por (tenant_id,operation_id). CashMovement y
+- La vigencia es ausencia de OperationVoid por (tenant_id, operation_id). CashMovement y
   CashCostAllocation no tienen is_voided mutable. Autor/fecha/motivo se leen del tombstone.
 - Los límites de texto se cuentan en runas sobre entrada recibida antes de trim, UTF-8
   válido y sin NUL. Nombre 1…120; descripción requerida 1…2.000 en directos; motivo 1…2.000.
@@ -64,7 +64,7 @@ múltiple en ambos libros; un tombstone excluye todos los efectos.
 | actor_user_id | UUID, FK compuesta a users; autor histórico, aunque se desactive |
 | created_at | timestamptz, instante de confirmación documental |
 
-INSERT/SELECT, sin UPDATE/DELETE. UNIQUE(tenant_id,id,owner) disponible si la FK de un
+INSERT/SELECT, sin UPDATE/DELETE. UNIQUE(tenant_id, id, owner) disponible si la FK de un
 subtipo necesita fijar dueño. CreateInTx entrega OperationDraft opaco, ligado a la misma db.Tx/tenant/actor/owner;
 PostInTx lo exige en vez de aceptar un UUID de operación anterior. Reutilizar handle
 en otra tx se rechaza. El constructor es transaccional; no hay cabecera pending
@@ -77,7 +77,7 @@ Futuro 007 valida sus cardinalidades y fuente base, sin volver genérico el enum
 
 | Campo | Tipo conceptual y regla |
 |---|---|
-| id / tenant_id / operation_id | UUID; UNIQUE(tenant_id,operation_id), FK compuesta a operations |
+| id / tenant_id / operation_id | UUID; UNIQUE(tenant_id, operation_id), FK compuesta a operations |
 | actor_user_id / created_at | Autor y UTC de primera anulación |
 | reason | text 1…2.000, sin NUL, causa financiera interna |
 
@@ -91,7 +91,7 @@ inversas implícitas ni se usa esta tabla para rechazos de cheques.
 
 | Campo | Tipo conceptual y regla |
 |---|---|
-| id / tenant_id / request_id | UUID; UNIQUE(tenant_id,request_id) global para comandos de esta base |
+| id / tenant_id / request_id | UUID; UNIQUE(tenant_id, request_id) global para comandos de esta base |
 | actor_user_id | UUID histórico, parte de identidad |
 | command_kind / target_type / target_id | Enumerados cerrados y UUID, incluso acciones sin Operation |
 | operation_id | UUID opcional, FK compuesta; null para metadatos/alta cero/retiro de archivo |
@@ -107,39 +107,43 @@ El catálogo de recibos es cerrado por constructor y validado por tests; no es b
 respuestas arbitrarias. Reconciliación encuentra actor/huella/target/status e ids; GET
 obtiene estado actual. Unicidad protege carreras aun entre kinds/targets distintos.
 
-Índices operations(tenant_id,created_at,id), operation_voids(tenant_id,operation_id)
-y operation_commands(tenant_id,request_id). No buscar requests globalmente sin tenant.
+Índices operations(tenant_id, created_at, id), operation_voids(tenant_id, operation_id)
+y operation_commands(tenant_id, request_id). No buscar requests globalmente sin tenant.
 
 ## 4. Tablas propias de caja
 
 ### 4.1 app.cash_books
 
-Una fila por empresa, PK/FK tenant_id, activity_revision bigint positivo seguro,
-created_at/updated_at UTC. No columna de saldo. Se crea por migración/alta antes del
-primer movimiento. UPDATE solo activity_revision,updated_at; cada mutación de libro
-la incrementa una vez; si no puede representar revisión nueva, 409 sin dinero parcial.
+Una fila por empresa, PK/FK tenant_id, created_at UTC y lock_anchor boolean NOT NULL
+con valor fijo true y CHECK true. No guarda saldo, revisión ni contador. Existe antes
+del primer movimiento. El rol empresa recibe SELECT/INSERT y UPDATE únicamente sobre
+lock_anchor para poder tomar row locks según PostgreSQL; no actualiza la columna en
+cada comando ni puede cambiarla a false/null. No DELETE ni UPDATE tenant_id/created_at.
 
-Es mutex estable NO KEY UPDATE de todo escritor y lector de saldos. Permite panel de
-varias consultas bajo READ COMMITTED coherente con transferencias/void. Una consulta
-de costo usa Project lock y no adquiere este mutex (plan DD-2). Comprobación periódica
-lo toma por empresa; no sostiene IO de objetos ni locks de otra empresa.
+Es la fila concreta de coordinación: escritores y reconciliación toman FOR NO KEY
+UPDATE; lectores interactivos toman FOR SHARE y pueden coexistir. Es suficiente para
+panel de varias consultas bajo READ COMMITTED coherente con transferencia/void. No se
+bloquean filas de operations ni money_accounts. Comprobantes también usan CashBook,
+con tx breve y sin IO S3 bajo lock. Costos usan Project lock, sin adquirir CashBook.
+La comprobación diaria usa el nuevo runner de snapshot REPEATABLE READ READ ONLY sin
+row locks (plan §12.2), no retiene este mutex por su presupuesto de 60 s.
 
 ### 4.2 app.money_accounts
 
 | Campo | Tipo conceptual y regla |
 |---|---|
 | id / tenant_id | UUID + UNIQUE compuesto |
-| name | text 1…120 normalizado; índice único (tenant_id,lower(name)) WHERE archived_at IS NULL |
+| name | text 1…120 normalizado; índice único (tenant_id, lower(name)) WHERE archived_at IS NULL |
 | type | cash/bank/wallet/other; terceros/propios reservados third_party_checks/own_checks_pending |
 | currency | ARS/USD; no cambio si hay movimiento o apertura explícita, aun anulado |
-| system_key | null o default_cash; UNIQUE parcial(tenant_id,system_key), estable; no depende de nombre |
-| opening_date | date original de alta a cero, límite fallback; no es importe mutable |
+| system_key | null o default_cash; UNIQUE parcial(tenant_id, system_key), estable; no depende de nombre |
+| opening_date | date nullable; piso original de cuenta manual creada a cero. null solo en default_cash sembrada, sin piso alternativo; no es importe mutable |
 | revision / activity_revision | bigint 1…MAX_SAFE; revisión de metadatos y de historia monetaria por cuenta |
 | archived_at | timestamptz nullable; confirmación exige saldo vigente cero |
 | created_at / updated_at / created_by | UTC y usuario nullable solo si migración/sembrado de sistema |
 
 No saldo inicial/current_balance guardado. Moneda/tipo tienen UPDATE por columna porque
-se permiten sin historia; el guard transaccional bajo CashBook+cuenta controla historia.
+se permiten sin historia; el guard transaccional bajo CashBook controla historia.
 El CHECK de tipo y currency no reemplaza esa regla cruzada. system_key/id/tenant/created
 nunca actualizables. No DELETE. Nombre/archivo conservan referencias e historia. Nueva
 entrada en cuenta archivada es 409; anular correctivamente sí puede restaurarla entero.
@@ -157,12 +161,16 @@ currency ARS/USD, effective_on date. FK compuesta a operations/account; UNIQUE o
 Solo INSERT/SELECT, sin UPDATE/DELETE. La misma fecha/moneda coinciden con cabecera/cuenta.
 Apertura explícita no cero tiene exactamente un CashMovement por valor absoluto y sentido;
 cero puede existir como operación/cash_opening sin movimiento. La creación original de
-cuenta a cero solo conserva opening_date y comando, sin operación monetaria.
+cuenta manual a cero solo conserva opening_date y comando, sin operación monetaria.
 
-Como máximo una apertura vigente por cuenta: guard bajo CashBook y cuenta, validando
+La caja sembrada no crea apertura ni fecha artificial: opening_date null permite
+movimientos anteriores al alta/migración hasta una apertura explícita vigente.
+
+Como máximo una apertura vigente por cuenta: guard bajo CashBook, validando
 OperationVoid. No índice parcial basado en JOIN ni trigger. Se corrige anulando y creando
 otra, fecha no posterior al primer movimiento ordinario vigente. Anular permite ausencia
-de apertura; el límite fallback sigue siendo opening_date original. Todos los hechos
+de apertura; el piso alternativo de cuenta manual sigue siendo opening_date original.
+En caja sembrada no hay piso cuando no existe apertura vigente. Todos los hechos
 pasados se conservan, incluso si su fecha no cumple una apertura corregida posterior.
 
 ### 4.4 app.cash_movements
@@ -170,7 +178,7 @@ pasados se conservan, incluso si su fecha no cumple una apertura corregida poste
 | Campo | Tipo conceptual y regla |
 |---|---|
 | id / tenant_id / operation_id / account_id | UUID, FK compuestas |
-| line_number | integer 1…1000, UNIQUE(tenant_id,operation_id,line_number), estable por pata |
+| line_number | integer 1…1000, UNIQUE(tenant_id, operation_id, line_number), estable por pata |
 | direction | in/out; importe no lleva signo |
 | amount_cents / amount_currency | bigint 1…MAX_SAFE y ARS/USD; moneda igual a cuenta |
 | effective_on / created_at | date y UTC, iguales a operación al construir |
@@ -186,9 +194,9 @@ se resuelven para historia. En 006 no se asigna project_id en directo: se deriva
 conjunto de imputaciones. El campo queda para hechos construidos por consumidor aprobado
 007 y su forma exacta se revisará allí, no es permiso HTTP de 006.
 
-Índices (tenant_id,account_id,effective_on,created_at,id) para historial/prefijos;
-(tenant_id,operation_id) para lectura/void; (tenant_id,account_id,category_id,effective_on)
-y (tenant_id,party_id,effective_on) para filtros. No índice por descripción sensible.
+Índices (tenant_id, account_id, effective_on, created_at, id) para historial/prefijos;
+(tenant_id, operation_id) para lectura/void; (tenant_id, account_id, category_id, effective_on)
+y (tenant_id, party_id, effective_on) para filtros. No índice por descripción sensible.
 El saldo se deriva sumando entradas/salidas cuyos operation_id carecen de tombstone;
 anulados se muestran con contribución cero y acumulado del resto de la cuenta.
 
@@ -196,31 +204,36 @@ anulados se muestran con contribución cero y acumulado del resto de la cuenta.
 
 id/tenant_id/movement_id/operation_id/project_id UUID y FK compuestas; amount_cents
 1…MAX_SAFE + amount_currency; mode amount/percentage, basis_points nullable 1…10.000,
-created_at UTC. UNIQUE(tenant_id,movement_id,project_id). CHECK mode exige puntos solo
+created_at UTC. UNIQUE(tenant_id, movement_id, project_id). CHECK mode exige puntos solo
 para percentage. Constructor admite 0…100 proyectos distintos, todos no archivados,
 modo único por pedido, moneda original del gasto, suma ≤ gasto. Cerrado permitido.
 No costo para ingreso, transferencia, opening, cash_count ni pago de 007. Guard real
 bajo todos los Project locks ordenados antes de CashBook; sin conversión ni residuo
 oculto de redondeo. Cantidad/suma/redondeo son invariantes entre filas del servicio.
 
-INSERT/SELECT, sin UPDATE/DELETE. Índice (tenant_id,project_id,effective_on) requiere
+INSERT/SELECT, sin UPDATE/DELETE. Índice (tenant_id, project_id, effective_on) requiere
 conservar effective_on date en esta fila, coincidente con operación, para páginas de
-costos; índice (tenant_id,operation_id) para anulación. La guarda de identidad del
+costos; índice (tenant_id, operation_id) para anulación. La guarda de identidad del
 proyecto pregunta existencia histórica sin filtrar tombstone; la suma vigente sí lo
 filtra. Pago nunca replica esta fila. El total agregado valida rango antes del commit
-bajo Project lock: crear costo no puede dejar un total original por moneda fuera de
-MAX_SAFE ni romper la futura respuesta de 004; void reduce costo, no convierte moneda.
+bajo Project lock: crear costo no deja el aporte de 006 fuera de MAX_SAFE; void reduce
+costo, no convierte moneda. Esto no garantiza el total combinado de 006 y 007. La
+activación de costos de 004 queda condicionada a que todos los escritores de ambas
+fuentes comprueben el total conjunto bajo esos Project locks, usando puertos propios
+en la misma tx, y rechacen 422 antes de confirmar el exceso (plan DD-4). No se cambia
+en este diseño el 500 de 004 para un agregado previo inválido.
 
 ### 4.6 app.cash_counts
 
 id/tenant_id/operation_id/account_id UUID, UNIQUE operación; effective_on date de hoy
 local, counted_cents/expected_cents/difference_cents bigints firmados y currency;
-observed_activity_revision bigint; author_user_id,created_at UTC. Diferencia exacta
+expected_cents es saldo con effective_on ≤ hoy local y vigencia actual, excluye mañana;
+observed_activity_revision bigint; author_user_id, created_at UTC. Diferencia exacta
 counted−expected y segura; diferencia cero no crea CashMovement. Solo INSERT/SELECT.
-Preview no persiste ni reserva. Confirmación bajo CashBook+cuenta compara revisión de
-actividad, recalcula y registra en misma tx operación/arqueo/ajuste/categoría/audit/comando.
+Preview recibe contado, devuelve effective_on del servidor y no persiste ni reserva.
+Confirmación bajo CashBook compara día local y revisión de actividad, recalcula a hoy y registra en misma tx operación/arqueo/ajuste/categoría/audit/comando.
 Anulación quita ajuste derivadamente pero conserva contado y foto anterior históricos.
-Índice (tenant_id,account_id,created_at,id). No project_id, tercero ni costo.
+Índice (tenant_id, account_id, created_at, id). No project_id, tercero ni costo.
 
 ### 4.7 app.cash_attachments
 
@@ -228,17 +241,17 @@ id/tenant_id/operation_id/author_user_id UUID, request_id y FK compuestas; objec
 text única privada, media_type JPEG/PNG/PDF, size_bytes 1…15.728.640, sha256 bytea 32;
 width/height int nullable (ambos obligatorios para imagen, null para PDF), created_at;
 removed_at/removed_by y object_deleted_at nullables. Unicidad parcial de slot vigente
-(tenant_id,operation_id) WHERE removed_at IS NULL; UNIQUE(tenant_id,request_id).
+(tenant_id, operation_id) WHERE removed_at IS NULL; UNIQUE(tenant_id, request_id).
 CHECK dimensiones 1…12.000, producto ≤40.000.000 comprobado con entero amplio; MIME y
 firma coherentes. Sin nombre original ni URL. Referencia solo a operación owner cash;
 legitimidad del dueño/tenant se comprueba antes de publicar, aun si está anulada.
 
-INSERT/SELECT; UPDATE solo removed_at/by,object_deleted_at, escritos una vez por protocolo.
+INSERT/SELECT; UPDATE solo removed_at/by, object_deleted_at, escritos una vez por protocolo.
 No DELETE de fila. Reintento de retirar no cambia primera autoría/fecha. El acceso normal
 a retirado es 404; metadata histórica para Admin conserva estado, jamás key/digest.
 Tras publicar una referencia no se borra objeto sin comprobar retiro confirmado. Huérfano
 no referenciado de COMMIT desconocido se conserva hasta prueba/inventario autorizado.
-Índice parcial (tenant_id,removed_at,id) para limpieza de retirados sin object_deleted_at.
+Índice parcial (tenant_id, removed_at, id) para limpieza de retirados sin object_deleted_at.
 ObjectStorage no ofrece List; no se promete inventario automático de blobs sin fila.
 
 ## 5. RLS, privilegios y migración
@@ -252,9 +265,11 @@ necesarios, sin triggers ocultos.
 
 Migración de primera fase: tablas operation/caja/aperturas, CashBook y Caja efectivo
 para empresas existentes. Alta futura usa composición industrytemplate.Seeder en app:
-primero settings.Seed, después cash.Seed con base currency obtenida por puerto tenant
-InTx y fecha local. La firma actual Seed(ctx,tx,tenantID,template) no trae moneda: 006
-no la supone ARS ni edita plantilla para esconderla. Sin tx/commit propio y sin importar
+primero settings.Seed, después cash.Seed. El nuevo SeedInput de industrytemplate
+transporta TenantID, Template, BaseCurrency y Location ya validados por Register;
+app construye el seeder compuesto antes de tenant.Service. La firma actual
+Seed(ctx, tx, tenantID, template) se amplía en implementación, no se usa un puerto del
+servicio todavía no construido ni se supone ARS. Sin tx/commit propio y sin importar
 cash desde tenant/settings; error revierte alta completa. Sembrado y backfill son de
 sistema, sin actor ficticio ni importe/operación cero, clave default_cash única.
 
@@ -268,11 +283,21 @@ Readiness schema y reprovision de roles existentes/futuros se actualizan en impl
 ## 6. Locks, consultas y consistencia
 
 Orden propuesto ADR-043: settings/categorías UUID → parties/roles ordenados → contador
-si corresponde → projects UUID → operación/subrecurso UUID → CashBook tenant → cuentas UUID
-→ hechos/comando/audit. Solo NO KEY UPDATE en destinos FK; nunca FOR UPDATE fuerte.
-Anulación prepara referencias inmutables sin lock, toma todos los niveles y revalida.
-Consulta panel/historial toma solo CashBook, sin pedir luego Project/party lock. Lectura
-costos de 004 tiene Project lock; proveedor cash lee su tabla sin CashBook ni locks superiores.
+si corresponde → projects UUID → subrecursos comerciales propios bloqueables →
+CashBook tenant → hechos/comando/audit. Solo niveles necesarios. La fila de cada
+subrecurso debe definirse por su dueño; operations nunca se bloquea y conserva sus
+grants SELECT/INSERT. No locks redundantes de money_accounts ni FOR UPDATE fuerte.
+Anulación prepara referencias inmutables sin lock, toma niveles y revalida mediante
+CashVoidPlan; operation inserta tombstone y entrega VoidToken; cash.ApplyVoidInTx
+restaura cuentas, aumenta activity_revision una vez por cuenta y audita lo propio.
+Plan/token son opacos y ligados a tx/tenant/actor/operación; replay/no-op no repite
+esos efectos. El dueño externo solo coordina, nunca escribe tablas de caja (ADR-001).
+
+Panel/historial toma CashBook FOR SHARE, compatible con otros lectores. Escritores,
+publicación/retiro/reconciliación de comprobante usan FOR NO KEY UPDATE en esa misma
+fila. Lectura de costos de 004 conserva Project lock y el proveedor cash no toma
+CashBook ni locks superiores. Consistency lee todos los lotes desde una única foto
+REPEATABLE READ READ ONLY con rol tenant, sin locks de caja (plan §12.2).
 
 Antes del commit validar saldo final, todos los prefijos cronológicos afectados y total
 actual por moneda de toda la empresa. Agregar retroactivo/void puede desbordar un prefijo

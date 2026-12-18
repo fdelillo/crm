@@ -24,14 +24,18 @@
     "consumer_spec": "007"
     "provider": "cash.Service.PostInTx"
     "status": "Proposed; requisitos para diseñar 007"
-    "atomicity": "Cabecera única y hechos de CC/caja en db.Tx del llamador; no Commit/HTTP/outbox interno. Revisión exacta en plan§4.4/7 y ADR 042/043."
+    "atomicity": "Cabecera única y hechos de CC/caja en db.Tx del llamador; no Commit/HTTP/outbox interno. Revisión exacta en plan §4.4/7 y ADR-042/043."
+    "void_provider": "cash.PrepareVoidInTx / ValidateVoidInTx / ApplyVoidInTx"
+    "void_atomicity": "El dueño prepara referencias y toma locks superiores. ValidateVoidInTx toma CashBook y produce CashVoidPlan opaco ligado a tx/tenant/actor/operación. operation.MarkVoidedInTx entrega VoidToken del tombstone en la misma tx; ApplyVoidInTx revalida, aumenta activity_revision una vez por cuenta, restaura archivadas con saldo y audita account.restored. También lo usa owner cash. Dueño externo nunca escribe tablas cash. Plan/token no se reutilizan en otra tx; replay/no-op no repite efectos. Fallo de cualquier participante revierte todo."
   "void_owner":
     "provider": "operation.VoidOwner"
-    "atomicity": "Delegar al dueño completo con guardas comerciales/cheques y liberación conciliación 008 en misma tx. Ausencia falla cerrado."
+    "atomicity": "Delegar al dueño completo con guardas comerciales/cheques, ApplyVoidInTx de cash si participa y liberación conciliación 008 en misma tx. Middleware exige solo movements.void; el dueño valida sus demás permisos. Ausencia falla cerrado."
   "project_costs":
     "consumer_spec": "004 fase 9"
     "provider": "cash.DirectCosts"
-    "atomicity": "Snapshot bajo Project lock, costo original vigente y totales completos por moneda. Guarda histórica incluye anulados; no activa FinanceSnapshot actual por sí sola."
+    "atomicity": "Snapshot bajo Project lock, costo original vigente y totales completos del aporte 006 por moneda. Guarda histórica incluye anulados; no activa FinanceSnapshot actual. Antes de activar vista combinada, 004/007 deben acordar validación del total conjunto en todos los escritores bajo Project lock, por puertos en misma tx; 006 sola no garantiza ese agregado."
+  "attachment_publication":
+    "mutex": "app.cash_books de la empresa, FOR NO KEY UPDATE en publicación/retiro/reconciliación. operations conserva SELECT/INSERT y nunca se bloquea. Buscar request solo después de esperar la tx en vuelo; sin IO S3 bajo el lock."
 "paths":
   "/money-accounts":
     "get":
@@ -108,7 +112,9 @@
       "x-delivery-phase": 1
       "x-permissions":
         - "money_accounts.manage"
-      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "x-conditional-permissions":
+        "financial_operations.manage": "Requerido además cuando opening_balance.amount_cents es distinto de cero."
+      "description": "Middleware exige money_accounts.manage antes de lookup/body. Si opening_balance.amount_cents es distinto de cero, el servicio exige también financial_operations.manage antes de cualquier escritura, igual que una apertura explícita. No-store; tenant de sesión."
       "requestBody":
         "required": true
         "content":
@@ -307,7 +313,7 @@
       "x-delivery-phase": 3
       "x-permissions":
         - "money_accounts.manage"
-      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook/cuenta; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
+      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
       "requestBody":
         "required": true
         "content":
@@ -358,7 +364,7 @@
       "x-delivery-phase": 3
       "x-permissions":
         - "money_accounts.manage"
-      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook/cuenta; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
+      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
       "requestBody":
         "required": true
         "content":
@@ -737,9 +743,8 @@
         - "Caja"
       "x-delivery-phase": 1
       "x-permissions":
-        - "money_accounts.manage"
         - "movements.void"
-      "description": "Solo Admin por matriz 001. Primera entrega anula apertura; fase 4 completa participantes. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente409; instalada fallando503; una guarda falla y no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado409 entero. Cada tipo propio llega con void completo en su fase: apertura1, directos y costos2, transferencias3 y arqueos6. Fase4 consolida participantes; no difiere la corrección de directos."
+      "description": "Middleware exige solo movements.void antes del dispatch. El dueño completo valida sus demás permisos y guardas; dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Solo Admin por matriz 001. Primera entrega anula apertura; fase 4 completa participantes. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente409; instalada fallando503; una guarda falla y no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado409 entero. Cada tipo propio llega con void completo en su fase: apertura1, directos y costos2, transferencias3 y arqueos6. Fase4 consolida participantes; no difiere la corrección de directos."
       "requestBody":
         "required": true
         "content":
@@ -1362,8 +1367,13 @@
             -
               "type": "null"
         "opening_date":
-          "type": "string"
-          "format": "date"
+          "anyOf":
+            -
+              "type": "string"
+              "format": "date"
+            -
+              "type": "null"
+          "description": "Piso alternativo original de cuenta manual a cero; null en Caja efectivo sembrada, sin piso mientras no haya apertura explícita vigente."
         "revision":
           "type": "integer"
           "format": "int64"
@@ -1400,7 +1410,7 @@
             "$ref": "#/components/schemas/MoneyAccount"
         "totals":
           "type": "array"
-          "maxItems": 2
+          "description": "Un total por moneda admitida, sin límite fijo de dos al ampliar el catálogo de monedas."
           "items":
             "$ref": "#/components/schemas/SignedMoney"
         "has_more":
@@ -1440,7 +1450,7 @@
         "opening_date":
           "type": "string"
           "format": "date"
-      "description": "Inicial firmado en moneda igual a currency. Cero no crea movimiento ni operación de dinero; no cero crea apertura y movimiento atómicos. Fecha hasta mañana local."
+      "description": "Alta manual: inicial firmado en moneda igual a currency y opening_date obligatoria hasta mañana local. Cero no crea movimiento ni operación y esa fecha queda como piso alternativo; no cero crea apertura/movimiento atómicos y exige también financial_operations.manage. La Caja efectivo sembrada por sistema no usa este input: nace a cero con opening_date null y admite hechos anteriores al alta/migración hasta una apertura explícita vigente."
     "AccountUpdate":
       "type": "object"
       "additionalProperties": false
@@ -2004,15 +2014,12 @@
       "additionalProperties": false
       "required":
         - "counted_balance"
-        - "effective_on"
       "properties":
         "counted_balance":
           "$ref": "#/components/schemas/SignedMoney"
-        "effective_on":
-          "type": "string"
-          "format": "date"
-      "description": "Contado firmado en moneda de cuenta regular activa. Fecha hoy local. No project/categoría/tercero."
+      "description": "Contado firmado en moneda de cuenta regular activa. El servidor fija hoy local y devuelve effective_on. Saldo esperado a esa fecha con vigencia actual, excluyendo movimientos de mañana aunque el panel los incluya. No acepta effective_on, project, categoría ni tercero."
     "CashCountPreview":
+      "description": "expected_balance es saldo as_of effective_on (hoy local), con vigencia actual y sin movimientos de mañana. difference = contado menos esperado. effective_on y activity_revision se devuelven al confirmar; si cambia día local o actividad, confirmar responde 409 y exige una nueva preview."
       "type": "object"
       "additionalProperties": false
       "required":
@@ -2041,6 +2048,7 @@
           "minimum": 1
           "maximum": 9007199254740991
     "CashCountCreate":
+      "description": "Devuelve effective_on y revisión de la preview como controles, no elige otra fecha. Si effective_on no coincide con hoy local o cambia actividad responde 409; bajo CashBook recalcula saldo a hoy sin futuros y aplica la diferencia exacta. Reenvío confirmado conserva recibo aun otro día."
       "type": "object"
       "additionalProperties": false
       "required":

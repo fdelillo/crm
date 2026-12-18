@@ -77,7 +77,7 @@ Las imputaciones no se editan: anular la operación y registrar otra corrige el 
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Elegida (2026-12-18)** | Fecha de negocio por día local de la empresa; se admite hasta mañana local y cualquier fecha pasada posterior o igual a la apertura vigente. El saldo actual incluye todo movimiento vigente registrado, incluso mañana. Consulta a fecha usa solo hechos hasta ese día con su estado de anulación actual (no reconstruye qué se sabía antes). Historial ordenado por fecha/instante de registro/id; acumulado usa toda la cuenta hasta cada fila, aunque filtros oculten otras filas. Anulados se pueden ver con motivo y aportan cero. |
+| **A — Elegida (2026-12-18)** | Fecha de negocio por día local de la empresa; se admite hasta mañana local y cualquier fecha pasada posterior o igual a la apertura vigente; la caja sembrada carece de piso hasta su apertura explícita, según M-5 A. El saldo actual incluye todo movimiento vigente registrado, incluso mañana. Consulta a fecha usa solo hechos hasta ese día con su estado de anulación actual (no reconstruye qué se sabía antes). Historial ordenado por fecha/instante de registro/id; acumulado usa toda la cuenta hasta cada fila, aunque filtros oculten otras filas. Anulados se pueden ver con motivo y aportan cero. |
 | B | El saldo actual excluye fechas futuras; demás igual A. Requiere mostrar separado el dinero registrado para mañana para que no parezca perdido. |
 | C | Prohibir fechas futuras y usar acumulado solo de las filas filtradas. Cambia el caso borde original y ese acumulado deja de representar saldo de cuenta. |
 
@@ -115,6 +115,25 @@ entradas. Se conserva la clave `cash_count_adjustment` anticipada por ADR-028 pa
 salidas y se registra además `cash_count_surplus` para entradas. P-6 A registra esta
 ampliación; ADR-044 sigue Proposed, pendiente de revisión y aprobación, sin editar el
 ADR Accepted ni aplicar un cambio a 002.
+
+#### Correcciones aprobadas de la revisión de diseño (2026-12-18)
+
+- **M-5, opción A**: Caja efectivo sembrada tiene saldo cero y ninguna fecha mínima
+  hasta su primera apertura explícita. Puede registrar hechos anteriores al alta o a
+  la migración. Una apertura explícita vigente fija el piso y no puede ser posterior
+  al primer movimiento ordinario vigente; anularla devuelve a la caja sembrada el
+  estado sin piso. Las cuentas creadas manualmente conservan la fecha de alta a cero
+  como piso alternativo cuando no hay apertura vigente.
+- **I-3**: el arqueo compara el contado contra el saldo a **hoy local de la empresa**,
+  con vigencia de anulación actual y fecha efectiva hasta hoy inclusive. Excluye
+  movimientos de mañana aunque el saldo actual del panel los incluya. El servidor
+  determina la fecha de la vista previa; confirmar devuelve esa fecha como control
+  para rechazar una vista del día anterior, además de comprobar la revisión.
+- **M-3**: se conservan los controles de todos los prefijos cronológicos de cada
+  cuenta y del total actual por moneda antes de registrar o anular. Su costo se mide
+  sin recortar esas garantías. El total combinado de costos de fuentes 006/007 debe
+  quedar cubierto por su contrato de integración antes de activar la vista de 004;
+  la validación de 006 sola solo garantiza su propio aporte.
 
 **No hay pregunta sobre guardar tipo de cambio**: la Constitución IV ya lo prohíbe.
 Solo se guardan los dos importes informados. La tasa implícita se deduce como ayuda
@@ -231,7 +250,7 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 
 | ID | Given / When / Then observable |
 |---|---|
-| US-1.6 | Dada una empresa existente sin caja, al instalar 006 aparece exactamente una Caja efectivo en la moneda base, con saldo cero; repetir la migración no la duplica ni toca su configuración. |
+| US-1.6 | Dada una empresa existente sin caja, al instalar 006 aparece exactamente una Caja efectivo en la moneda base, con saldo cero y sin piso de fecha hasta una apertura explícita; permite cargar un gasto anterior al alta/migración. Repetir la migración no la duplica ni toca su configuración. |
 | US-1.7 | Dada una apertura negativa, al crear banco se registra salida por el valor absoluto; anularla mantiene la historia y deja de contarla. Apertura cero no crea entrada cero. |
 | US-1.8 | Dada una cuenta con historia aun anulada, al intentar cambiar moneda o tipo se rechaza sin convertir movimientos. Archivar con saldo no cero se rechaza. |
 | US-2.5 | Dado un gasto de 101 centavos y dos imputaciones del 50 %, al redondear 51+51 excede el gasto y se rechaza entero; por importes 51+50 se acepta. |
@@ -242,7 +261,7 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 | US-5.4 | Dado un COMMIT sin respuesta, al reenviar mismo request y contenido se recupera el resultado sin duplicar operación, movimientos, costos ni auditoría. Mismo request con contenido o actor diferente se rechaza. |
 | US-5.5 | Dada una transferencia o cobro de 007, al anular desde cualquier pata se anula la operación completa; un fallo de cualquier participante revierte todo. Si falta participante instalado, error sin cambio parcial. |
 | US-5.6 | Dado un movimiento conciliado por 008, al anular la operación la línea pasa a pendiente en la misma confirmación; sin 008 instalado no se inventa conciliación. |
-| US-6.2 | Dada una vista previa de arqueo, si se registra o anula dinero antes de confirmar se rechaza la confirmación obsoleta; si diferencia cero se guarda arqueo sin movimiento. |
+| US-6.2 | Dada una vista previa de arqueo, si se registra o anula dinero de esa cuenta antes de confirmar, o cambia el día local, se rechaza la confirmación obsoleta. El saldo esperado es a hoy local: con un gasto de mañana y contado igual al saldo a hoy, la diferencia es cero y se guarda arqueo sin movimiento. |
 
 ## Requisitos
 
@@ -276,8 +295,9 @@ refinamiento sigue pendiente de revisión y aprobación. No cambian los permisos
   y tipo NO cambian después de cualquier movimiento, aunque esté anulado.
 - **FR-011**: Caja efectivo DEBE crearse una vez por empresa nueva o
   existente en la moneda base del alta. Los tipos de cheques solo los usa 010.
-- **FR-012**: El arqueo confirmado DEBE volver a comprobar el saldo y
-  rechazar una vista previa obsoleta; su ajuste no genera costo ni cuenta corriente.
+- **FR-012**: El arqueo confirmado DEBE volver a comprobar el saldo a hoy local,
+  excluyendo movimientos de mañana, y rechazar una vista previa obsoleta por actividad
+  o cambio del día local; su ajuste no genera costo ni cuenta corriente.
 - **FR-013**: El comprobante DEBE ser privado por empresa y accesible
   solo con permiso de caja; una falla de publicación NO DEBE perder ni duplicar
   dinero ya confirmado. Su retiro no borra evidencia de la operación financiera.

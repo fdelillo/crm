@@ -71,7 +71,6 @@ Reglas:
 | [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
-
 | 038–041 | Reservados por PR #151, diseño de 005 en origin/docs/005-quotes-design | Proposed; no archivos locales en esta rama | 005 |
 | [042](042-operaciones-compartidas-y-anulacion-integra.md) | Identidad común de operación y anulación íntegra entre libros | Proposed | 006 |
 | [043](043-consistencia-caja-y-orden-de-locks.md) | Saldos derivados y orden de locks compartido de caja | Proposed | 006 |
