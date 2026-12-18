@@ -1,6 +1,7 @@
 # Plan técnico (backend): Cuentas corrientes
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed, pendiente de P-1…P-9 y aprobación del conjunto.
+**Fecha**: 2026-12-18 · **Estado**: Proposed; P-1 B y P-2…P-9 A registradas.
+Diseño completo pendiente de revisión y aprobación del conjunto.
 **Spec**: [spec.md](spec.md) · **Contrato canónico**: [OpenAPI](contracts/openapi.yaml).
 
 ## 1. Constitution Check
@@ -11,7 +12,7 @@
 | II. Configuración | ✅ Categorías por clave y nombres/monedas existentes; ningún rubro codificado. ReferencePay no liquida nómina. |
 | III. Aislamiento | ✅ tenant en tabla/query/FK, FORCE RLS, rol de empresa, HTTP/SQL/objetos cruzados en TDD. |
 | IV. Dinero | ✅ Centavos int64 y moneda; ambos importes originales; sin tasa/float; hechos inmutables/tombstone común, saldo derivado y misma db.Tx. |
-| V. SDD | ⚠️ Preguntas pendientes son supuestos documentales; no habilitan implementar. Resolverlas y aprobar artefactos es gate obligatorio, sin excepción constitucional. |
+| V. SDD | ✅ Decisiones de producto P-1 B/P-2…P-9 A registradas; el diseño y ADR siguen propuestos. Aprobar el conjunto es gate obligatorio antes de implementar, sin excepción constitucional. |
 | VI. Tests primero | ✅ Fases Red/Green/Refactor, SQL/locks/caja reales, contrato y recomputación independiente. |
 | VII. Mobile-first | ✅ Medios mixtos en un comando, JSON acotado y paginación; SC-002 requiere frontend y usuario. Sin offline. |
 | Stack/convenciones | ✅ Go/REST/PG/React-TypeScript/OpenAPI/S3, monolito, docs ES e identificadores EN, instantes UTC y día local. |
@@ -125,7 +126,10 @@ sequenceDiagram
 ```
 
 Apertura residual: entrada firmada, ningún CashMovement ni costo. Como máximo una
-vigente por rol/moneda bajo rol; queda explícitamente separada del detalle ongoing.
+vigente por rol/moneda de cliente/proveedor bajo rol; queda explícitamente separada
+del detalle ongoing. Employee/partner empiezan en cero y no admiten esta apertura: un
+intento autorizado sobre tercero/rol propio devuelve 422 validation_failed, con
+errors.field=role y errors.code=invalid_value, sin operación, libro ni auditoría nueva.
 Primer slice incluye anulación de apertura y cobro, integración real RoleBalances
 y lectura del libro. No depende de aprobar 005 o activar rutas de 004.
 
@@ -273,6 +277,7 @@ Rechazo 010 es otra operación committed con referencia al origen vigente.
 | INV-14 | Cada saldo/prefijo/pendiente/total de costo por moneda es representable ±MAX_SAFE, incluidos retroactivo/void. | B101/B203/B401/B601 |
 | INV-15 | RoleBalances no permite retiro con saldo en ninguna moneda, incluso archivado; quitar/reactivar conserva libro. | B103/B401 |
 | INV-16 | Referencia activa de archivo publicada; unknown conserva blob; PDF usa snapshot autorizado materializado antes de render. | B501/B503 |
+| INV-17 | PartyOpening solo customer/supplier, residual no cero y una vigente por libro. Employee/partner parten de cero, sin apertura ni migración de adelantos/aportes previos por esa vía; sus operaciones reales P-5 A conservan excedentes/signos. | B101/B301/B601 |
 
 ### DD-1 — Locks sin nuevo mutex CC (ADR-045)
 
@@ -313,6 +318,15 @@ mínima por cada medio, sin backdatear antes de ella. Orden historia fecha/regis
 anulados aportan cero; filtros no recortan acumulado; as_of usa vigencia de hoy.
 Paginación offset≤1.000.000/limit 1…100(default 20), cada respuesta consistente,
 sin promesa de snapshot entre páginas ni bitemporalidad.
+
+P-1 B restringe la apertura general a customer/supplier sin cambiar consulta/signos
+de los cuatro roles ni la apertura en curso de proyectos de 004. La elegibilidad
+se valida en el servicio bajo rol antes de crear hechos; no basta ocultar el botón.
+Empleado puede generar adelanto con pago real y socio aportar/retirar desde cero
+según P-5 A. No se inventan cargos, caja ni aportes para trasladar saldo anterior.
+Totales de socio contienen aportado/retirado/neto por moneda; se elimina el campo
+opening, porque no hay apertura previa que separar. En los hechos propios actuales,
+net_contributed=contributed−withdrawn=−balance; consulta a fecha aplica igual corte.
 
 ### DD-3 — Comandos y resultado incierto
 
@@ -534,7 +548,7 @@ fases posteriores 409 tras permiso/pertenencia sin éxito ficticio, activadas po
 | Cobro nuevo | customer_receipts.create | Sí, solo customer |
 | Libro/historial/PDF cliente y recibo simple | balances.view | Sí, sin otras finanzas |
 | Libros supplier/employee/partner, compras/aplicaciones | party_finances.manage | No |
-| Operación propia no cobro, apertura residual | party_finances.manage + financial_operations.manage | No |
+| Operación propia no cobro; apertura residual solo customer/supplier | party_finances.manage + financial_operations.manage | No |
 | Detalle privado de operación/evidencia | party_finances.manage | No |
 | Anulación completa ruta 006 | movements.void y guardas del dueño | No |
 | Adaptador finanzas/costos proyecto | projects.manage+balances.view / project_costs.view | Solo finanzas cliente, no costos |
@@ -550,10 +564,17 @@ si es un cobro propio; GET customer-receipt da proyección segura específica.
 | Ruta malformada, tenant/hijo ajeno |404 not_found|No revela pertenencia ni ids ajenos. |
 | JSON desconocido/trailing/tipo/fracción |400 malformed_request|Corregir formato, ningún efecto. |
 | Valores/moneda/cero/fecha/costo/aplicación |422 validation_failed|FieldErrors por path sin valor. |
+| Apertura general para employee/partner de la empresa |422 validation_failed|errors.field=role, errors.code=invalid_value; solo customer/supplier. Sin operación/entrada/caja/costo/comando/auditoría ni creación de libro. |
 | Revisión, crédito sin confirmar, fuente/archivo, request conflict o guarda void |409 invalid_state|Nada cambia; releer/resolver y enviar comando consciente. |
 | Límite cuerpo/MIME |413 payload_too_large /415 unsupported_media_type|Sin publicación. |
 | DB/almacén fallan, COMMIT no comprobable |503 service_unavailable|Recuperable, conservar request; no afirmar rollback. |
 | Corrupción previa/grant/RLS/bug |500 internal|Alerta segura, no respuesta parcial ni recorte. |
+
+El rechazo de apertura se evalúa tras permiso/pertenencia y antes de toda escritura;
+Operador conserva 403 y recurso/rol ajeno o inexistente 404. Role conocido employee/
+partner de la empresa no se transforma en rol desconocido ni capacidad pendiente: es
+un rechazo definitivo de validación. No requiere nuevo ErrorCode en 001 ni amplía
+los deltas propuestos de 003/001.
 
 Errores centinela propios ErrNotFound/InvalidState/RequestConflict/OutcomeUnknown/
 CapabilityUnavailable/Integrity y FieldErrors, traducidos al borde. Rechazo de un
@@ -699,5 +720,8 @@ cacheado o cambio de aislamiento. SC-001 planillas/SC-002 móvil requieren usuar
 | PDF/evidencia/limpieza | ADR-047, contratos/seguridad/runbook y verificación visual/MinIO. |
 | Disponibilidad/orden de entrega | x-delivery-phase, tasks estados, capacidades y reportes; sin declarar implementado lo diseñado. |
 
-Preguntas pendientes canónicas P-1…P-9 en spec. Checks reales y lista de archivos
-en research y reporte codex-007-diseno-backend.md; no ui.md ni código/config/tests.
+Decisiones canónicas registradas en spec: P-1 B y P-2…P-9 A, sin nuevas preguntas
+de producto por su propagación. Diseño completo y ADR-045…047 siguen pendientes
+de revisión/aprobación; deltas §10 siguen propuestos. Checks reales de esta ronda
+y archivos en research y reporte codex-007-diseno-decisiones-1.md; sin ui.md ni
+código/config/tests.

@@ -161,13 +161,14 @@ Operación común no significa libro único: caja es de 006, cuenta corriente y 
 
 ## Términos propuestos de cuentas corrientes (007)
 
-Diseño 2026-12-18 pendiente P-1…P-9 y aprobación; no implica implementación ni
-aprobación de los consumidores 004/005 o cheques 010.
+Producto registrado el 2026-12-18: P-1 B y P-2…P-9 A. Diseño completo pendiente
+de revisión/aprobación; sin implementación ni aprobación de ADR-045…047, deltas
+de los consumidores 004/005/006/003/001 o cheques 010.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
 | Libro por rol/moneda | `PartyLedger` | Un registro estable por tercero, rol y moneda; saldo derivado, incluso tras quitar/reactivar rol. |
-| Apertura residual | `PartyOpening` | Saldo inicial general no representado por proyectos/compras/cargos históricos; sin caja/costo y confirmado como residual. |
+| Apertura residual | `PartyOpening` | Saldo inicial general solo de cliente/proveedor, no representado por proyectos/compras históricos; sin caja/costo, no cero, confirmado residual y uno vigente por libro. Se corrige anulando y registrando otro. Empleado/socio parte de cero y no admite apertura para migrar adelantos/aportes previos (P-1 B). |
 | Parte del medio de pago | `SettlementPart` | Importe original de caja y cuánto cancela en moneda del libro; varias partes pertenecen a una operación, sin tasa guardada. |
 | Importe cancelado | `SettlementAmount` | Parte de un cobro/pago en moneda de CC; no conversión automática del importe movido en caja. |
 | Pago a proveedor | `SupplierPayment` | Salida de caja y reducción de deuda de rol proveedor; sin costo nuevo. |
@@ -183,6 +184,8 @@ aprobación de los consumidores 004/005 o cheques 010.
 | Comprobante privado del libro | `LedgerAttachment` | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; no adjunto operativo compartido. |
 | Resumen descargable | `StatementSnapshot` | Foto autorizada por rol/moneda materializada antes de render PDF; no documento fiscal ni enlace público. |
 
-La presentación de saldo cero propuesta es «Saldado»; positivo «Te debe», negativo
-«Le debés». Socio muestra aportado/retirado/neto por moneda, con apertura anterior
-separada. A cuenta y adelanto son situaciones del mismo libro, no cuentas nuevas.
+La presentación de saldo cero elegida es «Saldado»; positivo «Te debe», negativo
+«Le debés». Socio muestra aportado/retirado/neto por moneda desde cero, sin campo de
+apertura anterior. P-5 A conserva cargos/pagos/adelantos y aportes/retiros reales,
+incluidos excedentes; P-1 B solo restringe saldo inicial general. A cuenta y
+adelanto son situaciones del mismo libro, no cuentas nuevas.

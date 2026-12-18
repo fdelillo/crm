@@ -1,6 +1,7 @@
 # Modelo de datos: Cuentas corrientes
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed; P-1…P-9 A son supuestos pendientes.
+**Fecha**: 2026-12-18 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A registrado,
+diseño completo pendiente de revisión y aprobación.
 DDL conceptual, no migración ejecutable ni esquema actual. [OpenAPI](contracts/openapi.yaml)
 manda sobre HTTP; [plan](plan.md) sobre protocolos y propietarios.
 
@@ -87,7 +88,8 @@ de rol usa el mismo libro. Índice único cubre lookup; no otro mutex LedgerBook
 | description | Texto de concepto seguro para el rol autorizado |
 
 INSERT/SELECT, sin UPDATE/DELETE. Signos: cobro−, compra−, pago proveedor+, cargo−,
-pago empleado+, aporte−, retiro+, apertura±, base+, cobrado previo−, ajuste±.
+pago empleado+, aporte−, retiro+, apertura± solo customer/supplier, base+, cobrado
+previo−, ajuste±. Employee/partner no pueden tener kind party_opening (INV-17).
 Moneda/proyecto/rol compatibles se verifican bajo locks del servicio; CHECK local
 no promete integridad cruzada. Toda fuente base tiene importe positivo; previo 0
 de ongoing no crea entrada 0. Ajustes pueden llevar monto resultante a cero.
@@ -101,8 +103,15 @@ description, residual_confirmed=true. UNIQUE operación; como máximo una vigent
 libro, guard bajo role lock (no índice parcial con JOIN a tombstone). Ninguna caja,
 compra/cargo/costo. No establece cierre ni fecha mínima para historia comercial del
 rol; la fecha es el corte residual informado, corrección por void+otra apertura.
-Su coexistencia con ongoing/compras/cargos exige confirmación explícita del residual,
-no supuesta deduplicación de documentos externos. INSERT/SELECT sin UPDATE/DELETE.
+Solo ledger customer/supplier; se valida la compatibilidad del rol bajo su mutex
+antes de crear cualquier libro/operación/entrada. Employee/partner parten de cero y
+rechazan apertura general con 422 validation_failed y FieldErrors role=invalid_value,
+sin efectos ni auditoría nueva; no migran adelantos/aportes previos mediante apertura.
+Un tercero con varios roles no extiende esta elegibilidad a los demás libros.
+La referencia al rol vive en PartyLedger: el CHECK local de esta tabla no promete
+validar una referencia cruzada; la regla de servicio y sus pruebas son obligatorias.
+Su coexistencia con ongoing/compras documentadas exige confirmación explícita del
+residual, no supuesta deduplicación externa. INSERT/SELECT sin UPDATE/DELETE.
 
 ### 3.4 app.customer_receipts
 
@@ -180,16 +189,21 @@ employee_payments, description, kind payment/direct_payment. Entrada+total y 1�
 partes, sin aplicaciones a cargos ni costos del pago. DirectPayment contiene
 EmployeeCharge y EmployeePayment mismo total/operación, dos entradas y costo del
 cargo. Pago ordinario sin cargo es adelanto real si saldo queda positivo; atajo
-directo no lo simula. UNIQUE operación en cada tabla; INSERT/SELECT sin UPDATE/DELETE.
+directo no lo simula. Parte de cero sin apertura general, conforme P-1 B; P-5 A
+conserva cargos/pagos/adelantos reales, sin transformar adelantos anteriores en
+saldos iniciales. UNIQUE operación en cada tabla; INSERT/SELECT sin UPDATE/DELETE.
 
 ### 3.9 app.partner_movements
 
 id/tenant/operation/ledger UUID, kind contribution/withdrawal, total positivo/currency,
 description, category_id por clave partner_contributions/partner_withdrawals.
 UNIQUE operación; entrada aporte−, retiro+, respectivas entradas/salidas caja.
-Sin costo ni utilidades. Totales aportado/retirado son sumas vigentes del tipo, neto
-aportado−retirado; no afirmar neto=−balance si hay apertura residual previa, mostrarla
-separada. Moneda/roles separados aun si el socio también es empleado.
+Sin costo ni utilidades. Parte de cero sin apertura residual ni migración de
+aportes previos mediante saldo inicial, conforme P-1 B. P-5 A mantiene aportes/
+retiros reales y permite que el retiro exceda lo aportado. Totales aportado/retirado
+son sumas vigentes del tipo y neto=aportado−retirado=−balance para estos hechos;
+mismo corte as_of. PartnerTotals no tiene campo opening. Moneda/roles separados aun
+si el socio también es empleado.
 
 ### 3.10 app.project_financial_sources
 
@@ -281,7 +295,8 @@ de hechos. Sin triggers ni migraciones ejecutables en este documento.
 Primera migración 007 crea libro/entradas/aperturas/recibos/partes y amplía operación/
 cash para ese slice. Fases siguientes añaden subtipos/costos. No backfill monetario
 automático desde configuración o Project: proyectos operativos sin fuente siguen
-none/zero real; importación residual requiere comando consciente. Proveedor real
+none/zero real; importación residual customer/supplier requiere comando consciente.
+Employee/partner no se backfillean: parten de cero y generan saldo por P-5 A. Proveedor real
 RoleBalances sustituye NoLedgers sin borrar RoleUsage; arranque falla si schema/dueño/
 adaptador requerido falta, no degrada a saldo cero.
 

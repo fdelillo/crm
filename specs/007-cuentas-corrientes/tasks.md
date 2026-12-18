@@ -4,7 +4,8 @@
 
 ### Puerta de entrada y convenciones
 
-**Propuesta pendiente** de P-1…P-9 A, spec/plan/modelo/contrato y ADR-045…047.
+**Diseño pendiente de revisión/aprobación** de spec/plan/modelo/contrato y
+ADR-045…047. Decisiones de producto registradas: P-1 B y P-2…P-9 A.
 Todos los casilleros abiertos. No hay autorización de implementación por escribir
 estos documentos. Primero aprobar 006/007, luego implementar sus fases; después
 004 fase 7→fase 8→aprobación 005. 004 fase 9 consume costos entregados por 006/007.
@@ -67,18 +68,19 @@ de filtro lista vacía, recurso/padre/hijo ajeno 404. Permiso precede todo recur
 
 **Dependencias**:006 fases de cuenta/movimientos/PostInTx/anulación aprobadas,
 implementadas y revisadas. **Objetivo**: primer slice HTTP→servicio→BD→caja+CC
-con dinero corregible; libro customer, apertura residual por todos los roles,
+con dinero corregible; libro customer, apertura residual solo customer/supplier,
 consulta/RoleBalances reales. **Prueba independiente**: crear cliente, cargar
 residual, cobrar a cuenta desde cuenta 006, ver caja y CC y anular por operación.
 
 - [ ] **T-007-B101 [T]** — Red: US-1/5/6, FR-001/003/004/008…013,
   SC-003/004, P-1/2/6/9, ADR-029/031/042/043/045, INV-1…5/9/12…15,
-  Q1–Q8 y tabla R. Unitarias signo/moneda/huella/rango; integración con 006 real.
+  INV-17, Q1–Q8 y tabla R. Unitarias signo/moneda/huella/rango/elegibilidad de
+  apertura; integración con 006 real.
 
 | Caso R | Entrada/condición | Esperado |
 |---|---|---|
 | R1 |Customer sin entradas, cada moneda/rol en Party multirrol |Ceros conocidos sin crear hechos; saldos de roles/monedas separados. |
-| R2 |Apertura±, cero, otra vigente, confirm_residual false, fecha mañana |±válida sin caja/costo; demás 422/409; void y otra conserva historia. |
+| R2 |Apertura± customer/supplier ARS/USD, cero, otra vigente, confirm_residual false, fecha mañana |±válida solo en esos roles sin caja/costo; demás 422/409; void y otra conserva historia. |
 | R3 |Cobro a cuenta misma moneda, distinto moneda con ambos importes |Caja entrada original y CC−total exactos en una operación; no tasa. |
 | R4 |1/20/21 medios; cuentas duplicadas/especial/archivada; 20 medios en distintas monedas |1…20 regulares distintas aceptadas; inválido 422/409; ninguna pata parcial. |
 | R5 |Falta equivalente distinta moneda; redundante diferente misma moneda; suma cancelada≠total |422 completo, sin conversión inventada ni float. |
@@ -89,13 +91,17 @@ residual, cobrar a cuenta desde cuenta 006, ver caja y CC y anular por operació
 | R10 |Historial con filtro/offset/anulados y filas ocultas |Acumulado de toda moneda/rol, anulados 0; orden fecha/registro/id; consulta íntegra. |
 | R11 |Fecha mañana y anterior a apertura caja; límites locales cerca medianoche |Mañana permitida, caja anterior apertura 422; Clock/Location coherentes. |
 | R12 |000 entradas/20.000 entradas, referencias por lote |Sin Get por fila ni JOIN store ajeno; lote≤1.000, fallo de lote respuesta íntegra 503. |
+| R13 |Admin intenta apertura± para employee/partner propios, cada moneda; Party multirrol con customer/supplier |422 validation_failed con errors.field=role y errors.code=invalid_value; ningún libro/operación/entrada/caja/costo/comando/auditoría nuevo. Sin hechos el saldo sigue cero. Otro rol elegible no habilita este. |
+| R14 |Mismo rechazo de apertura con Operador o tercero/rol ajeno/inexistente |403 tras permiso o 404 por pertenencia/inexistencia, antes de revelar datos; no sustituir por el 422 del recurso autorizado. |
 
 **Green**: una OperationDraft/tx/cabecera, identidad/autor/fecha compartidas, hechos
 inmutables y recibo seguro, todas filas RLS. **Refactor**: no extraer plataforma
 monetaria sin necesidad ni duplicar saldo en Party/cash/project.
 - [ ] **T-007-B102** — Implementar modelo 007 del slice, ampliación cerrada de kinds
   ledger en operation/cash, puertos de roles con disponibilidad/replay, alta/consulta
-  y anulación propia completa, Commands/HTTP/Document registration (mismas refs).
+  y anulación propia completa, guard de apertura solo customer/supplier y mapeo
+  422 validation_failed/role invalid_value, Commands/HTTP/Document registration
+  (mismas refs).
 - [ ] **T-007-B103 [T]** — Red: RoleBalances real con±ARS/USD, saldo neto de monedas
   que parece cero, retirar y reactivar mismo rol, anular con rol retirado/tercero
   archivado, carrera RemoveRole/cobro/void; RoleUsage no se reemplaza. Operador
@@ -165,15 +171,15 @@ BD/caja/Project reales; ni pagos ni anulaciones reimputan costos o compras solas
 aporte y retiro multimoneda del mismo Party empleado/socio sin mezclar libros.
 
 - [ ] **T-007-B301 [T]** — Red: US-3/4/6, FR-001…005/008/009/011,
-  P-3/5/6, ADR-029/031/042/045/046, INV-1…6/9/12…15, Q1–Q8.
+  P-1 B/P-3/5/6, ADR-029/031/042/045/046, INV-1…6/9/12…15/17, Q1–Q8.
 
 | Caso E | Entrada | Esperado |
 |---|---|---|
 | E1 |Cargo válido con/sin costos y ReferencePay ausente/presente |CC−cargo/costos al origen; ningún cargo automático ni cálculo nómina. |
-| E2 |Pago inferior/igual/mayor deuda o sin cargo |CC+ y caja−, excedente adelanto positivo, sin costo ni aplicaciones a cargos. |
+| E2 |Empleado parte de cero; pago real inferior/igual/mayor deuda o sin cargo, tras rechazo de apertura |CC+ y caja−, excedente adelanto positivo permitido por P-5 A, sin costo ni aplicaciones a cargos; no saldo inicial para migrar adelanto previo. |
 | E3 |Directo con misma moneda u otra y varios medios |Cargo/pago mismo total libro, entrada−/+ y salidas exactas, costo una vez. |
 | E4 |Aporte/retiro±efecto, retiro excede aportado, ARS/USD cruzados |Caja y CC según signos, ambos importes; no costo/utilidades/interés. |
-| E5 |Tercero employee+partner, apertura histórica y totales socio |Libros separados; aportado/retirado/neto excluyen apertura, apertura visible separada. |
+| E5 |Tercero employee+partner y también customer/supplier, sin movimientos; intento de apertura y luego aporte/retiro reales |Empleado/socio empiezan en cero; apertura de esos roles 422 sin efectos. P-5 A conserva operaciones/excedentes reales y libros separados; socio aportado/retirado/neto por moneda, sin propiedad opening en PartnerTotals y neto=−balance. |
 | E6 |Void cargo ya pagado/pago/aporte/retiro/directo, referencia archivada |Hechos relacionados completos, pago de cargo anterior sigue vigente; correctivo permitido sin desanular. |
 | E7 |Falla segunda entrada/medio/costo/audit/commit incierto y replay |Nada parcial o recibo probado; un solo costo/movimiento/operación. |
 
@@ -293,8 +299,8 @@ recomputación independiente de rol/compra/proyecto con retroactividad/void y fa
 
 | Caso final | Esperado |
 |---|---|
-| Cadena compras/pagos/cargos/adelantos/socios/aperturas/cobros/void y fuentes |Recomputación por hechos crudos+AuditFacts independiente de Validity normal, todos saldos/prefijos/pendientes/costos exactos. |
-| Corrupción moneda/cardinalidad/huella/source/partes/app o proveedor de lote falla |500/alerta o 503 íntegro, nunca reparar hechos/saldo ni devolver parcial. |
+| Cadena compras/pagos/cargos/adelantos/socios/aperturas solo customer/supplier/cobros/void y fuentes |Recomputación por hechos crudos+AuditFacts independiente de Validity normal, todos saldos/prefijos/pendientes/costos exactos. |
+| Corrupción moneda/cardinalidad/huella/source/partes/app/apertura en rol no elegible o proveedor de lote falla |500/alerta o 503 íntegro, nunca reparar hechos/saldo ni devolver parcial. |
 | Consistency inicio/24 h, directorio/roles/cancel/presupuesto incompleto |Cobertura por agregado explícita, gauge−1/last_complete no avanza, cursor justo; sin reporte de cero anomalías falso. |
 | HTTP/SQL/MinIO todas rutas/roles/tenants y pool reutilizado |Cero acceso cruzado y campos privados; customer schemas estricto, no inferencia de fondos por warnings. |
 | Void vs pago/cobro/archivo/RemoveRole/proyecto con locks en orden inverso de input |Serialización válida sin deadlock/doble efecto ni reintento ciego del callback. |
@@ -330,7 +336,7 @@ del entorno y futuras integraciones siguen pendientes si no hay evidencia real.
 | US-2 compra/pago/contado/FIFO |002…007/011/014; SC-003 |035/046; DD-5/6 |B201…204 |
 | US-3 empleado/adelanto/directo |001…005/008/009/011; SC-003/004 |031/045/046; DD-5/6 |B301…304 |
 | US-4 socio/aporte/retiro |001…004/008/009/011 |029/045; DD-4/5 |B301…304 |
-| US-5 libro/resumen/evidencia |001/008/009/013; SC-001/004 |045/047; DD-1/2 |B101/103/B501…504 |
+| US-5 libro/resumen/evidencia/apertura customer-supplier |001/008/009/013, BR-09, P-1 B; SC-001/004 |045/047; DD-1/2, INV-17 |B101/103/B301/B501…504 |
 | US-6 anulación/reenvío |003/010…012/014/015; SC-003 |035/042/043/045/046 |B101/201/203/301/401/403/601 |
 | Fuentes 004/005/costos/cuotas |002/005/012; SC-003 |035/045/046; DD-6/7 |B401…404; integración real en 004 F 7/F 8/F 9 y 005 aprobación |
 | Exactitud/seguridad/performance |Todos NFR y SC |013/029/043/045/047 |B103/203/303/503/601…604 |

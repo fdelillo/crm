@@ -1,8 +1,9 @@
 # Research: Cuentas corrientes (backend)
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed, P-1…P-9 A son recomendaciones
-pendientes de respuesta/aprobación. [Plan](plan.md), [modelo](data-model.md) y
-[contrato](contracts/openapi.yaml) forman un conjunto; no código ni aprobación.
+**Fecha**: 2026-12-18 · **Estado**: Proposed; decisiones de producto registradas
+P-1 B y P-2…P-9 A. El diseño completo sigue pendiente de revisión/aprobación.
+[Plan](plan.md), [modelo](data-model.md) y [contrato](contracts/openapi.yaml) forman
+un conjunto; registrar las decisiones no autoriza código ni acepta los ADR.
 
 ## R-1 Libro, saldo y mutex → P-1, ADR-031/035/045
 
@@ -21,15 +22,23 @@ de Project. Q1–Q8/B103/B401/B601 prueban ambas direcciones y ausencia de write
 
 Signo único positivo=tercero debe; negativo=empresa debe; 0 «Saldado». APISignedMoney
 canónico, etiqueta derivada. Apertura residual firmada sin caja/costo, un vigente
-por libro; excluye migraciónongoing y documentos previos representados. No prometer
-detectar doble carga de una planilla externa: confirmación explícita es límite.
+por libro customer/supplier; excluye migración ongoing y documentos previos
+representados. P-1 B fue elegida frente a la apertura para los cuatro roles de A:
+se acepta que empleados/socios partan de cero y que adelantos/aportes previos no
+se migren mediante saldo inicial. Conserva lenguaje, consulta y corrección de A.
+No prometer detectar doble carga externa: confirmación explícita es el límite.
+
+Apertura employee/partner autorizado: 422 validation_failed, FieldErrors role=invalid_value,
+sin efecto ni libro nuevo. El enum Role sigue admitiendo los cuatro roles para
+consulta; no se vuelve desconocido un rol válido para esconder este rechazo. Se
+reusan ErrorCode/FieldError de 001 (sin nuevo enum ni delta de 001 por esta decisión).
 
 ## R-2 Una acción, varios medios → P-2/P-8, ADR-042/043/045
 
 | Alternativa | Evaluación |
 |---|---|
 | **OperationDraft único y PostInTx** | Caja 006 y CC 007 conservan autoridad/moneda propias; todos medios/audit/comando confirman juntos. |
-| Dos operaciones o HTTP interno | Puede confirmar caja sin deuda o viceversa; descartado por ConstituciónIV. |
+| Dos operaciones o HTTP interno | Puede confirmar caja sin deuda o viceversa; descartado por Constitución IV. |
 | Libro único universal | Cambia límites; usuario eligió 006 P-1 A libros separados/base común, no se reabre aquí. |
 | Solo un medio | P-2 B reduce alcance mixto y obliga fraccionar una acción; no recomendada. |
 | Cheque mínimo dentro 007 | Duplica 010 no diseñado; reservar extensión y rechazar íntegro hasta integración 010. |
@@ -96,8 +105,13 @@ convertir a moneda proyecto al guardar; 004 margen convierte solo consulta con d
 importes de referencia transitorios, no tasa persistida.
 
 Empleado cargo−/pago+, excedente adelanto; ReferencePay existente no es nómina.
-Socio aporte−/retiro+, sin costo/utilidades; totales aportado/retirado se separan
-de apertura previa. Aplicaciones a cargos/liquidación/reparto utilidades son P-5 C
+Socio aporte−/retiro+, sin costo/utilidades. P-5 A queda elegida tal cual: los pagos
+pueden generar adelantos y los retiros exceder lo aportado mediante operaciones
+reales. Es compatible con P-1 B: empleado/socio parte de cero y no existe apertura
+previa para migrar deuda/adelanto/aporte. No se simulan cargos o caja para importarla.
+Se retira opening de PartnerTotals; aportado/retirado/neto por moneda derivan solo
+de sus movimientos vigentes (neto=−balance para estos hechos), con mismo as_of.
+Aplicaciones a cargos/liquidación/reparto utilidades son P-5 C
 fuera de este MVP. Impedir excedentes eliminaría adelanto de historia existente.
 
 SnapshotCost bajo Project reúne todas las imputaciones propias y totales completos
@@ -221,9 +235,9 @@ sin git de escritura ni cambios de código/config/tests/node_modules.
 
 | Check | Resultado comunicado |
 |---|---|
-| GOCACHE=/private/tmp/crm-007-go-cache make lint | Exit 0, go vet OK, golangci-lint 0 issues, sqlc diff y sync-agents --check OK. Warnings de persistencia de caché golangci fuera sandbox, sin fallo. |
-| CLI existente Redocly lint 007 --config web/redocly.yaml --extends recommended | Exit 0 en validación final de esquema, contrato válido en 89 ms; único warning info-license. No se inventa licencia del proyecto. Limpieza posterior solo de descripciones. |
-| git diff --check | Exit 0 comunicado por orquestación; repetición de cierre e inventario en reporte. |
+| GOCACHE=/private/tmp/crm-007-go-cache make lint | Exit 0 comunicado por orquestación en esta ronda de decisiones: go vet OK, golangci-lint 0 issues, sqlc diff y sync-agents --check OK. Ejecutado durante edición documental, independiente de sus contenidos. Warnings de caché golangci fuera sandbox, sin fallo. |
+| CLI existente Redocly lint 007 --config web/redocly.yaml --extends recommended | Exit 0 comunicado por orquestación tras guardar el contrato actualizado: válido en 91 ms, único warning info-license. No instalación; no se inventa licencia del proyecto. |
+| git diff --check | Exit 0 comunicado por orquestación tras guardar los 12 documentos. Inventario restringido a los 12 archivos autorizados; sin rutas protegidas ni código/UI/config. |
 
 Estos checks no prueban runtime 007/SC ni nuevas rutas/provider: todavía no existen.
 make check se exige en implementación, no se presenta como corrido por esta entrega.
@@ -233,4 +247,6 @@ make check se exige en implementación, no se presenta como corrido por esta ent
 Cambio de decisión actualiza P/DD/ADR/modelo/contrato/tasks juntos; si ADR Accepted,
 nuevo ADR en vez de editar por conveniencia. Fuente externa se revalida/pinnea al
 incorporar dependencia/font. Checks/reporte registran resultados reales y límites;
-ningún supuesto recomendado o prueba sustituida se convierte en aprobación.
+las respuestas de producto no aprueban por consecuencia el diseño completo ni los
+deltas de sus consumidores. No surgieron preguntas nuevas de producto al propagar
+P-1 B/P-2…P-9 A. El reporte de esta ronda es codex-007-diseno-decisiones-1.md.

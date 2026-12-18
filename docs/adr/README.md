@@ -159,7 +159,10 @@ también se reintenta solo. Revierte la frase "sin worker" del plan de 004 §12.
 
 ADR-042…044 (2026-12-18) quedaron Accepted el 2026-12-19 con spec y plan de 006, aprobados junto con 007; no reemplazan ADR-028/029/035. Se reserva 038…041 de PR #151 para evitar reutilizar numeración de 005. La implementación de 007 debe probar su participación transaccional antes de activar finanzas de 004 o aprobación de 005.
 
-ADR-045…047 (2026-12-18) son propuestas de 007 pendientes de aprobación: libro por
-rol/moneda y coordinador completo con caja 006, aplicaciones estables/costo al origen,
-evidencia/PDF privados. No editan ni reemplazan ADR Accepted ni ADR042–044 de 006;
-los deltas de004005006 se enumeran en plan 007 y requieren aprobación de sus dueños.
+ADR-045…047 (2026-12-18) siguen Proposed, pendientes de revisión/aprobación del
+diseño 007: libro por rol/moneda y coordinador completo con caja 006, aplicaciones
+estables/costo al origen, evidencia/PDF privados. Producto registrado: P-1 B
+(apertura general solo customer/supplier) y P-2…P-9 A, tal cual; estas respuestas no
+aceptan los ADR. No editan ni reemplazan ADR Accepted ni ADR-042…044 de 006; los
+deltas de 004/005/006/003/001 se enumeran en plan 007 y siguen propuestos, sujetos
+a revisión/aprobación de sus dueños antes de implementarlos.

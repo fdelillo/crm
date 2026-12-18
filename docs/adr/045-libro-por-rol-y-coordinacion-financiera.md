@@ -1,6 +1,6 @@
 # ADR-045: Libro por rol y coordinación financiera sin segunda autoridad
 
-**Status**: Proposed (pendiente de aprobar diseño 007 P-1/P-2/P-6/P-8)
+**Status**: Proposed (producto P-1 B/P-2/P-6/P-8 A registrado; diseño 007 pendiente de revisión/aprobación)
 **Fecha**: 2026-12-18
 **Origen**: spec 007 FR-001/003/004/010/011/012; complementa ADR-031/035/042/043.
 
@@ -18,6 +18,15 @@ Se propone ledger con PartyLedger único por tenant/party/role/currency y entrad
 inmutables firmadas. Saldo y estado son derivados; mismo tombstone de operation
 excluye todos los efectos. Cada cobro/pago crea una sola cabecera/tx y agrega caja
 por PostInTx, incluyendo medios mixtos con ambos importes originales. Nunca tasa.
+
+La decisión de producto P-1 B (2026-12-18) limita PartyOpening a customer/supplier:
+residual confirmado no cero, una vigente por libro, sin caja/costo, corrección por
+anulación y otra apertura. Employee/partner parten de cero, sin migración de
+adelantos/aportes previos mediante saldo inicial. Intentarlo en un recurso propio
+autorizado rechaza 422 validation_failed, FieldErrors role=invalid_value, sin hechos.
+P-5 A mantiene cargos/pagos/adelantos y aportes/retiros reales, incluidos excedentes;
+no requiere apertura para originarlos. Lenguaje, consulta y acumulados de A siguen
+aplicando a todos los roles/monedas. Registrar estas respuestas no acepta este ADR.
 
 party_roles es mutex del saldo de rol; no se agrega libro global CC. Escritores/void
 toman categorías→party/roles→projects UUID→operaciones→CashBook→cuentas. Lectura
@@ -48,8 +57,11 @@ de Operador no contienen saldo/revisión/advertencia de caja ni otros roles.
 
 ## Alternativas consideradas
 
+- Apertura general también para employee/partner (P-1 A de 007): simplifica migrar
+  adelantos/aportes anteriores, pero el usuario eligió B y acepta partir de cero
+  en esos roles; no se traslada el saldo con hechos ficticios.
 - Saldo en Party/Project: segunda autoridad y reconciliación de dinero sin necesidad;
-  descartada por ADR-035/ConstituciónIV.
+  descartada por ADR-035/Constitución IV.
 - Libro universal para caja y CC: cambia límites aprobados y requiere otro diseño;
   P-1 A de 006 conserva libros separados, no se reabre por este ADR.
 - Mutex CC por tenant: consistente, pero agrega serialización y nuevo nivel de lock;

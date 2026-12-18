@@ -4,7 +4,7 @@
     "title": "CRM - API 007 Cuentas corrientes",
     "version": "0.1.0",
     "summary": "Propuesta de libro, cobros, compras, pagos, empleados y socios.",
-    "description": "Contrato canónico Proposed, pendiente P-1…P-9 y aprobación. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner y evidencia exigen party_finances.manage. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. No-store salvo bytes evidencia private, no-cache. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación canónica completa ya declarada en 006, rutas de fuentes 004/005 no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
+    "description": "Contrato canónico Proposed, producto P-1 B/P-2…P-9 A registrado el 2026-12-18; diseño completo pendiente de revisión/aprobación, sin aceptación de ADR ni deltas externos. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner y evidencia exigen party_finances.manage. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. No-store salvo bytes evidencia private, no-cache. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación canónica completa ya declarada en 006, rutas de fuentes 004/005 no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
   },
   "servers": [
     {
@@ -276,7 +276,7 @@
     "/parties/{partyId}/ledgers/{role}/openings": {
       "post": {
         "operationId": "createPartyOpening",
-        "summary": "Cargar saldo inicial residual de un rol",
+        "summary": "Cargar saldo inicial residual de cliente o proveedor",
         "tags": [
           "Finanzas privadas"
         ],
@@ -285,7 +285,7 @@
           "party_finances.manage",
           "financial_operations.manage"
         ],
-        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "description": "Tenant de sesión; permisos antes de lookup/body y pertenencia antes del rechazo de rol. Solo customer/supplier admiten saldo inicial general residual no cero, uno vigente por rol/moneda, sin caja/costo y corregible por anulación+nueva apertura (P-1 B). Employee/partner parten de cero y no migran adelantos/aportes previos mediante apertura; si el tercero/rol pertenece a la empresa y el caller está autorizado, se rechaza con 422 validation_failed y errors.field=role, errors.code=invalid_value, sin crear libro, operación, entrada, caja, costo, comando ni auditoría nueva. Role desconocido/recurso ajeno o inexistente 404; Operador 403. P-5 A conserva sus operaciones reales y excedentes.",
         "responses": {
           "201": {
             "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
@@ -327,7 +327,14 @@
             "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+            "description": "validation_failed: valores inválidos de apertura; en employee/partner autorizado de la empresa, errors.field=role y errors.code=invalid_value. Sin efectos. No se amplía ErrorCode de 001.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/ValidationProblem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
@@ -2110,8 +2117,7 @@
                 "currency",
                 "contributed",
                 "withdrawn",
-                "net_contributed",
-                "opening"
+                "net_contributed"
               ],
               "properties": {
                 "currency": {
@@ -2125,9 +2131,6 @@
                 },
                 "net_contributed": {
                   "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
-                },
-                "opening": {
-                  "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
                 }
               }
             },
@@ -2135,7 +2138,7 @@
             "maxItems": 2
           }
         },
-        "description": "Solo partner/Admin. Neto de aportes no incluye apertura previa, que se muestra separada."
+        "description": "Solo partner/Admin. Parte de cero sin apertura general (P-1 B); no se migra aporte previo mediante saldo inicial. Aportado/retirado/neto por moneda derivados de movimientos vigentes del mismo corte as_of; net_contributed=contributed−withdrawn=−balance para los hechos propios de 007. No admite propiedad opening. P-5 A permite aportes/retiros reales y excedentes."
       },
       "LedgerEntry": {
         "type": "object",
@@ -2270,7 +2273,7 @@
             "const": true
           }
         },
-        "description": "Saldo no cero; fecha hasta hoy local, máximo uno vigente por rol/moneda. Solo residual no representado en ongoing/compras/cargos. Confirmación no certifica deduplicación externa. Sin caja/costo."
+        "description": "Solo customer/supplier; saldo no cero y fecha hasta hoy local, máximo uno vigente por rol/moneda. Solo residual no representado en ongoing/compras documentadas. Confirmación no certifica deduplicación externa. Sin caja/costo. Employee/partner parten de cero: intento de apertura autorizado rechaza 422 validation_failed, errors.field=role y errors.code=invalid_value, sin hechos ni libro nuevo (P-1 B)."
       },
       "CommandReceipt": {
         "type": "object",

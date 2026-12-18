@@ -1,6 +1,6 @@
 # ADR-046: Aplicaciones estables de pago y costos en el hecho de origen
 
-**Status**: Proposed (pendiente de 007 P-3/P-4/P-5/P-6)
+**Status**: Proposed (producto 007 P-3/P-4/P-5/P-6 A registrado; diseño pendiente de revisión/aprobación)
 **Fecha**: 2026-12-18
 **Origen**: spec 007 FR-005/006/007/011/014, ADR-035, modelo de dominio.
 
@@ -36,6 +36,14 @@ supplier_payments por clave. Elegida/sugerida se fija al confirmar y no reescrib
 costo. Preflight toma categorías necesarias antes de rol; revalida candidato bajo
 rol y rechaza 409 si necesitaría categoría nueva no bloqueada, sin lock tardío.
 
+P-5 A queda registrada el 2026-12-18 sin cambios: cargo al empleado y pago/adelanto,
+aporte/retiro de socio, con excedentes permitidos y sin liquidación/utilidades.
+P-1 B limita únicamente el saldo inicial general: empleado/socio parte de cero y
+no admite migración de adelantos/aportes previos mediante apertura. Las operaciones
+reales conservan sus signos/medios/costos al origen; no se crea un devengo ni caja
+ficticios para eludir la restricción. Socio expone aportado/retirado/neto por moneda
+sin campo opening. Estas respuestas de producto no aceptan este ADR.
+
 ## Fundamento
 
 - Pendiente y saldo general tienen significados distintos sin duplicar dinero.
@@ -48,7 +56,7 @@ rol y rechaza 409 si necesitaría categoría nueva no bloqueada, sin lock tardí
 - Solo saldo proveedor, sin aplicaciones: no permite compras pendientes ni proyección
   por vencimiento de 009; pierde FR-006.
 - Re-FIFO de toda historia: simplifica recálculo pero reasigna decisiones anteriores;
-  opción C deP-4 no recomendada.
+  opción C de P-4 no recomendada.
 - Aplicar por vencimiento: útil para tesorería pero contradice «compra más antigua»;
   vencimiento sigue siendo información/proyección.
 - Aplicar anticipos al cargar compra: reduce pasos, cambia aplicación sin confirmar;
@@ -63,6 +71,6 @@ rol y rechaza 409 si necesitaría categoría nueva no bloqueada, sin lock tardí
 ## Consecuencias
 
 Se aceptan anticipos explícitos sin reasignación automática y conflictos 409 ante
-candidatas concurrentes; se gana explicación estable de cada pendiente/costo.010
+candidatas concurrentes; se gana explicación estable de cada pendiente/costo. 010
 deberá diseñar liberación/compensación por parte rechazada con ambos importes
-originales; no se fija su DDL aquí.009 consume pendientes por puerto, no copia FIFO.
+originales; no se fija su DDL aquí. 009 consume pendientes por puerto, no copia FIFO.

@@ -3,7 +3,8 @@
 Modelo **conceptual** (no es el esquema de base de datos, que se define en cada
 `plan.md`). Todas las entidades, salvo `Tenant`, pertenecen a una empresa.
 
-Propuesta de 007 (2026-12-18), pendiente de P-1…P-9 y aprobación: ver detalle en
+Diseño de 007 (2026-12-18), con producto P-1 B/P-2…P-9 A registrado y conjunto
+pendiente de revisión/aprobación: ver detalle en
 [plan de cuentas corrientes](../specs/007-cuentas-corrientes/plan.md) y
 [modelo de datos](../specs/007-cuentas-corrientes/data-model.md). La tabla conceptual
 de efectos de abajo se conserva; esta nota precisa mecanismo y no declara código.
@@ -22,7 +23,11 @@ de efectos de abajo se conserva; esta nota precisa mecanismo y no declara códig
   para aprobación: ampliación propuesta del catálogo 006, sin cambiar ADR042–044.
 - Fuente ongoing y ajuste no mueven caja. Anular aprobación requiere ausencia de
   cobros vigentes y ajustes vigentes; cheque rechazado con neto0 no libera esa guarda.
-  Apertura residual general excluye lo ya representado por proyectos/compras/cargos.
+  Apertura residual general solo customer/supplier, excluye lo ya representado por
+  proyectos/compras. Employee/partner parten de cero, sin migración de adelantos/
+  aportes previos mediante saldo inicial (P-1 B). P-5 A conserva sus operaciones
+  reales y excedentes; no exige apertura ni permite simular hechos para migrar saldo.
+  Socio conserva aportado/retirado/neto por moneda, sin campo de apertura anterior.
 
 Vistas complementarias: [modelo conceptual por áreas](diagramas/08-dominio.html) y
 [esquema físico actual](diagramas/09-esquema.html). El primero distingue el núcleo operativo actual de proyectos
@@ -108,7 +113,7 @@ Cada operación del usuario impacta uno o más de estos libros de forma **atómi
 | Gasto directo (sin tercero) | **Salida** | — | Opcional |
 | Ingreso directo (sin tercero) | **Entrada** | — | — |
 | Transferencia entre cuentas | Salida origen + entrada destino | — | — |
-| Saldo inicial de tercero (al migrar) | — | **±** según corresponda | — |
+| Saldo inicial general de cliente/proveedor (al migrar, P-1 B de 007) | — | Cliente/proveedor: **±** residual confirmado; empleado/socio parte de cero y no admite apertura | — |
 | Alta de proyecto en curso (al migrar) | — | Cliente: **+ monto acordado** y **− cobrado previo** | — |
 | Cobro con cheque de terceros | **Entrada** en Cartera de cheques | Cliente: **−** | — |
 | Depósito / cobro de cheque | Transferencia: Cartera → banco o efectivo | — | — |

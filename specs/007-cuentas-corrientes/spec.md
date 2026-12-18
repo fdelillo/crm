@@ -2,7 +2,7 @@
 
 **Rama**: `007-cuentas-corrientes`
 **Creada**: 2026-09-27
-**Estado**: Propuesta de refinamiento y diseño backend, pendiente de aprobación (2026-12-18)
+**Estado**: Decisiones de producto registradas (2026-12-18); diseño backend pendiente de revisión y aprobación del conjunto
 **Entrada**: La empresa necesita saber quién le debe y a quién le debe. Cada tercero
 tiene una cuenta corriente por rol y moneda, alimentada por cobros, compras, pagos,
 cargos a empleados, aportes y retiros de socios. Ver la
@@ -16,13 +16,15 @@ cargos a empleados, aportes y retiros de socios. Ver la
 - P: ¿Cómo se carga una compra? → R: Importe total más foto o PDF del comprobante; sin detalle de ítems.
 - P: ¿Se pueden usar cheques en cobros y pagos? → R: Sí, de terceros (recibir, endosar) y propios (spec 010).
 
-### Propuesta 2026-12-18 — pendiente de aprobación
+### Sesión 2026-12-18 — decisiones registradas
 
-La sesión anterior se conserva. P-1…P-9 son decisiones de producto/alcance **sin
-respuesta todavía**: A es la recomendación y el supuesto utilizado para producir
-un diseño revisable, nunca una aprobación. Resolver estas preguntas y aprobar el
-conjunto es bloqueante de implementación, no de esta entrega documental. Las
-opciones se agrupan por decisión completa para evitar elecciones incompatibles.
+La sesión anterior se conserva íntegra. El usuario eligió **P-1 B** y **P-2…P-9 A**,
+estas últimas tal cual están escritas debajo. Cada respuesta se registra en su
+pregunta; las opciones conservan el alcance evaluado. Estas decisiones autorizan
+su propagación documental, pero **el diseño completo sigue pendiente de revisión y
+aprobación**: no habilitan implementación ni aceptan ADR-045…047 o deltas de otros
+módulos. Las opciones se agrupan por decisión completa para evitar elecciones
+incompatibles.
 
 El usuario decidió en 005 P-1 B (2026-12-17) diseñar/aprobar primero 006/007 y
 volver después a aprobar 005. En 006 eligió P-1…P-6 A: caja autónoma y base común
@@ -34,21 +36,32 @@ reabre esa elección ni se aprueban por consecuencia los detalles de 007.
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Un libro por tercero/rol/moneda, con cero conocido aun sin movimientos; positivo «Te debe», negativo «Le debés», cero «Saldado», sin sumar monedas ni roles. Un saldo inicial general firmado por rol/moneda, distinto de cero, fecha hasta hoy, como máximo uno vigente; corregir anulando y registrando otro. Es solo el remanente no representado por proyectos en curso, compras o cargos históricos. Se identifica expresamente como residual y se confirma esa exclusión, sin afirmar que el sistema pueda detectar duplicaciones externas. Historial por fecha de negocio/registro/id; acumulado de todo el libro aunque haya filtros; consulta a fecha usa vigencia actual, sin reconstrucción bitemporal. |
-| B | Apertura solo de clientes/proveedores; empleados/socios empiezan en cero. Resto A; impide migrar adelantos/aportes previos. |
+| A | Un libro por tercero/rol/moneda, con cero conocido aun sin movimientos; positivo «Te debe», negativo «Le debés», cero «Saldado», sin sumar monedas ni roles. Un saldo inicial general firmado por rol/moneda, distinto de cero, fecha hasta hoy, como máximo uno vigente; corregir anulando y registrando otro. Es solo el remanente no representado por proyectos en curso, compras o cargos históricos. Se identifica expresamente como residual y se confirma esa exclusión, sin afirmar que el sistema pueda detectar duplicaciones externas. Historial por fecha de negocio/registro/id; acumulado de todo el libro aunque haya filtros; consulta a fecha usa vigencia actual, sin reconstrucción bitemporal. |
+| **B — Elegida** | Apertura solo de clientes/proveedores; empleados/socios empiezan en cero. Resto A; impide migrar adelantos/aportes previos. |
 | C | Sin saldo inicial general: exigir documentos/aperturas de proyecto para toda migración. Aumenta carga histórica y reduce el supuesto original. |
 
-A permite migración simple y mantiene saldos siempre derivados. La apertura no mueve
-caja, no crea costo ni compras pendientes ficticias; una cuenta con saldo inicial
-acreedor puede pagarse a cuenta sin inventar una compra para la aplicación FIFO.
+**Respuesta registrada (2026-12-18): B.** Saldo inicial general solo para clientes y
+proveedores; empleados y socios empiezan en cero y no migran adelantos/aportes
+previos mediante saldo inicial. Se conserva todo el resto de A: libro por rol/moneda,
+signos y lenguaje, corrección por anulación+nueva apertura, acumulado completo y
+consulta a fecha con vigencia actual.
+
+B permite migrar el remanente de clientes/proveedores y mantiene saldos siempre
+derivados. La apertura no mueve caja, no crea costo ni compras pendientes ficticias;
+una cuenta de proveedor con saldo inicial acreedor puede pagarse a cuenta sin
+inventar una compra para la aplicación FIFO. P-5 A sigue permitiendo cargos, pagos,
+adelantos, aportes y retiros reales: parten de cero y generan sus propios efectos,
+sin usar una apertura para simular migración.
 
 #### P-2 — Cobro, a cuenta y excedentes
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Un cobro para un proyecto del cliente con fuente vigente, o sin proyecto «a cuenta» en moneda elegida. De 1 a 20 medios regulares distintos, cada uno con su importe real; si su moneda difiere, también cuánto cancela en la moneda del libro. Todos los importes cancelados suman exactamente el total del cobro. A cuenta no cubre automáticamente proyectos/cuotas. Exceder saldo de proyecto o del libro exige confirmación expresa de saldo a favor, comprobada otra vez al guardar. No se agregan reimputaciones ni devoluciones monetarias en esta entrega: error de imputación se corrige anulando y registrando otro cobro. |
+| **A — Elegida** | Un cobro para un proyecto del cliente con fuente vigente, o sin proyecto «a cuenta» en moneda elegida. De 1 a 20 medios regulares distintos, cada uno con su importe real; si su moneda difiere, también cuánto cancela en la moneda del libro. Todos los importes cancelados suman exactamente el total del cobro. A cuenta no cubre automáticamente proyectos/cuotas. Exceder saldo de proyecto o del libro exige confirmación expresa de saldo a favor, comprobada otra vez al guardar. No se agregan reimputaciones ni devoluciones monetarias en esta entrega: error de imputación se corrige anulando y registrando otro cobro. |
 | B | Solo un medio por cobro; resto A. Mixtos se difieren y un usuario debe fraccionar una acción. |
 | C | Un cobro puede distribuirse entre varios proyectos y saldos a cuenta, con reasignaciones posteriores. Requiere ampliar aplicaciones, revisiones y protocolo de cheques antes de implementar. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A conserva una sola acción para medios mixtos y evita asignar dinero a un proyecto sin
 decisión del usuario. «Confirmar saldo a favor» no garantiza saldo de caja ni revela
@@ -58,9 +71,11 @@ información financiera de otras clases de terceros al Operador.
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Total positivo, moneda, fecha, categoría de egreso no reservada y descripción; número de comprobante/vencimiento opcionales en compra. Hasta 100 proyectos distintos, cerrados permitidos y archivados rechazados al cargar, de cualquier moneda. Un único modo por pedido: importes o porcentajes enteros en puntos base, materializados con mitad hacia arriba por fila. Cada costo positivo, suma no supera origen; cero/exceso por redondeo se rechaza sin repartir residuo. Compra de contado y pago directo a empleado crean devengo y cancelación por igual total del libro en una sola operación, con costo solo en el devengo. |
+| **A — Elegida** | Total positivo, moneda, fecha, categoría de egreso no reservada y descripción; número de comprobante/vencimiento opcionales en compra. Hasta 100 proyectos distintos, cerrados permitidos y archivados rechazados al cargar, de cualquier moneda. Un único modo por pedido: importes o porcentajes enteros en puntos base, materializados con mitad hacia arriba por fila. Cada costo positivo, suma no supera origen; cero/exceso por redondeo se rechaza sin repartir residuo. Compra de contado y pago directo a empleado crean devengo y cancelación por igual total del libro en una sola operación, con costo solo en el devengo. |
 | B | Solo importes exactos, sin porcentajes; resto A. |
 | C | Un solo proyecto y misma moneda que el origen. Reduce FR-005 y el margen multimoneda de 004. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A usa las mismas reglas observables de imputación de 006. El pago de una compra/cargo
 previo no crea otro costo; cambiar distribución implica anular el origen y cargarlo
@@ -70,9 +85,11 @@ de nuevo. El importe no imputado sigue siendo gasto de la empresa, sin costo de 
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Aplicación automática a compras vigentes pendientes del proveedor en la moneda del libro, por fecha de compra/registro/id, nunca por vencimiento. Solo compras con fecha no posterior al pago. Selección explícita permite importes parciales y omitir compras; suma aplicada no supera pago ni pendientes, resto queda a cuenta. Un anticipo no se aplica solo al cargar una compra futura. Al anular compra, sus aplicaciones dejan de consumir el pago y este queda a favor, sin reasignación automática a otras compras; al anular pago se reabren las compras. Categoría sugerida: si cancela una sola compra, su categoría activa; si hay varias/ninguna o está archivada, supplier_payments. El usuario puede elegir otra de egreso activa o aceptar sugerencia, resuelta al confirmar. |
+| **A — Elegida** | Aplicación automática a compras vigentes pendientes del proveedor en la moneda del libro, por fecha de compra/registro/id, nunca por vencimiento. Solo compras con fecha no posterior al pago. Selección explícita permite importes parciales y omitir compras; suma aplicada no supera pago ni pendientes, resto queda a cuenta. Un anticipo no se aplica solo al cargar una compra futura. Al anular compra, sus aplicaciones dejan de consumir el pago y este queda a favor, sin reasignación automática a otras compras; al anular pago se reabren las compras. Categoría sugerida: si cancela una sola compra, su categoría activa; si hay varias/ninguna o está archivada, supplier_payments. El usuario puede elegir otra de egreso activa o aceptar sugerencia, resuelta al confirmar. |
 | B | Aplicación siempre manual; cambia la respuesta FIFO de 2026-09-27. |
 | C | Recalcular todas las aplicaciones históricas ante cada alta/anulación, incluyendo anticipos. Reduce tareas manuales pero cambia qué compra se pagó sin una decisión explícita. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A conserva evidencia estable de aplicación. La consulta previa es una sugerencia, no
 reserva pendientes; un pago nuevo recalcula bajo concurrencia y una selección que ya no
@@ -82,9 +99,11 @@ cabe se rechaza íntegra. Anular no hace desaparecer el pago ni modifica su caja
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Cargo al empleado aumenta «Le debés», pago lo reduce y excedente es adelanto «Te debe», sin liquidación ni aplicaciones por jornal. ReferencePay de 003 es ayuda, nunca cargo automático. Pago directo crea cargo/pago por igual total, no es un adelanto disfrazado. Socio: aporte aumenta caja y «Le debés»; retiro reduce caja y ese saldo, pudiendo quedar «Te debe». Sin costo, utilidades, interés ni conversión automática. Cada acción monetaria acepta 1…20 medios y ambos importes originales cuando corresponda; saldo de caja negativo se permite con advertencia solo al Admin. |
+| **A — Elegida** | Cargo al empleado aumenta «Le debés», pago lo reduce y excedente es adelanto «Te debe», sin liquidación ni aplicaciones por jornal. ReferencePay de 003 es ayuda, nunca cargo automático. Pago directo crea cargo/pago por igual total, no es un adelanto disfrazado. Socio: aporte aumenta caja y «Le debés»; retiro reduce caja y ese saldo, pudiendo quedar «Te debe». Sin costo, utilidades, interés ni conversión automática. Cada acción monetaria acepta 1…20 medios y ambos importes originales cuando corresponda; saldo de caja negativo se permite con advertencia solo al Admin. |
 | B | Impedir pagos/retiros superiores al saldo adeudado; elimina adelantos y limita retiros de la Historia 3/4. |
 | C | Añadir asignación de pagos a cargos, liquidación y distribución de utilidades. Fuera del MVP declarado. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A completa las historias existentes con la misma convención de signo para los cuatro
 roles y evita cálculos de nómina que el producto no ofrece.
@@ -93,9 +112,11 @@ roles y evita cálculos de nómina que el producto no ofrece.
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Se entrega toda Historia 6. Cobro/pago/compra/cargo/aporte/retiro y atajos se anulan completos con motivo, sin límite de antigüedad, sin editar hechos. Compra/cargo anulados retiran sus costos; pagos previos siguen vigentes a cuenta. Apertura en curso se anula solo sin cobros, ajustes u otros efectos de proyecto posteriores vigentes; archiva el proyecto y no se restaura. Aprobar/anular presupuesto se coordina en 005: una fuente vigente, aprobación bloqueada por fuente ongoing; anulación bloqueada por existencia de cobros vigentes y ajustes vigentes, aunque cobrado neto sea cero. Costos no bloquean ni desaparecen al anular aprobación. |
+| **A — Elegida** | Se entrega toda Historia 6. Cobro/pago/compra/cargo/aporte/retiro y atajos se anulan completos con motivo, sin límite de antigüedad, sin editar hechos. Compra/cargo anulados retiran sus costos; pagos previos siguen vigentes a cuenta. Apertura en curso se anula solo sin cobros, ajustes u otros efectos de proyecto posteriores vigentes; archiva el proyecto y no se restaura. Aprobar/anular presupuesto se coordina en 005: una fuente vigente, aprobación bloqueada por fuente ongoing; anulación bloqueada por existencia de cobros vigentes y ajustes vigentes, aunque cobrado neto sea cero. Costos no bloquean ni desaparecen al anular aprobación. |
 | B | Entregar correcciones solo cuando estén 004/005; las operaciones propias nuevas de 007 tendrían que esperar también para ser corregibles. |
 | C | Habilitar anulación parcial o deducir guardas del saldo neto. Contradice integridad/ADR-035 y no es alternativa implementable bajo la constitución vigente. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A respeta lo aprobado de 004 y la política ya decidida P-4 A de 005, sin aprobar sus
 puertos provisionales. El retiro de cuotas al anular aprobación requiere delta de 004;
@@ -106,9 +127,11 @@ confirmación y pueden rechazar una anulación hasta resolver dependencias.
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Un comprobante privado vigente por operación propia de 007 (foto JPEG/PNG o PDF hasta 15 MiB; imágenes hasta 12.000 por lado y 40 M píxeles), adjuntado después de guardar dinero con solicitud separada y repetible, en la misma pantalla futura. Solo Admin sube/lee/retira evidencia; nunca se usa adjunto operativo de proyecto. Recibo simple no fiscal de cobro y estado de cuenta se generan como PDF autenticado descargable, ambos roles solo para clientes; Admin para otros roles. Compartir es descargar y elegir WhatsApp desde el dispositivo: sin envío backend ni enlace público nuevo. PDF de consulta refleja una foto consistente y fecha de emisión, no se conserva como documento fiscal. |
+| **A — Elegida** | Un comprobante privado vigente por operación propia de 007 (foto JPEG/PNG o PDF hasta 15 MiB; imágenes hasta 12.000 por lado y 40 M píxeles), adjuntado después de guardar dinero con solicitud separada y repetible, en la misma pantalla futura. Solo Admin sube/lee/retira evidencia; nunca se usa adjunto operativo de proyecto. Recibo simple no fiscal de cobro y estado de cuenta se generan como PDF autenticado descargable, ambos roles solo para clientes; Admin para otros roles. Compartir es descargar y elegir WhatsApp desde el dispositivo: sin envío backend ni enlace público nuevo. PDF de consulta refleja una foto consistente y fecha de emisión, no se conserva como documento fiscal. |
 | B | Misma evidencia privada, resumen solo en pantalla; diferir PDF y comprobante simple, reduciendo Historias 1.7/5.2. |
 | C | Documento congelado, enlace público revocable y envío automático. Requiere nuevo alcance de identidad pública, retención y mensajería. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A satisface compartir sin crear otro acceso público financiero. Falla de adjunto no
 revierte ni repite dinero confirmado; una operación anulada conserva su evidencia.
@@ -117,9 +140,11 @@ revierte ni repite dinero confirmado; una operación anulada conserva su evidenc
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | 007 entrega medios regulares mixtos y frontera transaccional para 010. Cheque de terceros/propio/endoso exige diseño, aprobación e implementación de 010, que define sus payloads y estados; antes se rechaza explícitamente el medio cheque sin confirmar ninguna parte. Con 010, los medios se publican juntos en la misma operación; rechazos son hechos nuevos, no anulaciones. No se declara completa la aceptación de cheques de 007 hasta esa integración real. |
+| **A — Elegida** | 007 entrega medios regulares mixtos y frontera transaccional para 010. Cheque de terceros/propio/endoso exige diseño, aprobación e implementación de 010, que define sus payloads y estados; antes se rechaza explícitamente el medio cheque sin confirmar ninguna parte. Con 010, los medios se publican juntos en la misma operación; rechazos son hechos nuevos, no anulaciones. No se declara completa la aceptación de cheques de 007 hasta esa integración real. |
 | B | Esperar 010 para entregar cualquier cobro/pago de 007. Posterga caja+CC regular sin aumentar su exactitud. |
 | C | Implementar un cheque mínimo dentro de 007. Duplica responsabilidad de 010 y congela un diseño ajeno. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A respeta el orden ya aclarado en 010 (después de 006/007). La reserva de extensión no
 aprueba DDL ni contrato de cheques; nunca se ignora silenciosamente un medio desconocido.
@@ -128,23 +153,26 @@ aprueba DDL ni contrato de cheques; nunca se ignora silenciosamente un medio des
 
 | Opción | Efecto completo |
 |---|---|
-| **A — Recomendada** | Día local de empresa y registro UTC; cargas comunes hasta mañana, saldos incluyen todo registrado; apertura general y en curso hasta hoy. Sin cierres. JSON hasta 64 KiB; historial 20 por defecto/100 máximo; 20 medios/100 aplicaciones explícitas/100 imputaciones. Aplicación automática puede cubrir más compras sin truncar y rechaza si su total no es representable; PDFs hasta 10.000 filas, 100 páginas o 15 MiB, exceso requiere acotar fechas y no devuelve documento truncado. API p95≤500 ms con 20.000 movimientos por empresa; PDF p95≤3 s con 1.000 filas, excluida transferencia. Son targets a medir, no resultados actuales. |
+| **A — Elegida** | Día local de empresa y registro UTC; cargas comunes hasta mañana, saldos incluyen todo registrado; apertura general y en curso hasta hoy. Sin cierres. JSON hasta 64 KiB; historial 20 por defecto/100 máximo; 20 medios/100 aplicaciones explícitas/100 imputaciones. Aplicación automática puede cubrir más compras sin truncar y rechaza si su total no es representable; PDFs hasta 10.000 filas, 100 páginas o 15 MiB, exceso requiere acotar fechas y no devuelve documento truncado. API p95≤500 ms con 20.000 movimientos por empresa; PDF p95≤3 s con 1.000 filas, excluida transferencia. Son targets a medir, no resultados actuales. |
 | B | Prohibir toda fecha futura; resto A. Cambia alineación con caja 006. |
 | C | Sin límites explícitos ni targets. No permite verificar carga/recursos ni experiencia. |
+
+**Respuesta registrada (2026-12-18): A**, tal cual está escrita en esta pregunta.
 
 A acota recursos y deja historial completo paginado. SC-001 requiere conciliación
 con planillas del primer cliente y SC-002 prueba móvil real; ningún lint los acredita.
 
-## Alcance y lenguaje propuestos
+## Alcance y lenguaje del diseño
 
 Cuenta corriente expresa deuda por rol y moneda; «a cuenta» es dinero sin asignación
 a un proyecto/compra, no otra cuenta. La convención interna es saldo positivo=tercero
 debe, negativo=empresa debe. Socios muestran además aportado/retirado/neto por moneda;
-la apertura previa se muestra separada, sin inventarla como aporte.
+empleados/socios parten de cero y no admiten saldo inicial general.
 
 Incluye libro, aperturas residuales, cobros, compras/pagos, empleados, socios,
 aplicaciones, costos originales, anulaciones, consultas/PDF y comprobantes bajo
-P-1…P-9 A. Provee fronteras ongoing/ajustes/aprobación; sus rutas son de 004/005 y
+P-1 B y P-2…P-9 A. Las aperturas generales son solo de clientes/proveedores.
+Provee fronteras ongoing/ajustes/aprobación; sus rutas son de 004/005 y
 se activan en sus fases. Fuera: nómina, stock, ítems de compra, interés, utilidades,
 factura fiscal, reasignaciones/devoluciones, API bancaria, reportes 009 y UI.
 Cheque real espera 010; importación 008 no genera dinero por subir un extracto.
@@ -270,6 +298,8 @@ pendiente y sube la caja.
 | US-4.5 | Dado tercero empleado y socio, cuando se registra aporte y adelanto, entonces sus libros siguen separados y su presentación usa el signo del libro de cada rol. |
 | US-5.3 | Dado historial filtrado, cuando se pagina, entonces acumulados incluyen toda historia anterior; anulados aportan cero, se muestra primer motivo y no se mezclan monedas. |
 | US-5.4 | Dado tercero/rol archivado o retirado, cuando Admin consulta historia, entonces la conserva; una operación nueva exige referencia activa y la anulación correctiva se permite con referencias archivadas. |
+| US-5.5 | Dado un cliente/proveedor con remanente no representado, cuando Admin confirma saldo inicial residual no cero por moneda, entonces se crea como máximo uno vigente sin caja/costo; corregirlo exige anular y registrar otro. |
+| US-5.6 | Dado un empleado/socio de la empresa, cuando Admin intenta un saldo inicial general, entonces se rechaza sin ningún hecho; empieza en cero y solo las operaciones reales de P-5 generan su saldo. Un tercero multirrol no habilita apertura en sus roles employee/partner por tener también customer/supplier. |
 | US-6.3 | Dada aprobación con cheque rechazado y cobrado neto cero, cuando se intenta anular aprobación, entonces se rechaza por cobro original vigente. |
 | US-6.4 | Dada compra de contado/pago directo, cuando se anula desde cualquiera de sus efectos, entonces se excluye toda operación y todos sus costos, no solo el pago. |
 | US-6.5 | Dada operación conciliada o cheque con hechos posteriores, cuando se anula, entonces liberación/guardas ocurren en la misma transacción; falla de participante deja todo vigente. |
@@ -333,6 +363,9 @@ BR-07: RoleBalances impide retirar rol con cualquier saldo por moneda no cero;
 RoleUsage de 004 sigue exigiendo ningún proyecto no archivado para customer.
 BR-08: archivo de tercero/proyecto no borra deuda; historia y anulaciones correctivas
 permanecen consultables. Nuevos efectos requieren referencias activas.
+BR-09: saldo inicial general no cero, residual confirmado y uno vigente por libro,
+solo customer/supplier; employee/partner parten de cero, sin migración de adelantos/
+aportes previos mediante apertura. No limita los excedentes ni operaciones de P-5 A.
 
 ### Requisitos no funcionales propuestos
 
@@ -372,10 +405,11 @@ ni por un benchmark de API. PDF/cheques/capacidades 004/005 tienen gates propios
 
 ## Supuestos
 
-- Los saldos iniciales de terceros al comenzar a usar el sistema se cargan como un
-  movimiento de tipo "Saldo inicial". Para clientes con proyectos en marcha se usa el
-  alta de proyecto en curso (ver [004](../004-proyectos/spec.md)), así el saldo queda
-  detallado por proyecto.
+- Los saldos iniciales generales de clientes/proveedores al comenzar a usar el
+  sistema se cargan como un movimiento residual de tipo "Saldo inicial", por la
+  decisión P-1 B; empleados/socios empiezan en cero. Para clientes con proyectos en
+  marcha se usa el alta de proyecto en curso (ver [004](../004-proyectos/spec.md)),
+  así el saldo queda detallado por proyecto y se excluye del residual general.
 - Las compras se cargan por importe total, sin detalle de ítems.
 - No se calculan intereses por mora.
 - No se reparten utilidades entre socios en el MVP.

@@ -1,6 +1,6 @@
 # ADR-047: Evidencia privada posterior y PDF financiero autenticado local
 
-**Status**: Proposed (pendiente de 007 P-7/P-9 y aprobación de dependencia/fuente)
+**Status**: Proposed (producto 007 P-7/P-9 A registrado; diseño y dependencia/fuente pendientes de aprobación)
 **Fecha**: 2026-12-18
 **Origen**: spec 007 Historias 1.7/2.1/5.2, FR-013; complementa ADR-011/036/037.
 
@@ -10,6 +10,10 @@ La empresa adjunta foto/PDF de compra y comparte recibos/resúmenes por WhatsApp
 Comprobante financiero no puede usar adjunto operativo de 004 visible al Operador.
 PostgreSQL/S3 no comparten transacción.005 propone gopdf para otro documento,
 pero ese ADR-040 sigue Proposed y no es dependencia ya instalada o aprobada de 007.
+
+P-7 A y P-9 A quedaron elegidas tal cual por el usuario el 2026-12-18. Esta
+respuesta fija el alcance de evidencia/PDF/compartir y sus límites; el diseño
+completo y la dependencia/fuente propuestas siguen pendientes de revisión/aprobación.
 
 ## Decisión
 
