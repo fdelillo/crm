@@ -1,7 +1,7 @@
 # ADR-045: Libro por rol y coordinación financiera sin segunda autoridad
 
-**Status**: Proposed (producto P-1 B/P-2/P-6/P-8 A registrado; correcciones de revisión de diseño 1 aplicadas; diseño 007 pendiente de revisión/aprobación)
-**Fecha**: 2026-12-18
+**Status**: Proposed (producto P-1 B/P-2/P-6/P-8 A registrado; correcciones de revisiones de diseño 1 y 2 aplicadas; diseño 007 pendiente de revisión/aprobación)
+**Fecha**: 2026-12-19
 **Origen**: spec 007 FR-001/003/004/010/011/012; complementa ADR-031/035/042/043.
 
 ## Contexto
@@ -62,13 +62,22 @@ MarkVoidedInTx (VoidToken) → ApplyVoidInTx, donde cash restaura cuentas archiv
 sube revisiones y audita. ledger no escribe tablas de cash.
 
 **COMMIT incierto.** Se prueba por solicitud en tx nueva con presupuesto 5 s, después
-de tomar la misma fila `party_roles` del intento (comandos de coordinador: el Project).
-Como el intento la tomó antes de escribir y la retuvo hasta su fin, obtenerla prueba que
-terminó, caja incluida; así ledger no necesita bloquear CashBook ni pedir un puerto
-nuevo a 006 (resuelve N-2 de la revisión 2 de 006). Callback no se reejecuta. Sin
-prueba, 503 recuperable, conservar request; no operación inversa ni estado failed
-artificial. Los recibos de Operador no contienen saldo/revisión/advertencia de caja ni
-otros roles.
+de tomar la misma fila que el intento original tomó antes de escribir y retuvo hasta su
+fin. Obtenerla prueba que terminó, caja incluida; así ledger no necesita bloquear
+CashBook ni pedir un puerto nuevo a 006 (resuelve N-2 de la revisión 2 de 006). Esa fila
+tiene que existir confirmada desde antes del intento; una fila creada por el propio
+comando no es visible para otra tx hasta su COMMIT y no sirve:
+
+- comandos y anulaciones propios de ledger: `party_roles` de su rol;
+- alta de proyecto en curso (coordina 004): `party_roles` customer del `customer_id` del
+  pedido, que 004 toma antes del contador y de insertar el Project. Nunca el Project
+  nuevo. Se toma sin rechazar clientes archivados después del COMMIT;
+- ajuste, aprobación y sus anulaciones, y anular el alta en curso: el Project, que ya
+  existía.
+
+Callback no se reejecuta. Sin prueba, 503 recuperable, conservar request; no operación
+inversa ni estado failed artificial. Los recibos de Operador no contienen saldo/revisión/
+advertencia de caja ni otros roles.
 
 ## Fundamento
 
@@ -79,6 +88,8 @@ otros roles.
 - La unicidad de source bajo Project y guardas de existencia no dependen de neto 0.
 - Solo se bloquean filas que el rol de runtime puede bloquear; el mismo lock sirve para
   escribir, leer y reconciliar.
+- Con una fila preexistente, la ausencia del request después de obtenerla prueba el
+  rollback también cuando el comando crea su recurso raíz.
 
 ## Alternativas consideradas
 
@@ -98,6 +109,10 @@ otros roles.
   test falla; cambiarlo es un delta a 003.
 - `AwaitCashBookInTx` en 006 para reconciliar: funciona, pero agrega un puerto solo para
   esto y espera toda la caja de la empresa en vez de un rol.
+- Reconciliar el alta en curso con el Project nuevo: la fila no se ve hasta el COMMIT y
+  tampoco existe tras un ROLLBACK, así que no se distinguen los dos casos. Con el contador
+  de proyectos pasa lo mismo en el primer proyecto de la empresa, que lo crea en esa tx.
+  `tenant_settings` existe antes, pero haría esperar a toda la empresa.
 - Snapshot proyecto que toma rol después: invierte orden con escritores role→project,
   puede deadlock; se descarta y se prueba ausencia de locks superiores.
 - owner ledger para cualquier fuente y void directo, o que 006 delegue también en
@@ -110,8 +125,9 @@ otros roles.
 
 Se gana atomicidad/autoridad clara y se acepta bloquear operaciones y lecturas del
 mismo rol, validar prefijos y mantener disciplina de locks en consumidores futuros.
-Una anulación sin caja también toma CashBook a través del protocolo único. Catálogo
-owner/kind de 006, su respuesta 409 para project/quote, interfaces de 004 y consumidor
-005 requieren deltas aprobados antes de activarlos. Este ADR no cambia ADR Accepted ni
-aprueba 005/010. Integración real aprobación 005 espera 004 F 7/F 8 y su retiro de
-plan; no la acredita un doble del puerto.
+Todo comando futuro que cree su recurso raíz debe nombrar qué fila anterior espera para
+reconciliar. Una anulación sin caja también toma CashBook a través del protocolo único.
+Catálogo owner/kind de 006, su respuesta 409 para project/quote, interfaces y
+reconciliación del alta en curso de 004 y consumidor 005 requieren deltas aprobados antes
+de activarlos. Este ADR no cambia ADR Accepted ni aprueba 005/010. Integración real
+aprobación 005 espera 004 F 7/F 8 y su retiro de plan; no la acredita un doble del puerto.

@@ -1,7 +1,7 @@
 # Modelo de datos: Cuentas corrientes
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A/I-1 A registrado,
-correcciones de la revisión de diseño 1 aplicadas, diseño completo pendiente de
+**Fecha**: 2026-12-19 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A/I-1 A registrado,
+correcciones de las revisiones de diseño 1 y 2 aplicadas, diseño completo pendiente de
 revisión y aprobación.
 DDL conceptual, no migración ejecutable ni esquema actual. [OpenAPI](contracts/openapi.yaml)
 manda sobre HTTP; [plan](plan.md) sobre protocolos y propietarios.
@@ -396,7 +396,11 @@ falla si schema/dueño/adaptador requerido falta, no degrada a saldo cero.
 Consultas de rol bajo party/role; ProjectFinance/Costs bajo Project recibido, sin
 locks superiores. Toda escritura/void respeta ambos mutex según referencias; FIFO y
 aplicaciones solo rol, costos proyectos ordenados. Reconciliación de COMMIT incierto
-toma la misma fila party_roles del intento antes de buscar el request (DD-3).
+toma, antes de buscar el request, una fila que existía antes del intento y que éste tomó
+antes de escribir (DD-3, INV-20): party_roles en comandos propios, party_roles customer
+del pedido en el alta en curso de 004, y el Project existente en ajuste, aprobación y sus
+anulaciones. Nunca una fila creada por el mismo comando, sea Project nuevo, contador o
+PartyLedger.
 Validity/References/AuditFacts de operation y referencias históricas de
 terceros/categorías/autores por lote≤1.000, sin JOIN de negocio ajeno. Error de lote
 falla respuesta completa, nunca total parcial.

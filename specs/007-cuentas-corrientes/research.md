@@ -1,7 +1,7 @@
 # Research: Cuentas corrientes (backend)
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed. Decisiones de producto registradas:
-P-1 B, P-2…P-9 A e I-1 A. Correcciones de la revisión de diseño 1 aplicadas. El
+**Fecha**: 2026-12-19 · **Estado**: Proposed. Decisiones de producto registradas:
+P-1 B, P-2…P-9 A e I-1 A. Correcciones de las revisiones de diseño 1 y 2 aplicadas. El
 diseño completo sigue pendiente de revisión/aprobación. [Plan](plan.md),
 [modelo](data-model.md) y [contrato](contracts/openapi.yaml) forman un conjunto;
 registrar las decisiones no autoriza código ni acepta los ADR.
@@ -100,10 +100,37 @@ store ajeno) y 006 no publica un puerto de espera.
 | Leer comandos sin esperar | Descartada: falso «ausente» y reenvío con otro request duplica el cobro. |
 | Lock sobre la fila de `operations` | Descartada: `operations` tiene solo SELECT/INSERT, el rol de empresa no puede bloquearla, y la fila no existe si la tx original no llegó a insertarla. |
 
-Comandos de coordinador (ongoing, ajuste, aprobación) reconcilian bajo Project, que es
-su fila superior. Un comando futuro con dos roles (endoso 010) toma todos sus roles en
-el mismo orden. Delta a 006: solo una aclaración opcional de DD-3/requisito 6 («cada
-dueño espera su propia fila superior»).
+**Alta en curso (N-1 de la revisión 2 de 007).** Los ajustes, la aprobación y sus
+anulaciones operan sobre un Project que ya existe y que su coordinador toma antes de
+escribir: reconcilian con esa fila. El alta en curso no puede, porque crea el Project en la
+tx que se quiere reconciliar. En READ COMMITTED, un `SELECT … FOR NO KEY UPDATE` solo
+espera filas que su snapshot alcanza a ver; una fila insertada por una tx que no terminó no
+se ve, la consulta devuelve cero filas enseguida y esa ausencia no prueba nada.
+
+Orden verificado en `internal/project/service.go` (Create) y 004/DD-4: tenant_settings →
+party → rol customer → contador → INSERT del Project → etapas/auditoría. La primera
+escritura es `EnsureProjectCounter`, posterior al rol. El diseño de 004 §4.5 mantiene las
+referencias antes del contador también para el alta en curso.
+
+| Alternativa para el alta en curso | Evaluación |
+|---|---|
+| **Rol customer del `customer_id` del pedido** | Elegida. Existe antes, quitar el rol no borra la fila, se toma antes de toda escritura y serializa solo a ese cliente. Es la misma fila que ya usa el libro. |
+| Project nuevo | Descartada: es el defecto señalado. |
+| `project_counters` | Descartada: `EnsureProjectCounter` la inserta en esa misma tx cuando es el primer proyecto de la empresa, y vuelve el mismo defecto. |
+| `tenant_settings` | Existe antes y se toma primero, pero la espera incluiría a toda la empresa. |
+| Unicidad de `request_id` mediante otro INSERT | El segundo INSERT sí esperaría al primero, pero obliga a volver a ejecutar el alta o a insertar un marcador para preguntar por ella. |
+
+El lock se pide con el puerto que no rechaza archivados: `RequireActiveCustomerInTx`
+devuelve error si el cliente se archivó después del COMMIT y ocultaría un alta confirmada.
+La regla queda como INV-20 y vale para cualquier comando que cree su propia fila raíz. Se
+revisaron los demás comandos de 007: los propios esperan `party_roles`, que nace con el
+tercero; PartyLedger se crea con el primer movimiento pero no es mutex; los comprobantes
+esperan el CashBook de 006, que existe antes del primer movimiento (modelo 006 §4.1).
+
+Un comando futuro con dos roles (endoso 010) toma todos sus roles en el mismo orden.
+Delta a 006: solo una aclaración opcional de DD-3/requisito 6 («cada dueño espera la fila
+superior que su intento retuvo y que existía antes de él»). Delta a 004 F 7: protocolo del
+alta en curso.
 
 Alternativas descartadas para el resto del protocolo: retry callback ante todo error
 puede duplicar dinero; recibo con saldo/revisión caja filtra al Operador y cambia al
@@ -150,6 +177,14 @@ y la aplicación de saldo no restringen fechas. Alternativas de modelo descartad
 tabla separada de «aplicaciones de crédito» (dos lugares para la misma relación y
 pendiente con doble suma); modelar la aplicación como pago y cobro ficticios de importe
 cero o con caja (rompe signos e INV-5).
+
+**Importe omitido en la sugerencia (N-2 de la revisión 2 de 007).** La consulta proponía
+siempre el menor entre crédito y pendiente total. En explícito ese número no depende de lo
+elegido: con crédito 100, dos compras de 50 y una sola elegida, devolvía 100 para un
+destino de 50 y el comando lo rechazaba. Se define por modo: automático usa el menor de
+ambos totales; explícito usa la suma de los destinos, y un `amount` enviado tiene que
+coincidir con ella. Se descartó exigir `amount` en explícito: obligaría al cliente a sumar
+un dato que ya está en `items`. Ignorar el que envíe escondería un error de pantalla.
 
 Explícita puede dejar resto a cuenta; anticipos no se aplican solos a compra futura.
 Al void compra no reasignar pago, y void pago no retirar costo de compra. Atajos
@@ -322,10 +357,11 @@ agregar info.license al contrato: conservar warning informativo como 006, no inv
 Deltas específicos están en plan §10: 006 catálogo owners/kinds con
 supplier_credit_application, 409 para project/quote en su void, slot de comprobantes
 por dueño y aclaración opcional de N-2; 003 RoleBalances/error/referencia replay; 004
-Snapshot/OpeningState/root command/retire plan, `received` como lista y redacción de la
-guarda de void ongoing; 005 adaptador de aprobación/void/huella/gates; 009 pagos
-esperados. No se editan esos diseños ni ADR Accepted en esta corrida; se reportan para
-revisión/aprobación por sus arquitectos.
+Snapshot/OpeningState/root command/retire plan, reconciliación del alta en curso con el
+rol customer, `received` como lista y redacción de la guarda de void ongoing; 005
+adaptador de aprobación/void/huella/gates; 009 pagos esperados. No se editan esos diseños
+ni ADR Accepted en esta corrida; se reportan para revisión/aprobación por sus
+arquitectos.
 
 Otro delta explícito de 003: DD-16 anticipaba ErrorCode role_has_balance con saldos.
 Se recomienda 409 invalid_state existente y mensaje seguro, evitando nuevo enum y
@@ -334,15 +370,16 @@ de 003/001, no se aplica silenciosamente por escribir 007.
 
 ## Verificaciones documentales
 
-Ronda de correcciones 1 (2026-12-18), hecha por el arquitecto sin herramienta de
-shell: los checks no se corrieron desde esta sesión y quedan para la orquestación.
-Sin instalar paquetes, sin git de escritura ni cambios de código/config/tests/node_modules.
+El arquitecto trabaja sin herramienta de shell: en ninguna ronda corrió los checks él
+mismo. La columna de la ronda 1 registra lo que informó la orquestación sobre `fb34d3b`;
+la ronda 2 (2026-12-19) queda pendiente. Sin instalar paquetes, sin git de escritura ni
+cambios de código/config/tests/node_modules.
 
-| Check | Resultado |
-|---|---|
-| GOCACHE=/private/tmp/crm-007-go-cache make lint | Pendiente de correr por la orquestación. La ronda solo tocó documentos .md y el YAML del contrato. |
-| web/node_modules/.bin/redocly lint specs/007-cuentas-corrientes/contracts/openapi.yaml --config web/redocly.yaml --extends recommended | Pendiente. Ronda anterior: válido, único warning info-license. |
-| git diff --check | Pendiente. |
+| Check | Ronda 1 | Ronda 2 |
+|---|---|---|
+| GOCACHE=/private/tmp/crm-007-go-cache make lint | Pasó según la orquestación. | Exit 0, corrido por la orquestación el 2026-12-19. |
+| web/node_modules/.bin/redocly lint specs/007-cuentas-corrientes/contracts/openapi.yaml --config web/redocly.yaml --extends recommended | Pasó según la orquestación; la revisión 2 informa un único warning info-license. | Contrato válido, único warning info-license (2026-12-19). |
+| git diff --check | Pasó según la orquestación. | Exit 0 (2026-12-19). |
 
 Estos checks no prueban runtime 007/SC ni nuevas rutas/provider: todavía no existen.
 make check se exige en implementación, no se presenta como corrido por esta entrega.
@@ -353,4 +390,5 @@ Cambio de decisión actualiza P/DD/ADR/modelo/contrato/tasks juntos; si ADR Acce
 nuevo ADR en vez de editar por conveniencia. Fuente externa se revalida/pinnea al
 incorporar dependencia/font. Checks/reporte registran resultados reales y límites;
 las respuestas de producto no aprueban por consecuencia el diseño completo ni los
-deltas de sus consumidores. El reporte de esta ronda es claude-007-diseno-correcciones-1.md.
+deltas de sus consumidores. Los reportes de cada ronda son
+claude-007-diseno-correcciones-1.md y claude-007-diseno-correcciones-2.md.

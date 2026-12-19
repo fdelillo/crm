@@ -1,7 +1,7 @@
 # Plan técnico (backend): Cuentas corrientes
 
-**Fecha**: 2026-12-18 · **Estado**: Proposed; P-1 B, P-2…P-9 A e I-1 A registradas.
-Correcciones de la revisión de diseño 1 aplicadas. Diseño completo pendiente de
+**Fecha**: 2026-12-19 · **Estado**: Proposed; P-1 B, P-2…P-9 A e I-1 A registradas.
+Correcciones de las revisiones de diseño 1 y 2 aplicadas. Diseño completo pendiente de
 revisión y aprobación del conjunto.
 **Spec**: [spec.md](spec.md) · **Contrato canónico**: [OpenAPI](contracts/openapi.yaml).
 
@@ -35,10 +35,11 @@ aprobar aquel ADR ni instalarla; procedencia y límites en research R-8/ADR-047.
 | Fuente abierta | Hecho observado y consecuencia |
 |---|---|
 | internal/platform/db/db.go | Tx liga tenant, no expone Commit y callback corre una vez después de comenzar; aislamiento por defecto. Misma tx no basta para snapshot de múltiples consultas. |
-| internal/party/roles.go, archive.go, store/roles.sql | RoleBalances.NonZeroBalances se invoca tras party/role lock; RoleUsage separado; archivo permitido con saldo. `LockPartyRole` toma `party_roles` FOR NO KEY UPDATE y su comentario ya la nombra como el lock que el libro de 007 toma antes de mover un saldo. NoLedgers aún instalado no implementa libro. |
+| internal/party/roles.go, archive.go, store/roles.sql | RoleBalances.NonZeroBalances se invoca tras party/role lock; RoleUsage separado; archivo permitido con saldo. `LockPartyRole` toma `party_roles` FOR NO KEY UPDATE y su comentario ya la nombra como el lock que el libro de 007 toma antes de mover un saldo. Quitar un rol es lógico (`removed_at`): la fila no se borra. NoLedgers aún instalado no implementa libro. |
 | db/migrations/00011_parties.sql | `party_roles` tiene `GRANT UPDATE (removed_at, reference_pay_*, updated_at)` al rol de empresa: PostgreSQL admite row locks sobre esa tabla con el rol de runtime. |
 | internal/testsupport/queryrules/rowlocks_test.go | DD-40 de 001, extendida por 003: `parties`/`party_roles` y `projects` solo se bloquean FOR NO KEY UPDATE; FOR SHARE sobre ellas falla el test. |
 | internal/party/references.go | RequireActiveCustomerInTx toma party→role pero rechaza archivo antes de replay; se necesita nueva referencia que devuelve disponibilidad bajo lock sin rechazar anticipadamente. |
+| internal/project/service.go, store/projects.sql | El alta normal toma tenant_settings (`LockPipelineInTx`) y luego party/role customer (`requireCustomer`) antes de su primera escritura, que es `EnsureProjectCounter`; el contador puede nacer en esa misma tx y el Project se inserta al final. `LockProject` es un SELECT con lock: no espera una fila que todavía no se confirmó. |
 | internal/project/project.go/links.go/update.go/http_financial.go | FinanceSnapshot actual solo Balance; UnavailableFinance/Costs explícitos; CommercialLinks y guarda histórica reales; rutas monetarias, incluidas `opening/void` y `adjustments/{id}/void`, son handlers de capacidad con permisos propios, no implementación financiera. |
 | internal/project/usage.go | RoleUsage consulta proyectos no archivados sin locks propios. No se reemplaza con saldo ni se consulta store ajeno. |
 | internal/settings/categories.go/references.go | Cinco claves actuales, tipo fijo, archivo lógico; una categoría de sistema no se archiva (`ErrSystemCategory`). Referencias de categoría financieras son propuestas de 006, no APIs ya existentes. |
@@ -46,7 +47,7 @@ aprobar aquel ADR ni instalarla; procedencia y límites en research R-8/ADR-047.
 | platform/audit/audit.go, project/attachment_upload.go | Audit.Record en tx; patrón de reconciliación independiente 5 s y conservación ante COMMIT incierto. No registrar valores de negocio en audit.Data. |
 | testsupport/contract/contract.go, Makefile | Documents carga 001–004 y rechaza ruta duplicada entre contratos; make check=lint+unitarias/integración -race. YAML nuevo exige lint específico. |
 | 006 corregida (`8491c04`) y reportes de corrección 1 y revisión 2 | OperationDraft ligado a tx/actor/tenant, PostInTx, protocolo de anulación Prepare → Validate → MarkVoided → Apply con CashVoidPlan/VoidToken, CashBook como única fila de caja bloqueable, sin locks de cuenta ni de operations, comprobantes bajo CashBook. No hay código de operation/cash aún. |
-| 004 plan/tasks F 7–F 9, contrato aprobado, ADR-035 | 007 autoridad; fuente ongoing para romper ciclo, cuotas propiedad project, costo al origen y activación por capacidad. `Receipt.received` es un único Money; `Adjustment.kind` usa addition/discount. |
+| 004 plan/tasks F 7–F 9, contrato aprobado, ADR-035 | 007 autoridad; fuente ongoing para romper ciclo, cuotas propiedad project, costo al origen y activación por capacidad. El alta en curso (`POST /projects/ongoing`) es de 004: crea el Project y su fuente en la misma tx. `Receipt.received` es un único Money; `Adjustment.kind` usa addition/discount. |
 | origin/docs/005-quotes-design | ApprovalLedger es consumidor provisional. Anulación exige existencia de cobros/ajustes vigentes; RetireQuoteApprovalInTx es delta de 004 aún no aprobado; ruta propia `POST /quotes/{quoteId}/void-approval`. |
 | 008/009/010 spec | Conciliación se libera en tx; reportes separan monedas y socios; 009 proyecta «pagos esperados» desde compras pendientes; cheque/rechazo requieren su propio diseño, no otro cobro al depositar. |
 
@@ -240,6 +241,38 @@ cambia monto y deuda por igual, sin caja. Monto vigente nunca negativo; creació
 inválida 422, anular addition que lo dejaría negativo 409. No se permite ajuste sin
 fuente.
 
+El alta en curso crea el Project en la misma tx que puede quedar incierta, así que no
+se reconcilia con ese Project sino con el rol customer del pedido, que existe desde
+antes (DD-3, INV-20):
+
+```mermaid
+sequenceDiagram
+    actor A as Administrador
+    participant P as project 004
+    participant PA as party
+    participant L as ledger 007
+    participant D as PostgreSQL
+    A->>P: alta en curso con request y customer_id
+    P->>D: BEGIN lookup del request y tenant_settings
+    P->>PA: lock party y rol customer antes de toda escritura
+    P->>D: lookup final contador e INSERT del Project
+    P->>L: OpenOngoingInTx con mandato project
+    L->>D: operación fuente y entradas del cliente
+    P->>D: audit comando y COMMIT
+    alt respuesta de COMMIT incierta
+        P->>PA: tx nueva de hasta 5 s espera el rol customer del mismo pedido
+        alt rol obtenido y request presente
+            P-->>A: 201 con el resultado original
+        else rol obtenido y request ausente
+            P-->>A: no se registró y se puede reenviar el mismo request
+        else presupuesto de espera agotado
+            P-->>A: 503 outcome unknown y conservar el request
+        end
+    else confirmado
+        P-->>A: 201 proyecto y operación inicial
+    end
+```
+
 Snapshot: amount=base vigente+ajustes firmados; collected=previo ongoing+cobros
 vigentes imputados−compensaciones de rechazo; balance=amount−collected.
 No hay fila por cuota ni suma de cobros a cuenta; fuente none devuelve ceros
@@ -339,6 +372,7 @@ cada anulación (Admin, poco frecuente) a cambio de un único camino.
 | INV-17 | PartyOpening solo customer/supplier, residual no cero y una vigente por libro. Employee/partner parten de cero, sin apertura ni migración de adelantos/aportes previos por esa vía; sus operaciones reales P-5 A conservan excedentes/signos. | B101/B301/B601 |
 | INV-18 | En cada libro de proveedor y moneda: crédito disponible − deuda pendiente = saldo; por origen Σ aplicaciones vigentes ≤ crédito, por destino ≤ deuda. Aplicar saldo a favor no cambia saldo ni caja. | B201/B203/B601 |
 | INV-19 | Todo comando o anulación propia de ledger toma la fila `party_roles` de su rol antes de cualquier escritura y la retiene hasta el fin de la tx; la reconciliación de un COMMIT incierto toma esa misma fila antes de buscar el request. ledger nunca bloquea `cash_books` ni `operations`. | B101/B203/B601 |
+| INV-20 | La fila que espera una reconciliación existe confirmada desde antes de la tx original y esa tx la toma antes de su primera escritura. Nunca es una fila que el propio comando crea: el alta en curso espera el rol customer del pedido, no el Project nuevo ni el contador; ajuste, aprobación y sus anulaciones esperan el Project, que ya existía. | B401 + integración real 004 F 7 |
 
 ### DD-1 — Locks sin nuevo mutex CC (ADR-045)
 
@@ -356,8 +390,10 @@ El «lock de operación» de 007 es la fila `party_roles` del rol de la operaci�
 operación propia tiene exactamente un rol (cobro customer; compra, pago, contado y
 aplicación de saldo supplier; cargo, pago y directo employee; aporte y retiro
 partner; apertura customer o supplier). Esa fila serializa altas, anulaciones y
-reconciliaciones del libro. Para las operaciones con dueño project o quote el lock raíz
-es el Project, que toma su coordinador.
+reconciliaciones del libro. Las operaciones con dueño project o quote las serializa su
+coordinador: ajustes, aprobación y anulaciones toman el Project ya existente; el alta en
+curso todavía no tiene Project que bloquear, así que su fila común es el rol customer
+del pedido, que 004 toma antes del contador y de insertar el Project.
 
 El rol es estable aunque se retire, no se borran filas. Lectura de libro toma
 party/role FOR NO KEY UPDATE y conserva el lock durante todas las queries;
@@ -413,8 +449,9 @@ net_contributed=contributed−withdrawn=−balance; consulta a fecha aplica igua
 007 HTTP usa operation_commands de 006: request UUID/actor/kind/target/huella
 tipada versionada/recibo mínimo. Huella incluye presencia/null, target, todos los
 medios ordenados, importes, selección/mode/category y confirm_credit; no tasa ni
-body retenido. Lookup antes de estado y otra vez bajo party/role (o Project para
-comandos de coordinador). Refs bloquean/devuelven estado; validar actividad tras
+body retenido. Lookup antes de estado y otra vez bajo la fila que serializa el comando:
+party/role para los propios y el alta en curso, Project para ajustes, aprobación y sus
+anulaciones. Refs bloquean/devuelven estado; validar actividad tras
 replay. Si un proveedor existente rechaza antes, reconciliar en nueva tx antes de
 entregar rechazo para no perder replay concurrente confirmado. Índice único cubre
 requests simultáneos incluso entre kinds/targets distintos: conflicto DB revierte
@@ -440,12 +477,47 @@ caja incluida. Después:
   duplicaría el cobro.
 
 Si un intento falló antes de tomar la fila del rol, no escribió nada y la ausencia es
-correcta. Para los comandos de coordinador (ongoing, ajuste, aprobación) la fila es el
-Project y la reconciliación la hace su coordinador con su request raíz. Si 010 agrega
-operaciones con dos roles (endoso), la reconciliación toma todos los roles del intento
-en el mismo orden. No se crea estado financiero failed ni se manda pago inverso para
-compensar incertidumbre. Recibo no lleva saldo/costo/revisión de caja; warnings de caja
-solo Admin.
+correcta.
+
+**Qué fila espera cada comando de coordinador.** La regla general (INV-20) es: una fila
+confirmada antes de que empiece la tx original y tomada por ella antes de su primera
+escritura. Una fila creada por el propio comando no sirve. Mientras el COMMIT está en
+vuelo no es visible para otra tx, así que un SELECT con lock no la espera: devuelve cero
+filas. Después de un ROLLBACK tampoco existe y su ausencia no distingue los dos casos.
+
+| Comando y coordinador | Fila que espera la reconciliación | Por qué sirve |
+|---|---|---|
+| Alta en curso, 004 | `party_roles` customer del `customer_id` del pedido | Existe antes y no se borra; 004/DD-4 la toma antes del contador y del INSERT del Project. |
+| Anular alta en curso, crear o anular ajuste, 004 | Project de la ruta | Ya existía; se toma antes de escribir. |
+| Aprobar presupuesto y anular aprobación, 005 | Project del presupuesto | Ya existía; se toma después de las referencias y antes de escribir. |
+
+La hace el coordinador con su request raíz y el mismo presupuesto de 5 s. Para el alta en
+curso, además:
+
+- el rol se toma con el `customer_id` del cuerpo original, no leyendo el Project, que
+  puede no existir;
+- se usa el puerto de party que devuelve disponibilidad sin rechazar (delta a 003): si el
+  cliente se archivó después del COMMIT, `RequireActiveCustomerInTx` fallaría y taparía un
+  alta ya confirmada;
+- no se vuelve a tomar tenant_settings ni el contador: el rol alcanza;
+- presencia, ausencia y 503 se interpretan igual que arriba. El 503 queda solo para el
+  presupuesto agotado o la DB caída, nunca porque el Project no se encuentre.
+
+Filas descartadas para ese caso: el Project nuevo (no visible); `project_counters`, porque
+`EnsureProjectCounter` puede crearlo en la misma tx con el primer proyecto de la empresa y
+se repetiría el problema; `tenant_settings`, que existe antes pero haría esperar a toda la
+empresa por un solo cliente.
+
+Revisados los demás comandos de 007, ninguno espera una fila que él mismo crea: los
+propios usan `party_roles`, que nace con el tercero y no con la operación; PartyLedger,
+que sí se crea con el primer movimiento, nunca es mutex; los comprobantes usan el CashBook
+de 006, que pertenece a la empresa. La regla obliga también a 005 (crear presupuesto) y
+010 (crear cheque) cuando diseñen sus altas.
+
+Si 010 agrega operaciones con dos roles (endoso), la reconciliación toma todos los roles
+del intento en el mismo orden. No se crea estado financiero failed ni se manda pago
+inverso para compensar incertidumbre. Recibo no lleva saldo/costo/revisión de caja;
+warnings de caja solo Admin.
 
 004 ongoing/ajuste usa solicitud de libro, devuelve al coordinador resultado/ids;
 el coordinador completa su revisión/audit y recibo compartido en la misma tx.
@@ -509,6 +581,21 @@ inválida: 422 íntegro, igual que la selección explícita del pago. Idempotent
 request. Se anula íntegra por el dispatch de 006 (owner ledger): sus aplicaciones
 dejan de contar, las deudas vuelven a pendiente y el crédito vuelve a estar
 disponible; nada se reaplica solo.
+
+**Sugerencia de aplicación.** La consulta previa usa las mismas reglas y guardas que el
+comando, con un importe opcional que se completa según el modo:
+
+| Modo | Sin `amount` | Con `amount` |
+|---|---|---|
+| Automático | El menor entre crédito disponible y pendiente total; 0 sin filas si no hay nada que aplicar. | Ese importe; si supera el crédito o el pendiente, 422. |
+| Explícito | La suma de los destinos elegidos. | Tiene que ser igual a esa suma; si no, 422. |
+
+En explícito, una lista vacía, un destino inválido o por encima de su pendiente y una suma
+mayor que el crédito disponible dan el mismo 422 que el comando. Así una sugerencia con
+`amount` mayor que cero se confirma sin cambiarla: el cliente envía el `amount` devuelto
+y la misma `application` que consultó, y el comando la acepta mientras el libro no haya
+cambiado. Los items paginados son informativos, no hace falta reenviarlos. Con `amount` 0
+no hay nada que confirmar.
 
 **Anulaciones y reasignación.** Anular una compra deja sus aplicaciones inactivas: el
 crédito vuelve a sus orígenes y queda a favor. Anular un pago deja inactivas todas las
@@ -621,7 +708,8 @@ detallan en modelo/OpenAPI; no se escriben cuerpos de función.
 ```go
 // ledger declara sus dependencias; cada módulo proveedor satisface su parte.
 type Roles interface {
-    // Toma parties y party_roles FOR NO KEY UPDATE en orden; también la usa la reconciliación.
+    // Toma parties y party_roles FOR NO KEY UPDATE en orden, sin rechazar archivados; también la
+    // usa la reconciliación, incluida la del alta en curso que coordina 004.
     LockRolesInTx(context.Context, db.Tx, uuid.UUID, []RoleKey) ([]RoleReference, error)
     RoleReferencesInTx(context.Context, db.Tx, uuid.UUID, []RoleKey) ([]RoleReference, error)
 }
@@ -849,7 +937,7 @@ cobertura completa>26 h; corte/despliegue puede requerir intervención autorizad
 
 | Señal | Primer diagnóstico/acción |
 |---|---|
-| Commit unknown | Ver si la reconciliación esperó el lock del rol (latencia de espera, timeout); devolver recibo probado; conservar request si no hay prueba. No nuevo pago ni contra-movimiento. |
+| Commit unknown | Ver si la reconciliación esperó la fila que corresponde (rol para comandos propios y alta en curso, Project para ajustes y aprobación): latencia de espera, timeout; devolver recibo probado; conservar request si no hay prueba. No nuevo pago, alta ni contra-movimiento. |
 | Saldo/pendiente/costo no coincide | Cotejar hechos, aplicaciones y tombstones con acceso autorizado, último escritor 006/007/010; no editar saldos ni borrar aplicaciones. |
 | Void 409 | Ver fuente/cobros/ajustes y dependencias del dueño; si el dueño es project/quote, usar su ruta; resolver en su módulo, nunca anular solo CashMovement. |
 | Espera/deadlock | Revisar categorías→party/role→project→CashBook; ninguna query N+1 ni I/O bajo lock. |
@@ -866,12 +954,12 @@ service worker. Condiciones propuestas a verificar, no hechos acreditados aquí.
 
 | Dueño | Delta propuesto; no edición/aprobación de su diseño aquí |
 |---|---|
-| 006 | (a) Catálogo de kinds ledger, incluido `supplier_credit_application` sin caja, y owners project/quote marcados «anulación por ruta propia»: `POST /operations/{id}/void` responde 409 invalid_state para ellos tras movements.void y pertenencia (M-3). (b) Clasificaciones de caja customer_receipt/supplier_payment/employee_payment/partner_contribution/partner_withdrawal/cash_purchase/direct_employee_payment; PostInTx usa misma cabecera; la salida de una compra de contado lleva la categoría de la compra. (c) Slot de comprobantes por operación sin importar dueño cash/ledger, con permiso decidido por el dueño (money_accounts.manage o party_finances.manage); project/quote excluidos (M-4). (d) Aclaración opcional, no requerida, de DD-3 y del requisito 6 de research para N-2: un dueño externo cuyo comando mueve caja reconcilia esperando su fila superior propia (ledger: `party_roles`; coordinadores: Project); no se pide `AwaitCashBookInTx`. Recibo 007 jamás expone account_revisions/negative_balance a Operador. Sin cambio de ADR-042–044 ni mutex nuevo. |
-| 003 | Reemplazar NoLedgers por proveedor real; RoleUsage se conserva. Su plan DD-16 anticipó nuevo ErrorCode role_has_balance y respuesta con saldos: 007 propone 409 invalid_state existente, mensaje seguro sin balances privados, como delta técnico pendiente de aprobación 003/001 antes de implementarlo. Referencia lock devuelve disponibilidad, no rechazo anticipado para replay. Anulación puede dejar saldo en rol retirado; se permite correctiva y se exige reactivar explícito para nuevo movimiento. |
-| 004 F 7 | Ampliar FinanceSnapshot, OpeningStateInTx en Restore, coordinar request raíz/comando del libro y owner project, Open/Add/void reales. Instalar CommercialLinks compuesto incluso sin quotes. Fuentes none/ongoing; no approved_quote ficticio. **I-3**: `Receipt.received` (un único Money) pasa a ser una lista `received` de 1…20 Money, uno por medio en orden de posición, sin cuenta de caja; `applied` sigue en moneda del proyecto. Sin ese cambio la ruta no puede representar un cobro mixto sin sumar monedas. **M-2**: la guarda de `opening/void` y el escenario 5 de la Historia 2 dicen «posteriores»; se propone redactarlo como «ningún otro efecto vigente del proyecto, sin importar su fecha». `Adjustment.kind` ya usa addition/discount y 007 lo adopta (M-6): sin delta. |
+| 006 | (a) Catálogo de kinds ledger, incluido `supplier_credit_application` sin caja, y owners project/quote marcados «anulación por ruta propia»: `POST /operations/{id}/void` responde 409 invalid_state para ellos tras movements.void y pertenencia (M-3). (b) Clasificaciones de caja customer_receipt/supplier_payment/employee_payment/partner_contribution/partner_withdrawal/cash_purchase/direct_employee_payment; PostInTx usa misma cabecera; la salida de una compra de contado lleva la categoría de la compra. (c) Slot de comprobantes por operación sin importar dueño cash/ledger, con permiso decidido por el dueño (money_accounts.manage o party_finances.manage); project/quote excluidos (M-4). (d) Aclaración opcional, no requerida, de DD-3 y del requisito 6 de research para N-2: un dueño externo cuyo comando mueve caja reconcilia esperando la fila superior que su intento retuvo y que existía antes de él (ledger: `party_roles`); nunca una fila creada por ese comando; no se pide `AwaitCashBookInTx`. Recibo 007 jamás expone account_revisions/negative_balance a Operador. Sin cambio de ADR-042–044 ni mutex nuevo. |
+| 003 | Reemplazar NoLedgers por proveedor real; RoleUsage se conserva. Su plan DD-16 anticipó nuevo ErrorCode role_has_balance y respuesta con saldos: 007 propone 409 invalid_state existente, mensaje seguro sin balances privados, como delta técnico pendiente de aprobación 003/001 antes de implementarlo. Referencia lock devuelve disponibilidad, no rechazo anticipado para replay; la usan ledger y también project para reconciliar el alta en curso. Anulación puede dejar saldo en rol retirado; se permite correctiva y se exige reactivar explícito para nuevo movimiento. |
+| 004 F 7 | Ampliar FinanceSnapshot, OpeningStateInTx en Restore, coordinar request raíz/comando del libro y owner project, Open/Add/void reales. Instalar CommercialLinks compuesto incluso sin quotes. Fuentes none/ongoing; no approved_quote ficticio. **COMMIT incierto del alta en curso (INV-20)**: `POST /projects/ongoing` conserva el orden de 004/DD-4 (rol customer antes del contador y del INSERT del Project) y, si el COMMIT queda incierto, reconcilia en tx nueva de hasta 5 s tomando el rol customer del `customer_id` del pedido, con el puerto de 003 que no rechaza archivados, y después busca el request; presencia devuelve el resultado original, ausencia permite reenviar y solo el presupuesto agotado da 503. Ajustes y anulaciones de 004 reconcilian con el Project existente. **I-3**: `Receipt.received` (un único Money) pasa a ser una lista `received` de 1…20 Money, uno por medio en orden de posición, sin cuenta de caja; `applied` sigue en moneda del proyecto. Sin ese cambio la ruta no puede representar un cobro mixto sin sumar monedas. **M-2**: la guarda de `opening/void` y el escenario 5 de la Historia 2 dicen «posteriores»; se propone redactarlo como «ningún otro efecto vigente del proyecto, sin importar su fecha». `Adjustment.kind` ya usa addition/discount y 007 lo adopta (M-6): sin delta. |
 | 004 F 8 | ApplyQuoteApprovalInTx lee fuente de esta tx; plan omitido conserva; no cuota/aplicación duplicada. Delta RetireQuoteApprovalInTx para anular aprobación/retirar plan y revisión necesita aprobación propia. Cierre de plan al void ongoing también es delta coordinador explícito; no leer su store desde 007. |
 | 004 F 9 | Combinar costos 006/007 bajo Project lock, totales íntegros, referencia de margen transitoria; error de fuente 503, nunca parcial. |
-| 005 PR 151 | Revisar ApprovalFact/Guard/Operation contra este proveedor, owner quote y request completo; fuente única, void EXISTS(cobros vigentes) y ajustes vigentes, referencia y cuotas mismo tx. La anulación de aprobación queda solo en su ruta propia (M-3). Delta permisos de 005 no se concede aquí. Corregir «reimputar» por «anular y recargar» al volver a 005. Volver a aprobar todo 005 después de 006/007. |
+| 005 PR 151 | Revisar ApprovalFact/Guard/Operation contra este proveedor, owner quote y request completo; fuente única, void EXISTS(cobros vigentes) y ajustes vigentes, referencia y cuotas mismo tx. La anulación de aprobación queda solo en su ruta propia (M-3). Aprobar y anular reconcilian con el Project existente; crear un presupuesto debe esperar una fila anterior a él (INV-20). Delta permisos de 005 no se concede aquí. Corregir «reimputar» por «anular y recargar» al volver a 005. Volver a aprobar todo 005 después de 006/007. |
 | 009 | «Pagos esperados» consume `SupplierPayables`: pendiente de cada compra (en su vencimiento o mes actual) y de la apertura acreedora (sin vencimiento, mes actual), ya netos de todas las aplicaciones vigentes, incluidas las de aplicación de saldo. El crédito disponible sin aplicar se informa aparte; 007 no lo descuenta solo de los pagos esperados, porque no sabe a qué compra irá. 009 decide la presentación. |
 | 008/010 | Interfaces y restricciones de §DD-8, cada módulo con su diseño/aprobación/gate; no implementar de anticipado ni certificar integración con doubles. |
 
@@ -900,18 +988,20 @@ cacheado o cambio de aislamiento. SC-001 planillas/SC-002 móvil requieren usuar
 | Fuente escrita sin cuota/comando outer | Puertos misma tx y tests de fallo por escritura; integración 005 gate propio. |
 | Serializar todo un rol (lectores incluidos) | Simple, medir 5 escritores y lectores; FOR SHARE requiere delta a 003. |
 | Reconciliación que espera un rol muy ocupado | Presupuesto 5 s y 503 con el mismo request; nunca lectura sin espera. |
+| Reconciliar con una fila creada por el mismo comando | INV-20 y tabla de filas en DD-3; prueba con barrera antes del COMMIT y ROLLBACK (P11a). |
 | Evidencia posterior/PDF confundidos con dinero | Recibo monetario estable, archivo request separado y error independiente; PDF sin nuevos efectos. |
 
 | Cuando cambie | Actualizar en mismo cambio |
 |---|---|
 | Endpoint/payload/permisos/errores | OpenAPI 007, plan §7, tareas/contrato/rutas y tipos derivados en frontend. |
 | Vigencia/comandos/owner/locks/reconciliación | ADR-045/046 y 042/043 mediante nuevo ADR si Accepted, modelo y consumidores 004/005/006/008/010. |
-| FIFO/aplicaciones/saldo a favor/costo/fuente/guardas | spec P/BR/escenarios, research/modelo/tasks, ADR-046 y adaptadores de 004/005/009. |
+| FIFO/aplicaciones/sugerencia/saldo a favor/costo/fuente/guardas | spec P/BR/escenarios, research/modelo/tasks, OpenAPI, ADR-046 y adaptadores de 004/005/009. |
 | Dinero/moneda/rango | ADR-029 y esquemas Money, prefijos/targets/consistency; nunca float. |
 | PDF/evidencia | ADR-047, contratos/seguridad/runbook y verificación visual; comprobantes con el dueño 006. |
 | Disponibilidad/orden de entrega | x-delivery-phase, tasks estados, capacidades y reportes; sin declarar implementado lo diseñado. |
 
 Decisiones canónicas registradas en spec: P-1 B, P-2…P-9 A e I-1 A. Diseño completo y
 ADR-045…047 siguen pendientes de revisión/aprobación; deltas §10 siguen propuestos.
-Checks y archivos de esta ronda en research y en el reporte
-claude-007-diseno-correcciones-1.md; sin ui.md ni código/config/tests.
+Checks y archivos de cada ronda en research y en los reportes
+claude-007-diseno-correcciones-1.md y claude-007-diseno-correcciones-2.md; sin ui.md ni
+código/config/tests.

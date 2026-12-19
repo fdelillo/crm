@@ -61,7 +61,7 @@ los checks de cada fase, evidencia y revisión independiente.
 | Q3 pertenencia | Dos tenants y padre/hijo/categoría/rol/proyecto/cuenta cruzados, UUID inválido | 404 o lista vacía de filtro según contrato; sin ids ni datos ajenos. |
 | Q4 autorización | Sin sesión/CSRF incorrecto, Operador con cuerpo inválido a privado, todos los roles de Party | 401/403 antes de lookup/body; customer permitido y DTO seguro. |
 | Q5 repetición | Igual request/actor/semántica antes/después archivo/void; distinto actor/kind/target/plan; simultáneo | Un efecto/recibo, diferente 409; auditoría no duplicada. |
-| Q6 fallo parcial | Falla en cada INSERT/audit/comando/pata y COMMIT incierto con presencia/ausencia/DB inaccesible | Rollback completo o resultado probado tras esperar el rol; unknown 503 conserva request/cuerpo. |
+| Q6 fallo parcial | Falla en cada INSERT/audit/comando/pata y COMMIT incierto con presencia/ausencia/DB inaccesible | Rollback completo o resultado probado tras esperar la fila de reconciliación del comando (plan DD-3); unknown 503 conserva request/cuerpo. |
 | Q7 SQL | RLS/FK tenant, UPDATE/DELETE hechos, cláusula de lock sobre tablas de 007/operations/cash_books desde ledger, rol existente/futuro, pool reusado | Sin fuga/escritura ajena; solo grants mínimos documentados; ninguna query de ledger bloquea tablas ajenas ni las propias. |
 | Q8 aritmética | Prefijo fuera de rango aunque final quepa, total costos/proyecto, void que desborda, agregado previo corrupto | Alta 422/void 409 íntegro; corrupción 500+alerta, no recortar. |
 
@@ -162,11 +162,13 @@ históricos de 006, sin activar finanzas 004.
 | S19 | Anular el pago que financió una aplicación de saldo; anular la compra destino de una aplicación de saldo | Las filas de esa aplicación con el pago anulado dejan de contar y la compra se reabre, sin buscar otro crédito; con la compra anulada el crédito vuelve al pago. Nada se reasigna. |
 | S20 | INV-18 en todos los casos anteriores | Crédito disponible − pendiente = saldo del libro proveedor por moneda. |
 | S21 | M-5: archivar la categoría de la única compra en paralelo a un pago automático, con barreras en ambos órdenes | Sin 409 ni lock tardío: si el archivo confirmó antes de la lectura, supplier_payments; si no, la categoría de la compra. Ambos resultados válidos; ningún deadlock. |
+| S22 | Sugerencia de aplicación de saldo con crédito 100 y dos compras pendientes de 50: (a) explícito con una sola compra por 50, sin `amount`; (b) igual con `amount` 50; (c) igual con `amount` 100; (d) automático sin `amount`; (e) explícito con lista vacía, destino sobre su pendiente o suma mayor que el crédito; (f) automático sin nada que aplicar; (g) explícito con 100 destinos y `limit` 20 | (a) y (b) devuelven `amount` 50; (c) y (e) 422; (d) 100; (f) `amount` 0 sin filas; (g) `amount` es la suma de los 100, no la de la página. En (a), (b), (d) y (g), enviar al comando el `amount` devuelto y la misma `application` da 201 sin modificar nada; la consulta no escribe filas. |
 
 **Green**: pendiente/aplicaciones/categoría bajo rol y costos bajo Project, una
-autoridad por hecho. **Refactor**: funciones puras sin FIFO duplicado en query/HTTP,
-un único planificador de aplicaciones para pago y aplicación de saldo, no UPDATE de
-aplicaciones ni costo al pagar.
+autoridad por hecho; la sugerencia y el comando dan el mismo importe. **Refactor**:
+funciones puras sin FIFO duplicado en query/HTTP, un único planificador de aplicaciones
+para pago, aplicación de saldo y sus sugerencias, no UPDATE de aplicaciones ni costo al
+pagar.
 - [ ] **T-007-B202** — Implementar compras/costos/aplicaciones generalizadas/pagos/
   atajo/aplicación de saldo a favor, endpoints de consulta/sugerencia, listado de
   aplicaciones por operación y anulaciones completas desde esta fase, manteniendo
@@ -233,7 +235,7 @@ cobro 007 real sobre ongoing; fallo de callback raíz revierte Project/libro/caj
 El coordinador de prueba no acredita rutas ni fase 7/8 de 004 ni aprobación 005 real.
 
 - [ ] **T-007-B401 [T]** — Red: US-1.1/1.9/6, FR-002/003/005/010…012/015,
-  ADR-035/042/043/045, INV-4/8…11/13/14, Q1–Q8 y tabla P.
+  ADR-035/042/043/045, INV-4/8…11/13/14/20, Q1–Q8 y tabla P.
 
 | Caso P | Entrada/condición | Esperado |
 |---|---|---|
@@ -248,10 +250,17 @@ El coordinador de prueba no acredita rutas ni fase 7/8 de 004 ni aprobación 005
 | P8b | HasCommittedProjectLinks con cobro anulado como único vínculo | Sigue devolviendo true: fija cliente y moneda (caso inverso de I-6). |
 | P9 | Void de fuente project/quote por `POST /operations/{id}/void`; owner ledger sin adaptador con datos | 409 invalid_state que remite a la ruta propia, sin tocar guardas ni tombstone (M-3); owner ledger faltante con datos impide arranque. |
 | P10 | Snapshot bajo Project mientras cobro/void/costo/cambio rol compite | Foto coherente y ningún lock superior dentro de Snapshot/Guard/Links. |
-| P11 | Falla fuente/segunda entrada/project audit/comando root y COMMIT incierto | Rollback de tx raíz o request probado por el coordinador bajo Project; fuente no duplica ni revisión de Project incrementada por 007. |
+| P11 | Ajuste, aprobación y sus anulaciones sobre un proyecto existente: falla fuente/segunda entrada/project audit/comando root y COMMIT incierto | Rollback de tx raíz o request probado por el coordinador tras esperar ese Project; fuente no duplica ni revisión de Project incrementada por 007. |
+| P11a | Alta en curso con el rol de empresa: barrera después de todas las escrituras (Project, fuente, entradas, audit, comando) y antes de COMMIT; reconciliación concurrente del mismo request. Variantes: COMMIT; ROLLBACK; barrera retenida más de 5 s; primer proyecto de la empresa (contador creado en la misma tx); cliente archivado entre el COMMIT y la reconciliación. Control: `LockProject` del id nuevo durante la barrera | La reconciliación queda esperando el rol customer del pedido, no responde antes. Tras COMMIT devuelve el proyecto y la operación originales, también con el cliente archivado; tras ROLLBACK prueba la ausencia, no queda proyecto/número/fuente y el reenvío del mismo request crea uno solo; solo con la espera agotada da 503 outcome unknown y conserva el request. El primer proyecto se comporta igual. El control devuelve «sin filas» sin esperar, lo que documenta por qué el Project nuevo no sirve. |
+| P11b | Falla el alta en curso antes y después de tomar el rol, sin llegar a COMMIT | Nada escrito; la reconciliación prueba ausencia y no confunde rechazo de referencia con resultado incierto. |
 
-**Green**: proveedor cumple ADR-035 y 006 OperationDraft, aún sin activar 004/005.
+**Green**: proveedor cumple ADR-035 y 006 OperationDraft, aún sin activar 004/005; cada
+reconciliación espera una fila anterior a su comando (INV-20).
 **Refactor**: métodos InTx pequeños con locks explícitos, sin HTTP interno ni store ajeno.
+
+P11a y P11b usan un coordinador de prueba que sigue el orden de locks de 004/DD-4 con
+PostgreSQL, party y Project reales. 004 F 7 repite P11a con su servicio y su ruta: este
+caso no acredita esa fase.
 - [ ] **T-007-B402** — Implementar modelos/puertos/correlación de origen, snapshots,
   OpeningState, OpeningVoidGuard, guardas/links históricos, cobro de proyecto,
   ReceiptsInTx con medios y dueño ledger registrado. No FK activa a tablas 005
@@ -270,9 +279,10 @@ El coordinador de prueba no acredita rutas ni fase 7/8 de 004 ni aprobación 005
   puertos/fallos seguros; **Refactor**: no confundir contratos de proveedor con
   integración 005/008/010 acreditada (FR-011/012/015).
 - [ ] **T-007-B404** — Publicar adaptadores/tipos y matriz de activación para 004 F 7–F 9
-  y volver a 005: ampliación Snapshot, RootCommand, OpeningState, retiro de cuotas/
-  revisión, Receipt.received como lista. Registrar qué métodos solo se activan tras
-  delta aprobado de 004/005; no editar sus diseños ni cerrar sus checkpoints desde 007.
+  y volver a 005: ampliación Snapshot, RootCommand, OpeningState, reconciliación del alta
+  en curso con el rol customer (INV-20), retiro de cuotas/revisión, Receipt.received como
+  lista. Registrar qué métodos solo se activan tras delta aprobado de 004/005; no editar
+  sus diseños ni cerrar sus checkpoints desde 007.
 
 **Checkpoint**: make check+Redocly+diff+code-reviewer y proveedor 007 real bajo tx/
 locks de pruebas de borde. Habilitar 004 F 7 exige su implementación y revisión;
@@ -373,14 +383,14 @@ del entorno y futuras integraciones siguen pendientes si no hay evidencia real.
 | US-4 socio/aporte/retiro | 001…004/008/009/011 | 029/045; DD-4/5 | B301…304 |
 | US-5 libro/resumen/evidencia/apertura customer-supplier | 001/008/009/013, BR-09, P-1 B; SC-001/004 | 045/047; DD-1/2, INV-17 | B101/103/B301/B501…504 |
 | US-6 anulación/reenvío | 003/010…012/014/015; SC-003 | 035/042/043/045/046 | B101/201/203/301/401/403/601 |
-| Fuentes 004/005/costos/cuotas | 002/005/012; SC-003 | 035/045/046; DD-6/7 | B401…404; integración real en 004 F 7/F 8/F 9 y 005 aprobación |
+| Fuentes 004/005/costos/cuotas | 002/005/010/012; SC-003 | 035/045/046; DD-3/6/7, INV-20 | B401…404; integración real en 004 F 7/F 8/F 9 y 005 aprobación |
 | Exactitud/seguridad/performance | Todos NFR y SC | 013/029/043/045/047 | B103/203/303/503/601…604 |
 
 005 deberá probar aprobación+alternativas+deuda+plan+auditorías y anulación con
 retiro de plan, fallos por escritura, replay con plan cambiado, revisiones/carreras
-y COMMIT incierto con proveedores reales. 004 prueba ongoing/adjustments/OpeningState
-y receipts con medios mixtos en F 7, cobertura de cuotas derivada en F 8 y costo/margen
-combinado en F 9. 010 prueba cheque mixto, rechazo neto 0 con cobro vigente,
-dependencias y 008 liberación real. 009 prueba pagos esperados con aplicaciones de
-saldo. Ninguna marca de este archivo cierra esos checkpoints ajenos ni aprueba sus
-specs.
+y COMMIT incierto con proveedores reales. 004 prueba ongoing/adjustments/OpeningState,
+el COMMIT incierto del alta en curso (P11a con su ruta real) y receipts con medios mixtos
+en F 7, cobertura de cuotas derivada en F 8 y costo/margen combinado en F 9. 010 prueba
+cheque mixto, rechazo neto 0 con cobro vigente, dependencias y 008 liberación real. 009
+prueba pagos esperados con aplicaciones de saldo. Ninguna marca de este archivo cierra
+esos checkpoints ajenos ni aprueba sus specs.

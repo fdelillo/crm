@@ -4,7 +4,7 @@
     "title": "CRM - API 007 Cuentas corrientes",
     "version": "0.1.0",
     "summary": "Propuesta de libro, cobros, compras, pagos, saldo a favor, empleados y socios.",
-    "description": "Contrato canónico Proposed, producto P-1 B/P-2…P-9 A e I-1 A registrados el 2026-12-18 y correcciones de la revisión de diseño 1 aplicadas; diseño completo pendiente de revisión/aprobación, sin aceptación de ADR ni deltas externos. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
+    "description": "Contrato canónico Proposed, producto P-1 B/P-2…P-9 A e I-1 A registrados el 2026-12-18 y correcciones de las revisiones de diseño 1 y 2 aplicadas; diseño completo pendiente de revisión/aprobación, sin aceptación de ADR ni deltas externos. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
   },
   "servers": [
     {
@@ -42,13 +42,20 @@
       "status": "Delta propuesto a 006 (M-4). 007 no declara rutas, tabla ni barrido propios de comprobantes; su fase 5 depende de la aprobación del delta."
     },
     "commit_reconciliation": {
-      "owner": "ledger",
-      "protocol": "Tx nueva de hasta 5 s que toma la misma fila party_roles del intento (Project para comandos de coordinador) antes de buscar el request. Presencia prueba commit, ausencia tras obtener el lock prueba rollback, sin lock 503. Sin lock sobre cash_books ni puerto AwaitCashBookInTx (N-2 de la revisión 2 de 006)."
+      "owner": "ledger en comandos propios; el coordinador 004/005 en los suyos, con su request raíz",
+      "protocol": "Tx nueva de hasta 5 s que, antes de buscar el request, toma la misma fila que el intento original tomó antes de escribir. Presencia prueba commit, ausencia tras obtener el lock prueba rollback, sin lock 503. Sin lock sobre cash_books ni puerto AwaitCashBookInTx (N-2 de la revisión 2 de 006).",
+      "rows": {
+        "ledger_commands": "party_roles del rol de la operación, también en sus anulaciones.",
+        "ongoing_project": "party_roles customer del customer_id del pedido, sin rechazar un cliente archivado después. Nunca el Project nuevo ni el contador: los puede crear la misma tx y no son visibles hasta su COMMIT.",
+        "existing_project": "Project ya existente: ajuste, aprobación, sus anulaciones y anulación del alta en curso."
+      },
+      "invariant": "La fila de reconciliación existe confirmada desde antes del intento; ninguna puede ser creada por el comando que se reconcilia (INV-20)."
     },
     "project_finance": {
       "provider": "ledger ProjectLedger",
       "consumer": "004 fases 7/8/9",
       "locking": "Snapshot bajo Project lock sin locks superiores; escritores categorías→party/rol→projects→CashBook vía cash.",
+      "ongoing": "Delta propuesto a 004: POST /projects/ongoing toma el rol customer antes del contador y del INSERT del Project, y ante COMMIT incierto reconcilia según commit_reconciliation.rows.ongoing_project. Solo el presupuesto de espera agotado o la base caída dan 503.",
       "receipts": "Delta propuesto a 004 (I-3): en GET /projects/{projectId}/receipts, received pasa a ser una lista de 1…20 Money, uno por medio en orden de posición, sin cuenta; applied sigue en moneda del proyecto."
     },
     "quote_approval": {
@@ -1305,7 +1312,7 @@
         "x-permissions": [
           "party_finances.manage"
         ],
-        "description": "Tenant de sesión; permiso antes de lookup/body. No reserva, no escribe ni confirma; bajo mismo mutex de rol. Totales completos antes de paginar.",
+        "description": "Tenant de sesión; permiso antes de lookup/body. No reserva, no escribe ni confirma; bajo mismo mutex de rol. Totales completos antes de paginar. Mismas guardas que POST /supplier-credit-applications: una sugerencia con amount mayor que cero se confirma enviando ese amount y la misma application, mientras el libro no cambie.",
         "responses": {
           "200": {
             "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
@@ -2995,7 +3002,8 @@
             "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
           },
           "amount": {
-            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney",
+            "description": "Opcional, en la moneda de currency. Omitido en automático: el menor entre crédito disponible y pendiente total. Omitido en explícito: la suma de application.items. Enviado en explícito tiene que ser igual a esa suma; si no, 422."
           },
           "application": {
             "$ref": "#/components/schemas/ApplicationInstruction"
@@ -3013,7 +3021,7 @@
             "maximum": 1000000
           }
         },
-        "description": "Consulta, no reserva ni comando; limit 20 por defecto/offset 0. Sin amount propone el menor entre crédito disponible y pendiente total. amount, si se envía, debe estar en currency. Plan completo antes de paginar; se revalida al confirmar."
+        "description": "Consulta, no reserva ni comando; limit 20 por defecto/offset 0. El importe omitido se calcula según application.mode (ver amount); nunca se usa el total global para una selección explícita. Mismas guardas que CreditApplicationCreate: importe mayor que el crédito o, en automático, que el pendiente total; explícito vacío, con más de 100 destinos, destino inválido o sobre su pendiente, o suma distinta de amount: 422. Plan completo antes de paginar; se revalida al confirmar."
       },
       "CreditApplicationSuggestion": {
         "type": "object",
@@ -3038,7 +3046,8 @@
             "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
           },
           "amount": {
-            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money",
+            "description": "Importe que se aplicaría: suma de todas las aplicaciones del plan, no solo de la página. Es el amount que acepta CreditApplicationCreate con la misma application. 0 solo en automático sin nada que aplicar; en ese caso no hay qué confirmar."
           },
           "items": {
             "type": "array",
@@ -3058,7 +3067,7 @@
             "maximum": 9007199254740991
           }
         },
-        "description": "Crédito disponible y pendiente total del libro proveedor en la moneda pedida, calculados con todas las aplicaciones vigentes; available_credit − pending_total = saldo. amount es lo que se aplicaría. No escribe aplicaciones."
+        "description": "Crédito disponible y pendiente total del libro proveedor en la moneda pedida, calculados con todas las aplicaciones vigentes; available_credit − pending_total = saldo. Los totales son del libro; amount e items son del plan pedido. No escribe aplicaciones."
       },
       "ApplicationPage": {
         "type": "object",
