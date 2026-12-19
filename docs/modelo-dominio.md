@@ -3,6 +3,38 @@
 Modelo **conceptual** (no es el esquema de base de datos, que se define en cada
 `plan.md`). Todas las entidades, salvo `Tenant`, pertenecen a una empresa.
 
+Diseño de 007 (2026-12-18), con producto P-1 B/P-2…P-9 A e I-1 A, aprobado el
+2026-12-19 y sin implementar: ver detalle en
+[plan de cuentas corrientes](../specs/007-cuentas-corrientes/plan.md) y
+[modelo de datos](../specs/007-cuentas-corrientes/data-model.md). La tabla conceptual
+de efectos de abajo se conserva; esta nota precisa mecanismo y no declara código.
+
+- Una acción caja+CC conserva una sola Operation de la base 006 y todos sus medios
+  originales en la misma tx; libros separados, autoridad financiera de proyectos 007.
+- PartyLedger usa tercero/rol/moneda; positivo «Te debe», negativo «Le debés», cero
+  «Saldado». Aplicación de crédito a deuda no es otro movimiento/costo. Anular compra
+  libera aplicación por vigencia y deja pago a favor sin reasignarlo a otra compra.
+- Saldo a favor de proveedor (I-1 A): una acción explícita aplica pagos a cuenta,
+  anticipos o pagos liberados a compras pendientes, sin caja ni cambio de saldo, y se
+  anula completa. La apertura acreedora es la primera deuda en el orden automático y
+  la deudora el primer crédito; crédito disponible − pendiente = saldo del proveedor.
+- Costo al origen compra/cargo/gasto directo; pago/atajo no lo cuenta otra vez.
+  Cuotas siguen siendo acuerdo de 004, cubierto desde cobrado neto sin aplicaciones
+  duplicadas del libro. A cuenta no cubre proyectos/cuotas automáticamente.
+- Anulación se representa con evidencia append-only única de la operación
+  de 006; «marcar anulado» en el texto conceptual no implica UPDATE por cada fila.
+  Coordinador completo es ledger para propios, project para apertura/ajuste y quote
+  para aprobación, cada uno con una sola ruta de anulación: según el
+  catálogo de 006.
+- Fuente ongoing y ajuste no mueven caja. Anular aprobación requiere ausencia de
+  cobros vigentes y ajustes vigentes (los anulados no cuentan); cheque rechazado con
+  neto 0 no libera esa guarda. Apertura residual general solo customer/supplier,
+  excluye lo ya representado por proyectos/compras. Employee/partner parten de cero,
+  sin migración de adelantos/aportes previos mediante saldo inicial (P-1 B). P-5 A
+  conserva sus operaciones reales y excedentes; no exige apertura ni permite simular
+  hechos para migrar saldo. Socio conserva aportado/retirado/neto por moneda, sin
+  campo de apertura anterior.
+
 Vistas complementarias: [modelo conceptual por áreas](diagramas/08-dominio.html) y
 [esquema físico actual](diagramas/09-esquema.html). El primero distingue el núcleo operativo actual de proyectos
 y el negocio financiero especificado;
@@ -79,6 +111,7 @@ Cada operación del usuario impacta uno o más de estos libros de forma **atómi
 | Compra a proveedor | — | Proveedor: **−** (le debemos) | Opcional |
 | Pago a proveedor | **Salida** | Proveedor: **+** | — |
 | Compra de contado (atajo) | **Salida** | Proveedor: compra y pago (neto 0) | Opcional |
+| Aplicación de saldo a favor (proveedor, 007) | — | Proveedor: sin cambio de saldo; baja el pendiente de las compras elegidas y el crédito disponible por igual | — |
 | Cargo a empleado (sueldo, jornal) | — | Empleado: **−** (le debemos) | Opcional |
 | Pago a empleado (incluye adelantos) | **Salida** | Empleado: **+** | — |
 | Pago directo a empleado (atajo) | **Salida** | Empleado: cargo y pago (neto 0) | Opcional |
@@ -87,7 +120,7 @@ Cada operación del usuario impacta uno o más de estos libros de forma **atómi
 | Gasto directo (sin tercero) | **Salida** | — | Opcional |
 | Ingreso directo (sin tercero) | **Entrada** | — | — |
 | Transferencia entre cuentas | Salida origen + entrada destino | — | — |
-| Saldo inicial de tercero (al migrar) | — | **±** según corresponda | — |
+| Saldo inicial general de cliente/proveedor (al migrar, P-1 B de 007) | — | Cliente/proveedor: **±** residual confirmado; empleado/socio parte de cero y no admite apertura | — |
 | Alta de proyecto en curso (al migrar) | — | Cliente: **+ monto acordado** y **− cobrado previo** | — |
 | Cobro con cheque de terceros | **Entrada** en Cartera de cheques | Cliente: **−** | — |
 | Depósito / cobro de cheque | Transferencia: Cartera → banco o efectivo | — | — |

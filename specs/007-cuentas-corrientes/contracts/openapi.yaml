@@ -1,0 +1,3622 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CRM - API 007 Cuentas corrientes",
+    "version": "0.1.0",
+    "summary": "Libro, cobros, compras, pagos, saldo a favor, empleados y socios.",
+    "description": "Contrato canónico aprobado de 007 (2026-12-19) con ADR-045…047, producto P-1 B/P-2…P-9 A e I-1 A; los deltas a 004/005/009/003/001 se aprueban en sus specs. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Mismo origen de SPA"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Clientes",
+      "description": "Cobros y consultas de cliente para ambos roles autorizados."
+    },
+    {
+      "name": "Finanzas privadas",
+      "description": "Libros no cliente, devengos, pagos, aplicaciones y socios exclusivos Admin por matriz."
+    }
+  ],
+  "security": [
+    {
+      "sessionCookie": []
+    }
+  ],
+  "x-integration-contracts": {
+    "void_operation": {
+      "canonical_contract": "../../006-cuentas-dinero/contracts/openapi.yaml",
+      "path": "POST /operations/{operationId}/void",
+      "permission": "movements.void; guardas del dueño ledger",
+      "owners": "Solo despacha dueños cash y ledger. Operaciones de dueño project (ongoing, ajuste) y quote (aprobación) responden 409 invalid_state y se anulan por sus rutas propias de 004/005 (incorporado en 006, M-3). Los kinds ledger incluyen supplier_credit_application. No duplicar ruta en Documents.",
+      "atomicity": "Prepare, locks, guardas, Validate (CashBook), MarkVoided y Apply de cash en una db.Tx con CC, costos y liberación de 008; guardas de 010. Nunca anular una pata."
+    },
+    "attachments": {
+      "canonical_contract": "../../006-cuentas-dinero/contracts/openapi.yaml",
+      "path": "/operations/{operationId}/attachments",
+      "permission": "Según dueño de la operación: cash money_accounts.manage; ledger party_finances.manage. Operaciones project/quote no admitidas.",
+      "status": "Incorporado en 006 (M-4). 007 no declara rutas, tabla ni barrido propios de comprobantes; su fase 5 depende de que 006 lo implemente."
+    },
+    "commit_reconciliation": {
+      "owner": "ledger en comandos propios; el coordinador 004/005 en los suyos, con su request raíz",
+      "protocol": "Tx nueva de hasta 5 s que, antes de buscar el request, toma la misma fila que el intento original tomó antes de escribir. Presencia prueba commit, ausencia tras obtener el lock prueba rollback, sin lock 503. Sin lock sobre cash_books ni puerto AwaitCashBookInTx (N-2 de la revisión 2 de 006).",
+      "rows": {
+        "ledger_commands": "party_roles del rol de la operación, también en sus anulaciones.",
+        "ongoing_project": "party_roles customer del customer_id del pedido, sin rechazar un cliente archivado después. Nunca el Project nuevo ni el contador: los puede crear la misma tx y no son visibles hasta su COMMIT.",
+        "existing_project": "Project ya existente: ajuste, aprobación, sus anulaciones y anulación del alta en curso."
+      },
+      "invariant": "La fila de reconciliación existe confirmada desde antes del intento; ninguna puede ser creada por el comando que se reconcilia (INV-20)."
+    },
+    "project_finance": {
+      "provider": "ledger ProjectLedger",
+      "consumer": "004 fases 7/8/9",
+      "locking": "Snapshot bajo Project lock sin locks superiores; escritores categorías→party/rol→projects→CashBook vía cash.",
+      "ongoing": "Delta propuesto a 004: POST /projects/ongoing toma el rol customer antes del contador y del INSERT del Project, y ante COMMIT incierto reconcilia según commit_reconciliation.rows.ongoing_project. Solo el presupuesto de espera agotado o la base caída dan 503.",
+      "receipts": "Delta propuesto a 004 (I-3): en GET /projects/{projectId}/receipts, received pasa a ser una lista de 1…20 Money, uno por medio en orden de posición, sin cuenta; applied sigue en moneda del proyecto."
+    },
+    "quote_approval": {
+      "provider": "ApprovalLedger de 007",
+      "consumer": "005 provisional, revisión/aprobación pendiente",
+      "guard": "Fuente única; EXISTS de cobros vigentes y de ajustes vigentes bloquea el void aunque collected neto sea 0; cobros y ajustes anulados no bloquean. Root de 005 incluye plan/referencia y RetireQuoteApprovalInTx de 004 en la misma tx; anulación solo por POST /quotes/{quoteId}/void-approval."
+    },
+    "supplier_payables": {
+      "provider": "ledger SupplierPayables",
+      "consumer": "009 pagos esperados",
+      "rule": "Pendiente de cada compra y de la apertura acreedora, neto de todas las aplicaciones vigentes (incluidas las de aplicación de saldo), y crédito disponible informado aparte; 009 decide la presentación."
+    },
+    "checks": {
+      "status": "010 no instalado ni aprobado por este contrato",
+      "extension": "Unión discriminada y partes originales para reversión exacta; no segundo cobro al depositar ni tombstone del original al rechazar."
+    }
+  },
+  "paths": {
+    "/parties/{partyId}/ledgers/{role}": {
+      "get": {
+        "operationId": "getPartyLedger",
+        "summary": "Consultar saldos por moneda de un rol",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "balances.view",
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Customer requiere balances.view; otros roles party_finances.manage. x-permission-policy selecciona el permiso según role; la lista x-permissions enumera permisos existentes, no exige ambos para customer.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PartyId"
+          },
+          {
+            "$ref": "#/components/parameters/Role"
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Fecha efectiva inclusiva; omitido todo registrado. Vigencia de anulación actual, sin bitemporalidad. Nunca sumar monedas.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "x-permission-policy": {
+          "customer": [
+            "balances.view"
+          ],
+          "supplier": [
+            "party_finances.manage"
+          ],
+          "employee": [
+            "party_finances.manage"
+          ],
+          "partner": [
+            "party_finances.manage"
+          ]
+        }
+      }
+    },
+    "/parties/{partyId}/ledgers/{role}/entries": {
+      "get": {
+        "operationId": "listLedgerEntries",
+        "summary": "Consultar entradas y acumulado del libro",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "balances.view",
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Customer requiere balances.view; otros roles party_finances.manage. Filtro project solo customer; otra combinación 422. Acumulado de toda cuenta, anulados 0. Cada fila trae source_id, el documento de origen según kind; con la fila de un cobro el Operador pide GET /customer-receipts/{source_id} y su PDF.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PartyId"
+          },
+          {
+            "$ref": "#/components/parameters/Role"
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "voided"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "x-permission-policy": {
+          "customer": [
+            "balances.view"
+          ],
+          "supplier": [
+            "party_finances.manage"
+          ],
+          "employee": [
+            "party_finances.manage"
+          ],
+          "partner": [
+            "party_finances.manage"
+          ]
+        }
+      }
+    },
+    "/parties/{partyId}/ledgers/{role}/openings": {
+      "post": {
+        "operationId": "createPartyOpening",
+        "summary": "Cargar saldo inicial residual de cliente o proveedor",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permisos antes de lookup/body y pertenencia antes del rechazo de rol. Solo customer/supplier admiten saldo inicial general residual no cero, uno vigente por rol/moneda, sin caja/costo y corregible por anulación+nueva apertura (P-1 B). En supplier, una apertura acreedora es deuda aplicable y una deudora es crédito aplicable (I-1 A). Employee/partner parten de cero y no migran adelantos/aportes previos mediante apertura; si el tercero/rol pertenece a la empresa y el caller está autorizado, se rechaza con 422 validation_failed y errors.field=role, errors.code=invalid_value, sin crear libro, operación, entrada, caja, costo, comando ni auditoría nueva. Role desconocido/recurso ajeno o inexistente 404; Operador 403. P-5 A conserva sus operaciones reales y excedentes.",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "validation_failed: valores inválidos de apertura; en employee/partner autorizado de la empresa, errors.field=role y errors.code=invalid_value. Sin efectos. No se amplía ErrorCode de 001.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningCreate"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PartyId"
+          },
+          {
+            "$ref": "#/components/parameters/Role"
+          }
+        ]
+      }
+    },
+    "/parties/{partyId}/ledgers/{role}/statement-query": {
+      "post": {
+        "operationId": "queryPartyStatement",
+        "summary": "Descargar estado de cuenta PDF de una moneda",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 5,
+        "x-permissions": [
+          "balances.view",
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Customer balances.view; otros roles party_finances.manage. CSRF por POST aunque solo consulta, sin comando ni efecto monetario.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename servidor genérico, sin datos personales."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfBytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementQuery"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PartyId"
+          },
+          {
+            "$ref": "#/components/parameters/Role"
+          }
+        ],
+        "x-permission-policy": {
+          "customer": [
+            "balances.view"
+          ],
+          "supplier": [
+            "party_finances.manage"
+          ],
+          "employee": [
+            "party_finances.manage"
+          ],
+          "partner": [
+            "party_finances.manage"
+          ]
+        }
+      }
+    },
+    "/customer-receipts": {
+      "post": {
+        "operationId": "createCustomerReceipt",
+        "summary": "Registrar cobro mixto de cliente",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "customer_receipts.create"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerCommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/customer-receipts/{receiptId}": {
+      "get": {
+        "operationId": "getCustomerReceipt",
+        "summary": "Consultar proyección segura de un cobro",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "balances.view"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. El id se obtiene del recibo del comando o del source_id de la fila customer_receipt del historial, también para cobros a cuenta.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReceiptId"
+          }
+        ]
+      }
+    },
+    "/customer-receipts/{receiptId}/document": {
+      "get": {
+        "operationId": "getCustomerReceiptDocument",
+        "summary": "Descargar comprobante simple no fiscal",
+        "tags": [
+          "Clientes"
+        ],
+        "x-delivery-phase": 5,
+        "x-permissions": [
+          "balances.view"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Solo cobro customer, incluso anulado claramente identificado. PDF autenticado, sin enlace público ni envío automático.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename servidor genérico, sin datos personales."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfBytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReceiptId"
+          }
+        ]
+      }
+    },
+    "/purchases": {
+      "post": {
+        "operationId": "createPurchase",
+        "summary": "Registrar compra y costos originales",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Una compra nueva no consume anticipos ni pagos a cuenta: se aplican con POST /supplier-credit-applications.",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCreate"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listPurchases",
+        "summary": "Consultar compras y pendientes de un proveedor",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchasePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "pending_only",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ]
+      }
+    },
+    "/purchases/{purchaseId}": {
+      "get": {
+        "operationId": "getPurchase",
+        "summary": "Consultar compra y costos autorizados",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Purchase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PurchaseId"
+          }
+        ]
+      }
+    },
+    "/purchases/{purchaseId}/payments": {
+      "get": {
+        "operationId": "listPurchaseApplications",
+        "summary": "Consultar aplicaciones conservadas de una compra",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Aplicaciones con esta compra como destino, creadas por pagos, compra de contado o aplicaciones de saldo; activas/inactivas con importe original; no las reasigna.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PurchaseId"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ]
+      }
+    },
+    "/cash-purchases": {
+      "post": {
+        "operationId": "createCashPurchase",
+        "summary": "Registrar compra de contado en una operación",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashPurchaseCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/supplier-payments": {
+      "post": {
+        "operationId": "createSupplierPayment",
+        "summary": "Pagar proveedor con aplicación automática o explícita",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/supplier-payments/suggestion-query": {
+      "post": {
+        "operationId": "suggestSupplierPayment",
+        "summary": "Consultar aplicación y categoría sugeridas",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. No reserva, no escribe ni confirma pago; bajo mismo mutex de rol. Totales completos antes de paginar.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSuggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentSuggestionQuery"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/supplier-credit-applications": {
+      "post": {
+        "operationId": "createSupplierCreditApplication",
+        "summary": "Aplicar saldo a favor del proveedor a compras pendientes",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Operación owner ledger sin caja, entradas de libro ni costo (I-1 A): solo crea aplicaciones entre crédito disponible y deudas pendientes bajo el lock del rol proveedor; el saldo no cambia. Idempotente por request; se anula completa por POST /operations/{operationId}/void de 006 y nunca se reaplica sola.",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditApplicationCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/supplier-credit-applications/suggestion-query": {
+      "post": {
+        "operationId": "suggestSupplierCreditApplication",
+        "summary": "Consultar crédito disponible y aplicación sugerida",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. No reserva, no escribe ni confirma; bajo mismo mutex de rol. Totales completos antes de paginar. Mismas guardas que POST /supplier-credit-applications: una sugerencia con amount mayor que cero se confirma enviando ese amount y la misma application, mientras el libro no cambie.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditApplicationSuggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditApplicationSuggestionQuery"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/employee-charges": {
+      "post": {
+        "operationId": "createEmployeeCharge",
+        "summary": "Registrar cargo y costos de empleado",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 3,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeChargeCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/employee-payments": {
+      "post": {
+        "operationId": "createEmployeePayment",
+        "summary": "Pagar empleado o registrar adelanto",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 3,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeePaymentCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/employee-direct-payments": {
+      "post": {
+        "operationId": "createEmployeeDirectPayment",
+        "summary": "Registrar cargo y pago directo de empleado",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 3,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeDirectCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partner-contributions": {
+      "post": {
+        "operationId": "createPartnerContribution",
+        "summary": "Registrar aporte de socio",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 3,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partner-withdrawals": {
+      "post": {
+        "operationId": "createPartnerWithdrawal",
+        "summary": "Registrar retiro de socio",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 3,
+        "x-permissions": [
+          "party_finances.manage",
+          "financial_operations.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. ",
+        "responses": {
+          "201": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ledger-operations/{operationId}": {
+      "get": {
+        "operationId": "getLedgerOperation",
+        "summary": "Consultar detalle privado de operación propia",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 1,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Fuente project/quote se consulta en su dueño; ajena 404. Esta ruta nunca permite inferir permiso de cliente. resources enumera los documentos de la operación por tipo; el comprobante se gestiona por el slot de 006.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OperationId"
+          }
+        ]
+      }
+    },
+    "/ledger-operations/{operationId}/applications": {
+      "get": {
+        "operationId": "listLedgerOperationApplications",
+        "summary": "Consultar aplicaciones de una operación de proveedor",
+        "tags": [
+          "Finanzas privadas"
+        ],
+        "x-delivery-phase": 2,
+        "x-permissions": [
+          "party_finances.manage"
+        ],
+        "description": "Tenant de sesión; permiso antes de lookup/body. Aplicaciones que la operación creó (pago, compra de contado, aplicación de saldo) o en las que su compra, pago o apertura participa como destino u origen; activas e inactivas con importe original, sin reasignación. Operación sin aplicaciones devuelve lista vacía.",
+        "responses": {
+          "200": {
+            "description": "Resultado autorizado; sin efectos parciales. Cache-Control no-store.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+          },
+          "401": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+          },
+          "500": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/responses/ServiceUnavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OperationId"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie"
+      }
+    },
+    "parameters": {
+      "PartyId": {
+        "name": "partyId",
+        "in": "path",
+        "required": true,
+        "description": "UUID del tercero de la empresa; malformado/ajeno 404.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Role": {
+        "name": "role",
+        "in": "path",
+        "required": true,
+        "description": "Rol conocido; Operador solo customer. Permiso se comprueba antes de buscar tercero.",
+        "schema": {
+          "$ref": "#/components/schemas/Role"
+        }
+      },
+      "OperationId": {
+        "name": "operationId",
+        "in": "path",
+        "required": true,
+        "description": "Operación propia ledger; UUID inválido/ajeno 404.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ReceiptId": {
+        "name": "receiptId",
+        "in": "path",
+        "required": true,
+        "description": "Cobro customer autorizado; UUID inválido/ajeno 404.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "PurchaseId": {
+        "name": "purchaseId",
+        "in": "path",
+        "required": true,
+        "description": "Compra supplier de empresa; UUID inválido/ajeno 404.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "20 por defecto; 1…100.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "0 por defecto, páginas sin snapshot entre pedidos.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "supplier",
+          "employee",
+          "partner"
+        ]
+      },
+      "LedgerBalance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "balance",
+          "label"
+        ],
+        "properties": {
+          "balance": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "Te debe",
+              "Le debés",
+              "Saldado"
+            ]
+          }
+        },
+        "description": "El signo firmado es canónico; positivo Te debe, negativo Le debés, cero Saldado. Nunca suma monedas/roles."
+      },
+      "LedgerSummary": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CustomerLedgerSummary"
+          },
+          {
+            "$ref": "#/components/schemas/PrivateLedgerSummary"
+          },
+          {
+            "$ref": "#/components/schemas/PartnerLedgerSummary"
+          }
+        ],
+        "description": "Schema estricto según role. Customer no admite propiedades privadas de socio. as_of común a los saldos/totales de esa respuesta, nullable si se incluye todo registrado."
+      },
+      "PartnerTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currencies"
+        ],
+        "properties": {
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "currency",
+                "contributed",
+                "withdrawn",
+                "net_contributed"
+              ],
+              "properties": {
+                "currency": {
+                  "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+                },
+                "contributed": {
+                  "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+                },
+                "withdrawn": {
+                  "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+                },
+                "net_contributed": {
+                  "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+                }
+              }
+            },
+            "minItems": 0,
+            "maxItems": 2
+          }
+        },
+        "description": "Solo partner/Admin. Parte de cero sin apertura general (P-1 B); no se migra aporte previo mediante saldo inicial. Aportado/retirado/neto por moneda derivados de movimientos vigentes del mismo corte as_of; net_contributed=contributed−withdrawn=−balance para los hechos propios de 007. No admite propiedad opening. P-5 A permite aportes/retiros reales y excedentes."
+      },
+      "LedgerEntryKind": {
+        "type": "string",
+        "enum": [
+          "customer_receipt",
+          "supplier_purchase",
+          "supplier_payment",
+          "employee_charge",
+          "employee_payment",
+          "partner_contribution",
+          "partner_withdrawal",
+          "party_opening",
+          "project_base",
+          "project_previous_collection",
+          "project_adjustment"
+        ],
+        "description": "Enum cerrado; ampliarlo (por ejemplo, cheques de 010) es un cambio de contrato con diseño propio. source_id apunta a: customer_receipt cobro, supplier_purchase compra, supplier_payment pago, employee_charge cargo, employee_payment pago de empleado, partner_* movimiento de socio, party_opening apertura, project_base y project_previous_collection fuente financiera del proyecto, project_adjustment ajuste del proyecto (estos tres se consultan en 004)."
+      },
+      "LedgerEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "operation_id",
+          "kind",
+          "source_id",
+          "effective_on",
+          "created_at",
+          "description",
+          "amount",
+          "project_id",
+          "author",
+          "void",
+          "running_balance"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LedgerEntryKind"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id del documento de origen de la entrada según kind. Con customer_receipt es el id para GET /customer-receipts/{receiptId} y su PDF, también en cobros a cuenta (I-2)."
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Author"
+          },
+          "void": {
+            "anyOf": [
+              {
+                "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/VoidInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running_balance": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+          }
+        },
+        "description": "Proyección del rol solicitado. Customer nunca incorpora costo/caja/categorías de egreso ni otros roles; source_id solo expone ids de documentos del mismo libro. Anulado contribuye cero; acumulado de todo el libro aunque filtros oculten filas."
+      },
+      "EntryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "has_more",
+          "current_balance"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerEntry"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "current_balance": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+          }
+        }
+      },
+      "OpeningCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "balance",
+          "effective_on",
+          "description",
+          "confirm_residual"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "balance": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/SignedMoney"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "confirm_residual": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "description": "Solo customer/supplier; saldo no cero y fecha hasta hoy local, máximo uno vigente por rol/moneda. Solo residual no representado en ongoing/compras documentadas. Confirmación no certifica deduplicación externa. Sin caja/costo. Employee/partner parten de cero: intento de apertura autorizado rechaza 422 validation_failed, errors.field=role y errors.code=invalid_value, sin hechos ni libro nuevo (P-1 B)."
+      },
+      "CommandReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "operation_id",
+          "resource_id",
+          "related_resource_ids",
+          "warnings"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "related_resource_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer_credit",
+                "party_credit",
+                "negative_balance",
+                "account_restored"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 20
+          }
+        },
+        "description": "Recibo estable sin importes/saldos/costos/account_revisions ni cuerpo sensible. resource_id es el documento principal (apertura, compra, pago, aplicación de saldo, cargo, pago de empleado o movimiento de socio). Operador solo puede recibir customer_credit; warnings de caja y otros roles se omiten de su recibo al construirlo y al replay. El recurso actual se consulta por GET."
+      },
+      "SettlementInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "medium",
+          "account_id",
+          "cash_amount"
+        ],
+        "properties": {
+          "medium": {
+            "type": "string",
+            "const": "money_account"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cash_amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "settlement_amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney",
+            "description": "Opcional solo cuando moneda coincide; si difiere es obligatorio y expresa moneda del libro."
+          }
+        },
+        "description": "Cuenta regular activa; 1…20 cuentas distintas por acción. Si moneda caja difiere de moneda del total exige settlement_amount en moneda del libro; si coincide se deduce igualdad, equivalente informado solo válido si idéntico. Suma de importes cancelados=total; ambos efectivos se conservan, sin exchange_rate. Cheque no disponible hasta 010: rechazo íntegro."
+      },
+      "Settlement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "medium",
+          "account",
+          "cash_amount",
+          "settlement_amount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "medium": {
+            "type": "string",
+            "const": "money_account"
+          },
+          "account": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/MoneyAccountOption"
+          },
+          "cash_amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "settlement_amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          }
+        },
+        "description": "Proyección mínima de medio: sin saldo, activity_revision, historia de cuenta ni cartera."
+      },
+      "ReceiptCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "customer_id",
+          "effective_on",
+          "amount",
+          "description",
+          "settlements"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "confirm_credit": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "description": "Un proyecto del cliente con fuente vigente o a cuenta si project_id ausente/null. Proyecto exige moneda del total igual al proyecto. A cuenta no cubre cuotas/proyectos automáticamente. Excedente sin confirm_credit true devuelve 409 sin efecto; validar de nuevo bajo lock. Fecha hasta mañana local y no anterior a apertura de cada cuenta."
+      },
+      "CustomerReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "operation_id",
+          "customer_id",
+          "project_id",
+          "effective_on",
+          "amount",
+          "description",
+          "settlements",
+          "author",
+          "created_at",
+          "void"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Settlement"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "author": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Author"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "void": {
+            "anyOf": [
+              {
+                "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/VoidInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "Ambos roles con balances.view, solo customer. No saldo/costo/margen/egresos ni datos de otros roles. Ver anulado no habilita desanular."
+      },
+      "PurchaseDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amount",
+          "category_id",
+          "description"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "receipt_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocations": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/AllocationsInput"
+          }
+        },
+        "description": "Categoría expense activa no reservada, total sin ítems. Costo en moneda original, hasta 100 proyectos distintos/modo uniforme; redondeo mitad arriba con cero/exceso rechazado, sin residual oculto. Vencimiento opcional, no ordena la aplicación automática."
+      },
+      "PurchaseCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "supplier_id",
+          "effective_on",
+          "purchase"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/PurchaseDraft"
+          }
+        }
+      },
+      "CashPurchaseCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "supplier_id",
+          "effective_on",
+          "purchase",
+          "settlements"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/PurchaseDraft"
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          }
+        },
+        "description": "Una operación con compra y pago por igual total del libro, aplicación solo a esta compra, costo solo de devengo. La salida de caja lleva la categoría de la compra (M-7). No aplica a compras anteriores; void completo por operación."
+      },
+      "Purchase": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "operation_id",
+          "supplier_id",
+          "effective_on",
+          "amount",
+          "category",
+          "description",
+          "receipt_number",
+          "due_on",
+          "pending",
+          "allocations",
+          "void",
+          "author",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "category": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/CategoryReference"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "receipt_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Allocation"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "void": {
+            "anyOf": [
+              {
+                "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/VoidInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Author"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Solo Admin; pendiente derivado de aplicaciones con origen, destino y operación creadora vigentes, incluidas las de aplicación de saldo. Anulada pending cero y no costo vigente; los pagos previos siguen a cuenta."
+      },
+      "PurchasePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Purchase"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApplicationTarget": {
+        "type": "string",
+        "enum": [
+          "purchase",
+          "opening"
+        ],
+        "description": "Deuda destino: compra vigente o apertura residual acreedora (negativa) vigente del mismo proveedor y moneda. El id de la apertura es el source_id de su fila del historial."
+      },
+      "ApplicationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "target_id",
+          "amount"
+        ],
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/ApplicationTarget"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          }
+        }
+      },
+      "ApplicationInstruction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "const": "automatic"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "items"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "const": "explicit"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationInput"
+                },
+                "minItems": 0,
+                "maxItems": 100
+              }
+            }
+          }
+        ],
+        "description": "Automático: apertura acreedora primero, después compras por fecha de compra/registro/id, misma moneda/proveedor, sin truncar; en un pago solo deudas con fecha no posterior al pago, en una aplicación de saldo sin restricción de fecha. Explícito: destinos distintos sin restricción de fecha, cada importe≤su pendiente; en un pago admite vacío (todo a cuenta) y suma≤pago; en una aplicación de saldo exige 1…100 destinos con suma igual al importe. Revalidar bajo rol, nunca redistribuir por void."
+      },
+      "SupplierPaymentCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "supplier_id",
+          "effective_on",
+          "amount",
+          "description",
+          "settlements",
+          "application"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstruction"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "Omitir category_id autoriza sugerencia resuelta al confirmar bajo el rol: si el plan cubre una sola deuda y es una compra con categoría activa→esa; en cualquier otro caso supplier_payments. Presente exige expense activa no reservada o supplier_payments. Resto del pago a cuenta, sin nuevo costo."
+      },
+      "PaymentSuggestionQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "supplier_id",
+          "effective_on",
+          "amount",
+          "application"
+        ],
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstruction"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "description": "Consulta, no reserva ni comando monetario; limit 20 por defecto/offset 0. Se computa todo el plan antes de paginar y se revalida al pagar; plan y categoría sugerida pueden cambiar si otra operación confirma antes."
+      },
+      "ApplicationView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "source",
+          "source_id",
+          "target",
+          "target_id",
+          "amount",
+          "active"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Operación que creó la aplicación: pago, compra de contado o aplicación de saldo."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "payment",
+              "opening"
+            ]
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ApplicationTarget"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "description": "Active exige origen, destino y operación creadora vigentes; fila original nunca se reasigna ni edita."
+      },
+      "SuggestedApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "target_id",
+          "amount"
+        ],
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/ApplicationTarget"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          }
+        }
+      },
+      "PaymentSuggestion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "has_more",
+          "application_count",
+          "applied",
+          "on_account",
+          "category"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedApplication"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "application_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "applied": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+          },
+          "on_account": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+          },
+          "category": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/CategoryReference"
+          }
+        },
+        "description": "Totales de todo el plan, no solo página. No escribe aplicaciones."
+      },
+      "CreditApplicationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "supplier_id",
+          "amount",
+          "description",
+          "application"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstruction"
+          }
+        },
+        "description": "Aplica crédito disponible del proveedor (pagos a cuenta, anticipos, pagos liberados al anular compras y apertura deudora) a deudas pendientes en la moneda de amount. Sin fecha en el cuerpo: usa hoy local del servidor. Orígenes consumidos en orden fijo: apertura deudora y después pagos por fecha/registro/id. amount mayor que el crédito disponible o, en automático, que el pendiente total; explícito vacío, con más de 100 destinos o suma distinta de amount; destino anulado, de otro proveedor/moneda o apertura deudora: 422 sin efecto. Sin caja, entradas ni costo (I-1 A)."
+      },
+      "CreditApplicationSuggestionQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "supplier_id",
+          "currency",
+          "application"
+        ],
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney",
+            "description": "Opcional, en la moneda de currency. Omitido en automático: el menor entre crédito disponible y pendiente total. Omitido en explícito: la suma de application.items. Enviado en explícito tiene que ser igual a esa suma; si no, 422."
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstruction"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "description": "Consulta, no reserva ni comando; limit 20 por defecto/offset 0. El importe omitido se calcula según application.mode (ver amount); nunca se usa el total global para una selección explícita. Mismas guardas que CreditApplicationCreate: importe mayor que el crédito o, en automático, que el pendiente total; explícito vacío, con más de 100 destinos, destino inválido o sobre su pendiente, o suma distinta de amount: 422. Plan completo antes de paginar; se revalida al confirmar."
+      },
+      "CreditApplicationSuggestion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currency",
+          "available_credit",
+          "pending_total",
+          "amount",
+          "items",
+          "has_more",
+          "application_count"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+          },
+          "available_credit": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+          },
+          "pending_total": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+          },
+          "amount": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money",
+            "description": "Importe que se aplicaría: suma de todas las aplicaciones del plan, no solo de la página. Es el amount que acepta CreditApplicationCreate con la misma application. 0 solo en automático sin nada que aplicar; en ese caso no hay qué confirmar."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedApplication"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "application_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "description": "Crédito disponible y pendiente total del libro proveedor en la moneda pedida, calculados con todas las aplicaciones vigentes; available_credit − pending_total = saldo. Los totales son del libro; amount e items son del plan pedido. No escribe aplicaciones."
+      },
+      "ApplicationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationView"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChargeDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amount",
+          "category_id",
+          "description"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "allocations": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/AllocationsInput"
+          }
+        },
+        "description": "Devengo employee, categoría expense activa no reservada; ReferencePay solo ayuda. Costo al origen, nunca al pago."
+      },
+      "EmployeeChargeCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "employee_id",
+          "effective_on",
+          "charge"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "charge": {
+            "$ref": "#/components/schemas/ChargeDraft"
+          }
+        }
+      },
+      "EmployeePaymentCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "employee_id",
+          "effective_on",
+          "amount",
+          "description",
+          "settlements"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          }
+        },
+        "description": "Salida y entrada CC positiva con employee_payments; excedente adelanto Te debe. Sin aplicaciones a cargos ni costo."
+      },
+      "EmployeeDirectCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "employee_id",
+          "effective_on",
+          "charge",
+          "settlements"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "charge": {
+            "$ref": "#/components/schemas/ChargeDraft"
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          }
+        },
+        "description": "Cargo y pago por igual total, una operación, costo solo cargo; no es adelanto sin cargo."
+      },
+      "PartnerCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "partner_id",
+          "effective_on",
+          "amount",
+          "description",
+          "settlements"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementInput"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          }
+        },
+        "description": "Aporte entrada caja/CC negativa; retiro salida caja/CC positiva. Ambos importes si difieren monedas. Sin costo ni utilidades, puede dejar saldo de cualquier signo."
+      },
+      "StatementQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currency"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "include_voided": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "description": "Rango inclusivo, omitido toda historia; from≤to. Una moneda/rol, vigencia actual. Snapshot consistente antes de render sin locks DB. Más de 10.000 filas se rechaza antes de renderizar; más de 100 páginas o 15 MiB se rechaza después; se aplica el primero que se alcanza. Exceso 422 sin truncar. PDF generado no se conserva ni publica."
+      },
+      "PrivateOperationKind": {
+        "type": "string",
+        "enum": [
+          "party_opening",
+          "customer_receipt",
+          "supplier_purchase",
+          "supplier_payment",
+          "cash_purchase",
+          "supplier_credit_application",
+          "employee_charge",
+          "employee_payment",
+          "direct_employee_payment",
+          "partner_contribution",
+          "partner_withdrawal"
+        ],
+        "description": "Kinds de operación owner ledger; las fuentes project/quote no se exponen aquí."
+      },
+      "OperationResource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "opening",
+              "receipt",
+              "purchase",
+              "supplier_payment",
+              "credit_application",
+              "employee_charge",
+              "employee_payment",
+              "partner_movement"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "Documento de dominio creado por la operación. Una compra de contado trae purchase y supplier_payment; un pago directo, employee_charge y employee_payment."
+      },
+      "PrivateOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "party_id",
+          "role",
+          "effective_on",
+          "description",
+          "entries",
+          "settlements",
+          "resources",
+          "application_count",
+          "allocations",
+          "author",
+          "created_at",
+          "void"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PrivateOperationKind"
+          },
+          "party_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerEntry"
+            },
+            "minItems": 0,
+            "maxItems": 20
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Settlement"
+            },
+            "minItems": 0,
+            "maxItems": 20
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationResource"
+            },
+            "minItems": 1,
+            "maxItems": 4
+          },
+          "application_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Aplicaciones creadas por la operación o en las que participan sus documentos; detalle en GET /ledger-operations/{operationId}/applications."
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Allocation"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "author": {
+            "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/Author"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "void": {
+            "anyOf": [
+              {
+                "$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/VoidInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "Solo party_finances.manage (Admin). Operaciones propias owner ledger; fuente project/quote se consulta y anula por su dueño completo. Una aplicación de saldo no tiene entradas ni settlements. No es endpoint Operador ni sustituto de customer receipt."
+      },
+      "PdfBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "PDF generado autenticado no fiscal, máximo 15 MiB/100 páginas. Sin URL/key/datos de otros roles."
+      },
+      "CustomerLedgerSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "party_id",
+          "role",
+          "balances",
+          "as_of"
+        ],
+        "properties": {
+          "party_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "const": "customer"
+          },
+          "balances": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/LedgerBalance"
+            }
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "DTO cliente estricto: sin partner_totals ni otros roles/caja/costos. balances.view."
+      },
+      "PrivateLedgerSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "party_id",
+          "role",
+          "balances",
+          "as_of"
+        ],
+        "properties": {
+          "party_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "supplier",
+              "employee"
+            ]
+          },
+          "balances": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/LedgerBalance"
+            }
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "Solo party_finances.manage; no DTO de contacto proveedor ni respuesta Operador."
+      },
+      "PartnerLedgerSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "party_id",
+          "role",
+          "balances",
+          "partner_totals",
+          "as_of"
+        ],
+        "properties": {
+          "party_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "const": "partner"
+          },
+          "balances": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/LedgerBalance"
+            }
+          },
+          "partner_totals": {
+            "$ref": "#/components/schemas/PartnerTotals"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "Solo party_finances.manage; totales de socio en DTO exclusivo."
+      },
+      "CustomerCommandReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "operation_id",
+          "resource_id",
+          "related_resource_ids",
+          "warnings"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "related_resource_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer_credit"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 20
+          }
+        },
+        "description": "Recibo de cobro estricto para ambos roles: solo ids y aviso de crédito cliente. Ninguna revisión/advertencia de caja ni de otros roles."
+      }
+    }
+  }
+}

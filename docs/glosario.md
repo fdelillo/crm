@@ -158,3 +158,36 @@ P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. Diseño aprobado e
 | Opciones de cuenta para cobrar | `MoneyAccountOption` | Id/nombre/tipo regular/moneda de cuenta activa, accesible con customer_receipts.create sin saldo, actividad o historia. |
 
 Operación común no significa libro único: caja es de 006, cuenta corriente y finanzas de proyecto de 007, costo del hecho que lo origina. Ambos importes entre monedas se conservan; ninguna tasa se guarda.
+
+## Términos de cuentas corrientes (007)
+
+Producto registrado el 2026-12-18: P-1 B, P-2…P-9 A e I-1 A. Diseño y ADR-045…047
+aprobados el 2026-12-19, sin implementación; no aprueba los deltas de 004/005/009/003/001
+ni los cheques de 010.
+
+| Término (ES) | Código (EN) | Definición |
+|---|---|---|
+| Libro por rol/moneda | `PartyLedger` | Un registro estable por tercero, rol y moneda; saldo derivado, incluso tras quitar/reactivar rol. |
+| Apertura residual | `PartyOpening` | Saldo inicial general solo de cliente/proveedor, no representado por proyectos/compras históricos; sin caja/costo, no cero, confirmado residual y uno vigente por libro. Se corrige anulando y registrando otro. Empleado/socio parte de cero y no admite apertura para migrar adelantos/aportes previos (P-1 B). En proveedor, la acreedora es una deuda aplicable y la deudora un crédito aplicable. |
+| Parte del medio de pago | `SettlementPart` | Importe original de caja y cuánto cancela en moneda del libro; varias partes pertenecen a una operación, sin tasa guardada. |
+| Importe cancelado | `SettlementAmount` | Parte de un cobro/pago en moneda de CC; no conversión automática del importe movido en caja. |
+| Pago a proveedor | `SupplierPayment` | Salida de caja y reducción de deuda de rol proveedor; sin costo nuevo. |
+| Aplicación a deuda | `PaymentApplication` | Parte de un crédito del proveedor (pago o apertura deudora) asignada a una deuda (compra o apertura acreedora) de misma moneda, conservada; computa si origen, destino y la operación que la creó siguen vigentes. |
+| Aplicación de saldo a favor | `SupplierCreditApplication` | Acción explícita que aplica crédito disponible del proveedor a deudas pendientes; solo crea aplicaciones, sin caja, entradas ni costo, y se anula completa. No cambia el saldo (I-1 A). |
+| Pendiente de compra | `Purchase.pending` | Total menos aplicaciones vigentes; no saldo mutable ni antigüedad del vencimiento. |
+| Crédito disponible | `AvailableCredit` | Parte de pagos y apertura deudora del proveedor no aplicada a deudas vigentes; con el pendiente cumple crédito − pendiente = saldo. |
+| A cuenta | `OnAccount` | Saldo sin asignación a proyecto/compra; no cubre cuotas ni futuras compras automáticamente: en proveedor se aplica con la acción de saldo a favor. |
+| Adelanto de empleado | `EmployeeAdvance` | Saldo positivo de rol empleado originado en pago mayor que deuda; no liquidación ni cargo automático. |
+| Fuente financiera de proyecto | `ProjectFinancialSource` | Base ongoing o approved_quote del libro 007, una vigente por proyecto; no copia de saldo en Project. |
+| Guarda de aprobación | `ApprovalGuard` | Fuente y existencia de cobros/ajustes vigentes bajo Project lock; neto cero no prueba ausencia de cobros y los anulados no bloquean. |
+| Estado de apertura en curso | `OpeningState` | never_opened/active/voided; puerto para Restore 004, no inferido de balance 0. |
+| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; cada uno con una sola ruta de anulación. Catálogo definido en 006. |
+| Imputación de costo de libro | `LedgerCostAllocation` | Costo original de compra/cargo en su moneda, distinto del gasto directo de 006 y nunca del pago. |
+| Comprobante privado de operación | `CashAttachment` (slot de 006) | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; 007 lo usa mediante delta a 006, sin tabla propia. No adjunto operativo compartido. |
+| Resumen descargable | `StatementSnapshot` | Foto autorizada por rol/moneda materializada antes de render PDF; no documento fiscal ni enlace público. |
+
+La presentación de saldo cero elegida es «Saldado»; positivo «Te debe», negativo
+«Le debés». Socio muestra aportado/retirado/neto por moneda desde cero, sin campo de
+apertura anterior. P-5 A conserva cargos/pagos/adelantos y aportes/retiros reales,
+incluidos excedentes; P-1 B solo restringe saldo inicial general. A cuenta y
+adelanto son situaciones del mismo libro, no cuentas nuevas.
