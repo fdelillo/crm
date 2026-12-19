@@ -1,8 +1,7 @@
 # Plan técnico (backend): Cuentas corrientes
 
-**Fecha**: 2026-12-19 · **Estado**: Proposed; P-1 B, P-2…P-9 A e I-1 A registradas.
-Correcciones de las revisiones de diseño 1 y 2 aplicadas. Diseño completo pendiente de
-revisión y aprobación del conjunto.
+**Fecha**: 2026-12-19 · **Estado**: Aprobado por el usuario (2026-12-19), junto con 006;
+P-1 B, P-2…P-9 A e I-1 A. ADR-045…047 Accepted. Sin implementación.
 **Spec**: [spec.md](spec.md) · **Contrato canónico**: [OpenAPI](contracts/openapi.yaml).
 
 ## 1. Constitution Check
@@ -13,12 +12,12 @@ revisión y aprobación del conjunto.
 | II. Configuración | ✅ Categorías por clave y nombres/monedas existentes; ningún rubro codificado. ReferencePay no liquida nómina. |
 | III. Aislamiento | ✅ tenant en tabla/query/FK, FORCE RLS, rol de empresa, HTTP/SQL/objetos cruzados en TDD. |
 | IV. Dinero | ✅ Centavos int64 y moneda; ambos importes originales; sin tasa/float; hechos inmutables/tombstone común, saldo derivado y misma db.Tx. |
-| V. SDD | ✅ Decisiones de producto P-1 B/P-2…P-9 A/I-1 A registradas; el diseño y ADR siguen propuestos. Aprobar el conjunto es gate obligatorio antes de implementar, sin excepción constitucional. |
+| V. SDD | ✅ Decisiones de producto P-1 B/P-2…P-9 A/I-1 A registradas; spec, plan y ADR-045…047 aprobados por el usuario el 2026-12-19, sin excepción constitucional. |
 | VI. Tests primero | ✅ Fases Red/Green/Refactor, SQL/locks/caja reales, contrato y recomputación independiente. |
 | VII. Mobile-first | ✅ Medios mixtos en un comando, JSON acotado y paginación; SC-002 requiere frontend y usuario. Sin offline. |
 | Stack/convenciones | ✅ Go/REST/PG/React-TypeScript/OpenAPI/S3, monolito, docs ES e identificadores EN, instantes UTC y día local. |
 
-No se modifica la Constitución ni un ADR Accepted. ADR-045…047 son propuestas que
+No se modifica la Constitución ni un ADR Accepted. ADR-045…047
 complementan ADR-031/035 y la base de 006 ADR-042/043; no los reemplazan.
 
 ## 2. Contexto real y evidencia
@@ -99,7 +98,7 @@ project declara interfaces consumidoras; app adapta métodos de ledger sin impor
 project→ledger. quote declara su puerto y usa adaptador app. operation no importa
 ningún dueño. project y quote anulan sus fuentes por sus propias rutas; el dispatch de
 006 solo despacha dueños ledger (y cash). Los comprobantes de operaciones ledger usan
-el slot por operación de 006 (delta propuesto, §8). No se crea paquete genérico de
+el slot por operación de 006 (§8). No se crea paquete genérico de
 contabilidad ni ORM.
 
 ### 4.2 Primer slice — apertura residual y cobro a cuenta
@@ -650,7 +649,7 @@ anulados; project agrega versiones de cuotas propias, quote sus envíos históri
 
 **Una sola puerta por dueño (M-3).** Las operaciones con dueño project o quote se
 anulan solo por la ruta de su coordinador, que exige sus propios permisos
-(projects.manage + movements.void; quote agrega quotes.approve). Delta propuesto a 006:
+(projects.manage + movements.void; quote agrega quotes.approve). Delta incorporado en 006:
 el catálogo de dueños marca project y quote como «anulación por ruta propia» y
 `POST /operations/{id}/void` responde 409 invalid_state para ellos, después de
 movements.void y de comprobar pertenencia, sin tocar guardas ni datos. Así project y
@@ -658,8 +657,8 @@ quote no implementan `VoidOwner` de 006 y hay un solo camino de código y de tes
 guarda. «Posterior» en la guarda de ongoing se define como existencia, no como fecha
 (M-2): un cobro cargado el 12/12 con fecha 5/12 sobre un alta del 10/12 bloquea igual.
 
-La base 006 hoy propone owners cash/ledger/check. Delta propuesto explícito: ampliar
-catálogo con project y quote al entregar esas capacidades, para que owner signifique
+El catálogo de 006 publica project y quote, que se habilitan
+al entregar esas capacidades, para que owner signifique
 coordinador completo y no solo tabla donde vive una entrada. No editar ADR-042 ni
 registrar coordinador falso. 007 crea la única cabecera para el hecho financiero con
 owner según esta tabla, usando mandato tipado de coordinador en la misma tx. Un
@@ -698,7 +697,7 @@ aplicaciones vigentes, incluidas las de aplicación de saldo) y crédito disponi
 aplicar, y snapshot de rol/proyecto; debe diseñar consistencia entre múltiples roles y
 caja y sus límites. No se entrega reporte/exportación de 009 aquí.
 
-## 6. Contratos internos propuestos
+## 6. Contratos internos
 
 Son firmas de diseño, **no métodos existentes**, salvo db.Tx, authz.Principal,
 party.RoleBalances, project.Finance/CommercialLinks y ObjectStorage. Tipos de
@@ -854,8 +853,8 @@ Todos los endpoints declaran 503, incluidas lecturas con sesión/proveedor insta
 **Comprobantes (M-4).** 007 no tiene tabla, protocolo S3, barrido, métricas ni rutas
 propias de comprobantes. Usa el slot por operación de 006
 (`/operations/{operationId}/attachments…`, tabla de comprobantes de cash, publicación,
-retiro y reconciliación bajo CashBook, limpieza del Dispatcher), con un delta propuesto
-a 006: el slot acepta operaciones de dueño cash o ledger; el permiso lo decide el dueño
+retiro y reconciliación bajo CashBook, limpieza del Dispatcher), según
+006 DD-9: el slot acepta operaciones de dueño cash o ledger; el permiso lo decide el dueño
 (cash: money_accounts.manage; ledger: party_finances.manage), validado en el servicio
 antes de leer el slot; project y quote no admiten comprobantes por esa ruta (conservan
 la evidencia de su módulo). Se conservan todas las garantías de P-7 A: solo Admin, un
@@ -952,7 +951,10 @@ service worker. Condiciones propuestas a verificar, no hechos acreditados aquí.
 
 ## 10. Deltas y puertas de activación
 
-| Dueño | Delta propuesto; no edición/aprobación de su diseño aquí |
+El delta de 006 ya está incorporado y aprobado en su diseño (2026-12-19). Los demás siguen
+propuestos: los aprueba cada spec cuando se retome.
+
+| Dueño | Delta; no edición de su diseño aquí |
 |---|---|
 | 006 | (a) Catálogo de kinds ledger, incluido `supplier_credit_application` sin caja, y owners project/quote marcados «anulación por ruta propia»: `POST /operations/{id}/void` responde 409 invalid_state para ellos tras movements.void y pertenencia (M-3). (b) Clasificaciones de caja customer_receipt/supplier_payment/employee_payment/partner_contribution/partner_withdrawal/cash_purchase/direct_employee_payment; PostInTx usa misma cabecera; la salida de una compra de contado lleva la categoría de la compra. (c) Slot de comprobantes por operación sin importar dueño cash/ledger, con permiso decidido por el dueño (money_accounts.manage o party_finances.manage); project/quote excluidos (M-4). (d) Aclaración opcional, no requerida, de DD-3 y del requisito 6 de research para N-2: un dueño externo cuyo comando mueve caja reconcilia esperando la fila superior que su intento retuvo y que existía antes de él (ledger: `party_roles`); nunca una fila creada por ese comando; no se pide `AwaitCashBookInTx`. Recibo 007 jamás expone account_revisions/negative_balance a Operador. Sin cambio de ADR-042–044 ni mutex nuevo. |
 | 003 | Reemplazar NoLedgers por proveedor real; RoleUsage se conserva. Su plan DD-16 anticipó nuevo ErrorCode role_has_balance y respuesta con saldos: 007 propone 409 invalid_state existente, mensaje seguro sin balances privados, como delta técnico pendiente de aprobación 003/001 antes de implementarlo. Referencia lock devuelve disponibilidad, no rechazo anticipado para replay; la usan ledger y también project para reconciliar el alta en curso. Anulación puede dejar saldo en rol retirado; se permite correctiva y se exige reactivar explícito para nuevo movimiento. |
@@ -984,7 +986,7 @@ cacheado o cambio de aislamiento. SC-001 planillas/SC-002 móvil requieren usuar
 | Aplicación automática sobre muchas deudas | Cálculo bajo rol sin truncar, presupuesto medido; la consulta previa es sugerencia, no reserva. |
 | Duplicar apertura residual/ongoing | Confirmación explícita de exclusión, separación visible; sistema no certifica planilla externa. |
 | Guardas del neto confunden cheque rechazado | EXISTS de recibos vigentes y compensaciones separadas, tests con anulados y con rechazo. |
-| Contrato 006 aún Proposed y deltas M-3/M-4 | Gate conjunto antes de implementar; deltas enumerados, ninguna edición silenciosa. |
+| Deltas M-3/M-4 de 006 que no se implementen como se diseñaron | Incorporados y aprobados en 006; las fases de 007 que los usan esperan su implementación. |
 | Fuente escrita sin cuota/comando outer | Puertos misma tx y tests de fallo por escritura; integración 005 gate propio. |
 | Serializar todo un rol (lectores incluidos) | Simple, medir 5 escritores y lectores; FOR SHARE requiere delta a 003. |
 | Reconciliación que espera un rol muy ocupado | Presupuesto 5 s y 503 con el mismo request; nunca lectura sin espera. |
@@ -1000,8 +1002,8 @@ cacheado o cambio de aislamiento. SC-001 planillas/SC-002 móvil requieren usuar
 | PDF/evidencia | ADR-047, contratos/seguridad/runbook y verificación visual; comprobantes con el dueño 006. |
 | Disponibilidad/orden de entrega | x-delivery-phase, tasks estados, capacidades y reportes; sin declarar implementado lo diseñado. |
 
-Decisiones canónicas registradas en spec: P-1 B, P-2…P-9 A e I-1 A. Diseño completo y
-ADR-045…047 siguen pendientes de revisión/aprobación; deltas §10 siguen propuestos.
+Decisiones canónicas registradas en spec: P-1 B, P-2…P-9 A e I-1 A. Diseño y
+ADR-045…047 aprobados el 2026-12-19; los deltas §10 a otras specs siguen propuestos, salvo el de 006.
 Checks y archivos de cada ronda en research y en los reportes
 claude-007-diseno-correcciones-1.md y claude-007-diseno-correcciones-2.md; sin ui.md ni
 código/config/tests.

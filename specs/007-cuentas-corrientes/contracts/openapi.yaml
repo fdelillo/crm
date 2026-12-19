@@ -3,8 +3,8 @@
   "info": {
     "title": "CRM - API 007 Cuentas corrientes",
     "version": "0.1.0",
-    "summary": "Propuesta de libro, cobros, compras, pagos, saldo a favor, empleados y socios.",
-    "description": "Contrato canónico Proposed, producto P-1 B/P-2…P-9 A e I-1 A registrados el 2026-12-18 y correcciones de las revisiones de diseño 1 y 2 aplicadas; diseño completo pendiente de revisión/aprobación, sin aceptación de ADR ni deltas externos. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
+    "summary": "Libro, cobros, compras, pagos, saldo a favor, empleados y socios.",
+    "description": "Contrato canónico aprobado de 007 (2026-12-19) con ADR-045…047, producto P-1 B/P-2…P-9 A e I-1 A; los deltas a 004/005/009/003/001 se aprueban en sus specs. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
   },
   "servers": [
     {
@@ -32,14 +32,14 @@
       "canonical_contract": "../../006-cuentas-dinero/contracts/openapi.yaml",
       "path": "POST /operations/{operationId}/void",
       "permission": "movements.void; guardas del dueño ledger",
-      "owners": "Solo despacha dueños cash y ledger. Operaciones de dueño project (ongoing, ajuste) y quote (aprobación) responden 409 invalid_state y se anulan por sus rutas propias de 004/005 (delta propuesto a 006, M-3). Los kinds ledger incluyen supplier_credit_application. No duplicar ruta en Documents.",
+      "owners": "Solo despacha dueños cash y ledger. Operaciones de dueño project (ongoing, ajuste) y quote (aprobación) responden 409 invalid_state y se anulan por sus rutas propias de 004/005 (incorporado en 006, M-3). Los kinds ledger incluyen supplier_credit_application. No duplicar ruta en Documents.",
       "atomicity": "Prepare, locks, guardas, Validate (CashBook), MarkVoided y Apply de cash en una db.Tx con CC, costos y liberación de 008; guardas de 010. Nunca anular una pata."
     },
     "attachments": {
       "canonical_contract": "../../006-cuentas-dinero/contracts/openapi.yaml",
       "path": "/operations/{operationId}/attachments",
       "permission": "Según dueño de la operación: cash money_accounts.manage; ledger party_finances.manage. Operaciones project/quote no admitidas.",
-      "status": "Delta propuesto a 006 (M-4). 007 no declara rutas, tabla ni barrido propios de comprobantes; su fase 5 depende de la aprobación del delta."
+      "status": "Incorporado en 006 (M-4). 007 no declara rutas, tabla ni barrido propios de comprobantes; su fase 5 depende de que 006 lo implemente."
     },
     "commit_reconciliation": {
       "owner": "ledger en comandos propios; el coordinador 004/005 en los suyos, con su request raíz",
@@ -59,7 +59,7 @@
       "receipts": "Delta propuesto a 004 (I-3): en GET /projects/{projectId}/receipts, received pasa a ser una lista de 1…20 Money, uno por medio en orden de posición, sin cuenta; applied sigue en moneda del proyecto."
     },
     "quote_approval": {
-      "provider": "ApprovalLedger propuesto por 007",
+      "provider": "ApprovalLedger de 007",
       "consumer": "005 provisional, revisión/aprobación pendiente",
       "guard": "Fuente única; EXISTS de cobros vigentes y de ajustes vigentes bloquea el void aunque collected neto sea 0; cobros y ajustes anulados no bloquean. Root de 005 incluye plan/referencia y RetireQuoteApprovalInTx de 004 en la misma tx; anulación solo por POST /quotes/{quoteId}/void-approval."
     },

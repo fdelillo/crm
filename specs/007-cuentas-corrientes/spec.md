@@ -2,7 +2,7 @@
 
 **Rama**: `007-cuentas-corrientes`
 **Creada**: 2026-09-27
-**Estado**: Decisiones de producto registradas (2026-12-18, incluida la decisión I-1 A de la revisión de diseño 1); diseño backend pendiente de revisión y aprobación del conjunto
+**Estado**: Aprobada (2026-12-19), con P-1 B, P-2…P-9 A e I-1 A; diseño backend aprobado
 **Entrada**: La empresa necesita saber quién le debe y a quién le debe. Cada tercero
 tiene una cuenta corriente por rol y moneda, alimentada por cobros, compras, pagos,
 cargos a empleados, aportes y retiros de socios. Ver la
@@ -20,10 +20,9 @@ cargos a empleados, aportes y retiros de socios. Ver la
 
 La sesión anterior se conserva íntegra. El usuario eligió **P-1 B** y **P-2…P-9 A**,
 estas últimas tal cual están escritas debajo. Cada respuesta se registra en su
-pregunta; las opciones conservan el alcance evaluado. Estas decisiones autorizan
-su propagación documental, pero **el diseño completo sigue pendiente de revisión y
-aprobación**: no habilitan implementación ni aceptan ADR-045…047 o deltas de otros
-módulos. Las opciones se agrupan por decisión completa para evitar elecciones
+pregunta; las opciones conservan el alcance evaluado. El usuario aprobó
+el diseño completo y ADR-045…047 el 2026-12-19, junto con 006. Los deltas a 004, 005,
+009, 003 y 001 se aprueban en cada una de esas specs. Las opciones se agrupan por decisión completa para evitar elecciones
 incompatibles.
 
 El usuario decidió en 005 P-1 B (2026-12-17) diseñar/aprobar primero 006/007 y
@@ -324,7 +323,7 @@ pendiente y sube la caja.
   de la compra (ver margen en [004](../004-proyectos/spec.md)).
 - Los saldos se calculan por moneda: nunca se suman ARS y USD.
 
-### Escenarios adicionales propuestos
+### Escenarios adicionales
 
 | ID | Given / When / Then |
 |---|---|
@@ -384,29 +383,29 @@ atajo con fallo inyectado y comprobar los tres libros.
   clientes y proyectos (ver [001](../001-empresas-usuarios/spec.md)).
 - **FR-009**: El sistema DEBE mostrar los saldos con lenguaje llano: "Te debe" / "Le debés".
 
-- **FR-010 (propuesto)**: Todo comando DEBE reconocer request/actor/contenido idénticos,
+- **FR-010**: Todo comando DEBE reconocer request/actor/contenido idénticos,
   sin duplicar efectos/auditoría; resultado de confirmación incierto exige reconciliar
   después de que termine la transacción original, antes de afirmar éxito o fracaso, y
   conservar la misma solicitud si no se puede probar.
-- **FR-011 (propuesto)**: El sistema DEBE anular siempre la operación completa con
+- **FR-011**: El sistema DEBE anular siempre la operación completa con
   motivo/autor/UTC y guardas de dueño; no desanular, editar ni borrar hechos financieros.
-- **FR-012 (propuesto)**: El libro DEBE proveer finanzas de proyecto y saldos de rol en
+- **FR-012**: El libro DEBE proveer finanzas de proyecto y saldos de rol en
   la transacción del consumidor, preservando autoridad única, fuente base y guardas
   históricas aun anuladas. Cobrado previo de ongoing no mueve caja ni duplica apertura.
-- **FR-013 (propuesto)**: Los comprobantes DEBEN ser privados de Admin; PDF de cliente
+- **FR-013**: Los comprobantes DEBEN ser privados de Admin; PDF de cliente
   compartible DEBE contener solo datos del cliente/libro solicitado, sin caja/costos.
   Cada fila del historial DEBE identificar su documento de origen para poder pedir su
   recibo o detalle autorizado.
-- **FR-014 (propuesto)**: Sugerencias y selecciones de aplicación DEBEN revalidarse al
+- **FR-014**: Sugerencias y selecciones de aplicación DEBEN revalidarse al
   confirmar; anular compra/pago/aplicación de saldo NO DEBE reasignar aplicaciones
   vigentes silenciosamente.
-- **FR-015 (propuesto)**: Cheques DEBEN rechazarse completos hasta disponer de 010;
+- **FR-015**: Cheques DEBEN rechazarse completos hasta disponer de 010;
   al activarse se conserva atomicidad y rechazo como nuevo hecho compensatorio.
 - **FR-016 (decisión I-1 A)**: El Administrador DEBE poder aplicar el saldo a favor de
   un proveedor a compras pendientes y a su saldo inicial acreedor, aunque sean
   posteriores al crédito, en una operación sin caja, idempotente y anulable íntegra.
 
-### Reglas de negocio propuestas
+### Reglas de negocio
 
 BR-01: saldo = suma firmada de entradas vigentes del libro; cero «Saldado».
 BR-02: medios siempre positivos, moneda de cuenta; ambos importes si difieren, sin tasa.
@@ -430,7 +429,7 @@ Aplicar saldo a favor no cambia el saldo: solo reduce por igual crédito y pendi
 Orden automático: saldo inicial acreedor primero, después compras por fecha/registro/id;
 el pago automático solo alcanza deudas con fecha no posterior al pago.
 
-### Requisitos no funcionales propuestos
+### Requisitos no funcionales
 
 | ID | Target y forma de verificación |
 |---|---|
@@ -460,11 +459,11 @@ el pago automático solo alcanza deudas con fecha no posterior al pago.
   llevaba en planillas al migrar (validado con el primer cliente).
 - **SC-002**: Registrar un cobro desde el celular lleva menos de 20 segundos.
 
-- **SC-003 (propuesto)**: En todos los escenarios transaccionales, saldos de rol,
+- **SC-003**: En todos los escenarios transaccionales, saldos de rol,
   proyecto, compras y caja coinciden exactamente con recomputación independiente;
   cero operaciones parciales/duplicadas en concurrencia, anulación y COMMIT incierto.
   En cada libro de proveedor, crédito disponible − pendiente = saldo.
-- **SC-004 (propuesto)**: Operador completa cobro/consulta/PDF de cliente y recibe
+- **SC-004**: Operador completa cobro/consulta/PDF de cliente y recibe
   cero campos sensibles, verificado por contrato y canarios HTTP/log/auditoría.
 
 SC-001/002 necesitan primer cliente/frontend: no se declaran alcanzados al diseñar

@@ -3,8 +3,8 @@
 Modelo **conceptual** (no es el esquema de base de datos, que se define en cada
 `plan.md`). Todas las entidades, salvo `Tenant`, pertenecen a una empresa.
 
-Diseño de 007 (2026-12-18), con producto P-1 B/P-2…P-9 A e I-1 A registrado y conjunto
-pendiente de revisión/aprobación: ver detalle en
+Diseño de 007 (2026-12-18), con producto P-1 B/P-2…P-9 A e I-1 A, aprobado el
+2026-12-19 y sin implementar: ver detalle en
 [plan de cuentas corrientes](../specs/007-cuentas-corrientes/plan.md) y
 [modelo de datos](../specs/007-cuentas-corrientes/data-model.md). La tabla conceptual
 de efectos de abajo se conserva; esta nota precisa mecanismo y no declara código.
@@ -21,11 +21,11 @@ de efectos de abajo se conserva; esta nota precisa mecanismo y no declara códig
 - Costo al origen compra/cargo/gasto directo; pago/atajo no lo cuenta otra vez.
   Cuotas siguen siendo acuerdo de 004, cubierto desde cobrado neto sin aplicaciones
   duplicadas del libro. A cuenta no cubre proyectos/cuotas automáticamente.
-- Anulación se representa con evidencia append-only única de operación propuesta
-  por 006; «marcar anulado» en el texto conceptual no implica UPDATE por cada fila.
+- Anulación se representa con evidencia append-only única de la operación
+  de 006; «marcar anulado» en el texto conceptual no implica UPDATE por cada fila.
   Coordinador completo es ledger para propios, project para apertura/ajuste y quote
-  para aprobación, cada uno con una sola ruta de anulación: ampliación propuesta del
-  catálogo 006, sin cambiar ADR-042–044.
+  para aprobación, cada uno con una sola ruta de anulación: según el
+  catálogo de 006.
 - Fuente ongoing y ajuste no mueven caja. Anular aprobación requiere ausencia de
   cobros vigentes y ajustes vigentes (los anulados no cuentan); cheque rechazado con
   neto 0 no libera esa guarda. Apertura residual general solo customer/supplier,

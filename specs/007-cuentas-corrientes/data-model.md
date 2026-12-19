@@ -1,8 +1,7 @@
 # Modelo de datos: Cuentas corrientes
 
-**Fecha**: 2026-12-19 · **Estado**: Proposed; producto P-1 B/P-2…P-9 A/I-1 A registrado,
-correcciones de las revisiones de diseño 1 y 2 aplicadas, diseño completo pendiente de
-revisión y aprobación.
+**Fecha**: 2026-12-19 · **Estado**: Aprobado por el usuario (2026-12-19) con spec, plan y
+ADR-045…047; producto P-1 B/P-2…P-9 A/I-1 A.
 DDL conceptual, no migración ejecutable ni esquema actual. [OpenAPI](contracts/openapi.yaml)
 manda sobre HTTP; [plan](plan.md) sobre protocolos y propietarios.
 
@@ -336,9 +335,8 @@ Project lock; todas las fuentes 006/007 se validan al componer en 004 F 9.
 ### 3.13 Comprobantes: sin tabla propia (M-4)
 
 007 no crea `ledger_attachments`. Los comprobantes de operaciones owner ledger viven en
-el slot por operación de 006 (tabla de comprobantes de cash, §4.7 de su modelo), con el
-delta propuesto de que ese slot acepte dueño cash o ledger y el permiso lo decida el
-dueño. Se mantienen las reglas de P-7 A: un slot vigente por operación, historia
+el slot por operación de 006 (tabla de comprobantes de cash, §4.7 de su modelo), que
+acepta dueño cash o ledger y deja el permiso al dueño (006 DD-9). Se mantienen las reglas de P-7 A: un slot vigente por operación, historia
 retirada, Admin, sin nombre original/URL/key/digest en JSON ni auditoría, y la
 operación anulada conserva su evidencia. Aprobaciones y hechos project conservan la
 evidencia del módulo coordinador.
@@ -372,9 +370,9 @@ cash; tampoco UPDATE de CashMovement ni de LedgerEntry. OperationVoid único exc
 ambos libros. Las operaciones sin caja siguen el mismo protocolo con referencias de
 caja vacías.
 
-Slot de comprobantes: delta propuesto para que acepte operaciones owner ledger (§3.13).
+Slot de comprobantes: acepta operaciones owner ledger (§3.13).
 
-Estos son deltas **propuestos**, no cambios aplicados a specs 006 o ADR-042–044.
+El diseño de 006 ya incorpora estos deltas (2026-12-19); la migración de 007 los activa.
 
 ## 5. Privilegios, migración y consistencia
 

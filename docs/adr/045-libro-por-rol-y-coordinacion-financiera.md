@@ -1,6 +1,6 @@
 # ADR-045: Libro por rol y coordinación financiera sin segunda autoridad
 
-**Status**: Proposed (producto P-1 B/P-2/P-6/P-8 A registrado; correcciones de revisiones de diseño 1 y 2 aplicadas; diseño 007 pendiente de revisión/aprobación)
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 007, 2026-12-19)
 **Fecha**: 2026-12-19
 **Origen**: spec 007 FR-001/003/004/010/011/012; complementa ADR-031/035/042/043.
 
@@ -21,7 +21,7 @@ FOR NO KEY UPDATE sobre ella.
 
 ## Decisión
 
-Se propone ledger con PartyLedger único por tenant/party/role/currency y entradas
+ledger tiene un PartyLedger único por tenant/party/role/currency y entradas
 inmutables firmadas. Saldo y estado son derivados; mismo tombstone de operation
 excluye todos los efectos. Cada cobro/pago crea una sola cabecera/tx y agrega caja
 por PostInTx, incluyendo medios mixtos con ambos importes originales. Nunca tasa.
@@ -49,12 +49,12 @@ no cancela dinero.
 **Dueños.** operation.owner identifica al coordinador completo: ledger para sus propias
 operaciones, project para ongoing/ajuste, quote para aprobación. 007 conserva las
 fuentes/entradas/saldos, crea la cabecera con mandato tipado de ese coordinador;
-004/005 completan revisión/cuotas/estado/audit/request en la misma tx. Esto propone
-ampliar el catálogo de 006, sin editarlo como si ya estuviera aprobado. Aprobación
+004/005 completan revisión/cuotas/estado/audit/request en la misma tx. El
+catálogo de 006 ya incluye esos dueños. Aprobación
 usa request completo de 005; correlación única en 007 impide doble efecto sin otro
 recibo HTTP competidor. Cada dueño tiene una sola puerta de anulación: ledger por
 `POST /operations/{id}/void` de 006; project y quote por sus rutas propias, y la ruta
-de 006 responde 409 para ellos (delta propuesto a 006).
+de 006 responde 409 para ellos.
 
 **Anulación.** ledger sigue el protocolo de 006 completo, también en operaciones sin
 caja: PrepareVoidInTx → locks → guardas → ValidateVoidInTx (CashVoidPlan) →

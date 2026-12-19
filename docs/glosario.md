@@ -159,11 +159,11 @@ P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. Diseño aprobado e
 
 Operación común no significa libro único: caja es de 006, cuenta corriente y finanzas de proyecto de 007, costo del hecho que lo origina. Ambos importes entre monedas se conservan; ninguna tasa se guarda.
 
-## Términos propuestos de cuentas corrientes (007)
+## Términos de cuentas corrientes (007)
 
-Producto registrado el 2026-12-18: P-1 B, P-2…P-9 A e I-1 A. Diseño completo pendiente
-de revisión/aprobación; sin implementación ni aprobación de ADR-045…047, deltas
-de los consumidores 004/005/006/009/003/001 o cheques 010.
+Producto registrado el 2026-12-18: P-1 B, P-2…P-9 A e I-1 A. Diseño y ADR-045…047
+aprobados el 2026-12-19, sin implementación; no aprueba los deltas de 004/005/009/003/001
+ni los cheques de 010.
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|
@@ -181,7 +181,7 @@ de los consumidores 004/005/006/009/003/001 o cheques 010.
 | Fuente financiera de proyecto | `ProjectFinancialSource` | Base ongoing o approved_quote del libro 007, una vigente por proyecto; no copia de saldo en Project. |
 | Guarda de aprobación | `ApprovalGuard` | Fuente y existencia de cobros/ajustes vigentes bajo Project lock; neto cero no prueba ausencia de cobros y los anulados no bloquean. |
 | Estado de apertura en curso | `OpeningState` | never_opened/active/voided; puerto para Restore 004, no inferido de balance 0. |
-| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; cada uno con una sola ruta de anulación. Propuesta de ampliación de 006. |
+| Coordinador completo | `Operation.owner` | Módulo que confirma/anula toda acción: ledger para propios, project para ongoing/ajuste, quote para aprobación; cada uno con una sola ruta de anulación. Catálogo definido en 006. |
 | Imputación de costo de libro | `LedgerCostAllocation` | Costo original de compra/cargo en su moneda, distinto del gasto directo de 006 y nunca del pago. |
 | Comprobante privado de operación | `CashAttachment` (slot de 006) | Evidencia Admin posterior a operación confirmada, un slot vigente e historia retirada; 007 lo usa mediante delta a 006, sin tabla propia. No adjunto operativo compartido. |
 | Resumen descargable | `StatementSnapshot` | Foto autorizada por rol/moneda materializada antes de render PDF; no documento fiscal ni enlace público. |

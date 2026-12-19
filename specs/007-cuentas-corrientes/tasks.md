@@ -4,10 +4,9 @@
 
 ### Puerta de entrada y convenciones
 
-**Diseño pendiente de revisión/aprobación** de spec/plan/modelo/contrato y
+**Diseño aprobado por el usuario (2026-12-19)**: spec/plan/modelo/contrato y
 ADR-045…047. Decisiones de producto registradas: P-1 B, P-2…P-9 A e I-1 A.
-Todos los casilleros abiertos. No hay autorización de implementación por escribir
-estos documentos. Primero aprobar 006/007, luego implementar sus fases; después
+Todos los casilleros abiertos. Primero se implementan las fases de 006 y 007; después
 004 fase 7→fase 8→aprobación 005. 004 fase 9 consume costos entregados por 006/007.
 No se edita ui.md ni se agrega sección Frontend.
 

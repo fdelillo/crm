@@ -1,10 +1,9 @@
 # Research: Cuentas corrientes (backend)
 
-**Fecha**: 2026-12-19 · **Estado**: Proposed. Decisiones de producto registradas:
-P-1 B, P-2…P-9 A e I-1 A. Correcciones de las revisiones de diseño 1 y 2 aplicadas. El
-diseño completo sigue pendiente de revisión/aprobación. [Plan](plan.md),
-[modelo](data-model.md) y [contrato](contracts/openapi.yaml) forman un conjunto;
-registrar las decisiones no autoriza código ni acepta los ADR.
+**Fecha**: 2026-12-19 · **Estado**: Aprobado con el diseño (2026-12-19). Decisiones de producto:
+P-1 B, P-2…P-9 A e I-1 A. Correcciones de las revisiones de diseño 1 y 2 aplicadas.
+[Plan](plan.md),
+[modelo](data-model.md) y [contrato](contracts/openapi.yaml) forman un conjunto.
 
 ## R-1 Libro, saldo y mutex → P-1, ADR-031/035/045
 
@@ -342,7 +341,7 @@ saldo materializado inexistente ni mismo cálculo para certificarse. 60 s/tenant
 | Fuente | Qué se preserva / delta propuesto |
 |---|---|
 | Constitution/CLAUDE/AGENTS y guías backend completas | SDD, firmas no cuerpos, docs ES, solo md/contrato YAML autorizado. |
-| docs/vision/modelo/glosario y ADR-001/028/029/031/035/042–044 | Tres libros, roles estables, dinero exacto y fuente única. Owner completo es ampliación propuesta, no cambio silencioso de 006. |
+| docs/vision/modelo/glosario y ADR-001/028/029/031/035/042–044 | Tres libros, roles estables, dinero exacto y fuente única. Owner completo es una ampliación incorporada en 006. |
 | PR 119 stat y 004 plan/tasks | Estructura/documentación/matriz invariantes/fases TDD y gates por capacidad. No se copian estados cerrados de otras fases. |
 | code project/party/settings/authz/audit/db, migraciones 00011, rowlocks_test | Evidencia concreta en plan §2/5; métodos nuevos rotulados como diseño. No afirmar FinanceSnapshot completo implementado. |
 | diseño 006 corregido (`8491c04`), reporte de corrección 1 y revisión 2 | PostInTx/OperationDraft/protocolo de anulación con Apply/CashBook/batch mismos; no segunda operación ni alterar 006/ADR-042–044. |

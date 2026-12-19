@@ -1,6 +1,6 @@
 # ADR-047: Evidencia privada posterior y PDF financiero autenticado local
 
-**Status**: Proposed (producto 007 P-7/P-9 A registrado; correcciones de revisión de diseño 1 aplicadas; diseño, delta a 006 y dependencia/fuente pendientes de aprobación)
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 007, 2026-12-19)
 **Fecha**: 2026-12-18
 **Origen**: spec 007 Historias 1.7/2.1/5.2, FR-013; complementa ADR-011/036/037.
 
@@ -16,20 +16,19 @@ para otro documento, pero ese ADR-040 sigue Proposed y no es dependencia ya inst
 o aprobada de 007.
 
 P-7 A y P-9 A quedaron elegidas tal cual por el usuario el 2026-12-18. Esta
-respuesta fija el alcance de evidencia/PDF/compartir y sus límites; el diseño
-completo y la dependencia/fuente propuestas siguen pendientes de revisión/aprobación.
+respuesta fija el alcance de evidencia/PDF/compartir y sus límites; el
+diseño se aprobó el 2026-12-19.
 
 ## Decisión
 
 **Evidencia.** 007 no tiene tabla, rutas, barrido ni métricas de comprobantes. Usa el
-slot por operación de 006 (`/operations/{operationId}/attachments…`) mediante un delta
-propuesto a 006: el slot acepta operaciones de dueño cash o ledger y el permiso lo decide
+slot por operación de 006 (`/operations/{operationId}/attachments…`) según
+006 DD-9: el slot acepta operaciones de dueño cash o ledger y el permiso lo decide
 el dueño (cash: money_accounts.manage; ledger: party_finances.manage); project y quote no
 lo usan. Se conservan las reglas de P-7 A: una evidencia activa por operación,
 JPEG/PNG/PDF hasta 15 MiB, Admin sube/lee/retira, dinero confirma antes, archivo es
 acción posterior con request separado, anular dinero no borra evidencia, sin URL
-pública/presign. La fase 5 de 007 depende de que 006 apruebe e implemente el delta; si
-lo rechaza, este punto vuelve a diseño.
+pública/presign. La fase 5 de 007 depende de que 006 lo implemente.
 
 **PDF.** Recibo simple y estado de cuenta se generan desde snapshot completo autorizado;
 materializar bajo mutex de rol, terminar tx y renderizar después. Descarga PDF

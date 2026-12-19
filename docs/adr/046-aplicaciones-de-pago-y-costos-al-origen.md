@@ -1,6 +1,6 @@
 # ADR-046: Aplicaciones estables de pago y costos en el hecho de origen
 
-**Status**: Proposed (producto 007 P-3/P-4/P-5/P-6 A e I-1 A registrados; diseño pendiente de revisión/aprobación)
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 007, 2026-12-19)
 **Fecha**: 2026-12-18
 **Origen**: spec 007 FR-005/006/007/011/014/016, BR-05/BR-10, ADR-035, modelo de dominio.
 
@@ -19,7 +19,7 @@ usuario eligió I-1 A: agregar «aplicar saldo a favor a compras».
 
 ## Decisión
 
-Se proponen PaymentApplication append-only en moneda del libro proveedor, cada una con
+Las PaymentApplication son append-only en moneda del libro proveedor, cada una con
 la operación que la crea, un origen de crédito (pago o apertura deudora) y una deuda
 destino (compra o apertura acreedora), nunca apertura→apertura. Por origen
 Σ≤crédito y por destino Σ≤deuda, bajo party/role lock. Cuenta solo si origen, destino
