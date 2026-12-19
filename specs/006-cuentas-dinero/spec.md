@@ -135,6 +135,19 @@ ADR Accepted ni aplicar un cambio a 002.
   quedar cubierto por su contrato de integración antes de activar la vista de 004;
   la validación de 006 sola solo garantiza su propio aporte.
 
+#### Precisiones de integración con 007 (2026-12-19, propuestas)
+
+Ajustes técnicos del diseño conjunto. No agregan decisiones del usuario ni cambian
+P-1…P-6; se aprueban junto con el resto del diseño de 006 y 007.
+
+- **Comprobantes**: el usuario eligió para 007 el mismo comprobante privado por operación
+  (007, P-7 A). Ambos módulos comparten un único lugar por operación y las mismas reglas
+  de P-5 A. Sigue siendo solo del Administrador, con el permiso del módulo dueño.
+- **Anulación**: cada operación se anula por un solo camino. Las de caja y las de cuentas
+  corrientes, por la anulación común. El alta de un proyecto en curso, sus ajustes y la
+  aprobación de un presupuesto, desde el proyecto o el presupuesto.
+- **Compra de contado** de 007: su salida de caja lleva la categoría de la compra.
+
 **No hay pregunta sobre guardar tipo de cambio**: la Constitución IV ya lo prohíbe.
 Solo se guardan los dos importes informados. La tasa implícita se deduce como ayuda
 visual y no aparece en datos persistidos, auditoría ni solicitudes retenidas.
@@ -261,6 +274,7 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 | US-5.4 | Dado un COMMIT sin respuesta, al reenviar mismo request y contenido se recupera el resultado sin duplicar operación, movimientos, costos ni auditoría. Mismo request con contenido o actor diferente se rechaza. |
 | US-5.5 | Dada una transferencia o cobro de 007, al anular desde cualquier pata se anula la operación completa; un fallo de cualquier participante revierte todo. Si falta participante instalado, error sin cambio parcial. |
 | US-5.6 | Dado un movimiento conciliado por 008, al anular la operación la línea pasa a pendiente en la misma confirmación; sin 008 instalado no se inventa conciliación. |
+| US-5.7 | Dada el alta de un proyecto en curso, un ajuste o la aprobación de un presupuesto, al intentar anularla por la anulación común se rechaza sin ningún cambio y se indica usar la acción del proyecto o del presupuesto. |
 | US-6.2 | Dada una vista previa de arqueo, si se registra o anula dinero de esa cuenta antes de confirmar, o cambia el día local, se rechaza la confirmación obsoleta. El saldo esperado es a hoy local: con un gasto de mañana y contado igual al saldo a hoy, la diferencia es cero y se guarda arqueo sin movimiento. |
 
 ## Requisitos
@@ -299,8 +313,9 @@ refinamiento sigue pendiente de revisión y aprobación. No cambian los permisos
   excluyendo movimientos de mañana, y rechazar una vista previa obsoleta por actividad
   o cambio del día local; su ajuste no genera costo ni cuenta corriente.
 - **FR-013**: El comprobante DEBE ser privado por empresa y accesible
-  solo con permiso de caja; una falla de publicación NO DEBE perder ni duplicar
-  dinero ya confirmado. Su retiro no borra evidencia de la operación financiera.
+  solo para el Administrador, con el permiso del dueño de la operación: caja para las de
+  006 y finanzas de terceros para las de 007. Una falla de publicación NO DEBE perder ni
+  duplicar dinero ya confirmado. Su retiro no borra evidencia de la operación financiera.
 - **FR-014**: El selector para cobrar DEBE devolver solo id, nombre,
   tipo regular y moneda de cuentas activas, sin saldo, historial, versión de
   actividad ni datos de cheques. El cobro se registra exclusivamente en 007.

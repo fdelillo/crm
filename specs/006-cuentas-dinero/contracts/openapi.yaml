@@ -3,7 +3,7 @@
   "title": "CRM - API 006 Cuentas de dinero"
   "version": "0.1.0"
   "summary": "Propuesta de caja, operaciones, costos directos y arqueo."
-  "description": "Contrato canónico Proposed, pendiente de revisión y aprobación del diseño y ADR-042…044. P-1…P-6 A son decisiones registradas en la sesión 2026-12-18 de spec.md. Describe destino acumulado; x-delivery-phase no acredita implementación. Base /api/v1; cookie __Host-crm_session y CSRF de 001. JSON snake_case estricto, máximo 65536 bytes, campos desconocidos/tipos o fracciones400; valores/rangos422 con FieldError sin valor. ID ruta malformado/ajeno404; query inválida400. Dinero int64 en centavos y moneda ISO, MAX_SAFE; ambos importes originales entre monedas sin exchange_rate. Money de 001; SignedMoney local. Ninguna mutación de movimientos, solo anular operación completa. Cada comando financiero confirma hechos/audit/recibo en una db.Tx. request_id + actor + huella identifican reenvío; mismo devuelve status/recibo originales, diferente409 incluso tras archivo/anulación. COMMIT no comprobable503 recuperable, conservar solicitud y cuerpo, nunca inferir rollback ni crear otra identidad. Sin saldo en recibos compartibles. Admin exige permisos de matriz 001 antes de lookup/body; Operador solo opciones sin saldo. No-store salvo bytes autenticados private,no-cache; ninguna URL/key/digest/cuerpo/descripción/importe/motivo en logs/trazas. No se agregan permisos ni ErrorCode. Proveedores no instalados409 e instalados fallando503; todos los endpoints declaran503. Rutas de 007/008/010 y frontend no se implementan aquí. Las 21 rutas se registran desde primer slice; fases propias todavía no entregadas rechazan409 tras permiso/pertenencia, nunca200 vacío. Subtotal histórico de cuentas filtradas fuera de rango seguro devuelve422 en as_of sin parcial y sin declarar corrupción de sus hechos válidos."
+  "description": "Contrato canónico Proposed, pendiente de revisión y aprobación del diseño y ADR-042…044. P-1…P-6 A son decisiones registradas en la sesión 2026-12-18 de spec.md. Describe destino acumulado; x-delivery-phase no acredita implementación. Base /api/v1; cookie __Host-crm_session y CSRF de 001. JSON snake_case estricto, máximo 65536 bytes, campos desconocidos/tipos o fracciones 400; valores/rangos 422 con FieldError sin valor. ID ruta malformado/ajeno 404; query inválida 400. Dinero int64 en centavos y moneda ISO, MAX_SAFE; ambos importes originales entre monedas sin exchange_rate. Money de 001; SignedMoney local. Ninguna mutación de movimientos, solo anular operación completa. Cada comando financiero confirma hechos/audit/recibo en una db.Tx. request_id + actor + huella identifican reenvío; mismo devuelve status/recibo originales, diferente 409 incluso tras archivo/anulación. COMMIT no comprobable 503 recuperable, conservar solicitud y cuerpo, nunca inferir rollback ni crear otra identidad. Sin saldo en recibos compartibles. Admin exige permisos de matriz 001 antes de lookup/body; Operador solo opciones sin saldo. No-store salvo bytes autenticados private, no-cache; ninguna URL/key/digest/cuerpo/descripción/importe/motivo en logs/trazas. No se agregan permisos ni ErrorCode. Proveedores no instalados 409 e instalados fallando 503; todos los endpoints declaran 503. Rutas de 007/008/010 y frontend no se implementan aquí. Los enums de dueño, tipo y clasificación publican el catálogo acordado con 007; 006 solo produce los de caja y la base rechaza los demás hasta la migración de su consumidor. Las 21 rutas se registran desde primer slice; fases propias todavía no entregadas rechazan 409 tras permiso/pertenencia, nunca 200 vacío. Subtotal histórico de cuentas filtradas fuera de rango seguro devuelve 422 en as_of sin parcial y sin declarar corrupción de sus hechos válidos."
 "servers":
   -
     "url": "/api/v1"
@@ -25,17 +25,22 @@
     "provider": "cash.Service.PostInTx"
     "status": "Proposed; requisitos para diseñar 007"
     "atomicity": "Cabecera única y hechos de CC/caja en db.Tx del llamador; no Commit/HTTP/outbox interno. Revisión exacta en plan §4.4/7 y ADR-042/043."
+    "classifications": "customer_receipt, supplier_payment, cash_purchase, employee_payment, direct_employee_payment, partner_contribution y partner_withdrawal, cada una con el tipo de operación del mismo nombre. La salida de cash_purchase lleva la categoría de la compra. PostInTx comprueba tipo, sentido y categoría según plan DD-12, lee la categoría sin lock y no vuelve a exigir que siga activa. Nunca crea imputaciones de costo."
     "void_provider": "cash.PrepareVoidInTx / ValidateVoidInTx / ApplyVoidInTx"
-    "void_atomicity": "El dueño prepara referencias y toma locks superiores. ValidateVoidInTx toma CashBook y produce CashVoidPlan opaco ligado a tx/tenant/actor/operación. operation.MarkVoidedInTx entrega VoidToken del tombstone en la misma tx; ApplyVoidInTx revalida, aumenta activity_revision una vez por cuenta, restaura archivadas con saldo y audita account.restored. También lo usa owner cash. Dueño externo nunca escribe tablas cash. Plan/token no se reutilizan en otra tx; replay/no-op no repite efectos. Fallo de cualquier participante revierte todo."
+    "void_atomicity": "El dueño prepara referencias y toma locks superiores. ValidateVoidInTx toma CashBook y produce CashVoidPlan opaco ligado a tx/tenant/actor/operación. operation.MarkVoidedInTx entrega VoidToken del tombstone en la misma tx; ApplyVoidInTx revalida, aumenta activity_revision una vez por cuenta, restaura archivadas con saldo y audita account.restored. También lo usa owner cash. Una operación sin caja sigue el mismo protocolo con referencias vacías y sin efectos de cash. Dueño externo nunca escribe tablas cash. Plan/token no se reutilizan en otra tx; replay/no-op no repite efectos. Fallo de cualquier participante revierte todo."
   "void_owner":
     "provider": "operation.VoidOwner"
+    "owners": "La ruta común despacha solo dueños cash y ledger. Las operaciones de dueño project (ongoing, project_adjustment) y quote (quote_approval) responden 409 invalid_state y se anulan por la ruta propia de 004/005."
     "atomicity": "Delegar al dueño completo con guardas comerciales/cheques, ApplyVoidInTx de cash si participa y liberación conciliación 008 en misma tx. Middleware exige solo movements.void; el dueño valida sus demás permisos. Ausencia falla cerrado."
+  "commit_reconciliation":
+    "rule": "Reconcilia el dueño que registró el comando, en una tx nueva de hasta 5 s y esperando la fila que el intento retuvo hasta terminar: CashBook para comandos de cash, la fila superior propia para dueños externos (party_roles en ledger; en coordinadores el Project, o el rol customer del pedido en el alta en curso), que debe existir confirmada antes de la tx original. Solo después busca el request. 006 no publica un puerto para esperar CashBook desde otro dueño."
   "project_costs":
     "consumer_spec": "004 fase 9"
     "provider": "cash.DirectCosts"
     "atomicity": "Snapshot bajo Project lock, costo original vigente y totales completos del aporte 006 por moneda. Guarda histórica incluye anulados; no activa FinanceSnapshot actual. Antes de activar vista combinada, 004/007 deben acordar validación del total conjunto en todos los escritores bajo Project lock, por puertos en misma tx; 006 sola no garantiza ese agregado."
   "attachment_publication":
-    "mutex": "app.cash_books de la empresa, FOR NO KEY UPDATE en publicación/retiro/reconciliación. operations conserva SELECT/INSERT y nunca se bloquea. Buscar request solo después de esperar la tx en vuelo; sin IO S3 bajo el lock."
+    "owners": "Un slot por operación de dueño cash (money_accounts.manage) o ledger (party_finances.manage). Operaciones project/quote no admitidas: 409 invalid_state. 007 no declara rutas propias de comprobantes."
+    "mutex": "app.cash_books de la empresa, FOR NO KEY UPDATE en publicación/retiro/reconciliación, para cualquiera de los dos dueños. operations conserva SELECT/INSERT y nunca se bloquea. Buscar request solo después de esperar la tx en vuelo; sin IO S3 bajo el lock."
 "paths":
   "/money-accounts":
     "get":
@@ -744,7 +749,7 @@
       "x-delivery-phase": 1
       "x-permissions":
         - "movements.void"
-      "description": "Middleware exige solo movements.void antes del dispatch. El dueño completo valida sus demás permisos y guardas; dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Solo Admin por matriz 001. Primera entrega anula apertura; fase 4 completa participantes. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente409; instalada fallando503; una guarda falla y no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado409 entero. Cada tipo propio llega con void completo en su fase: apertura1, directos y costos2, transferencias3 y arqueos6. Fase4 consolida participantes; no difiere la corrección de directos."
+      "description": "Middleware exige solo movements.void antes del dispatch. Despacha dueños cash y ledger; el dueño completo valida sus demás permisos y guardas, y dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Operación de dueño project o quote: 409 invalid_state tras permiso y pertenencia, aun si ya estaba anulada, sin comando, tombstone ni auditoría; se anula por la ruta propia de 004/005. Solo Admin por matriz 001. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente 409; instalada fallando 503; si una guarda falla no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado 409 entero. Cada tipo propio llega con void completo en su fase: apertura en la 1, directos y costos en la 2, transferencias en la 3 y arqueos en la 6. La fase 4 consolida participantes; no difiere la corrección de directos."
       "requestBody":
         "required": true
         "content":
@@ -793,9 +798,13 @@
       "tags":
         - "Caja"
       "x-delivery-phase": 5
-      "x-permissions":
+      "x-permissions-any-of":
         - "money_accounts.manage"
-      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de leer el slot. Operación de dueño project o quote: 409 invalid_state. Solo Admin por matriz 001. No-store y tenant de sesión, nunca body."
       "parameters":
         -
           "$ref": "#/components/parameters/Limit"
@@ -831,13 +840,17 @@
           "$ref": "#/components/responses/ServiceUnavailable"
     "post":
       "operationId": "uploadCashAttachment"
-      "summary": "Adjuntar comprobante privado tras confirmar dinero"
+      "summary": "Adjuntar comprobante privado tras confirmar la operación"
       "tags":
         - "Caja"
       "x-delivery-phase": 5
-      "x-permissions":
+      "x-permissions-any-of":
         - "money_accounts.manage"
-      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de leer el cuerpo. Operación de dueño project o quote: 409 invalid_state, sin leer ni guardar el archivo. Solo Admin por matriz 001. No-store y tenant de sesión, nunca body."
       "requestBody":
         "required": true
         "content":
@@ -888,9 +901,13 @@
       "tags":
         - "Caja"
       "x-delivery-phase": 5
-      "x-permissions":
+      "x-permissions-any-of":
         - "money_accounts.manage"
-      "description": "Solo Admin y owner cash. Request UUID en JSON. Retiro lógico conserva metadatos/auditoría. No modifica dinero ni operación. Ya retirado mismo recurso es204; no reescribe autor/fecha. Delete S3 solo tras retiro confirmado; si falla queda cleanup_pending para tarea periódica. Ajeno/hijo cruzado404."
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "Solo Admin, con el permiso del dueño de la operación (cash o ledger); dueño project o quote 409 invalid_state. Request UUID en JSON. Retiro lógico conserva metadatos/auditoría. No modifica dinero ni operación. Ya retirado el mismo recurso es 204; no reescribe autor/fecha. Delete S3 solo tras retiro confirmado; si falla queda cleanup_pending para tarea periódica. Ajeno/hijo cruzado 404."
       "requestBody":
         "required": true
         "content":
@@ -937,9 +954,13 @@
       "tags":
         - "Caja"
       "x-delivery-phase": 5
-      "x-permissions":
+      "x-permissions-any-of":
         - "money_accounts.manage"
-      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de evaluar If-None-Match o leer el objeto. Operación de dueño project o quote: 409 invalid_state. Solo Admin por matriz 001. Bytes private, no-cache; tenant de sesión, nunca body."
       "parameters":
         -
           "name": "If-None-Match"
@@ -1112,7 +1133,7 @@
       "x-permissions":
         - "money_accounts.manage"
         - "financial_operations.manage"
-      "description": "Compara expected_activity_revision y recalcula bajo mismo lock. Vieja409 íntegro; diferencia segura cero crea constancia sin movimiento. Ajuste no genera costo ni CC; categoría sistema por sentido. Request idéntico recupera recibo aun anulada operación."
+      "description": "Compara expected_activity_revision y recalcula bajo mismo lock. Revisión vieja 409 íntegro; diferencia segura cero crea constancia sin movimiento. Ajuste no genera costo ni CC; categoría sistema por sentido. Request idéntico recupera recibo aun anulada operación."
       "requestBody":
         "required": true
         "content":
@@ -1260,6 +1281,53 @@
         - "third_party_checks"
         - "own_checks_pending"
       "description": "Los dos tipos especiales están reservados a 010; la API manual de 006 los rechaza."
+    "OperationOwner":
+      "type": "string"
+      "enum":
+        - "cash"
+        - "ledger"
+        - "project"
+        - "quote"
+      "description": "Coordinador completo de la operación. 006 solo produce cash; los demás aparecen cuando su módulo amplía la base. cash y ledger se anulan por /operations/{operationId}/void y admiten comprobante; project y quote se anulan por su ruta propia y no lo admiten. 010 ampliará este enum con su diseño."
+    "OperationKind":
+      "type": "string"
+      "enum":
+        - "opening"
+        - "direct_income"
+        - "direct_expense"
+        - "transfer"
+        - "cash_count"
+        - "party_opening"
+        - "customer_receipt"
+        - "supplier_purchase"
+        - "supplier_payment"
+        - "cash_purchase"
+        - "supplier_credit_application"
+        - "employee_charge"
+        - "employee_payment"
+        - "direct_employee_payment"
+        - "partner_contribution"
+        - "partner_withdrawal"
+        - "ongoing"
+        - "project_adjustment"
+        - "quote_approval"
+      "description": "Dueño cash: opening a cash_count. Dueño ledger: party_opening a partner_withdrawal. Dueño project: ongoing y project_adjustment. Dueño quote: quote_approval. Sin movimiento de caja: party_opening, supplier_purchase, supplier_credit_application, employee_charge, ongoing, project_adjustment y quote_approval; también opening y cash_count de valor cero."
+    "CashClassification":
+      "type": "string"
+      "enum":
+        - "opening"
+        - "direct_income"
+        - "direct_expense"
+        - "internal_transfer"
+        - "cash_count"
+        - "customer_receipt"
+        - "supplier_payment"
+        - "cash_purchase"
+        - "employee_payment"
+        - "direct_employee_payment"
+        - "partner_contribution"
+        - "partner_withdrawal"
+      "description": "006 solo produce las cinco primeras; las demás son de 007. La salida de cash_purchase lleva la categoría de la compra, no la de pagos a proveedores."
     "Author":
       "type": "object"
       "additionalProperties": false
@@ -1373,7 +1441,7 @@
               "format": "date"
             -
               "type": "null"
-          "description": "Piso alternativo original de cuenta manual a cero; null en Caja efectivo sembrada, sin piso mientras no haya apertura explícita vigente."
+          "description": "Fecha del alta de una cuenta manual, su piso alternativo sin apertura explícita vigente; null solo en Caja efectivo sembrada, sin piso mientras no haya apertura explícita vigente."
         "revision":
           "type": "integer"
           "format": "int64"
@@ -1422,7 +1490,7 @@
               "format": "date"
             -
               "type": "null"
-      "description": "Totales por moneda de todas las cuentas que cumplen filtros de archivo/moneda, no solo esta página. Balance actual incluye movimientos admitidos de mañana; as_of limita fecha efectiva, con estado de anulación actual. No consolida monedas. Un subtotal histórico filtrado fuera de rango devuelve422 en as_of sin respuesta parcial."
+      "description": "Totales por moneda de todas las cuentas que cumplen filtros de archivo/moneda, no solo esta página. Balance actual incluye movimientos admitidos de mañana; as_of limita fecha efectiva, con estado de anulación actual. No consolida monedas. Un subtotal histórico filtrado fuera de rango devuelve 422 en as_of sin respuesta parcial."
     "AccountCreate":
       "type": "object"
       "additionalProperties": false
@@ -1800,7 +1868,7 @@
             "enum":
               - "negative_balance"
               - "account_restored"
-      "description": "Recibo inmutable del comando: mismo status y datos en replay, aun después de anulación/archivo. IDs no aplicables null. Advertencias sin importe. No incluye saldo, costo ni snapshot sensible; GET devuelve estado actual. Solo revisiones de cuentas afectadas."
+      "description": "Recibo inmutable del comando: mismo status y datos en replay, aun después de anulación/archivo. IDs no aplicables null. Advertencias sin importe. No incluye saldo, costo ni snapshot sensible; GET devuelve estado actual. Solo revisiones de cuentas afectadas; lista vacía si la operación no tiene caja."
     "CategoryReference":
       "type": "object"
       "additionalProperties": false
@@ -1898,9 +1966,7 @@
           "type": "string"
           "format": "date-time"
         "classification":
-          "type": "string"
-          "minLength": 1
-          "maxLength": 64
+          "$ref": "#/components/schemas/CashClassification"
         "category":
           "anyOf":
             -
@@ -1980,13 +2046,9 @@
           "type": "string"
           "format": "uuid"
         "owner":
-          "type": "string"
-          "minLength": 1
-          "maxLength": 32
+          "$ref": "#/components/schemas/OperationOwner"
         "kind":
-          "type": "string"
-          "minLength": 1
-          "maxLength": 64
+          "$ref": "#/components/schemas/OperationKind"
         "effective_on":
           "type": "string"
           "format": "date"
@@ -2008,7 +2070,7 @@
             "$ref": "#/components/schemas/CashMovement"
         "complete_effects":
           "type": "boolean"
-      "description": "Lectura Admin de cabecera/caja. complete_effects=true para owner cash; false en futuro owner externo cuyos otros efectos se consultan en su módulo. La anulación siempre se delega al dueño completo; no habilita anular cash_effects por separado."
+      "description": "Lectura Admin de cabecera/caja. complete_effects=true para owner cash; false en owner externo cuyos otros efectos se consultan en su módulo. cash_effects vacío si la operación no tiene caja. La anulación siempre es del dueño completo; no habilita anular cash_effects por separado."
     "CashCountInput":
       "type": "object"
       "additionalProperties": false
@@ -2203,7 +2265,7 @@
               "type": "null"
         "cleanup_pending":
           "type": "boolean"
-      "description": "No nombre original, URL, key, digest ni bytes en JSON. Imagen ≤40 millones de píxeles. Un slot vigente por operación cash; historia retirada conserva metadatos. Anulada sigue permitiendo evidencia privada."
+      "description": "No nombre original, URL, key, digest ni bytes en JSON. Imagen ≤40 millones de píxeles. Un slot vigente por operación de dueño cash o ledger; historia retirada conserva metadatos. Anulada sigue permitiendo evidencia privada."
     "CashAttachmentPage":
       "type": "object"
       "additionalProperties": false
@@ -2231,4 +2293,4 @@
         "file":
           "type": "string"
           "format": "binary"
-      "description": "Exactamente una parte request_id y una file. Archivo 1…15 MiB JPEG/PNG/PDF por firma, body hasta 15 MiB + 64 KiB. Mismo actor/contenido/request recupera recibo sin otro objeto activo; 413 exceso/415 tipo/422 imagen inválida. Publicación posterior no repite dinero."
+      "description": "Exactamente una parte request_id y una file. Archivo 1…15 MiB JPEG/PNG/PDF por firma, body hasta 15 MiB + 64 KiB. Mismo actor/contenido/request recupera recibo sin otro objeto activo; 413 por exceso, 415 por tipo y 422 por imagen inválida. Publicación posterior no repite dinero."
