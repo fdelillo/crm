@@ -4,7 +4,7 @@
 
 ### Puerta de entrada y estado
 
-**Diseño pendiente de revisión y aprobación** de plan, contrato y ADR-042…044.
+**Diseño aprobado por el usuario (2026-12-19)**: spec, plan, contrato y ADR-042…044.
 P-1…P-6 A están registradas en la sesión 2026-12-18 de spec.md.
 Todos los casilleros abiertos. Este documento solo planifica backend: no implementa ni
 aprueba 007. Una fase por invocación de backend-developer; code-reviewer revisa

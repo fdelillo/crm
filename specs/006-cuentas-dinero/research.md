@@ -1,7 +1,7 @@
 # Research: Cuentas de dinero (backend)
 
 **Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md) · **Fecha**: 2026-12-18 · **Actualizado**: 2026-12-19
-**Estado**: Proposed, pendiente de revisión y aprobación del diseño. P-1…P-6 A son
+**Estado**: Aprobado con el diseño (2026-12-19). P-1…P-6 A son
 decisiones registradas en la sesión 2026-12-18 de spec.md. Conserva íntegra sesión
 2026-09-27. Se parte del borrador previo de spec/plan, sin reiniciar el diseño ni implementar software.
 
@@ -21,8 +21,8 @@ para verificar privilegios y snapshots, sin atribuir como propio el experimento 
 | Dos operaciones coordinadas por mensajes | Desacopla ejecución | Descartada: se confirma una pata sin otra, contradice Constitución IV |
 
 El usuario eligió 005 P-1 B el 2026-12-17: diseñar/aprobar primero 006/007 y volver luego a 005.
-En 006, el usuario eligió P-1…P-6 A el 2026-12-18. El diseño sigue pendiente de revisión y
-aprobación; diseña solo 006 y deja requisitos de 007, sin aprobar sus puertos/DDL. Cabecera/comandos/tombstone no son libro universal ni segunda fuente
+En 006, el usuario eligió P-1…P-6 A el 2026-12-18. El diseño cubre
+solo 006 y deja requisitos de 007, que define sus puertos/DDL en su propia spec. Cabecera/comandos/tombstone no son libro universal ni segunda fuente
 de deuda. CashMovement pertenece 006; futuro LedgerEntry pertenece 007; mismo operation_id
 y db.Tx. El dueño completo anula, nunca un hook después de confirmar ni una pata aislada.
 
@@ -366,7 +366,7 @@ necesitaron una precisión para no debilitar una garantía existente.
 | (a) Tipos ledger y dueños project/quote con anulación propia | Aplicado: DD-8/12, INV-18, V9/V10 | Un enum no autoriza dueños futuros; toda anulación es del dueño completo | El catálogo se publica en código y contrato, pero el CHECK de 006 solo acepta cash. La ruta común responde 409 invalid_state a project/quote después de permiso y pertenencia, aun si ya estaban anuladas, sin comando, tombstone ni auditoría |
 | (b) Clasificaciones de caja de 007 | Aplicado: DD-12, W1–W4 | INV-8, sin costo duplicado; locks superiores nunca después de CashBook | La compra de contado lleva la categoría de la compra. PostInTx comprueba la combinación y lee la categoría sin lock; que esté activa lo valida antes el dueño |
 | (c) Slot de comprobantes para cash o ledger | Aplicado: DD-9, INV-19, F9–F11 | Permiso antes de buscar el recurso o leer el cuerpo; solo Admin (P-5 A) | Autorización en dos pasos: uno de los dos permisos y luego el exacto del dueño. Project/quote 409 |
-| (d) Reconciliación por fila superior propia | Aplicado: DD-3, requisito 6, INV-21, W5 | Ausencia solo prueba rollback si se esperó al intento; ADR-001 | Vale únicamente si la fila ya existía antes del intento y el dueño la toma antes de toda escritura. No hace falta puerto nuevo |
+| (d) Reconciliación por fila superior propia | Aplicado: DD-3, requisito 6, INV-21, W5/W6 | Ausencia solo prueba rollback si se esperó al intento; ADR-001 | Vale únicamente si la fila ya existía antes del intento y el dueño la toma antes de toda escritura. No hace falta puerto nuevo |
 | N-1 Cálculo separado del lock | Aplicado: DD-2, §7.1, INV-20, A12, B701 | Panel coherente y control sin bloquear escritores | El camino interactivo conserva FOR SHARE, ahora tomado por el servicio |
 
 Alternativas descartadas:

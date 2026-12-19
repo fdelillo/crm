@@ -1,6 +1,6 @@
 # Modelo de datos: Cuentas de dinero
 
-**Estado**: Proposed, pendiente de revisión y aprobación del diseño y ADR-042…044.
+**Estado**: Aprobado por el usuario (2026-12-19) con spec, plan y ADR-042…044.
 P-1…P-6 A están registradas en la sesión 2026-12-18 de spec.md.
 **Fecha**: 2026-12-18; deltas de 007 y revisión 2 incorporados el 2026-12-19. DDL
 conceptual; no migración ejecutable ni tablas actuales.

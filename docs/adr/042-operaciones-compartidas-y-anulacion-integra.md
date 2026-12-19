@@ -1,8 +1,7 @@
 # ADR-042: Identidad común de operación y anulación íntegra entre libros
 
-**Status**: Proposed
-**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006;
-el diseño sigue pendiente de revisión y aprobación.
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 006, 2026-12-19)
+**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006.
 **Fecha**: 2026-12-18 (deltas de integración de 007 incorporados el 2026-12-19)
 **Origen**: spec 006 FR-006/007, plan DD-1/3/8/9/12; complementa ADR-001/029/035/036.
 
@@ -125,7 +124,6 @@ instante la caja de la empresa. Anular una operación sin caja también toma Cas
 acepta a cambio de un único protocolo. Un dueño que escriba antes de tomar su fila
 superior, o que espere una fila creada por el mismo comando, invalidaría la
 reconciliación: es una regla que cada spec debe probar. 007
-revisa y aprueba la frontera antes de integrarla; 004 fases 7/8 y aprobación 005 esperan
-sus implementaciones reales y tests conjuntos. Este ADR no reemplaza ADR-035 ni aprueba
-007: P-1 A quedó registrada el 2026-12-18 y el diseño sigue pendiente de revisión y
-aprobación antes de implementar. No modifica ADR Accepted.
+se aprobó junto con esta frontera; 004 fases 7/8 y aprobación 005 esperan
+sus implementaciones reales y tests conjuntos. Este ADR no reemplaza ADR-035.
+P-1 A quedó registrada el 2026-12-18. No modifica ADR Accepted.

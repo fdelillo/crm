@@ -1,8 +1,7 @@
 # ADR-044: Caja efectivo por empresa y categorías de arqueo por sentido
 
-**Status**: Proposed
-**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006;
-el diseño sigue pendiente de revisión y aprobación.
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 006, 2026-12-19)
+**Clarificaciones**: P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006.
 **Fecha**: 2026-12-18 (precisiones de la revisión 2 incorporadas el 2026-12-19)
 **Origen**: 002 Historia 5 trasladada, FR-004; 006 Historias 1/6; complementa ADR-028.
 

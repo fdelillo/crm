@@ -1,10 +1,10 @@
 # Plan técnico (backend): Cuentas de dinero
 
 **Spec**: [spec.md](spec.md) · **Fecha**: 2026-12-17 · **Autor**: backend-architect
-**Estado**: Diseño pendiente de revisión y aprobación. P-1…P-6 A son decisiones
-registradas en la sesión 2026-12-18 de spec.md; ADR-042…044 siguen Proposed. El
+**Estado**: Aprobado por el usuario (2026-12-19), junto con 007. P-1…P-6 A son decisiones
+registradas en la sesión 2026-12-18 de spec.md; ADR-042…044 están Accepted. El
 2026-12-19 se incorporaron los deltas de integración de 007 y la revisión 2.
-Ningún documento habilita implementación por sí solo.
+Sin implementación: se hace por fases según tasks.md.
 
 ## 1. Constitution Check
 
@@ -14,13 +14,12 @@ Ningún documento habilita implementación por sí solo.
 | II. Configuración genérica | ✅ Categorías/monedas/nombres existentes, sin reglas por rubro. Caja efectivo en moneda base al alta. |
 | III. Aislamiento | ✅ tenant_id en cada tabla/consulta; FK compuestas, FORCE RLS y rol de empresa. Barridos DB/HTTP/S3 reales previstos. |
 | IV. Integridad del dinero | ✅ int64 + moneda, rango ADR-029, ambos importes originales, sin float/tasa guardada; saldo derivado, tombstone único e InTx completo. |
-| V. SDD | ⚠️ P-1…P-6 A resueltas y registradas el 2026-12-18; el diseño sigue pendiente de revisión y aprobación de sus artefactos antes de implementar. Sin excepción constitucional. |
+| V. SDD | ✅ P-1…P-6 A resueltas el 2026-12-18; spec, plan y ADR-042…044 aprobados por el usuario el 2026-12-19. Sin excepción constitucional. |
 | VI. Tests primero | ✅ Cada fase lleva [T] Red/Green/Refactor y prueba de sus invariantes. SQL/locks reales; contrato canónico validado por borde. |
 | VII. Mobile-first | ✅ JSON acotado, paginación y selector reducido; SC-001 requiere frontend posterior. Sin offline. |
 | Stack/convenciones | ✅ Go/REST/PostgreSQL/React-TypeScript/OpenAPI/S3; monolito, docs ES/código EN, fechas UTC para instantes. |
 
-No se solicita excepción constitucional. La señal de V es una puerta de revisión y
-aprobación del diseño; las clarificaciones P-1…P-6 ya están resueltas. La tasa implícita es
+No se solicita excepción constitucional. La tasa implícita es
 solo visual: ni tabla, payload persistido, auditoría, huella retenida o log la guardan.
 
 ## 2. Contexto técnico
@@ -30,7 +29,7 @@ PR #119 (`985a92c`) y el diseño 004 son referencia de estructura y profundidad.
 001–003 y el núcleo operativo 004 existen; 005–010 son diseños/borradores. 005 en
 `origin/docs/005-quotes-design` propone puertos consumidores provisionales: no
 constituyen contrato aprobado de 007 ni cambian este diseño por autoridad propia.
-El diseño de 007 (rama `docs/007-party-accounts-design`, `fb34d3b`) también es Proposed;
+El diseño de 007 (rama `docs/007-party-accounts-design`) se aprobó junto con este;
 sus deltas a 006 se evaluaron uno por uno (research, «Deltas de integración de 007»).
 
 Stack abierto en go.mod: módulo github.com/fdelillo/crm, Go 1.27/toolchain 1.27.5,
@@ -381,9 +380,9 @@ con referencia activa es 503 y alerta de integridad. Nada de URL S3/presign púb
 | INV-21 | La ausencia de un comando solo prueba rollback después de esperar la fila que su dueño retuvo: CashBook para cash, fila superior propia para dueños externos. Esa fila existe confirmada desde antes de la tx original | B101/B403/B501 |
 
 No se cambia autoridad de CC ni operaciones financieras de proyecto del ADR-035.
-La propuesta incorpora operación técnica compartida, guarda de costos en 004 y
-sembrado en 001/002: son deltas explícitos de P-1/P-6 A registradas, sujetos a revisión
-y aprobación del diseño.
+El diseño incorpora operación técnica compartida, guarda de costos en 004 y
+sembrado en 001/002: son deltas explícitos de P-1/P-6 A registradas, aprobados
+con este diseño.
 
 ## 6. Decisiones locales (DD-n)
 
@@ -1195,12 +1194,11 @@ Canónicas en spec: P-1 operación común/007; P-2 apertura/archivo/identidad; P
 imputaciones y proyectos multimoneda; P-4 fechas/acumulado; P-5 comprobantes;
 P-6 arqueo/categorías. Todas en opción A, registradas en la sesión 2026-12-18.
 Las seis preguntas quedan resueltas. También se registraron M-5 A (caja sembrada sin
-piso), I-3 (arqueo a hoy) y M-3 (conservar rangos) el 2026-12-18. Revisar y aprobar los artefactos sigue siendo
-requisito antes de implementar. El usuario aprobará 006 y 007 juntas, después de una
-revisión final; hasta entonces todo sigue Proposed.
+piso), I-3 (arqueo a hoy) y M-3 (conservar rangos) el 2026-12-18. El usuario aprobó
+006 y 007 juntas el 2026-12-19, después de la revisión final.
 
-007 debe diseñar/aprobar antes de implementar su integración y antes de activar 004
-fases 7/8. Tras aprobar su diseño, 006 puede implementarse bajo P-1 A sin tablas CC,
+007 implementa su integración antes de activar 004
+fases 7/8. 006 puede implementarse bajo P-1 A sin tablas CC,
 pero no acreditar operación caja+CC solo con doble de prueba. No aprobar 005 con puertos
 provisionales. Cheques 010
 y extractos 008 tienen gates propios; interfaces NeverInstalled solo para módulos
@@ -1210,7 +1208,7 @@ que nunca tuvieron datos, no para ocultar fallas/desinstalaciones.
 
 | Riesgo | Mitigación/trade-off |
 |---|---|
-| Frontera 006/007 congelada sin revisión 007 | Base mínima Proposed, requisitos de integración explícitos, volver a aprobar 005 después; no DDL de CC en 006. |
+| Frontera 006/007 que cambie al implementar 007 | Base mínima aprobada junto con 007, requisitos de integración explícitos, volver a aprobar 005 después; no DDL de CC en 006. |
 | Catálogo publicado que se lee como permiso para usar dueños futuros | CHECK de 006 solo acepta cash; cada consumidor lo amplía en su migración aprobada (DD-12). |
 | Serialización de escritores de caja del tenant | Simplicidad/consistencia de agregados; lectores SHARE compatibles y consistency sin mutex. Medir contención de cinco escritores y comprobantes; ningún IO bajo lock. |
 | Dueño externo escribe antes de tomar su fila superior | Su reconciliación daría un falso «no se registró». Regla explícita en DD-3, prueba en B403 y obligación de prueba en cada spec consumidora. |
@@ -1246,6 +1244,5 @@ Resultados reales del lint/contrato/diff y limitaciones se registran en
 [research.md](research.md), sección Verificaciones del diseño. El reporte de la
 ronda de correcciones se entrega por separado al usuario, sin rutas de equipo en
 los documentos del proyecto.
-No hay código/migraciones/tests ejecutables/ui.md ni aprobación global del diseño en
-este entregable; P-1…P-6 A sí quedaron registradas el 2026-12-18. El índice ADR reserva
-038–041 de PR #151 y agrega 042–044 Proposed.
+No hay código/migraciones/tests ejecutables/ui.md en este entregable. El índice ADR reserva
+038–041 de PR #151 y agrega 042–044, Accepted el 2026-12-19.

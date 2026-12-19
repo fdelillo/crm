@@ -140,10 +140,10 @@ Diseño frontend de [ui.md de 004](../specs/004-proyectos/ui.md), aprobado por e
 
 La navegación muestra el plural configurado de Proyecto (por defecto “Proyectos”); “Tablero” y “Lista” nombran vistas. Cerrar describe una etapa ganada/perdida y no cancela deuda; archivar describe retiro de listas y no reemplaza cancelación/anulación con motivo en el módulo propietario.
 
-## Términos propuestos de caja (006)
+## Términos de caja (006)
 
-P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. El diseño sigue pendiente de
-revisión y aprobación, sin implementación ni cambio a autoridad de 007 (ADR-035).
+P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. Diseño aprobado el
+2026-12-19, sin implementación ni cambio a autoridad de 007 (ADR-035).
 
 | Término (ES) | Código (EN) | Definición |
 |---|---|---|

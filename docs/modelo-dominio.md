@@ -207,12 +207,12 @@ El [atlas de proyectos](diagramas/28-proyectos.html) separa estos alcances.
   monto, saldo ni margen, sus `capabilities` dicen `false` y las rutas financieras responden que la capacidad no está
   disponible. El Operador nunca ve costos ni margen.
 
-## Integración de caja 006 (diseño pendiente de revisión y aprobación)
+## Integración de caja 006 (diseño aprobado el 2026-12-19, sin implementar)
 
 P-1…P-6 A están registradas en la sesión 2026-12-18 de spec 006. P-1 A conserva los tres libros anteriores y agrega identidad común `Operation`, cabecera/solicitud/anulación, sin convertir caja en autoridad de CC. CashMovement y LedgerEntry usan la misma operación cuando una acción afecta ambos y un `OperationVoid` append-only excluye todos sus efectos. El dueño completo coordina una sola db.Tx; cash aplica restauraciones, revisiones de actividad y auditoría de sus cuentas mediante ApplyVoidInTx, sin escrituras de tablas de caja desde otro dueño. Una transferencia se anula desde la operación, nunca una pata; un cobro de 007 no se anula solo desde caja. Rechazo de cheque sigue siendo nuevo hecho de 010.
 
-La tabla de efectos se precisa según las decisiones registradas de 006; el diseño sigue
-pendiente de revisión y aprobación, sin aprobar 007–010:
+La tabla de efectos se precisa según las decisiones registradas de 006, aprobadas con
+su diseño; no aprueba 008–010:
 
 | Operación de 006 | Cuenta de dinero | Cuenta corriente | Costo de proyecto |
 |---|---|---|---|

@@ -2,7 +2,7 @@
 
 **Rama**: `006-cuentas-dinero`
 **Creada**: 2026-09-27
-**Estado**: P-1…P-6 A registradas (2026-12-18); refinamiento y diseño backend pendientes de revisión y aprobación
+**Estado**: Aprobada (2026-12-19), con P-1…P-6 A; diseño backend aprobado
 **Entrada**: La empresa necesita saber cuánto dinero tiene y dónde (efectivo, bancos,
 billeteras virtuales), en pesos y en dólares, y registrar ingresos, gastos y
 transferencias entre sus cuentas.
@@ -18,8 +18,8 @@ transferencias entre sus cuentas.
 
 Las respuestas de 2026-09-27 se conservan. El usuario eligió las opciones A de
 P-1…P-6 de la propuesta 2026-12-17, con el contenido que se transcribe debajo. Las
-seis preguntas quedan resueltas. El refinamiento y el diseño backend siguen
-pendientes de revisión y aprobación; estas respuestas no autorizan implementación.
+seis preguntas quedan resueltas. El usuario aprobó
+el refinamiento y el diseño backend el 2026-12-19, junto con los de 007.
 La decisión del usuario en 005, P-1 B (2026-12-17), es diseñar/aprobar primero 006 y
 007 y volver después a aprobar 005. Orden de implementación: 006/007 → 004 fase 7 →
 004 fase 8 → aprobación de 005. Aquí se diseña exclusivamente 006.
@@ -39,8 +39,8 @@ genere caja y cuenta corriente en una sola confirmación y se anule entero?
 
 Decisión A: evita deuda ficticia o dos operaciones coordinadas por mensajes,
 y permite revisar 006 sin congelar el DDL de 007. Incorporar la pequeña base común
-es una decisión de alcance técnico registrada; el diseño sigue pendiente de revisión
-y aprobación y no aprueba el contrato de 007.
+es una decisión de alcance técnico registrada; el contrato de 007 se define en su
+propia spec.
 
 #### P-2 — Saldo inicial y ciclo de vida de las cuentas
 
@@ -113,8 +113,7 @@ una acción propia que no mueve dinero. El frontend debe dejar visible ese resul
 A completa el cabo suelto P3 sin forzar una única categoría de egreso a clasificar
 entradas. Se conserva la clave `cash_count_adjustment` anticipada por ADR-028 para
 salidas y se registra además `cash_count_surplus` para entradas. P-6 A registra esta
-ampliación; ADR-044 sigue Proposed, pendiente de revisión y aprobación, sin editar el
-ADR Accepted ni aplicar un cambio a 002.
+ampliación en ADR-044 (Accepted el 2026-12-19), sin editar ADR-028 ni aplicar un cambio a 002.
 
 #### Correcciones aprobadas de la revisión de diseño (2026-12-18)
 
@@ -135,10 +134,10 @@ ADR Accepted ni aplicar un cambio a 002.
   quedar cubierto por su contrato de integración antes de activar la vista de 004;
   la validación de 006 sola solo garantiza su propio aporte.
 
-#### Precisiones de integración con 007 (2026-12-19, propuestas)
+#### Precisiones de integración con 007 (2026-12-19, aprobadas con el diseño)
 
 Ajustes técnicos del diseño conjunto. No agregan decisiones del usuario ni cambian
-P-1…P-6; se aprueban junto con el resto del diseño de 006 y 007.
+P-1…P-6; se aprobaron junto con el resto del diseño de 006 y 007.
 
 - **Comprobantes**: el usuario eligió para 007 el mismo comprobante privado por operación
   (007, P-7 A). Ambos módulos comparten un único lugar por operación y las mismas reglas
@@ -297,8 +296,8 @@ impuestos, alquiler pagado en el momento, una venta de rezago).
 - **FR-008**: Los movimientos de caja solo son visibles para Administradores. Un
   Operador que registra un cobro elige la cuenta de destino, pero no ve su saldo.
 
-Los siguientes requisitos precisan el borrador según P-1…P-6 A registradas; el
-refinamiento sigue pendiente de revisión y aprobación. No cambian los permisos de
+Los siguientes requisitos precisan el borrador según P-1…P-6 A registradas y están
+aprobados (2026-12-19). No cambian los permisos de
 001 ni aprueban los módulos consumidores.
 
 - **FR-009**: Un reenvío idéntico de una solicitud confirmada DEBE
@@ -333,7 +332,7 @@ refinamiento sigue pendiente de revisión y aprobación. No cambian los permisos
 | BR-07 | Una apertura vigente fija fecha mínima de movimientos nuevos. No hay cierre contable ni límite de antigüedad para anular. |
 | BR-08 | Texto de movimiento e imputaciones quedan inmutables; para corregirlos se anula y registra de nuevo. La posibilidad conceptual de editar descriptivos no obliga a ofrecer esa acción en 006. |
 
-### Requisitos no funcionales propuestos
+### Requisitos no funcionales
 
 | ID | Target y medición pendiente |
 |---|---|
