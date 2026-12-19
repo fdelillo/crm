@@ -1,0 +1,2296 @@
+"openapi": "3.1.0"
+"info":
+  "title": "CRM - API 006 Cuentas de dinero"
+  "version": "0.1.0"
+  "summary": "Caja, operaciones, costos directos y arqueo."
+  "description": "Contrato canónico aprobado de 006 (2026-12-19) con ADR-042…044. P-1…P-6 A son decisiones registradas en la sesión 2026-12-18 de spec.md. Describe destino acumulado; x-delivery-phase no acredita implementación. Base /api/v1; cookie __Host-crm_session y CSRF de 001. JSON snake_case estricto, máximo 65536 bytes, campos desconocidos/tipos o fracciones 400; valores/rangos 422 con FieldError sin valor. ID ruta malformado/ajeno 404; query inválida 400. Dinero int64 en centavos y moneda ISO, MAX_SAFE; ambos importes originales entre monedas sin exchange_rate. Money de 001; SignedMoney local. Ninguna mutación de movimientos, solo anular operación completa. Cada comando financiero confirma hechos/audit/recibo en una db.Tx. request_id + actor + huella identifican reenvío; mismo devuelve status/recibo originales, diferente 409 incluso tras archivo/anulación. COMMIT no comprobable 503 recuperable, conservar solicitud y cuerpo, nunca inferir rollback ni crear otra identidad. Sin saldo en recibos compartibles. Admin exige permisos de matriz 001 antes de lookup/body; Operador solo opciones sin saldo. No-store salvo bytes autenticados private, no-cache; ninguna URL/key/digest/cuerpo/descripción/importe/motivo en logs/trazas. No se agregan permisos ni ErrorCode. Proveedores no instalados 409 e instalados fallando 503; todos los endpoints declaran 503. Rutas de 007/008/010 y frontend no se implementan aquí. Los enums de dueño, tipo y clasificación publican el catálogo acordado con 007; 006 solo produce los de caja y la base rechaza los demás hasta la migración de su consumidor. Las 21 rutas se registran desde primer slice; fases propias todavía no entregadas rechazan 409 tras permiso/pertenencia, nunca 200 vacío. Subtotal histórico de cuentas filtradas fuera de rango seguro devuelve 422 en as_of sin parcial y sin declarar corrupción de sus hechos válidos."
+"servers":
+  -
+    "url": "/api/v1"
+    "description": "Mismo origen que SPA"
+"tags":
+  -
+    "name": "Caja"
+    "description": "Solo Administrador por permisos existentes."
+  -
+    "name": "Opciones para cobros"
+    "description": "Selector mínimo para consumidor 007; ambos roles autorizados."
+"security":
+  -
+    "sessionCookie":
+      []
+"x-integration-contracts":
+  "cash_posting":
+    "consumer_spec": "007"
+    "provider": "cash.Service.PostInTx"
+    "status": "Aprobado (2026-12-19); requisitos para 007"
+    "atomicity": "Cabecera única y hechos de CC/caja en db.Tx del llamador; no Commit/HTTP/outbox interno. Revisión exacta en plan §4.4/7 y ADR-042/043."
+    "classifications": "customer_receipt, supplier_payment, cash_purchase, employee_payment, direct_employee_payment, partner_contribution y partner_withdrawal, cada una con el tipo de operación del mismo nombre. La salida de cash_purchase lleva la categoría de la compra. PostInTx comprueba tipo, sentido y categoría según plan DD-12, lee la categoría sin lock y no vuelve a exigir que siga activa. Nunca crea imputaciones de costo."
+    "void_provider": "cash.PrepareVoidInTx / ValidateVoidInTx / ApplyVoidInTx"
+    "void_atomicity": "El dueño prepara referencias y toma locks superiores. ValidateVoidInTx toma CashBook y produce CashVoidPlan opaco ligado a tx/tenant/actor/operación. operation.MarkVoidedInTx entrega VoidToken del tombstone en la misma tx; ApplyVoidInTx revalida, aumenta activity_revision una vez por cuenta, restaura archivadas con saldo y audita account.restored. También lo usa owner cash. Una operación sin caja sigue el mismo protocolo con referencias vacías y sin efectos de cash. Dueño externo nunca escribe tablas cash. Plan/token no se reutilizan en otra tx; replay/no-op no repite efectos. Fallo de cualquier participante revierte todo."
+  "void_owner":
+    "provider": "operation.VoidOwner"
+    "owners": "La ruta común despacha solo dueños cash y ledger. Las operaciones de dueño project (ongoing, project_adjustment) y quote (quote_approval) responden 409 invalid_state y se anulan por la ruta propia de 004/005."
+    "atomicity": "Delegar al dueño completo con guardas comerciales/cheques, ApplyVoidInTx de cash si participa y liberación conciliación 008 en misma tx. Middleware exige solo movements.void; el dueño valida sus demás permisos. Ausencia falla cerrado."
+  "commit_reconciliation":
+    "rule": "Reconcilia el dueño que registró el comando, en una tx nueva de hasta 5 s y esperando la fila que el intento retuvo hasta terminar: CashBook para comandos de cash, la fila superior propia para dueños externos (party_roles en ledger; en coordinadores el Project, o el rol customer del pedido en el alta en curso), que debe existir confirmada antes de la tx original. Solo después busca el request. 006 no publica un puerto para esperar CashBook desde otro dueño."
+  "project_costs":
+    "consumer_spec": "004 fase 9"
+    "provider": "cash.DirectCosts"
+    "atomicity": "Snapshot bajo Project lock, costo original vigente y totales completos del aporte 006 por moneda. Guarda histórica incluye anulados; no activa FinanceSnapshot actual. Antes de activar vista combinada, 004/007 deben acordar validación del total conjunto en todos los escritores bajo Project lock, por puertos en misma tx; 006 sola no garantiza ese agregado."
+  "attachment_publication":
+    "owners": "Un slot por operación de dueño cash (money_accounts.manage) o ledger (party_finances.manage). Operaciones project/quote no admitidas: 409 invalid_state. 007 no declara rutas propias de comprobantes."
+    "mutex": "app.cash_books de la empresa, FOR NO KEY UPDATE en publicación/retiro/reconciliación, para cualquiera de los dos dueños. operations conserva SELECT/INSERT y nunca se bloquea. Buscar request solo después de esperar la tx en vuelo; sin IO S3 bajo el lock."
+"paths":
+  "/money-accounts":
+    "get":
+      "operationId": "listMoneyAccounts"
+      "summary": "Consultar cuentas y totales por moneda"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "parameters":
+        -
+          "$ref": "#/components/parameters/Limit"
+        -
+          "$ref": "#/components/parameters/Offset"
+        -
+          "name": "archived"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "enum":
+              - "exclude"
+              - "include"
+              - "only"
+            "default": "exclude"
+          "description": "Archivo actual de cuenta; totales de conjunto completo filtrado."
+        -
+          "name": "currency"
+          "in": "query"
+          "schema":
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+          "description": "Filtrar moneda sin convertir."
+        -
+          "name": "as_of"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "date"
+          "description": "Hasta fecha efectiva inclusiva, vigencia de anulación actual; omitido todo registrado."
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/AccountPanel"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+    "post":
+      "operationId": "createMoneyAccount"
+      "summary": "Crear cuenta y apertura atómicas"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "money_accounts.manage"
+      "x-conditional-permissions":
+        "financial_operations.manage": "Requerido además cuando opening_balance.amount_cents es distinto de cero."
+      "description": "Middleware exige money_accounts.manage antes de lookup/body. Si opening_balance.amount_cents es distinto de cero, el servicio exige también financial_operations.manage antes de cualquier escritura, igual que una apertura explícita. No-store; tenant de sesión."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AccountCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "get":
+      "operationId": "getMoneyAccount"
+      "summary": "Consultar ficha y saldo derivado"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "parameters":
+        -
+          "name": "as_of"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "date"
+          "description": "Fecha inclusiva; sin reconstrucción bitemporal."
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MoneyAccount"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+    "patch":
+      "operationId": "updateMoneyAccount"
+      "summary": "Corregir cuenta bajo revisión"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 3
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AccountUpdate"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/opening":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "post":
+      "operationId": "createCashOpening"
+      "summary": "Registrar apertura corregida"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 3
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/OpeningCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/archive":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "post":
+      "operationId": "archiveMoneyAccount"
+      "summary": "Archivar cuenta con saldo cero"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 3
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RevisionCommand"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/restore":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "post":
+      "operationId": "restoreMoneyAccount"
+      "summary": "Restaurar cuenta"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 3
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RevisionCommand"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/movements":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "get":
+      "operationId": "listCashMovements"
+      "summary": "Consultar historial con acumulados de cuenta"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "parameters":
+        -
+          "$ref": "#/components/parameters/Limit"
+        -
+          "$ref": "#/components/parameters/Offset"
+        -
+          "name": "from"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "date"
+          "description": "Día inicial inclusivo."
+        -
+          "name": "to"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "date"
+          "description": "Día final inclusivo; from ≤ to."
+        -
+          "name": "category_id"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "uuid"
+          "description": "Categoría de la empresa, incluso archivada."
+        -
+          "name": "party_id"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "uuid"
+          "description": "Tercero descriptivo o del dueño externo, sin buscar contacto."
+        -
+          "name": "project_id"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "format": "uuid"
+          "description": "Hechos vinculados por imputación o referencia del dueño."
+        -
+          "name": "status"
+          "in": "query"
+          "schema":
+            "type": "string"
+            "enum":
+              - "all"
+              - "active"
+              - "voided"
+            "default": "all"
+          "description": "Anulados aportan cero a acumulado; filtros no redefinen saldo."
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MovementPage"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-account-options":
+    "get":
+      "operationId": "listMoneyAccountOptions"
+      "summary": "Elegir cuenta para cobrar sin ver saldo"
+      "tags":
+        - "Opciones para cobros"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "customer_receipts.create"
+      "description": "Ambos roles con customer_receipts.create. Solo id/name/type/currency de cuentas regulares activas y has_more. Sin saldo, actividad, revisión, system_key, cheque ni oráculo de fondos. El cobro es de 007, no de este endpoint."
+      "parameters":
+        -
+          "$ref": "#/components/parameters/Limit"
+        -
+          "$ref": "#/components/parameters/Offset"
+        -
+          "name": "currency"
+          "in": "query"
+          "schema":
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+          "description": "Filtro opcional explícito, sin saldo suficiente."
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MoneyAccountOptions"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/cash-expenses":
+    "post":
+      "operationId": "createCashExpense"
+      "summary": "Registrar gasto y costos en una confirmación"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 2
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CashExpenseCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/cash-incomes":
+    "post":
+      "operationId": "createCashIncome"
+      "summary": "Registrar ingreso directo"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 2
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CashIncomeCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/cash-transfers":
+    "post":
+      "operationId": "createCashTransfer"
+      "summary": "Transferir ambos importes originales"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 3
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/TransferCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/operations/{operationId}":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/OperationId"
+    "get":
+      "operationId": "getCashOperation"
+      "summary": "Consultar operación y efectos de caja autorizados"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Operation"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/operations/{operationId}/void":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/OperationId"
+    "post":
+      "operationId": "voidFinancialOperation"
+      "summary": "Anular la operación completa por su dueño"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 1
+      "x-permissions":
+        - "movements.void"
+      "description": "Middleware exige solo movements.void antes del dispatch. Despacha dueños cash y ledger; el dueño completo valida sus demás permisos y guardas, y dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Operación de dueño project o quote: 409 invalid_state tras permiso y pertenencia, aun si ya estaba anulada, sin comando, tombstone ni auditoría; se anula por la ruta propia de 004/005. Solo Admin por matriz 001. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente 409; instalada fallando 503; si una guarda falla no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado 409 entero. Cada tipo propio llega con void completo en su fase: apertura en la 1, directos y costos en la 2, transferencias en la 3 y arqueos en la 6. La fase 4 consolida participantes; no difiere la corrección de directos."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/VoidInput"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/operations/{operationId}/attachments":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/OperationId"
+    "get":
+      "operationId": "listCashAttachments"
+      "summary": "Consultar metadatos e historia de comprobantes"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 5
+      "x-permissions-any-of":
+        - "money_accounts.manage"
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de leer el slot. Operación de dueño project o quote: 409 invalid_state. Solo Admin por matriz 001. No-store y tenant de sesión, nunca body."
+      "parameters":
+        -
+          "$ref": "#/components/parameters/Limit"
+        -
+          "$ref": "#/components/parameters/Offset"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CashAttachmentPage"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+    "post":
+      "operationId": "uploadCashAttachment"
+      "summary": "Adjuntar comprobante privado tras confirmar la operación"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 5
+      "x-permissions-any-of":
+        - "money_accounts.manage"
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de leer el cuerpo. Operación de dueño project o quote: 409 invalid_state, sin leer ni guardar el archivo. Solo Admin por matriz 001. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "multipart/form-data":
+            "schema":
+              "$ref": "#/components/schemas/AttachmentUpload"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/operations/{operationId}/attachments/{attachmentId}":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/OperationId"
+      -
+        "$ref": "#/components/parameters/AttachmentId"
+    "delete":
+      "operationId": "removeCashAttachment"
+      "summary": "Retirar referencia del comprobante"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 5
+      "x-permissions-any-of":
+        - "money_accounts.manage"
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "Solo Admin, con el permiso del dueño de la operación (cash o ledger); dueño project o quote 409 invalid_state. Request UUID en JSON. Retiro lógico conserva metadatos/auditoría. No modifica dinero ni operación. Ya retirado el mismo recurso es 204; no reescribe autor/fecha. Delete S3 solo tras retiro confirmado; si falla queda cleanup_pending para tarea periódica. Ajeno/hijo cruzado 404."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RequestCommand"
+      "responses":
+        "204":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/operations/{operationId}/attachments/{attachmentId}/content":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/OperationId"
+      -
+        "$ref": "#/components/parameters/AttachmentId"
+    "get":
+      "operationId": "getCashAttachmentContent"
+      "summary": "Leer bytes privados con autenticación"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 5
+      "x-permissions-any-of":
+        - "money_accounts.manage"
+        - "party_finances.manage"
+      "x-owner-permissions":
+        "cash": "money_accounts.manage"
+        "ledger": "party_finances.manage"
+      "description": "El middleware exige al menos uno de los dos permisos antes de buscar la operación; después el servicio exige el del dueño (403 si falta) antes de evaluar If-None-Match o leer el objeto. Operación de dueño project o quote: 409 invalid_state. Solo Admin por matriz 001. Bytes private, no-cache; tenant de sesión, nunca body."
+      "parameters":
+        -
+          "name": "If-None-Match"
+          "in": "header"
+          "description": "ETag de UUID retornado antes; autorización antes de 304."
+          "schema":
+            "type": "string"
+      "responses":
+        "200":
+          "description": "Bytes originales; PDF attachment, imagen inline. No URL pública."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "private, no-cache"
+            "ETag":
+              "schema":
+                "type": "string"
+            "X-Content-Type-Options":
+              "schema":
+                "type": "string"
+                "const": "nosniff"
+            "Content-Disposition":
+              "schema":
+                "type": "string"
+              "description": "Filename fijo servidor, no nombre original."
+          "content":
+            "image/jpeg":
+              "schema":
+                "type": "string"
+                "format": "binary"
+            "image/png":
+              "schema":
+                "type": "string"
+                "format": "binary"
+            "application/pdf":
+              "schema":
+                "type": "string"
+                "format": "binary"
+        "304":
+          "description": "No modificado, solo después de sesión/permiso/tenant/referencia activa."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "private, no-cache"
+            "ETag":
+              "schema":
+                "type": "string"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/cash-count-preview":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "post":
+      "operationId": "previewCashCount"
+      "summary": "Calcular diferencia sin reservar ni guardar"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 6
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CashCountInput"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CashCountPreview"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/money-accounts/{accountId}/cash-counts":
+    "parameters":
+      -
+        "$ref": "#/components/parameters/AccountId"
+    "get":
+      "operationId": "listCashCounts"
+      "summary": "Consultar historia de arqueos"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 6
+      "x-permissions":
+        - "money_accounts.manage"
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "parameters":
+        -
+          "$ref": "#/components/parameters/Limit"
+        -
+          "$ref": "#/components/parameters/Offset"
+      "responses":
+        "200":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CashCountPage"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+    "post":
+      "operationId": "createCashCount"
+      "summary": "Confirmar arqueo contra actividad vigente"
+      "tags":
+        - "Caja"
+      "x-delivery-phase": 6
+      "x-permissions":
+        - "money_accounts.manage"
+        - "financial_operations.manage"
+      "description": "Compara expected_activity_revision y recalcula bajo mismo lock. Revisión vieja 409 íntegro; diferencia segura cero crea constancia sin movimiento. Ajuste no genera costo ni CC; categoría sistema por sentido. Request idéntico recupera recibo aun anulada operación."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CashCountCreate"
+      "responses":
+        "201":
+          "description": "Resultado autorizado. Cache-Control no-store."
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CommandReceipt"
+        "400":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest"
+        "401":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Unauthenticated"
+        "403":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Forbidden"
+        "404":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/NotFound"
+        "409":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "422":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed"
+        "500":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ServerError"
+        "503":
+          "$ref": "#/components/responses/ServiceUnavailable"
+"components":
+  "securitySchemes":
+    "sessionCookie":
+      "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie"
+  "parameters":
+    "AccountId":
+      "name": "accountId"
+      "in": "path"
+      "required": true
+      "description": "UUID de recurso de la empresa; inválido/ajeno 404."
+      "schema":
+        "type": "string"
+        "format": "uuid"
+    "OperationId":
+      "name": "operationId"
+      "in": "path"
+      "required": true
+      "description": "UUID de recurso de la empresa; inválido/ajeno 404."
+      "schema":
+        "type": "string"
+        "format": "uuid"
+    "AttachmentId":
+      "name": "attachmentId"
+      "in": "path"
+      "required": true
+      "description": "UUID de recurso de la empresa; inválido/ajeno 404."
+      "schema":
+        "type": "string"
+        "format": "uuid"
+    "Limit":
+      "name": "limit"
+      "in": "query"
+      "description": "Filas por página, limit+1 determina has_more."
+      "schema":
+        "type": "integer"
+        "minimum": 1
+        "maximum": 100
+        "default": 20
+    "Offset":
+      "name": "offset"
+      "in": "query"
+      "description": "Desplazamiento; cada página coherente, puede variar entre requests."
+      "schema":
+        "type": "integer"
+        "minimum": 0
+        "maximum": 1000000
+        "default": 0
+  "responses":
+    "ServiceUnavailable":
+      "description": "503 service_unavailable recuperable: DB/S3/proveedor instalado falla o COMMIT no comprobado. Conservar mismo request/cuerpo; no asumir rollback."
+      "content":
+        "application/problem+json":
+          "schema":
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem"
+    "PayloadTooLarge":
+      "description": "413 payload_too_large: JSON >65536 bytes, archivo >15728640 o multipart >15794176 bytes."
+      "content":
+        "application/problem+json":
+          "schema":
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem"
+    "UnsupportedMediaType":
+      "description": "415 unsupported_media_type: JSON Content-Type incorrecto, o comprobante sin firma JPEG/PNG/PDF permitida."
+      "content":
+        "application/problem+json":
+          "schema":
+            "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem"
+  "schemas":
+    "SignedMoney":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "amount_cents"
+        - "currency"
+      "properties":
+        "amount_cents":
+          "type": "integer"
+          "format": "int64"
+          "minimum": -9007199254740991
+          "maximum": 9007199254740991
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+    "PositiveMoney":
+      "allOf":
+        -
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money"
+        -
+          "type": "object"
+          "properties":
+            "amount_cents":
+              "type": "integer"
+              "minimum": 1
+      "description": "Money de 001 con importe estrictamente positivo; moneda de la cuenta, sin float."
+    "RegularAccountType":
+      "type": "string"
+      "enum":
+        - "cash"
+        - "bank"
+        - "wallet"
+        - "other"
+    "AccountType":
+      "type": "string"
+      "enum":
+        - "cash"
+        - "bank"
+        - "wallet"
+        - "other"
+        - "third_party_checks"
+        - "own_checks_pending"
+      "description": "Los dos tipos especiales están reservados a 010; la API manual de 006 los rechaza."
+    "OperationOwner":
+      "type": "string"
+      "enum":
+        - "cash"
+        - "ledger"
+        - "project"
+        - "quote"
+      "description": "Coordinador completo de la operación. 006 solo produce cash; los demás aparecen cuando su módulo amplía la base. cash y ledger se anulan por /operations/{operationId}/void y admiten comprobante; project y quote se anulan por su ruta propia y no lo admiten. 010 ampliará este enum con su diseño."
+    "OperationKind":
+      "type": "string"
+      "enum":
+        - "opening"
+        - "direct_income"
+        - "direct_expense"
+        - "transfer"
+        - "cash_count"
+        - "party_opening"
+        - "customer_receipt"
+        - "supplier_purchase"
+        - "supplier_payment"
+        - "cash_purchase"
+        - "supplier_credit_application"
+        - "employee_charge"
+        - "employee_payment"
+        - "direct_employee_payment"
+        - "partner_contribution"
+        - "partner_withdrawal"
+        - "ongoing"
+        - "project_adjustment"
+        - "quote_approval"
+      "description": "Dueño cash: opening a cash_count. Dueño ledger: party_opening a partner_withdrawal. Dueño project: ongoing y project_adjustment. Dueño quote: quote_approval. Sin movimiento de caja: party_opening, supplier_purchase, supplier_credit_application, employee_charge, ongoing, project_adjustment y quote_approval; también opening y cash_count de valor cero."
+    "CashClassification":
+      "type": "string"
+      "enum":
+        - "opening"
+        - "direct_income"
+        - "direct_expense"
+        - "internal_transfer"
+        - "cash_count"
+        - "customer_receipt"
+        - "supplier_payment"
+        - "cash_purchase"
+        - "employee_payment"
+        - "direct_employee_payment"
+        - "partner_contribution"
+        - "partner_withdrawal"
+      "description": "006 solo produce las cinco primeras; las demás son de 007. La salida de cash_purchase lleva la categoría de la compra, no la de pagos a proveedores."
+    "Author":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+    "AccountReference":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+        - "type"
+        - "currency"
+        - "archived"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+        "type":
+          "$ref": "#/components/schemas/AccountType"
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+        "archived":
+          "type": "boolean"
+    "MoneyAccountOption":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+        - "type"
+        - "currency"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+        "type":
+          "$ref": "#/components/schemas/RegularAccountType"
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+    "MoneyAccountOptions":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "items"
+        - "has_more"
+      "properties":
+        "items":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/MoneyAccountOption"
+        "has_more":
+          "type": "boolean"
+    "MoneyAccount":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+        - "type"
+        - "currency"
+        - "system_key"
+        - "opening_date"
+        - "revision"
+        - "activity_revision"
+        - "archived"
+        - "balance"
+        - "created_at"
+        - "updated_at"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+        "type":
+          "$ref": "#/components/schemas/AccountType"
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+        "system_key":
+          "anyOf":
+            -
+              "type": "string"
+              "const": "default_cash"
+            -
+              "type": "null"
+        "opening_date":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "date"
+            -
+              "type": "null"
+          "description": "Fecha del alta de una cuenta manual, su piso alternativo sin apertura explícita vigente; null solo en Caja efectivo sembrada, sin piso mientras no haya apertura explícita vigente."
+        "revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "activity_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "archived":
+          "type": "boolean"
+        "balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+        "updated_at":
+          "type": "string"
+          "format": "date-time"
+    "AccountPanel":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "items"
+        - "totals"
+        - "has_more"
+        - "as_of"
+      "properties":
+        "items":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/MoneyAccount"
+        "totals":
+          "type": "array"
+          "description": "Un total por moneda admitida, sin límite fijo de dos al ampliar el catálogo de monedas."
+          "items":
+            "$ref": "#/components/schemas/SignedMoney"
+        "has_more":
+          "type": "boolean"
+        "as_of":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "date"
+            -
+              "type": "null"
+      "description": "Totales por moneda de todas las cuentas que cumplen filtros de archivo/moneda, no solo esta página. Balance actual incluye movimientos admitidos de mañana; as_of limita fecha efectiva, con estado de anulación actual. No consolida monedas. Un subtotal histórico filtrado fuera de rango devuelve 422 en as_of sin respuesta parcial."
+    "AccountCreate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "name"
+        - "type"
+        - "currency"
+        - "opening_balance"
+        - "opening_date"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+        "type":
+          "$ref": "#/components/schemas/RegularAccountType"
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+        "opening_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "opening_date":
+          "type": "string"
+          "format": "date"
+      "description": "Alta manual: inicial firmado en moneda igual a currency y opening_date obligatoria hasta mañana local. Cero no crea movimiento ni operación y esa fecha queda como piso alternativo; no cero crea apertura/movimiento atómicos y exige también financial_operations.manage. La Caja efectivo sembrada por sistema no usa este input: nace a cero con opening_date null y admite hechos anteriores al alta/migración hasta una apertura explícita vigente."
+    "AccountUpdate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "expected_revision"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "expected_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+        "type":
+          "$ref": "#/components/schemas/RegularAccountType"
+        "currency":
+          "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
+      "minProperties": 3
+      "description": "Al menos un campo de cambio; PATCH vacío 400. Type/currency solo sin historia, aun anulada; ningún saldo mutable."
+    "RevisionCommand":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "expected_revision"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "expected_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+    "RequestCommand":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+    "OpeningCreate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "expected_revision"
+        - "balance"
+        - "effective_on"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "expected_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "description":
+          "anyOf":
+            -
+              "type": "string"
+              "minLength": 1
+              "maxLength": 2000
+            -
+              "type": "null"
+      "description": "Máximo una apertura explícita vigente por cuenta; anular anterior primero. Cero conserva operación/apertura sin movimiento. Historia explícita fija moneda/tipo."
+    "AllocationAmountInput":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "project_id"
+        - "amount"
+      "properties":
+        "project_id":
+          "type": "string"
+          "format": "uuid"
+        "amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+    "AllocationPercentInput":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "project_id"
+        - "basis_points"
+      "properties":
+        "project_id":
+          "type": "string"
+          "format": "uuid"
+        "basis_points":
+          "type": "integer"
+          "minimum": 1
+          "maximum": 10000
+    "AllocationsInput":
+      "description": "0…100 proyectos distintos de la empresa, no archivados. Un único modo por pedido. Importe en moneda original o porcentaje entero; suma ≤ gasto. Porcentaje mitad hacia arriba por fila, cero/exceso rechaza íntegro, sin residual oculto."
+      "oneOf":
+        -
+          "type": "array"
+          "maxItems": 0
+          "items":
+            {}
+        -
+          "type": "array"
+          "minItems": 1
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/AllocationAmountInput"
+        -
+          "type": "array"
+          "minItems": 1
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/AllocationPercentInput"
+    "CashIncomeCreate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "effective_on"
+        - "account_id"
+        - "amount"
+        - "category_id"
+        - "description"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "account_id":
+          "type": "string"
+          "format": "uuid"
+        "amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "category_id":
+          "type": "string"
+          "format": "uuid"
+        "description":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 2000
+        "party_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+    "CashExpenseCreate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "effective_on"
+        - "account_id"
+        - "amount"
+        - "category_id"
+        - "description"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "account_id":
+          "type": "string"
+          "format": "uuid"
+        "amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "category_id":
+          "type": "string"
+          "format": "uuid"
+        "description":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 2000
+        "party_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "allocations":
+          "$ref": "#/components/schemas/AllocationsInput"
+      "description": "Referencia de tercero descriptiva, no deuda. Costo pertenece solo a gasto, materializado en moneda original. Cuenta/categoría activas, categoría expense no reservada."
+    "TransferCreate":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "effective_on"
+        - "source_account_id"
+        - "destination_account_id"
+        - "source_amount"
+        - "destination_amount"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "source_account_id":
+          "type": "string"
+          "format": "uuid"
+        "destination_account_id":
+          "type": "string"
+          "format": "uuid"
+        "source_amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "destination_amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "description":
+          "anyOf":
+            -
+              "type": "string"
+              "minLength": 1
+              "maxLength": 2000
+            -
+              "type": "null"
+      "description": "Cuentas distintas activas y regulares. Misma moneda exige igualdad de centavos; distintas conservan ambos importes exactos. No campo exchange_rate ni conversión automática. Clasificación internal_transfer sin categoría/CC/costo."
+    "VoidInput":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "reason"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "reason":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 2000
+    "VoidInfo":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "reason"
+        - "author"
+        - "created_at"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "reason":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 2000
+        "author":
+          "$ref": "#/components/schemas/Author"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+    "AccountCommandRevision":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "account_id"
+        - "revision"
+        - "activity_revision"
+      "properties":
+        "account_id":
+          "type": "string"
+          "format": "uuid"
+        "revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "activity_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+    "CommandReceipt":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "operation_id"
+        - "account_id"
+        - "attachment_id"
+        - "cash_count_id"
+        - "account_revisions"
+        - "warnings"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "operation_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "account_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "attachment_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "cash_count_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "account_revisions":
+          "type": "array"
+          "maxItems": 1000
+          "items":
+            "$ref": "#/components/schemas/AccountCommandRevision"
+        "warnings":
+          "type": "array"
+          "maxItems": 1000
+          "items":
+            "type": "string"
+            "enum":
+              - "negative_balance"
+              - "account_restored"
+      "description": "Recibo inmutable del comando: mismo status y datos en replay, aun después de anulación/archivo. IDs no aplicables null. Advertencias sin importe. No incluye saldo, costo ni snapshot sensible; GET devuelve estado actual. Solo revisiones de cuentas afectadas; lista vacía si la operación no tiene caja."
+    "CategoryReference":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+        - "type"
+        - "archived"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 60
+        "type":
+          "type": "string"
+          "enum":
+            - "income"
+            - "expense"
+        "archived":
+          "type": "boolean"
+    "Allocation":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "project_id"
+        - "amount"
+        - "mode"
+        - "basis_points"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "project_id":
+          "type": "string"
+          "format": "uuid"
+        "amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "mode":
+          "type": "string"
+          "enum":
+            - "amount"
+            - "percentage"
+        "basis_points":
+          "anyOf":
+            -
+              "type": "integer"
+              "minimum": 1
+              "maximum": 10000
+            -
+              "type": "null"
+    "CashMovement":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "operation_id"
+        - "account"
+        - "direction"
+        - "amount"
+        - "effective_on"
+        - "created_at"
+        - "classification"
+        - "category"
+        - "party_id"
+        - "project_id"
+        - "description"
+        - "allocations"
+        - "author"
+        - "void"
+        - "running_balance"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "operation_id":
+          "type": "string"
+          "format": "uuid"
+        "account":
+          "$ref": "#/components/schemas/AccountReference"
+        "direction":
+          "type": "string"
+          "enum":
+            - "in"
+            - "out"
+        "amount":
+          "$ref": "#/components/schemas/PositiveMoney"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+        "classification":
+          "$ref": "#/components/schemas/CashClassification"
+        "category":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/CategoryReference"
+            -
+              "type": "null"
+        "party_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "project_id":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "uuid"
+            -
+              "type": "null"
+        "description":
+          "anyOf":
+            -
+              "type": "string"
+              "minLength": 1
+              "maxLength": 2000
+            -
+              "type": "null"
+        "allocations":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/Allocation"
+        "author":
+          "$ref": "#/components/schemas/Author"
+        "void":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/VoidInfo"
+            -
+              "type": "null"
+        "running_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+      "description": "Solo Admin. Running_balance usa toda la cuenta hasta esta fila por fecha/created_at/id, incluidas filas ocultas por filtros; anulado aporta cero. Tipos futuros solo desde adaptador aprobado. Referencias históricas se conservan."
+    "MovementPage":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "items"
+        - "has_more"
+        - "current_balance"
+      "properties":
+        "items":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/CashMovement"
+        "has_more":
+          "type": "boolean"
+        "current_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+    "Operation":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "owner"
+        - "kind"
+        - "effective_on"
+        - "author"
+        - "created_at"
+        - "void"
+        - "cash_effects"
+        - "complete_effects"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "owner":
+          "$ref": "#/components/schemas/OperationOwner"
+        "kind":
+          "$ref": "#/components/schemas/OperationKind"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "author":
+          "$ref": "#/components/schemas/Author"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+        "void":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/VoidInfo"
+            -
+              "type": "null"
+        "cash_effects":
+          "type": "array"
+          "maxItems": 1000
+          "items":
+            "$ref": "#/components/schemas/CashMovement"
+        "complete_effects":
+          "type": "boolean"
+      "description": "Lectura Admin de cabecera/caja. complete_effects=true para owner cash; false en owner externo cuyos otros efectos se consultan en su módulo. cash_effects vacío si la operación no tiene caja. La anulación siempre es del dueño completo; no habilita anular cash_effects por separado."
+    "CashCountInput":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "counted_balance"
+      "properties":
+        "counted_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+      "description": "Contado firmado en moneda de cuenta regular activa. El servidor fija hoy local y devuelve effective_on. Saldo esperado a esa fecha con vigencia actual, excluyendo movimientos de mañana aunque el panel los incluya. No acepta effective_on, project, categoría ni tercero."
+    "CashCountPreview":
+      "description": "expected_balance es saldo as_of effective_on (hoy local), con vigencia actual y sin movimientos de mañana. difference = contado menos esperado. effective_on y activity_revision se devuelven al confirmar; si cambia día local o actividad, confirmar responde 409 y exige una nueva preview."
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "account_id"
+        - "counted_balance"
+        - "expected_balance"
+        - "difference"
+        - "effective_on"
+        - "activity_revision"
+      "properties":
+        "account_id":
+          "type": "string"
+          "format": "uuid"
+        "counted_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "expected_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "difference":
+          "$ref": "#/components/schemas/SignedMoney"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "activity_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+    "CashCountCreate":
+      "description": "Devuelve effective_on y revisión de la preview como controles, no elige otra fecha. Si effective_on no coincide con hoy local o cambia actividad responde 409; bajo CashBook recalcula saldo a hoy sin futuros y aplica la diferencia exacta. Reenvío confirmado conserva recibo aun otro día."
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "counted_balance"
+        - "effective_on"
+        - "expected_activity_revision"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "counted_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "expected_activity_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+    "CashCount":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "operation_id"
+        - "account_id"
+        - "counted_balance"
+        - "expected_balance"
+        - "difference"
+        - "effective_on"
+        - "observed_activity_revision"
+        - "author"
+        - "created_at"
+        - "void"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "operation_id":
+          "type": "string"
+          "format": "uuid"
+        "account_id":
+          "type": "string"
+          "format": "uuid"
+        "counted_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "expected_balance":
+          "$ref": "#/components/schemas/SignedMoney"
+        "difference":
+          "$ref": "#/components/schemas/SignedMoney"
+        "effective_on":
+          "type": "string"
+          "format": "date"
+        "observed_activity_revision":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 9007199254740991
+        "author":
+          "$ref": "#/components/schemas/Author"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+        "void":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/VoidInfo"
+            -
+              "type": "null"
+    "CashCountPage":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "items"
+        - "has_more"
+      "properties":
+        "items":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/CashCount"
+        "has_more":
+          "type": "boolean"
+    "CashAttachment":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "operation_id"
+        - "media_type"
+        - "size_bytes"
+        - "width"
+        - "height"
+        - "author"
+        - "created_at"
+        - "removed_at"
+        - "removed_by"
+        - "cleanup_pending"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "operation_id":
+          "type": "string"
+          "format": "uuid"
+        "media_type":
+          "type": "string"
+          "enum":
+            - "image/jpeg"
+            - "image/png"
+            - "application/pdf"
+        "size_bytes":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+          "maximum": 15728640
+        "width":
+          "anyOf":
+            -
+              "type": "integer"
+              "minimum": 1
+              "maximum": 12000
+            -
+              "type": "null"
+        "height":
+          "anyOf":
+            -
+              "type": "integer"
+              "minimum": 1
+              "maximum": 12000
+            -
+              "type": "null"
+        "author":
+          "$ref": "#/components/schemas/Author"
+        "created_at":
+          "type": "string"
+          "format": "date-time"
+        "removed_at":
+          "anyOf":
+            -
+              "type": "string"
+              "format": "date-time"
+            -
+              "type": "null"
+        "removed_by":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/Author"
+            -
+              "type": "null"
+        "cleanup_pending":
+          "type": "boolean"
+      "description": "No nombre original, URL, key, digest ni bytes en JSON. Imagen ≤40 millones de píxeles. Un slot vigente por operación de dueño cash o ledger; historia retirada conserva metadatos. Anulada sigue permitiendo evidencia privada."
+    "CashAttachmentPage":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "items"
+        - "has_more"
+      "properties":
+        "items":
+          "type": "array"
+          "maxItems": 100
+          "items":
+            "$ref": "#/components/schemas/CashAttachment"
+        "has_more":
+          "type": "boolean"
+    "AttachmentUpload":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "request_id"
+        - "file"
+      "properties":
+        "request_id":
+          "type": "string"
+          "format": "uuid"
+        "file":
+          "type": "string"
+          "format": "binary"
+      "description": "Exactamente una parte request_id y una file. Archivo 1…15 MiB JPEG/PNG/PDF por firma, body hasta 15 MiB + 64 KiB. Mismo actor/contenido/request recupera recibo sin otro objeto activo; 413 por exceso, 415 por tipo y 422 por imagen inválida. Publicación posterior no repite dinero."
