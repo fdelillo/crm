@@ -1,10 +1,10 @@
 # ADR-041: Separación estática de permisos comerciales de presupuestos
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 005, 2026-12-28)
 **Fecha**: 2026-12-17
 **Origen**: pedido actual de 005; complementa mecanismo de ADR-013, no cambia roles ni edita ADR Accepted.
 
-**Decisión de producto confirmada por el usuario el 2026-12-17: el Operador NO puede aprobar presupuestos; aprobación reservada a Administrador.** No es supuesto. El resto de la matriz y su separación técnica siguen propuestos. Este ADR sigue Proposed junto con 038–040 hasta revisar/aprobar 005; 006/007 ya quedaron aprobados el 2026-12-19 (P-1 B) y la revisión del 2026-12-27 comprobó que esta matriz coincide con la que pide 007 para la ruta propia de anulación.
+**Decisión de producto confirmada por el usuario el 2026-12-17: el Operador NO puede aprobar presupuestos; aprobación reservada a Administrador.** Aprobado el 2026-12-28 junto con el conjunto 005, incluida la matriz completa; el delta de authz de 001 se aplica coordinado al implementar.
 
 ## Contexto
 

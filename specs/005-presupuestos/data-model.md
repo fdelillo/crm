@@ -1,6 +1,6 @@
 # Modelo de datos: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; falta revisión y aprobación del conjunto 005.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; el conjunto 005 se aprobó el 2026-12-28.
 DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Ninguna tabla de este documento existe todavía. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
 
 ## 1. Diagrama ER

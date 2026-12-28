@@ -1,10 +1,10 @@
 # ADR-038: Emisión inmutable de presupuestos y retiro comercial con historia
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 005, 2026-12-28)
 **Fecha**: 2026-12-17 (alineado el 2026-12-27 con 006/007 aprobados)
 **Origen**: spec 005, P-2/P-4, DD-6/11/13. Complementa ADR-034/035/036 y consume ADR-042/045; no reemplaza decisiones aceptadas.
 
-P-2 A y P-4 A están decididas el 2026-12-17; este ADR sigue Proposed. P-1 B exigía diseñar/aprobar 006/007 (hecho el 2026-12-19) y volver luego a revisar/aprobar todo 005 y sus ADR; la revisión del 2026-12-27 ajustó este ADR a esos diseños y queda pendiente su aprobación.
+Aprobado el 2026-12-28 junto con el conjunto 005; P-2 A y P-4 A decididas el 2026-12-17 y alineado con 006/007 el 2026-12-27.
 
 ## Contexto
 

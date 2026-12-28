@@ -71,10 +71,10 @@ Reglas:
 | [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
-| [038](038-presupuestos-documento-inmutable-y-ciclo-de-vida.md) | Emisión inmutable de presupuestos y retiro con historia | Proposed | 005 |
-| [039](039-enlaces-publicos-pdf-capacidad-tenant-revocable.md) | PDF público por capacidad firmada y revocable por empresa | Proposed | 005 |
-| [040](040-generacion-pdf-go-gopdf.md) | Generación local PDF Go con gopdf | Proposed | 005 |
-| [041](041-permisos-comerciales-de-presupuestos.md) | Separación estática de permisos comerciales de presupuestos | Proposed | 005 |
+| [038](038-presupuestos-documento-inmutable-y-ciclo-de-vida.md) | Emisión inmutable de presupuestos y retiro con historia | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [039](039-enlaces-publicos-pdf-capacidad-tenant-revocable.md) | PDF público por capacidad firmada y revocable por empresa | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [040](040-generacion-pdf-go-gopdf.md) | Generación local PDF Go con gopdf | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [041](041-permisos-comerciales-de-presupuestos.md) | Separación estática de permisos comerciales de presupuestos | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
 | [042](042-operaciones-compartidas-y-anulacion-integra.md) | Identidad común de operación y anulación íntegra entre libros | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [043](043-consistencia-caja-y-orden-de-locks.md) | Saldos derivados y orden de locks compartido de caja | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [044](044-caja-inicial-y-categorias-de-arqueo.md) | Caja efectivo por empresa y categorías de arqueo por sentido | Accepted (aprobado por el usuario, 2026-12-19) | 006 |

@@ -1,6 +1,6 @@
 # Plan técnico (backend): Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta pendiente de aprobación · **Spec**: [005](spec.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28 · **Spec**: [005](spec.md).
 
 ## 1. Constitution Check
 

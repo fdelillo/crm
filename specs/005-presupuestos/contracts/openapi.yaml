@@ -4,8 +4,8 @@ info:
   version: 0.1.3
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
-    PROPUESTA PENDIENTE DE APROBACIÓN GLOBAL. Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
-    006/007 aprobados el 2026-12-19; puertos alineados el 2026-12-27; falta aprobar todo 005; ADR-038–041 siguen Proposed.
+    DISEÑO APROBADO (sin implementación). Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
+    006/007 aprobados el 2026-12-19; puertos alineados el 2026-12-27; 005 aprobado el 2026-12-28; ADR-038–041 Accepted.
     No habilita implementación. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
     autónomo fases 1–6; aprobar/anular solo tras dependencias reales y delta de 004, sin mocks de cierre. Base
     /api/v1, JSON <= 65.536 bytes, snake_case, Money compartido de 001 hasta 2^53-1, sin float ni tipo de cambio

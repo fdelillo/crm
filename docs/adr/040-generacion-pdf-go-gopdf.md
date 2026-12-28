@@ -1,10 +1,10 @@
 # ADR-040: Generación local de PDF con adaptador Go y gopdf
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 005, 2026-12-28)
 **Fecha**: 2026-12-17
 **Origen**: spec 005 FR-005/SC-002, research R-6; dependencia nueva pendiente de aprobación.
 
-P-3 B está decidida: cantidades/medidas hasta 2 decimales y 50 ítems, resto A. Biblioteca/fuente y este ADR siguen Proposed; P-1 B exigía diseñar/aprobar primero 006/007 (aprobados el 2026-12-19) y queda pendiente revisar/aprobar todo 005.
+Aprobado el 2026-12-28 junto con el conjunto 005 (P-3 B decidida). Antes de incorporar la dependencia se verifican versión, pin, licencia y fuente tipográfica, y se mide SC-002; si no cumple, vuelve a diseño.
 
 ## Contexto
 

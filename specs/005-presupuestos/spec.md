@@ -3,7 +3,7 @@
 **Rama funcional**: `005-presupuestos`
 **Rama de esta propuesta**: `docs/005-quotes-design`
 **Creada**: 2026-09-27
-**Estado**: Borrador — propuesta pendiente de aprobación. Alineada el 2026-12-27 con los diseños aprobados de 006 y 007 (2026-12-19).
+**Estado**: Aprobada (2026-12-28), diseño backend; sin implementación. Alineada el 2026-12-27 con los diseños aprobados de 006 y 007 (2026-12-19).
 **Entrada**: Un proyecto puede tener varios presupuestos (versiones o alternativas).
 Cada uno tiene ítems con medidas, cantidades y precios, IVA opcional, y genera un PDF
 con el logo de la empresa que se envía por WhatsApp o email. Al aprobar uno, se fija
@@ -29,7 +29,7 @@ Esta anotación incorpora el requisito aprobado de 004 P-3 y revisión 2; **005 
 
 ### Sesión 2026-12-17
 
-Respuestas del usuario aplicadas al diseño propuesto: **P-1 B, P-2 A, P-3 B, P-4 A y P-5 A**. Estas respuestas están decididas; **005 sigue Borrador** y sus documentos y ADR-038–041 siguen Proposed. Primero se diseñan y aprueban 006 y 007; después se vuelve a revisar y aprobar el diseño completo de 005, incluido su núcleo autónomo. Se conserva íntegra la integración aprobada de 004 del 2026-12-09.
+Respuestas del usuario aplicadas al diseño propuesto: **P-1 B, P-2 A, P-3 B, P-4 A y P-5 A**. Estas respuestas están decididas; 005 se aprobó el 2026-12-28 (spec, plan, tareas, contrato y ADR-038–041 Accepted). Primero se diseñan y aprueban 006 y 007; después se vuelve a revisar y aprobar el diseño completo de 005, incluido su núcleo autónomo. Se conserva íntegra la integración aprobada de 004 del 2026-12-09.
 
 - **P-1 — R: B.** Diseñar y aprobar primero 006/007 y volver luego a aprobar el diseño de 005. Los puertos de libro consumidos por 005 son requisitos del consumidor para los diseños de 006/007, **sujetos a ajuste cuando estos se aprueben**. Al volver a 005 se revisarán firmas, datos, errores, idempotencia, fuente base única, cobros/ajustes vigentes, guardas históricas, locks, atomicidad y revisión compartida con 004; también aprobación/anulación, cuotas, contrato, modelo, tareas y ADR afectados. No se inicia implementación de 005 con esta respuesta.
 - **P-2 — R: A.** Editar solo borradores; para modificar un enviado se duplica y envía un presupuesto nuevo. Se agrega estado terminal *cancelado* con causa obligatoria, separado de *descartado*. El vencimiento de *enviado* se calcula por el día de la empresa, sin tarea periódica; sigue consultable y solo Administrador puede aprobarlo confirmando explícitamente. Descartar un enviado/vencido exige motivo y cancelar siempre exige causa. Descartar/cancelar e invalidar por moneda revocan el enlace; vencer por sí solo no lo revoca. La revocación administrativa es irreversible para ese documento; para compartir otra propuesta se duplica. Conserva un documento por emisión e historia clara.
@@ -41,7 +41,7 @@ Respuestas del usuario aplicadas al diseño propuesto: **P-1 B, P-2 A, P-3 B, P-
 
 ### Alineación con 006/007 aprobados (2026-12-27)
 
-006 (caja y base común `Operation`, ADR-042…044) y 007 (cuentas corrientes, ADR-045…047) quedaron aprobados el 2026-12-19. Esta revisión cumple la vuelta a 005 que exigía P-1 B y ajusta el diseño a esos proveedores sin decidir producto nuevo. **005 sigue Borrador** y ADR-038–041 siguen Proposed hasta que el usuario apruebe el conjunto. Las respuestas anteriores se conservan íntegras; lo que sigue precisa cómo se cumplen:
+006 (caja y base común `Operation`, ADR-042…044) y 007 (cuentas corrientes, ADR-045…047) quedaron aprobados el 2026-12-19. Esta revisión cumple la vuelta a 005 que exigía P-1 B y ajusta el diseño a esos proveedores sin decidir producto nuevo. 005 y ADR-038–041 quedaron aprobados el 2026-12-28. Las respuestas anteriores se conservan íntegras; lo que sigue precisa cómo se cumplen:
 
 - **Aprobar es una sola acción anulable entera.** La deuda del cliente por el total del documento es una única operación común de 006 con dueño *presupuesto* (`quote`, tipo `quote_approval`), que 007 registra como fuente base `approved_quote` del proyecto. Aprobación comercial, alternativas descartadas, deuda, plan opcional de 004 y auditorías se confirman en una sola transacción. 005 no guarda saldo ni monto financiero propio y 004 calcula cuotas sobre el monto que 007 informa para esa operación.
 - **Anular la aprobación** se hace solo desde la acción del presupuesto: la ruta común de anulación de operaciones de 006 la rechaza y remite aquí. Anula la operación completa con su motivo (evidencia única de 006), retira el plan de cobros vigente de 004 conservando todas sus versiones y vuelve el presupuesto a enviado (o vencido). Sigue bloqueada mientras exista cualquier cobro vigente imputado al proyecto o cualquier ajuste vigente, aunque el cobrado neto sea cero; costos no bloquean.
@@ -300,8 +300,8 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 ## Decisiones de producto pendientes de la alineación (resueltas el 2026-12-28)
 
 El usuario aceptó las dos propuestas por defecto el 2026-12-28 (**PA-1 A, PA-2 A**). Ya no hay
-preguntas de producto abiertas; las alternativas quedan como antecedente. 005 sigue Borrador
-hasta que el usuario apruebe el conjunto.
+preguntas de producto abiertas; las alternativas quedan como antecedente. 005 quedó aprobada
+el 2026-12-28.
 
 - **PA-1 — Presupuesto en un proyecto dado de alta en curso.** Hoy aprobar se rechaza
   porque el proyecto ya tiene fuente base, y anular esa fuente archiva el proyecto para

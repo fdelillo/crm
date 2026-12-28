@@ -1,6 +1,6 @@
 # Tasks: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR siguen pendientes de aprobación.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR aprobados el 2026-12-28.
 
 ## Backend
 

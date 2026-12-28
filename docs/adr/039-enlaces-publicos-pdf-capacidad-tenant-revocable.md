@@ -1,10 +1,10 @@
 # ADR-039: Lectura pública de PDF por capacidad firmada y revocable por empresa
 
-**Status**: Proposed
+**Status**: Accepted (aprobado por el usuario con la spec y el plan de 005, 2026-12-28)
 **Fecha**: 2026-12-17
 **Origen**: spec 005, FR-014 propuesto, DD-7. Aplica aislamiento ADR-005 y almacenamiento ADR-011/036 sin editarlos.
 
-Las respuestas del 2026-12-17 no aceptan este ADR: sigue Proposed. P-1 B exigía primero diseñar/aprobar 006/007 (aprobados el 2026-12-19); la revisión del 2026-12-27 no cambia esta decisión y queda pendiente revisar/aprobar el conjunto 005 y ADR-038–041.
+Aprobado el 2026-12-28 junto con el conjunto 005; la clave dedicada y su rotación se verifican antes de producción (plan §12.3).
 
 ## Contexto
 
