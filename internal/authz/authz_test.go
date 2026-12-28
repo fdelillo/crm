@@ -32,6 +32,10 @@ var expected = []struct {
 	{Permission("reports.view"), false},
 	{Permission("settings.manage"), false},
 	{Permission("movements.void"), false},
+	// T-005-B103 (005/DD-8, ADR-041): approving, cancelling and revoking the link of a quote are the administrator's alone.
+	{Permission("quotes.approve"), false},
+	{Permission("quotes.cancel"), false},
+	{Permission("quotes.links.revoke"), false},
 }
 
 // T-003-B204 (003/DD-5, 003/DD-13): the supplier contact permission is in the matrix and 001 contract.
