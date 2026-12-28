@@ -374,7 +374,7 @@ quote es el coordinador completo (owner) de la aprobación, pero no escribe tabl
 
 Alternativas descartadas: que quote cree la cabecera y llame directamente a operation/cash (dos módulos escribiendo hechos financieros y guardas duplicadas); que la ruta común de 006 despache también al dueño quote (dos puertas con permisos y guardas distintas, rechazado en 006/007 M-3); registrar un `operation_commands` además de quote_commands (recibo competidor que podría confirmar deuda sin plan).
 
-### DD-14 — Proyecto con fuente ongoing → PA-1 pendiente
+### DD-14 — Proyecto con fuente ongoing → PA-1 A (decidida 2026-12-28)
 
 Un proyecto dado de alta en curso ya tiene fuente base vigente y anular esa fuente lo archiva de forma terminal (007 DD-7). El diseño permite crear, enviar, duplicar y retirar presupuestos en él, pero approve responde 409 invalid_state y capabilities.approve=false con motivo de fuente existente, sin escribir. Cualquier otra conducta (p. ej., que aprobar cree un ajuste addition) es una decisión de producto abierta y requiere delta a 004/007; no se implementa por convención.
 
@@ -609,13 +609,13 @@ Render fuera de tx, lotes para referencias, índices tenant/project/number y est
 
 ## 14. Supuestos y preguntas abiertas
 
-Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-17): P-1 B, P-2 A, P-3 B, P-4 A, P-5 A, y prohibición confirmada de aprobación por Operador. Alineación con 006/007 en [spec.md, 2026-12-27](spec.md#alineación-con-006007-aprobados-2026-12-27). Preguntas de producto abiertas: **PA-1** (presupuesto en proyecto en curso; default mantener 409) y **PA-2** (fecha de aprobación; default hoy local); ambas bloquean solo la fase 7. La matriz restante de ADR-041 y el conjunto de diseño siguen propuestos. La integración de 004 ya aprobada no se reabre.
+Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-17): P-1 B, P-2 A, P-3 B, P-4 A, P-5 A, y prohibición confirmada de aprobación por Operador. Alineación con 006/007 en [spec.md, 2026-12-27](spec.md#alineación-con-006007-aprobados-2026-12-27). Decididas el 2026-12-28: **PA-1 A** (presupuesto en proyecto en curso: se puede presupuestar y enviar, aprobar responde 409) y **PA-2 A** (fecha de aprobación = día local de la empresa al confirmar); ya no hay preguntas de producto abiertas. La matriz restante de ADR-041 y el conjunto de diseño siguen propuestos. La integración de 004 ya aprobada no se reabre.
 
 Aprobación técnica **AP-T1**, decidida por el usuario el 2026-12-28 en la opción (a) (DD-15; el conjunto 005 sigue pendiente de aprobación): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
 
 Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2).
 
-Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 revisados en esta ronda; confirmar dependencia/licencia/fuente tipográfica ADR-040; coordinar delta de permisos de 001. Bloqueantes solo de fase 7: implementación real de 006/007, deltas de 004 F 7 (Source approved_quote, CommercialLinks compuesto) y F 8 (ApplyQuoteApprovalInTx) implementados, y PA-1/PA-2 respondidas o aceptados sus defaults. Solo fase 8: delta RetireQuoteApprovalInTx de 004 aprobado/implementado según política P-4 A decidida, y AP-T1 aprobada con su guarda defensiva implementada en 007; no inventarlos en código.
+Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 revisados en esta ronda; confirmar dependencia/licencia/fuente tipográfica ADR-040; coordinar delta de permisos de 001. Bloqueantes solo de fase 7: implementación real de 006/007, deltas de 004 F 7 (Source approved_quote, CommercialLinks compuesto) y F 8 (ApplyQuoteApprovalInTx) implementados, (PA-1/PA-2 ya decididas). Solo fase 8: delta RetireQuoteApprovalInTx de 004 aprobado/implementado según política P-4 A decidida, y AP-T1 aprobada con su guarda defensiva implementada en 007; no inventarlos en código.
 
 ## 15. Riesgos y mitigación
 

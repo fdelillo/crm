@@ -133,7 +133,7 @@ Alternativas evaluadas para la fila que espera la reconciliación del alta:
 
 Alternativas para el motivo de la anulación: guardarlo en quote_approvals además del tombstone y del evento (tres copias del mismo texto personal; descartada); leerlo de 006 para mostrar la historia comercial (nuevo puerto de lectura solo para presentación; descartada); **tombstone como autoridad y evento comercial como historia mostrada, escritos en la misma tx** (elegida, DD-11).
 
-Preguntas de producto que esta alineación encontró y no decide: PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec. Aprobación técnica que tampoco decide: AP-T1 (plan DD-15).
+Preguntas de producto que esta alineación encontró; el usuario las resolvió el 2026-12-28 aceptando los defaults (A): PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec. Aprobación técnica que tampoco decide: AP-T1 (plan DD-15).
 
 ## Evidencia local y discrepancias
 

@@ -294,22 +294,23 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 - El PDF no es un comprobante fiscal.
 - No hay firma ni aprobación online por parte del cliente en el MVP: la aprobación la
   registra un usuario de la empresa.
-- Mientras PA-2 no se responda, la fecha de la aprobación es el día local de la empresa
-  al confirmarla, sin fecha retroactiva.
+- La fecha de la aprobación es el día local de la empresa al confirmarla, sin fecha
+  retroactiva (PA-2, decidida el 2026-12-28).
 
-## Preguntas abiertas
+## Decisiones de producto pendientes de la alineación (resueltas el 2026-12-28)
 
-Ninguna bloquea el núcleo autónomo (fases 1–6). Ambas bloquean solo la fase 7 de aprobación
-y tienen un default propuesto.
+El usuario aceptó las dos propuestas por defecto el 2026-12-28 (**PA-1 A, PA-2 A**). Ya no hay
+preguntas de producto abiertas; las alternativas quedan como antecedente. 005 sigue Borrador
+hasta que el usuario apruebe el conjunto.
 
 - **PA-1 — Presupuesto en un proyecto dado de alta en curso.** Hoy aprobar se rechaza
   porque el proyecto ya tiene fuente base, y anular esa fuente archiva el proyecto para
   siempre (007 DD-7); en la práctica, un proyecto en curso nunca puede aprobar un
-  presupuesto. **Default propuesto**: mantenerlo así; la acción aprobar aparece no
+  presupuesto. **Decidido (A, 2026-12-28)**: mantenerlo así; la acción aprobar aparece no
   disponible con su motivo, y si el cliente acepta un trabajo extra se registra un ajuste
   *adicional* en 004. Alternativa: que aprobar en ese caso cree un ajuste adicional en vez
   de una fuente base, lo que exige un delta a 007 y 004.
-- **PA-2 — Fecha de la aprobación.** **Default propuesto**: el día local de la empresa al
+- **PA-2 — Fecha de la aprobación.** **Decidido (A, 2026-12-28)**: el día local de la empresa al
   confirmar, sin elegir otra; las condiciones «desde aprobación» parten de ese día.
   Alternativa: permitir una fecha anterior (hasta hoy) cuando el cliente aceptó días antes,
   con el mismo límite de fechas que 007 aplica a sus fuentes.
