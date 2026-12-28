@@ -80,7 +80,7 @@ y reenviar cada request sin duplicar nada. Caja no espera CC ni presupuesto.
 | Caso A | Entrada / condición | Salida esperada |
 |---|---|---|
 | A1 | Empresa nueva base ARS o USD, plantilla cualquiera; gasto con fecha anterior al alta en Caja efectivo | CashBook y una Caja efectivo cero en base, opening_date null y sin piso hasta apertura explícita; acepta retroactivo; configuración intacta y seeder compuesto construible sin tenant.Service |
-| A2 | Empresas previas sin caja, gasto de diciembre tras migrar en enero, backfill repetido y renombre/caja archivada | Crear faltante por clave con opening_date null; acepta gasto anterior a migración. Apertura explícita fija piso mientras vigente; anularla devuelve ausencia de piso. No duplicar/recrear ni pisar configuración |
+| A2 | Empresas previas sin caja, gasto de diciembre tras migrar en enero, backfill repetido y renombre/caja archivada | Crear faltante por clave con opening_date null; acepta gasto anterior a migración. Apertura explícita (`createCashOpening`, Fase 3): fija piso mientras vigente; anularla devuelve ausencia de piso; en Fase 1 solo se prueba el piso de la apertura inicial del alta y su anulación. No duplicar/recrear ni pisar configuración |
 | A3 | Alta inicial positivo/negativo/cero, fecha válida, monedas correctas | Cuenta+operación/apertura/movimiento de sentido exacto salvo cero; cero solo cuenta/comando |
 | A4 | Fecha >mañana local, balance de otra moneda, nombre repetido activo | 422/409 sin cuenta/origen/audit parcial |
 | A5 | Historial 0/1/101 filas, límite 20/100, página 2 y filtros | Paginación estable dentro respuesta; acumulados de cuenta completa y saldo actual exacto |
@@ -99,9 +99,9 @@ permiso/pertenencia, manteniendo manifest de 21 operaciones sin éxitos ficticio
 separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
 - [ ] **T-006-B102** — Implementar en su fase migración conceptual de operation/cash,
   catálogo cerrado de dueños (plan DD-12) con CHECK solo de cash, seeder compuesto en app y
-  nuevo industrytemplate.SeedInput (TenantID/Template/BaseCurrency), más backfill, alta/lectura/apertura
+  nuevo industrytemplate.SeedInput (TenantID/Template/BaseCurrency), más backfill, alta con apertura inicial/lectura
   y su void mínimo por el mismo protocolo Validate/Mark/Apply de plan §7, sin diferir
-  restauraciones ni actividad de aperturas hasta fase 4. Separar BalancesInTx, sin locks, de la
+  restauraciones ni actividad de aperturas hasta fase 4. La apertura explícita sobre una cuenta existente (`createCashOpening`, `x-delivery-phase: 3`) NO se implementa en Fase 1: queda en Fase 3. Separar BalancesInTx, sin locks, de la
   adquisición de CashBook en el servicio (plan §7.1). Implementar puertos por lote de operation/settings/identity y agregación
   de servicio sin JOIN ajeno, conforme plan §7.1. Registrar contrato/capacidades existentes y mantener dueño completo
   desde primer dinero (mismas referencias; data-model §3/4.1–4.4/5).
@@ -114,7 +114,7 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
 - [ ] **T-006-B104** — Implementar permisos/DTO selector y completar pruebas contrato,
   rutas/manifest y privacidad de primer slice; no registrar cobro ni activar Finance de 004.
 
-**Checkpoint**: make check + Redocly + diff + code-reviewer. Cuentas/apertura/void/panel/selector
+**Checkpoint**: make check + Redocly + diff + code-reviewer. Cuentas/apertura inicial/void/panel/selector
 reales, backfill y registro atómicos, sin afirmar integración 007. Evidencia SC-002 inicial.
 
 ### Fase 2 — Ingreso, gasto e imputación original a proyectos
