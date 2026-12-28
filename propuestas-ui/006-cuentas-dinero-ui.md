@@ -2,6 +2,7 @@
 
 **Spec**: [spec.md](../specs/006-cuentas-dinero/spec.md) · **Fecha**: 2026-12-28 · **Autor**: frontend-architect (propuesta de Duet)
 **Estado**: **Borrador para revisión.** No está aprobado ni pasado a `specs/006-cuentas-dinero/ui.md`. Ninguna tarea se considera implementada por estar escrita aquí.
+**Revisión 1** (sesión de la Mac, 2026-12-28): 24 cambios aplicados. Quedan **pendientes de decisión de contrato** H-F2 (nombres y contraparte en el historial) y H-F4 (apertura en cero, que bloquea C-35).
 **Base del diseño**: `main` `68b8ede`, rama `propuesta/ui-005-006-007`.
 **Contrato canónico**: [006 v0.1.0](../specs/006-cuentas-dinero/contracts/openapi.yaml), aprobado el 2026-12-19, con referencias a 001; se consumen también 002 (categorías), 003 (terceros) y 004 (proyectos).
 
@@ -33,13 +34,13 @@ No se ejecutó la CLI de `ui-ux-pro-max` (este rol no ejecuta comandos); se apli
 | `features/auth/session.ts` (`useCan`, `usePermissionCheck`) | UX por permiso; el servidor decide. Sin `role === 'admin'` |
 | `components/FormDialog.tsx`, `ConfirmDialog.tsx`, `BlockedActionDialog.tsx` | Anular, apertura, arqueo, archivar/restaurar y avisos de acción bloqueada; sin primitive de modal nuevo |
 | `components/ErrorState`, `EmptyState`, `PageHeader`, `FormAlert`, `RefreshErrorAlert`, `ReadOnlyNotice`, `ArchivedSection`, `LiveRegion`, `listState.ts` | Estados de carga, vacío, error, recarga fallida y anuncios con las mismas formas `ReadState`/`PageActions` |
-| `components/CustomerPicker.tsx` | Selector en el lugar por props (búsqueda, Ver más, selección); sirve para el tercero opcional sin cambiar su contrato (C-40) |
+| `components/CustomerPicker.tsx` | Selector en el lugar, genérico por props (búsqueda, Ver más, selección); sirve sin cambiar su contrato para el tercero opcional (C-40) y para el {proyecto} (C-39) |
 | `lib/useListPaging.ts`, `lib/useDebouncedValue.ts`, `lib/useHistoryStateValue.ts` | Paginación de 20 con Ver más y foco; búsquedas de selectores en `history.state` (ADR-033) |
-| `lib/money.ts` | Centavos enteros sin float; `formatMoney` y `parseMoneyInput` **no aceptan negativos**: 006 necesita el helper firmado que 004 §17 ya previó para su F7 (DD-F6) |
+| `lib/money.ts` | Centavos enteros sin float; `formatMoney` produce «ARS 12.000,00» y, como `parseMoneyInput`, **no acepta negativos**. 006 agrega `formatSignedMoney` (DD-F6); 004 definió `formatSignedProjectMoney` (004/ui.md §16, sin implementar) para su F7, que se apoyará en este |
 | `lib/format.ts` (`formatDateTime`, `formatCalendarDate`) | Fechas de calendario sin `new Date(YYYY-MM-DD)`; instantes en la zona de la empresa |
 | `lib/initialFocus.ts`, `useOpenerFocus.ts`, `removalFocus.ts`, `unsavedChanges.ts` | Foco de llegada por RootLayout, retorno a disparador, foco tras retiro y guard de salida |
-| `features/projects/attachmentFile.ts`, `useAttachmentUpload.ts`, `useAttachmentContent.ts`, `api/projectAttachments.ts` | Reglas de archivo (15 MiB, tipos, tamaños legibles), subida con `request_id` congelado, lectura `no-store` y pestaña bloqueada. ESLint prohíbe importar otra feature: se extraen a `lib/`/`api/` compartidos (DD-F10) |
-| `features/configuration/categories/api.ts` | `GET /categories` (002) con `type` e `include_archived`; la caja filtra activas, del sentido y no de sistema |
+| `features/projects/attachmentFile.ts`, `useAttachmentUpload.ts`, `useAttachmentContent.ts`, `api/projectAttachments.ts` | Reglas de archivo (15 MiB, tipos, tamaños legibles), subida con `request_id` congelado, lectura `no-store` y pestaña bloqueada. ESLint prohíbe importar otra feature: se extrae solo lo que no cambia de máquina (DD-F10): `attachmentFile.ts` a `lib/`, el helper de blob y `Content-Disposition` a `api/`, y `useAttachmentContent` se generaliza; la subida de caja es un hook propio |
+| `features/configuration/categories/api.ts` (`useCategories`) | Se reutiliza tal cual, con la misma clave y la misma consulta (`include_archived=true`, sin `type`), extraído a `api/categories.ts`. La caja filtra en el cliente (BR-F15) |
 | `api/projects.ts`, `api/parties.ts` | Lecturas compartidas de 004 y 003 para los selectores de proyecto y tercero |
 | `api/queryKeys.ts`, `app/queryClient.ts`, `api/client.ts`, `api/errorMessages.ts` | Caché única, reintentos recuperables solo en lecturas, mutaciones sin retry, contextos de error por operación |
 
@@ -108,15 +109,15 @@ Preserva las invariantes de 001–004. La aprobación de este documento no certi
 | S-35 | `/cash/incomes/new` | Ingreso directo con categoría y tercero opcional | F2 / B2 |
 | S-36 | `/cash/transfers/new` | Transferencia entre cuentas propias, misma moneda o entre monedas | F3 / B3 |
 | S-37 | `/cash/operations/:operationId` | Detalle de una operación: efectos de caja, anulación completa y comprobante | F1 (anular apertura) · F2/F3 (directos y transferencias) · F4 (comprobante) |
-| C-30 | En formularios de 006 y en el cobro de 007 | Selector de cuenta sin saldo (`/money-account-options`) | F1 |
+| C-30 | En formularios de 006 y en el cobro de 007 | Selector de cuenta sin saldo (`/money-account-options`): `<select>` nativo | F1 |
 | C-31 | En S-32 | Historial de movimientos con acumulado | F1 |
 | C-32 | En S-34 | Editor de imputación por importe o porcentaje | F2 |
 | C-33 | En S-34/S-35/S-36/S-37 | Comprobante: slot único, retirados y resultado pendiente | F4 / B5 |
 | C-34 | En S-37 | Diálogo Anular operación | F1 |
-| C-35 | En S-32 | Diálogo Registrar apertura | F3 / B3 |
+| C-35 | En S-32 | Diálogo Registrar apertura. **Pendiente**: no se entrega mientras una apertura en cero no tenga salida (H-F4) | F3 / B3 |
 | C-36 / C-37 | En S-32 | Diálogo de arqueo en dos pasos / Historial de arqueos | F5 / B6 |
 | C-38 | En S-32 | Archivar / restaurar cuenta | F3 / B3 |
-| C-39 | En C-32 y filtros de C-31 | Selector de {proyecto} | F2 |
+| C-39 | En C-32 y filtros de C-31 | Selector de {proyecto}: reúso de `CustomerPicker` (nombre «P-0012 · Nombre», pista con la moneda) | F2 |
 | C-40 | En S-34/S-35 y filtros de C-31 | Selector de tercero (reúso de `CustomerPicker`) | F2 |
 | C-41 | En S-31, S-34 a S-36, C-35, C-36 | Campo de importe; variante firmada para saldo inicial y contado | F1 |
 
@@ -152,7 +153,7 @@ flowchart TD
 
 Atrás recupera filtros y páginas en caché de S-30 y del historial de S-32. Guardar alta o edición de cuenta reemplaza el formulario en el historial. Los formularios de dinero **no** navegan solos tras 201: muestran el resultado en el lugar (§14.5) para resolver el comprobante; “Ver operación” y “Volver a Caja” usan `replace` para que Atrás no vuelva a un formulario ya enviado. Cancelar vuelve al origen interno conocido en `state` o, sin él, al panel. Los diálogos no son rutas. Las rutas directas funcionan sin `state`.
 
-**Quinto destino.** La barra de 001 (DD-F15) escala hasta 5 destinos; el Operador sigue viendo 4 (Inicio · Agenda · {Proyectos} · Ajustes) porque no tiene `money_accounts.manage`. El Administrador ve 5. Se verifica a 320 px con el plural configurado más largo de {Proyectos} (NFR-F2). 007 no debería sumar un sexto destino sin revisar la barra (§25 H-F9).
+**Quinto destino.** La barra de 001 (DD-F15) escala hasta 5 destinos. Orden: **Inicio · Agenda · {Proyectos} · Caja · Ajustes**. El Operador sigue viendo 4 porque no tiene `money_accounts.manage`; el Administrador ve 5. Con 5 destinos, a 320 px «Proyectos» se cortaría a mitad de palabra: el criterio verificable es que **a 320 px ninguna etiqueta predeterminada se corta dentro de una palabra** (NFR-F2), y la mitigación es una letra menor en las etiquetas de la barra por debajo de 360 px. Al implementar se actualizan `app/shell.test.tsx` y el comentario «four labelled destinations» de `app/AppShell.tsx`. 007 no suma un sexto destino (H-F9 respondida).
 
 ## 6. Rutas, sesión y autorización
 
@@ -176,7 +177,7 @@ Todas bajo un prefijo `/cash` para que el destino Caja quede activo en cualquier
 |---|---|---|
 | URL de S-30 | `archived=exclude|include|only`, `currency=ARS|USD`, `as_of=YYYY-MM-DD` | Se omiten defaults (`exclude`, sin moneda, sin fecha). Valores inválidos se descartan y se corrige la URL con replace; no se mandan a la API |
 | URL de S-32 | `section=movements|counts|data`, `from`, `to`, `category_id`, `party_id`, `project_id`, `status=all|active|voided` | UUID y fechas validados; `from > to` se corrige a vacío con aviso; cambio de filtro reinicia páginas |
-| URL de S-34/S-35 | `account_id` UUID opcional (desde la ficha); S-34 además `project_id` opcional | Se verifica contra C-30 / `GET /projects/{id}`; nunca un nombre como autoridad |
+| URL de S-34/S-35 | `account_id` UUID opcional (desde la ficha). `project_id` queda **reservado para 004 fase 9** (gasto desde la ficha {del proyecto}); hoy no tiene punto de entrada y no se implementa | Se verifica contra C-30; nunca un nombre como autoridad |
 | URL de S-36 | `from_account_id`, `to_account_id` opcionales | Igual que arriba |
 | `history.state` | Búsquedas asentadas de C-39 y C-40 (`cashProjectSearch`, `cashPartySearch`), origen de retorno | `useHistoryStateValue`, 300 ms, como 004 (ADR-033) |
 | Memoria del formulario | Campos, `File`, `request_id` y cuerpo congelado, recibo del comando | Solo la instancia; sin restaurar tras recargar |
@@ -200,14 +201,14 @@ Como 004 §6.2: las pantallas quedan bajo `RequireSession` y fuera del guard de 
 | BR-F5 | Saldo inicial y contado son los únicos importes con signo; se cargan con “Saldo negativo (descubierto)” | P-2 A, P-6 A |
 | BR-F6 | Transferencia en la misma moneda envía el mismo importe en ambos lados; entre monedas pide los dos importes y nunca autocompleta uno desde el otro | FR-003, BR-02 |
 | BR-F7 | El tipo de cambio implícito se calcula con enteros, se muestra con “≈”, no se envía, no se guarda y no aparece en el resultado | Constitución IV, DD-F7 |
-| BR-F8 | Fecha de negocio: por defecto hoy en la zona de la empresa; máximo mañana; la fecha mínima la decide el servidor | P-4 A, M-5 |
+| BR-F8 | Fecha de negocio: por defecto hoy en la zona de la empresa; máximo mañana de la empresa (`companyToday`); la fecha mínima la decide el servidor (422 si es anterior al piso) | P-4 A, M-5 |
 | BR-F9 | Movimientos e imputaciones no se editan; la única corrección es anular la operación entera con motivo y registrar otra | BR-04, BR-08 |
 | BR-F10 | Anular se ofrece solo en el detalle de la operación, mostrando todos sus efectos antes de confirmar | Historia 5, DD-F4 |
 | BR-F11 | El acumulado de una fila es el de toda la cuenta hasta esa fila, aunque los filtros oculten otras; se rotula así | P-4 A, US-4.3 |
 | BR-F12 | Una anulada se muestra tachada, con “Anulada”, motivo, autor y fecha; aporta cero | Historia 5 |
 | BR-F13 | Una cuenta archivada se consulta, no recibe hechos nuevos; sí se pueden anular sus operaciones | BR-06 |
 | BR-F14 | Imputación: un modo por gasto (importe o porcentaje), hasta 100 {proyectos} distintos, suma ≤ gasto; vista previa entera, autoridad del servidor | P-3 A |
-| BR-F15 | Categorías: activas, del sentido de la acción y **sin** las de sistema | DD-6 de plan |
+| BR-F15 | Categorías: una sola lectura de 002 (`include_archived=true`, sin `type`) filtrada en el cliente. Formularios: del sentido, `archived=false` y `system=false`. Filtro del historial: todas, archivadas y de sistema incluidas (para filtrar «Ajuste de arqueo») | DD-6 de plan |
 | BR-F16 | Comprobante después del dinero, pedido aparte y repetible; si falla, el dinero no se toca y se ve “Comprobante pendiente” | P-5 A, FR-013 |
 | BR-F17 | 409 recibe texto neutro por operación y acción de releer; no se afirma la causa ni se reintenta solo | Contrato (un solo `invalid_state`), H-F1 |
 | BR-F18 | Un reintento de un comando conserva el mismo `request_id` y cuerpo; un 503 no prueba que no se guardó | FR-009, DD-3 de plan |
@@ -220,7 +221,7 @@ Como 004 §6.2: las pantallas quedan bajo `RequireSession` y fuera del guard de 
 | ID | Objetivo | Verificación |
 |---|---|---|
 | NFR-F1 | WCAG 2.2 AA; cero violaciones axe serious/critical en cada pantalla y diálogo; todo usable con teclado | Fase de verificación; axe no certifica AA por sí solo |
-| NFR-F2 | Sin scroll horizontal desde 320 CSS px, con 5 destinos y el plural configurado más largo; zoom 200 % | E2E a 320 px; strings máximos (nombre de cuenta 120, descripción 2.000, importe MAX_SAFE) |
+| NFR-F2 | Sin scroll horizontal desde 320 CSS px, con 5 destinos y el plural configurado más largo; zoom 200 %. **A 320 px ninguna etiqueta predeterminada de la barra se corta dentro de una palabra** | E2E a 320 px; strings máximos (nombre de cuenta 120, descripción 2.000, importe MAX_SAFE); test de la barra |
 | NFR-F3 | LCP p75 ≤ 2,5 s en `/cash` y ficha; CLS ≤ 0,1; INP ≤ 200 ms | Misma metodología que 004 F604 (5 calentamientos, 20 muestras, CPU 4×) |
 | NFR-F4 | Feedback visible ≤ 100 ms salvo apertura de diálogos modales (004/DD-F24); render de 20 filas de historial p75 ≤ 150 ms bajo CPU 4× | Igual que 004 |
 | NFR-F5 | Incremento JS de la sección Caja ≤ 80 KB gzip; ningún chunk exclusivo de pantalla > 40 KB; entrada pública sin cambio | Build; Caja no entra en el chunk de entrada ni del shell |
@@ -237,9 +238,10 @@ Como 004 §6.2: las pantallas quedan bajo `RequireSession` y fuera del guard de 
 | Destino Caja, S-30, S-32, historial, S-37 | `money_accounts.manage` | Sí | No: sin destino; por URL, “Sin permiso” tras 403 |
 | Nueva cuenta con saldo inicial cero / editar / archivar / restaurar | `money_accounts.manage` | Sí | No |
 | Nueva cuenta con saldo inicial distinto de cero | + `financial_operations.manage` | Sí | No |
-| Gasto, ingreso, transferencia, apertura, arqueo | `money_accounts.manage` + `financial_operations.manage` | Sí | No |
-| Anular operación de caja | `movements.void` (el dueño exige además `money_accounts.manage`) | Sí | No |
-| Comprobante de operación de caja | `money_accounts.manage` | Sí | No |
+| Gasto, ingreso, transferencia | `money_accounts.manage` + `financial_operations.manage` + `customer_receipts.create` (el selector C-30 lo exige); la UI verifica los tres con `useCan` | Sí | No |
+| Apertura, arqueo | `money_accounts.manage` + `financial_operations.manage` | Sí | No |
+| Anular operación | Solo dueños `cash` y `ledger` (`owner`): `movements.void` más `money_accounts.manage` (cash) o `party_finances.manage` (ledger). Dueños `project` y `quote`: sin botón | Sí | No |
+| Comprobante de operación | Dueño `cash`: `money_accounts.manage`; dueño `ledger` (007): además `party_finances.manage`. Dueños `project` y `quote`: sin comprobante | Sí | No |
 | C-30 selector sin saldo | `customer_receipts.create` | Sí (formularios de 006) | Sí, solo dentro del cobro de 007 |
 
 Con la matriz actual el Administrador tiene todo y el Operador nada de caja; las columnas existen para que la UI no deduzca un permiso de otro. **Fases no entregadas:** el contrato registra las 21 rutas y responde `409 invalid_state` en las de fases posteriores. La UI **no** ofrece una acción antes de la fase frontend que la entrega y no usa un 409 para averiguar disponibilidad (como 004 H-F4).
@@ -257,7 +259,7 @@ graph TB
     SHARED[components compartidos y primitives Radix]
     READS[api categories parties projects lecturas compartidas]
     DATA[features cash api queries y comandos]
-    FILES[lib attachments y api attachmentContent compartidos]
+    FILES[lib attachmentFile y api cashAttachments]
     CACHE[TanStack Query y queryKeys]
     HTTP[api client unwrap errores]
     API[Go API REST 001 a 006]
@@ -269,7 +271,7 @@ graph TB
     CACHE --> HTTP --> API
 ```
 
-`features/cash/` contiene páginas, comandos y componentes no compartidos. La lectura de categorías se extrae de `features/configuration/categories/api.ts` a `api/categories.ts` con la misma clave (como 004 hizo con etapas). El selector de cuenta sin saldo (C-30) y su lectura van a `components/` y `api/moneyAccountOptions.ts` porque 007 los usa. Las reglas y hooks de archivo de 004 se mueven a `lib/attachments/` y `api/attachmentContent.ts` sin cambiar su comportamiento en proyectos (DD-F10). No se agrega store, capa Repository ni wrapper del router.
+`features/cash/` contiene páginas, comandos y componentes no compartidos. `useCategories()` se extrae de `features/configuration/categories/api.ts` a `api/categories.ts` tal cual: misma clave y misma consulta (`include_archived=true`, sin `type`); cada pantalla filtra en el cliente (como 004 hizo con etapas). El selector de cuenta sin saldo (C-30) y su lectura van a `components/` y `api/moneyAccountOptions.ts` porque 007 los usa. Archivos, con alcance acotado (DD-F10): `attachmentFile.ts` a `lib/`, `api/cashAttachments.ts` con el helper de blob y `Content-Disposition` extraído en `api/`, `useAttachmentContent` generalizado y un `useCashAttachmentUpload` propio en `features/cash`. No se agrega store, capa Repository ni wrapper del router.
 
 ### 10.2 Invariantes del diseño (INV-F)
 
@@ -309,7 +311,7 @@ graph TB
 
 ### 11.2 Queries y paginación
 
-Defaults vigentes: staleTime 30 s, hasta 2 reintentos solo recuperables en lecturas, mutaciones sin retry. El panel y el historial usan `useInfiniteQuery` con 20 por página y offset = páginas recibidas × 20, deduplicando por id y con “Actualizar resultados” (004 §11.2). El panel muestra los `totals` **de la primera página recibida**: el contrato dice que los totales son del conjunto completo filtrado, no de la página; al pedir más páginas se conservan los de la respuesta más reciente y se rotulan con su fecha de lectura si difieren (§14.1). `current_balance` del historial se muestra en la cabecera de la ficha solo si coincide con la lectura de la cuenta; si difieren, gana la lectura más reciente y se ofrece actualizar (no se combinan).
+Defaults vigentes: staleTime 30 s, hasta 2 reintentos solo recuperables en lecturas, mutaciones sin retry. El panel y el historial usan `useInfiniteQuery` con 20 por página y offset = páginas recibidas × 20, deduplicando por id y con “Actualizar resultados” (004 §11.2). Cada página del panel trae los `totals` del conjunto completo filtrado, no de la página: se muestran los de la **página recibida más recientemente**, sin rótulo de fecha. La cabecera de la ficha (S-32) tiene una sola fuente, `GET /money-accounts/{id}`; no se combina con `MovementPage.current_balance`.
 
 ### 11.3 Claves de caché e invalidación
 
@@ -317,7 +319,7 @@ Defaults vigentes: staleTime 30 s, hasta 2 reintentos solo recuperables en lectu
 |---|---|
 | Toda caja | `['cash']` |
 | Panel | `['cash','accounts', {archived, currency, asOf}]` |
-| Cuenta | `['cash','account', id, {asOf}]` |
+| Cuenta | `['cash','account', id]` (saldo actual; la ficha no tiene `as_of`) |
 | Historial | `['cash','account', id, 'movements', filters]` |
 | Arqueos | `['cash','account', id, 'counts']` |
 | Operación | `['cash','operation', id]` |
@@ -340,6 +342,8 @@ Ningún saldo se escribe a mano en caché: el recibo no trae saldos (contrato), 
 
 Igual que 004 §11.4. Todos los comandos de 006 llevan `request_id`. Ante red caída, 503 o abort después de enviar: “No pudimos confirmar si se guardó.” con **Reintentar el mismo envío** (mismo id y cuerpo) y **Revisar la cuenta** (relee historial). Para 503 el contrato dice explícitamente que no se infiere rollback. Cambiar el contenido después de un resultado incierto exige primero resolverlo o aceptar el aviso “Puede haberse guardado: revisá la cuenta antes de cargarlo de nuevo.”. Tras recargar se pierde el intento en memoria; no se promete recuperarlo (H-F5 de 004).
 
+**En diálogos** (C-34 anular, C-35 apertura, C-36 arqueo, C-38 archivar o restaurar): ante red o 503 el diálogo **queda abierto** con “No pudimos confirmar si se guardó.” y **Reintentar el mismo envío** (mismo `request_id` y cuerpo). “Cerrar” descarta el intento, y es seguro porque ningún reintento posterior duplica efectos: anular de nuevo es no-op y conserva el primer motivo; una segunda apertura da 409 si la primera se guardó; un arqueo nuevo da 409 porque cambió la actividad; archivar o restaurar un estado ya alcanzado es no-op. Al cerrar se relee lo afectado.
+
 ## 12. Contrato de consumo del API
 
 ### 12.1 Endpoints de 006
@@ -350,18 +354,18 @@ Canónico: `specs/006-cuentas-dinero/contracts/openapi.yaml`; paths relativos a 
 |---|---|---|
 | GET /money-accounts | `archived`, `currency`, `as_of`, limit/offset → AccountPanel | S-30 / B1 |
 | POST /money-accounts | AccountCreate → 201 CommandReceipt | S-31 / B1 |
-| GET /money-accounts/{accountId} | `as_of` → MoneyAccount | S-32, S-33 / B1 |
+| GET /money-accounts/{accountId} | sin `as_of` (la ficha muestra siempre el saldo actual) → MoneyAccount | S-32, S-33 / B1 |
 | PATCH /money-accounts/{accountId} | AccountUpdate → CommandReceipt | S-33 / B3 |
 | POST /money-accounts/{accountId}/opening | OpeningCreate → 201 CommandReceipt | C-35 / B3 |
 | POST /money-accounts/{accountId}/archive · /restore | RevisionCommand → CommandReceipt | C-38 / B3 |
 | GET /money-accounts/{accountId}/movements | filtros, limit/offset → MovementPage | C-31 / B1 |
-| GET /money-account-options | `currency`, limit/offset → MoneyAccountOptions | C-30 / B1 (también 007) |
+| GET /money-account-options | `currency`, `limit=100`, offset → MoneyAccountOptions (`has_more`) | C-30 / B1 (también 007) |
 | POST /cash-expenses | CashExpenseCreate → 201 CommandReceipt | S-34 / B2 |
 | POST /cash-incomes | CashIncomeCreate → 201 CommandReceipt | S-35 / B2 |
 | POST /cash-transfers | TransferCreate → 201 CommandReceipt | S-36 / B3 |
 | GET /operations/{operationId} | → Operation | S-37 / B1 |
 | POST /operations/{operationId}/void | VoidInput → CommandReceipt | C-34 / B1 (apertura) · B2 · B3 · B6 |
-| GET · POST /operations/{operationId}/attachments | limit/offset → CashAttachmentPage · multipart AttachmentUpload → 201 CommandReceipt | C-33 / B5 |
+| GET · POST /operations/{operationId}/attachments | limit/offset → CashAttachmentPage (vigente e historia en una sola lista paginada; sin `include_removed`) · multipart AttachmentUpload → 201 CommandReceipt | C-33 / B5 |
 | DELETE /operations/{operationId}/attachments/{attachmentId} | RequestCommand (JSON) → 204 | C-33 / B5 |
 | GET /operations/{operationId}/attachments/{attachmentId}/content | bytes (`cache: 'no-store'`, 004/DD-F19) | C-33 / B5 |
 | POST /money-accounts/{accountId}/cash-count-preview | CashCountInput → CashCountPreview | C-36 / B6 |
@@ -371,10 +375,10 @@ Canónico: `specs/006-cuentas-dinero/contracts/openapi.yaml`; paths relativos a 
 
 | Recurso | Datos usados | Uso |
 |---|---|---|
-| GET /categories (002) | `type=income|expense`, sin archivadas; se descartan `system: true` | Selector de categoría de S-34/S-35 y filtro de C-31 |
-| GET /parties (003) | `q`, `include_archived=false`, sin filtro de rol | C-40 tercero opcional de cualquier rol (DD-6 de plan) |
+| GET /categories (002) | `useCategories()` existente: `include_archived=true`, sin `type`, misma clave. Filtro en el cliente: formularios con el `type` del sentido, `archived=false` y `system=false`; el filtro de C-31 usa todas, archivadas y de sistema incluidas | Selector de categoría de S-34/S-35 y filtro de C-31 |
+| GET /parties (003) | `q`, sin filtro de rol; `include_archived=false` en los formularios y `include_archived=true` en el filtro de C-31 | C-40 tercero opcional de cualquier rol (DD-6 de plan) |
 | GET /parties/{partyId} | Nombre para el filtro de C-31 llegado por URL | Una lectura, no por fila |
-| GET /projects y /projects/{projectId} (004) | `q`, `archived=exclude`, number/name/currency | C-39 imputación y filtro de C-31 |
+| GET /projects y /projects/{projectId} (004) | `q`, number/name/currency; `archived=exclude` en la imputación y `archived=include` en el filtro de C-31 | C-39 imputación y filtro de C-31 |
 | GET /me | Permisos, `base_currency`, zona horaria | Defaults de moneda y de “hoy” |
 
 ### 12.3 Ejemplos de tipos (el valor es el tipo)
@@ -421,24 +425,24 @@ Se usan `ApiError`, `messageForError`, `applyServerFieldErrors` y el manejo glob
 | 400/415 JSON | “No pudimos enviar los datos. Actualizá la aplicación y probá de nuevo.” | Defecto; formulario intacto |
 | 422 | Error por campo y resumen enlazado si hay varios; `allocations.N` a su fila del pedido congelado | Foco al resumen o primer inválido |
 | 422 en `as_of` del panel | “No podemos calcular el saldo a esa fecha con estos filtros. Probá sin filtro de moneda o con otra fecha.” | Filtros intactos |
-| 409 nueva cuenta / editar | “No pudimos guardar la cuenta. Puede que ya haya una cuenta activa con ese nombre o que la cuenta haya cambiado.” · Actualizar datos | Borrador intacto; `name_taken` (si llega) va al campo Nombre (H-F7) |
-| 409 gasto | “No pudimos registrar el gasto. Revisá que la cuenta, la categoría y {los proyectos} sigan activos y que la fecha no sea anterior al saldo inicial.” · Actualizar opciones | Formulario intacto; sin reenvío |
-| 409 ingreso | “No pudimos registrar el ingreso. Revisá que la cuenta y la categoría sigan activas y que la fecha no sea anterior al saldo inicial.” · Actualizar opciones | Igual |
+| 409 nueva cuenta / editar | “No pudimos guardar la cuenta. Puede que ya haya una cuenta activa con ese nombre o que la cuenta haya cambiado.” · Actualizar datos | Borrador intacto (H-F7: el contrato de 006 no declara `name_taken`) |
+| 409 gasto | “No pudimos registrar el gasto. Revisá que la cuenta, la categoría y {los proyectos} sigan activos.” · Actualizar opciones | Formulario intacto; sin reenvío. Una fecha anterior al piso es 422 (§13.2) |
+| 409 ingreso | “No pudimos registrar el ingreso. Revisá que la cuenta y la categoría sigan activas.” · Actualizar opciones | Igual |
 | 409 transferencia | “No pudimos registrar la transferencia. Revisá que las dos cuentas sigan activas.” | Igual |
 | 409 apertura | “No pudimos registrar el saldo inicial. Si ya hay uno vigente, anulalo primero desde su operación.” | Diálogo abierto, valores intactos |
 | 409 archivar | “No pudimos archivar la cuenta. Para archivarla, el saldo tiene que ser cero.” · Actualizar | Releer la cuenta |
-| 409 restaurar | “No pudimos restaurar la cuenta. Puede que ya haya otra cuenta activa con el mismo nombre.” | Releer; enlace a Editar de la activa si se conoce |
-| 409 anular | “No pudimos anular la operación. Puede que una cuenta archivada que se restauraría tenga el nombre ocupado, o que el estado haya cambiado.” · Actualizar operación | Motivo intacto |
-| 409 anular operación de {proyecto}/presupuesto | No se llega desde caja (esas operaciones no tienen efectos de caja). Si ocurre: “Esta operación se anula desde {el proyecto} o {el presupuesto}.” | Sin acción de reintento |
+| 409 restaurar | “No pudimos restaurar la cuenta. Puede que ya haya otra cuenta activa con el mismo nombre. Cambiá el nombre de esta cuenta o el de la cuenta activa que lo usa.” · enlace **Editar esta cuenta** (S-33 admite archivadas) | Releer la cuenta |
+| 409 anular | “No pudimos anular la operación. Puede que una cuenta archivada que se restauraría tenga el nombre ocupado, o que el estado haya cambiado.” Debajo, cada cuenta archivada de `cash_effects` con su enlace **Editar** para cambiarle el nombre · Actualizar operación | Motivo intacto |
+| Operación de dueño `project` o `quote` | No se ofrece Anular (S-37 lee `owner`). Texto fijo: “Esta operación se anula desde {el proyecto}.” / “Esta operación se anula desde {el presupuesto}.” | Sin botón |
 | 409 arqueo confirmar | “Cambió algo desde el cálculo (un movimiento nuevo o el día). Calculá de nuevo la diferencia.” | Vuelve al paso 1 con el contado cargado; foco a “Calcular diferencia” |
 | 409 comprobante | “No pudimos agregar el comprobante. Puede que ya haya uno vigente: actualizá para verlo.” | `File` intacto |
 | 413 / 415 / 422 comprobante | Textos de 004 §13.1 (15 MiB, JPEG/PNG/PDF, archivo no aceptado) | Selección intacta |
 | Red/503 después de enviar | “No pudimos confirmar si se guardó.” · Reintentar el mismo envío / Revisar la cuenta | Mismo `request_id` y cuerpo |
-| Sin conexión antes de enviar | Banner existente “Sin conexión”; Guardar sigue habilitado y al tocarlo informa “No hay conexión. Probá de nuevo cuando vuelva.” sin enviar | No hay cola ni reenvío automático |
+| Sin conexión | Igual que 004: banner existente “Sin conexión”; al enviar, “No pudimos confirmar el envío. Revisá tu conexión.” | Conservar lo local; sin cola ni reenvío al reconectar; estado incierto si el envío salió |
 
 ### 13.2 Campos
 
-Scope `cashAccount`: name, type, currency, opening_balance.amount_cents, opening_date. `cashExpense`/`cashIncome`: effective_on, account_id, amount.amount_cents, category_id, description, party_id, allocations.N.project_id, allocations.N.amount.amount_cents, allocations.N.basis_points. `cashTransfer`: effective_on, source_account_id, destination_account_id, source_amount.amount_cents, destination_amount.amount_cents, description. `cashOpening`: balance.amount_cents, effective_on, description. `cashVoid`: reason. `cashCount`: counted_balance.amount_cents. required → “Completá este dato.”; invalid_value → “Revisá este dato.” con ayuda del campo; un error sin campo visible va a FormAlert. Nunca se muestra el valor rechazado.
+Scope `cashAccount`: name, type, currency, opening_balance.amount_cents, opening_date. `cashExpense`/`cashIncome`: effective_on, account_id, amount.amount_cents, category_id, description, party_id, allocations.N.project_id, allocations.N.amount.amount_cents, allocations.N.basis_points. `cashTransfer`: effective_on, source_account_id, destination_account_id, source_amount.amount_cents, destination_amount.amount_cents, description. `cashOpening`: balance.amount_cents, effective_on, description. `cashVoid`: reason. `cashCount`: counted_balance.amount_cents. required → “Completá este dato.”; invalid_value → “Revisá este dato.” con ayuda del campo (para `effective_on`: “Revisá la fecha: no puede ser posterior a mañana ni anterior al saldo inicial de la cuenta.”); un error sin campo visible va a FormAlert. Nunca se muestra el valor rechazado.
 
 ## 14. Pantallas y matriz de estados
 
@@ -449,14 +453,14 @@ Cada bloque de red distingue primera carga de refetch; un error de una lista hij
 ```text
 Celular 320–639 px                         Escritorio
 [ Caja                                ]    [ Caja                 + Gasto  Ingreso  Transferencia ]
-[ + Gasto ] [ Ingreso ] [ Transferencia ]  [ Total en ARS  1.234.567,89 · Total en USD  −1.200,00 (negativo) ]
-[ Total en ARS   1.234.567,89         ]    [ Mostrar: Activas | Incluir archivadas | Solo archivadas ]
-[ Total en USD   −1.200,00 · negativo ]    [ Moneda: Todas | ARS | USD ]  [ Saldo al: fecha (opcional) ]
+[ + Gasto ] [ Ingreso ] [ Transferencia ]  [ Total en ARS  ARS 1.234.567,89 · Total en USD  −USD 1.200,00 (negativo) ]
+[ Total en ARS  ARS 1.234.567,89         ]    [ Mostrar: Activas | Incluir archivadas | Solo archivadas ]
+[ Total en USD  −USD 1.200,00 · negativo ]    [ Moneda: Todas | ARS | USD ]  [ Saldo al: fecha (opcional) ]
 [ Filtros (n)                         ]    [ Cuenta              Tipo       Moneda  Saldo            ]
-[ Caja efectivo · Efectivo · ARS      ]    [ Caja efectivo       Efectivo   ARS     12.300,00        ]
-[ Saldo 12.300,00                     ]    [ Banco Nación        Banco      USD     −1.200,00 negativo ]
+[ Caja efectivo · Efectivo · ARS      ]    [ Caja efectivo       Efectivo   ARS     ARS 12.300,00    ]
+[ Saldo ARS 12.300,00                 ]    [ Banco Nación        Banco      USD     −USD 1.200,00 negativo ]
 [ Banco Nación · Banco · USD          ]    [ Ver más cuentas                                       ]
-[ Saldo −1.200,00 · negativo          ]    [ + Nueva cuenta                                        ]
+[ Saldo −USD 1.200,00 · negativo      ]    [ + Nueva cuenta                                        ]
 [ Ver más cuentas                     ]
 [ + Nueva cuenta                      ]
 [ Inicio | Agenda | Proyectos | Caja | Ajustes ]
@@ -503,7 +507,7 @@ S-33 edita **nombre** siempre; **tipo** y **moneda** se ofrecen con la ayuda per
 | Envío | “Guardando…”, campos congelados, sin doble envío |
 | Error | 422 por campo; 409 de §13.1; incierto con mismo `request_id` |
 | Success | Replace a S-32, toast, advertencias del recibo |
-| Archivada (S-33) | Se permite renombrar solo si el servidor lo acepta (H-F8); aviso “Cuenta archivada” arriba |
+| Archivada (S-33) | Se puede renombrar (H-F8 respondida); aviso “Cuenta archivada” arriba. Es la salida del 409 de restaurar y de anular |
 
 ### 14.3 S-32 Ficha de cuenta (Historia 4.1, Historia 5, Historia 6)
 
@@ -511,7 +515,7 @@ S-33 edita **nombre** siempre; **tipo** y **moneda** se ofrecen con la ayuda per
 [ ← Caja ]                                     [ Editar ]
 Banco Nación
 Banco · USD · Archivada (si corresponde)
-[ Saldo actual  −1.200,00 USD · negativo ]
+[ Saldo actual  −USD 1.200,00 · negativo ]
   Incluye movimientos con fecha de mañana.
 [ + Gasto ] [ Ingreso ] [ Transferir ]      (no en archivada)
 Movimientos | Arqueos | Datos
@@ -520,7 +524,7 @@ Movimientos | Arqueos | Datos
 [ Registrar saldo inicial ] [ Hacer arqueo ] [ Archivar | Restaurar ]
 ```
 
-El h1 es el nombre de la cuenta; `document.title` “{cuenta} · Caja · {empresa}”. Secciones como en 004 §14.3: enlaces con `aria-current`, `section` en la URL, foco al h2 solo al activar una sección; solo la elegida consulta. **Datos**: tipo, moneda, fecha del alta (`opening_date`) o, para Caja efectivo sembrada sin fecha, “Sin fecha mínima hasta registrar un saldo inicial”; creada/actualizada en la zona de la empresa.
+El h1 es el nombre de la cuenta; `document.title` “{cuenta} · Caja · {empresa}”. Secciones como en 004 §14.3: enlaces con `aria-current`, `section` en la URL, foco al h2 solo al activar una sección; solo la elegida consulta. **Datos**: tipo, moneda y, para cuentas manuales, “Fecha de alta: {opening_date}”; para Caja efectivo sembrada, “Cuenta creada por el sistema.”. No se afirma la fecha mínima vigente: una apertura explícita la cambia y el contrato no la expone (H-F4). Creada/actualizada en la zona de la empresa.
 
 Acciones (cada una con su permiso de §9): Gasto e Ingreso navegan a S-34/S-35 con `account_id`; Transferir a S-36 con `from_account_id`. **Registrar saldo inicial** (C-35), **Hacer arqueo** (C-36; solo cuentas de tipo regular y activas) y **Archivar/Restaurar** (C-38). En una cuenta archivada: aviso “Cuenta archivada: no recibe movimientos nuevos. Sus operaciones se pueden anular.” y solo Restaurar.
 
@@ -533,23 +537,23 @@ Acciones (cada una con su permiso de §9): Gasto e Ingreso navegan a S-34/S-35 c
 
 ### 14.4 C-31 Historial de movimientos (Historia 4.1, P-4 A, US-4.3)
 
-Filtros (en `<form role="search">` desplegable en celular): Desde, Hasta, Categoría, Tercero (C-40), {Proyecto} (C-39), Estado (Todos · Vigentes · Anulados). “Limpiar filtros”. Encima de la lista, siempre: **“El saldo acumulado de cada fila es el de toda la cuenta hasta ese movimiento, aunque los filtros oculten otros.”** (BR-F11).
+Filtros (en `<form role="search">` desplegable en celular): Desde, Hasta, Categoría (todas, archivadas y de sistema incluidas, para poder filtrar «Ajuste de arqueo»), Tercero (C-40 con `include_archived=true`), {Proyecto} (C-39 con `archived=include`), Estado (Todos · Vigentes · Anulados). “Limpiar filtros”. Encima de la lista, siempre: **“El saldo acumulado de cada fila es el de toda la cuenta hasta ese movimiento, aunque los filtros oculten otros.”** (BR-F11).
 
 ```text
 [ 14/12/2026 · Gasto · Combustible               ]
-[ Sale 12.000,00 ARS        Saldo 88.000,00 ARS  ]
+[ Sale ARS 12.000,00        Saldo ARS 88.000,00  ]
 [ Descripción completa en texto plano            ]
 [ Imputado a 2 {proyectos} · Con tercero         ]
 [ Ver operación                                  ]
 —
 [ ~~13/12/2026 · Ingreso · Venta de rezago~~      ]
 [ Anulada: motivo · autor · fecha               ]
-[ Saldo 100.000,00 ARS (no cambia)               ]
+[ Saldo ARS 100.000,00 (no cambia)               ]
 ```
 
-Cada fila: fecha de negocio, clasificación (§3), categoría si hay, **Entra/Sale** con el importe positivo y la moneda, saldo acumulado firmado, descripción completa (texto plano, saltos preservados), autor y, si está anulada, tachado + “Anulada” + motivo/autor/fecha. Una transferencia dice “Transferencia” y su descripción; la cuenta del otro lado no viene en la fila (H-F2b): se ve en S-37. Tercero e imputaciones: por H-F2 la fila trae solo ids. Mientras no haya nombres en el contrato, la fila dice “Con tercero” e “Imputado a {n} {proyectos}”, y el detalle de nombres queda en S-37 (DD-F5). **No hay acción de anular en la fila** (BR-F10): “Ver operación” lleva a S-37.
+Cada fila: fecha de negocio, clasificación (§3), categoría si hay, **Entra/Sale** con el importe positivo y la moneda, saldo acumulado firmado, descripción completa (texto plano, saltos preservados), autor y, si está anulada, tachado + “Anulada” + motivo/autor/fecha. Una transferencia dice “Transferencia” y su descripción; la cuenta del otro lado no viene en la fila: se ve en S-37, que ya trae las dos patas con nombre en `cash_effects[].account`. **Pendiente** de la decisión de contrato de H-F2. Tercero e imputaciones: por H-F2 la fila trae solo ids. Mientras no haya nombres en el contrato, la fila dice “Con tercero” e “Imputado a {n} {proyectos}”, y el detalle de nombres queda en S-37 (DD-F5). **No hay acción de anular en la fila** (BR-F10): “Ver operación” lleva a S-37.
 
-Orden: el del servidor (fecha, instante de registro, id, descendente). Ver más de a 20; foco como 004 §14.1. `current_balance` de la página se usa como confirmación del saldo de la cabecera (§11.2).
+Orden: el del servidor (fecha, instante de registro, id, descendente). Ver más de a 20; foco como 004 §14.1. La cabecera no usa `current_balance` de la página (§11.2).
 
 | Estado | Qué se ve |
 |---|---|
@@ -577,7 +581,7 @@ Registrar gasto
 [ Guardar gasto ] [ Cancelar ]
 ```
 
-**Orden pensado para SC-001**: importe primero (foco inicial declarado con `useInitialFocus`), cuenta, categoría, descripción, fecha con hoy por defecto y comprobante en la pantalla principal; tercero e imputación en “Más datos” (se abre solo si hay `project_id` en la URL o un error dentro). La moneda del importe es la de la cuenta elegida, mostrada junto al campo, no un selector. Cuenta con C-30 (sin saldo, DD-F2). Categoría con `<select>` nativo de categorías de egreso activas y no de sistema (BR-F15); vacío: “No hay categorías de egreso. Creá una en Ajustes > Categorías.” con enlace. Descripción requerida 1–2.000 code points (contrato), con contador accesible no anunciado por tecla. Fecha: input `date` nativo, `max` = mañana local, sin `min` (lo decide el servidor, M-5).
+**Orden pensado para SC-001**: importe primero (foco inicial declarado con `useInitialFocus`), cuenta, categoría, descripción, fecha con hoy por defecto y comprobante en la pantalla principal; tercero e imputación en “Más datos” (se abre solo si hay un error dentro). La moneda del importe es la de la cuenta elegida, mostrada junto al campo, no un selector. Cuenta con C-30 (sin saldo, DD-F2). Categoría con `<select>` nativo de categorías de egreso, `archived=false` y `system=false`, filtradas de `useCategories()` (BR-F15); vacío: “No hay categorías de egreso. Creá una en Ajustes > Categorías.” con enlace. Descripción requerida 1–2.000 code points (contrato), con contador accesible no anunciado por tecla. Fecha: input `date` nativo, `max` = mañana de la empresa (`companyToday`), sin `min` (lo decide el servidor, M-5; anterior al piso es 422).
 
 S-35 Ingreso es igual sin imputación y con categorías de ingreso; título “Registrar ingreso”, botón “Guardar ingreso”.
 
@@ -588,7 +592,7 @@ S-35 Ingreso es igual sin imputación y con categorías de ingreso; título “R
 
 Acciones del panel de resultado: **Registrar otro gasto** (formulario limpio, conserva cuenta y fecha), **Ver operación** (replace a S-37) y **Volver a Caja** (replace). Si hay un comprobante subiendo o pendiente, salir pide confirmación con el diálogo de salida existente: “El comprobante todavía no está guardado. ¿Salir igual?” / “El gasto ya está registrado. Podés agregar el comprobante después desde la operación.” · Salir / Quedarme. Si no se eligió archivo, el panel ofrece “Agregar comprobante” (C-33) ahí mismo.
 
-Toast tras 201: “Registraste el gasto.” (el foco va al h2 del panel, no al toast).
+Sin toast tras 201: el h2 enfocado ya lo anuncia. **Antes de enviar**, un formulario con cambios usa `useUnsavedChangesGuard` con `LeaveWithoutSavingDialog` (existentes). Opcional: al 201, `replace` de la misma URL con `state: { registeredOperationId }`, para que una recarga muestre “Ya registraste este gasto · Ver operación” en vez de un formulario vacío.
 
 | Estado | Formulario | Resultado |
 |---|---|---|
@@ -604,10 +608,10 @@ Toast tras 201: “Registraste el gasto.” (el foco va al h2 del panel, no al t
 
 ```text
 Imputar a {proyectos}                     ( ) Por importe  ( ) Por porcentaje
-[ P-0012 · Nombre {del proyecto} · USD ]  [ 6.000,00 ARS ]   [ Quitar ]
-[ P-0015 · Otro {proyecto} · ARS       ]  [ 4.000,00 ARS ]   [ Quitar ]
+[ P-0012 · Nombre {del proyecto} · USD ]  [ ARS 6.000,00 ]   [ Quitar ]
+[ P-0015 · Otro {proyecto} · ARS       ]  [ ARS 4.000,00 ]   [ Quitar ]
 [ + Agregar {proyecto} ]
-Imputado 10.000,00 de 12.000,00 ARS · Sin imputar 2.000,00 ARS
+Imputado ARS 10.000,00 de ARS 12.000,00 · Sin imputar ARS 2.000,00
 El costo queda en ARS en {los proyectos} en USD, sin convertir.
 ```
 
@@ -633,7 +637,7 @@ Tipo de cambio implícito (no se guarda): 1 USD ≈ 1.200,00 ARS
 [ Guardar transferencia ] [ Cancelar ]
 ```
 
-Misma moneda: un solo campo “Importe” y se envía igual en ambos lados (BR-F6). Distinta moneda: dos campos; **ninguno se calcula del otro**. La tasa implícita aparece solo con ambos importes válidos, como 1 unidad de la moneda con menos centavos ≈ X de la otra, con dos decimales calculados con BigInt (DD-F7); tiene `aria-live="off"` y se lee al recorrer. “Desde” y “Hacia” no admiten la misma cuenta (el selector “Hacia” la excluye). Resultado en el lugar como §14.5 (comprobante opcional), con título “Transferencia registrada” y advertencia `negative_balance` si corresponde.
+Misma moneda: un solo campo “Importe” y se envía igual en ambos lados (BR-F6). Distinta moneda: dos campos; **ninguno se calcula del otro**. La tasa implícita aparece solo con ambos importes válidos, como “1 unidad de la moneda del importe menor ≈ X de la otra” (con ARS/USD: “1 USD ≈ X ARS”), con dos decimales calculados con BigInt (DD-F7); tiene `aria-live="off"` y se lee al recorrer. “Desde” y “Hacia” no admiten la misma cuenta (el selector “Hacia” la excluye). Resultado en el lugar como §14.5 (comprobante opcional), con título “Transferencia registrada” y advertencia `negative_balance` si corresponde.
 
 ### 14.8 S-37 Detalle de operación (Historia 5, US-5.4 a US-5.7, P-5 A)
 
@@ -643,43 +647,49 @@ Gasto del 14/12/2026
 Registrado por {autor} el {fecha y hora}
 [ Anulada: motivo · autor · fecha ]           (si corresponde)
 Efectos en caja
-[ Sale 12.000,00 ARS de Caja efectivo  · Combustible ]
+[ Sale ARS 12.000,00 de Caja efectivo  · Combustible ]
 [ Descripción ]
-[ Imputado a: P-0012 6.000,00 ARS · P-0015 4.000,00 ARS ]   (nombres según H-F2)
-Comprobante (C-33)
-[ Anular operación ]                           (movements.void, no anulada)
+[ Imputado a: P-0012 ARS 6.000,00 · P-0015 ARS 4.000,00 ]   (números y nombres de {proyectos}: dependen de H-F2, pendiente)
+Comprobante (C-33)                             (solo owner cash o ledger)
+[ Anular operación ]                           (solo owner cash o ledger, con permiso, no anulada)
 ```
 
-El h1 combina la clasificación y la fecha. “Efectos en caja” lista **todos** los `cash_effects` (una transferencia muestra las dos patas con sus cuentas, enlazadas a S-32). Si `complete_effects` es false (operación de 007), se agrega “Esta operación también tiene efectos en cuentas corrientes.” y, cuando exista la pantalla de 007, su enlace. **Anular** abre C-34. Volver usa el origen de `state` o, sin él, la cuenta del primer efecto.
+El h1 combina el `kind` y la fecha. “Efectos en caja” lista **todos** los `cash_effects` (una transferencia muestra las dos patas con sus cuentas, con nombre en `cash_effects[].account`, enlazadas a S-32). Si `complete_effects` es false (operación de 007), se agrega “Esta operación también tiene efectos en cuentas corrientes.” y el enlace a su detalle de 007.
+
+**Según `owner`**: con `cash` o `ledger`, se ofrecen **Anular** (C-34) y el comprobante (C-33), cada uno con su permiso (§9; con `ledger`, el comprobante exige además `party_finances.manage`). Con `project` o `quote`, ni botón ni comprobante, y el texto “Esta operación se anula desde {el proyecto}.” / “Esta operación se anula desde {el presupuesto}.”.
+
+**`cash_effects` vacío es normal** (apertura o arqueo en cero, operaciones de dueño externo): en lugar de la lista, “Esta operación no movió dinero.”, con el título armado con `kind` y fecha. Volver usa el origen de `state`; sin él, la cuenta del primer efecto, y sin efectos, `/cash`.
 
 ### 14.9 C-34 Anular operación (Historia 5, BR-04)
 
-FormDialog “¿Anular esta operación?”. Descripción armada desde `cash_effects`: gasto con imputación → “Deja de contar en el saldo de {cuenta} y se quita su costo de {n} {proyectos}.”; transferencia → “Se anulan las dos partes: la salida de {cuenta A} y la entrada en {cuenta B}.”; apertura → “El saldo inicial deja de contar.”; arqueo → “El ajuste del arqueo deja de contar.” Siempre: “No se puede deshacer. Para corregir, registrá una nueva.” Campo **Motivo** obligatorio (1–2.000), botón “Anular” (destructivo), pendiente “Anulando…”. El `request_id` se congela al enviar.
+FormDialog “¿Anular esta operación?”. Descripción armada desde `kind` y `cash_effects`: gasto con imputación → “Deja de contar en el saldo de {cuenta} y se quita su costo de {n} {proyectos}.”; transferencia → “Se anulan las dos partes: la salida de {cuenta A} y la entrada en {cuenta B}.”; apertura → “El saldo inicial deja de contar.”; arqueo → “El ajuste del arqueo deja de contar.” Siempre: “No se puede deshacer. Para corregir, registrá una nueva.” Campo **Motivo** obligatorio (1–2.000), botón “Anular” (destructivo), pendiente “Anulando…”. El `request_id` se congela al enviar; resultado incierto como §11.4 (el diálogo queda abierto).
 
 Resultado: toast “Anulaste la operación.”; la ficha muestra el bloque “Anulada”; el botón Anular desaparece y el foco va a ese bloque (tabIndex −1). Recibo con `account_restored` → aviso persistente “Se restauró {cuenta} porque volvió a tener saldo.” (los nombres salen de `cash_effects` ya leídos). Ya anulada por otra persona: el servidor responde no-op con el primer motivo; la UI relee y muestra ese motivo, no el escrito. Errores en §13.1.
 
 ### 14.10 C-35 Registrar saldo inicial (P-2 A, US-1.7)
 
-FormDialog con Saldo inicial (C-41 firmado), Fecha (máximo mañana) y Descripción opcional; ayuda “Solo puede haber un saldo inicial vigente. Para cambiarlo, anulá el anterior desde su operación y registrá uno nuevo. Fija la fecha desde la que se cargan movimientos.” Envía `expected_revision` de la cuenta leída; si la cuenta se está releyendo o la lectura falló, el envío queda bloqueado con explicación. La UI no puede saber si hay una apertura vigente (H-F4): la acción se ofrece siempre en cuentas activas y el servidor responde 409.
+**Pendiente de decisión de contrato (H-F4).** Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista y, como solo puede haber una vigente, C-35 respondería 409 para siempre en esa cuenta. C-35 **no se entrega con el cero permitido** mientras no haya una salida (por ejemplo, que el contrato rechace la apertura en cero, o que la operación se pueda encontrar y anular). El diseño previsto, sujeto a esa decisión:
+
+FormDialog con Saldo inicial (C-41 firmado), Fecha (máximo mañana) y Descripción opcional; ayuda “Solo puede haber un saldo inicial vigente. Para cambiarlo, anulá el anterior desde su operación y registrá uno nuevo. Fija la fecha desde la que se cargan movimientos.” Envía `expected_revision` de la cuenta leída; si la cuenta se está releyendo o la lectura falló, el envío queda bloqueado con explicación. La UI no puede saber si hay una apertura vigente (H-F4): la acción se ofrece en cuentas activas y el servidor responde 409. Resultado incierto como §11.4.
 
 ### 14.11 C-36 Arqueo y C-37 Historial de arqueos (Historia 6, P-6 A, I-3, US-6.2)
 
-Diálogo en dos pasos dentro del mismo FormDialog:
+Diálogo en dos pasos dentro del mismo FormDialog. `FormDialog` tiene un solo botón de envío: el paso 2 cambia `title` (“Revisá la diferencia”) y `submitLabel` (“Confirmar arqueo”), “Cambiar contado” va dentro de `children`, y al entrar al paso 2 el foco va a su encabezado (`tabIndex=-1`).
 
 1. **Contado**: C-41 firmado “¿Cuánto hay?”; botón “Calcular diferencia” (POST preview, sin escritura).
-2. **Diferencia**: “Saldo esperado al {effective_on}: X”, “Contado: Y”, “Diferencia: Z (sobrante | faltante | sin diferencia)”, ayuda “No incluye movimientos con fecha de mañana.”; con diferencia distinta de cero: “Se registra un ajuste de arqueo por la diferencia. No es un ingreso ni un gasto del negocio.”; con cero: “Se guarda la constancia, sin movimiento.” Botones **Confirmar arqueo** y **Cambiar contado** (vuelve al paso 1 con el valor).
+2. **Diferencia**: “Saldo esperado al {effective_on}: X”, “Contado: Y”, “Diferencia: Z (sobrante | faltante | sin diferencia)”, ayuda “No incluye movimientos con fecha de mañana.”; con diferencia distinta de cero: “Se registra un ajuste de arqueo por la diferencia. No es un ingreso ni un gasto del negocio.”; con cero: “Se guarda la constancia, sin movimiento.” **Confirmar arqueo** es el envío del FormDialog; **Cambiar contado** (en el cuerpo) vuelve al paso 1 con el valor.
 
-Confirmar envía contado, `effective_on` y `activity_revision` de la vista previa con un `request_id` nuevo. 409 → paso 1 con el texto de §13.1 (nunca se reconfirma sola). Éxito: toast “Guardaste el arqueo.”, cierre, foco a “Hacer arqueo”, invalidación de §11.3.
+Confirmar envía contado, `effective_on` y `activity_revision` de la vista previa con un `request_id` nuevo. 409 → paso 1 con el texto de §13.1 (nunca se reconfirma sola). Red o 503 al confirmar: §11.4, el diálogo queda abierto con Reintentar el mismo envío. Éxito: toast “Guardaste el arqueo.”, cierre, foco a “Hacer arqueo”, invalidación de §11.3.
 
 C-37 lista los arqueos: fecha, contado, esperado, diferencia (con signo y palabra), autor, “Anulado” si corresponde, y “Ver operación”. Vacío: “Todavía no hay arqueos en esta cuenta.”.
 
 ### 14.12 C-38 Archivar / restaurar cuenta (P-2 A, US-1.8)
 
-Con saldo conocido distinto de cero, “Archivar” abre `BlockedActionDialog` (existente): “Para archivar, el saldo tiene que ser cero. Si es dinero que ya no está, registrá un gasto o un arqueo.” Con saldo cero: ConfirmDialog “¿Archivar {cuenta}?” / “Deja de aparecer al registrar movimientos. Se conserva todo su historial.” Envío con `expected_revision`. Restaurar: ConfirmDialog sin texto adicional; 409 de nombre ocupado según §13.1. Toasts “Archivaste la cuenta.” / “Restauraste la cuenta.”; foco al aviso de archivada o a “Archivar”, como 004.
+Con saldo conocido distinto de cero, “Archivar” abre `BlockedActionDialog` (existente): “Para archivar, el saldo tiene que ser cero. Si es dinero que ya no está, registrá un gasto o un arqueo.” Con saldo cero: ConfirmDialog “¿Archivar {cuenta}?” / “Deja de aparecer al registrar movimientos. Se conserva todo su historial.” Envío con `expected_revision`. Restaurar: ConfirmDialog sin texto adicional; 409 de nombre ocupado según §13.1, con el enlace Editar esta cuenta. Resultado incierto como §11.4. Toasts “Archivaste la cuenta.” / “Restauraste la cuenta.”; foco al aviso de archivada o a “Archivar”, como 004.
 
 ### 14.13 C-33 Comprobante (P-5 A, FR-013)
 
-Slot único por operación. Sin comprobante vigente: “Sin comprobante.” y selector “Sacar foto o elegir archivo” (sin forzar `capture`) + “Agregar comprobante”, con la ayuda **“JPEG, PNG o PDF, hasta 15 MiB. Solo lo ven los administradores.”**. Con comprobante: tipo, tamaño, dimensiones, autor/fecha, **Abrir** (imagen) o **Descargar** (PDF) y **Retirar**. Para reemplazarlo se retira y se agrega otro (el contrato no tiene reemplazo atómico). “Ver retirados” muestra los anteriores sin abrir/descargar, con “Retirado · {fecha}” o “Retirado; limpieza pendiente · {fecha}”. Lectura, pestaña bloqueada, revocación, subida incierta, cancelar carga y textos: como 004 §14.6, reusando los helpers extraídos (DD-F10). En una operación anulada se puede seguir agregando evidencia; se muestra “La operación está anulada; el comprobante se conserva como evidencia.”.
+Slot único por operación. Sin comprobante vigente: “Sin comprobante.” y selector “Sacar foto o elegir archivo” (sin forzar `capture`) + “Agregar comprobante”, con la ayuda **“JPEG, PNG o PDF, hasta 15 MiB. Solo lo ven los administradores.”**. Con comprobante: tipo, tamaño, dimensiones, autor/fecha, **Abrir** (imagen) o **Descargar** (PDF) y **Retirar**. Para reemplazarlo se retira y se agrega otro (el contrato no tiene reemplazo atómico). `GET /operations/{id}/attachments` devuelve metadatos e historia en **una sola lista paginada** (no hay `include_removed`): el vigente es el de `removed_at = null`. “Ver retirados” despliega las filas retiradas ya leídas (y Ver más si hay `has_more`), sin abrir/descargar, con “Retirado · {fecha}” o “Retirado; limpieza pendiente · {fecha}”. Lectura, pestaña bloqueada, revocación, subida incierta, cancelar carga y textos: como 004 §14.6, con `lib/attachmentFile.ts`, `api/cashAttachments.ts`, `useAttachmentContent` generalizado y `useCashAttachmentUpload` (DD-F10). Solo en operaciones de dueño `cash` o `ledger`. En una operación anulada se puede seguir agregando evidencia; se muestra “La operación está anulada; el comprobante se conserva como evidencia.”.
 
 ## 15. Secuencias
 
@@ -788,27 +798,27 @@ Contenedores traen datos y resuelven permisos, terminología y errores; los de p
 
 | ID | Componente | Frontera |
 |---|---|---|
-| C-30 | `MoneyAccountSelect` (components/) | Presentación compartida con 007; el contenedor posee la query de opciones |
+| C-30 | `MoneyAccountSelect` (components/) | `<select>` nativo, presentación compartida con 007; el contenedor posee la query de opciones (`limit=100`) |
 | C-31 | `CashMovementList` | Presentación; filas, Ver más y filtros controlados |
 | C-32 | `AllocationEditor` | Presentación controlada por RHF (`useFieldArray`) de la página |
-| C-33 | `CashAttachmentSlot` | Presentación; la página hace subir/leer/retirar con los hooks extraídos |
+| C-33 | `CashAttachmentSlot` | Presentación; la página lee la lista única y sube, abre y retira con `useCashAttachmentUpload` y `useAttachmentContent` |
 | C-34 | `OperationVoidDialog` | FormDialog con motivo; contenedor S-37 |
 | C-35 | `OpeningDialog` | FormDialog; contenedor S-32 |
 | C-36 / C-37 | `CashCountDialog` / `CashCountList` | FormDialog en dos pasos; lista por props |
 | C-38 | `AccountArchiveActions` | ConfirmDialog/BlockedActionDialog |
-| C-39 | `ProjectPicker` (components/) | Presentación compartida, mismo patrón que CustomerPicker; sin import de API |
+| C-39 | `CustomerPicker` existente | Reúso para {proyectos}: `name` = «P-0012 · Nombre», `contactHint` = moneda; el contenedor busca en `GET /projects`. Sin componente nuevo |
 | C-40 | `CustomerPicker` existente | Reúso con textos de tercero; el contenedor busca sin filtro de rol |
 | C-41 | `MoneyField` / `SignedMoneyField` | Presentación sobre `parseMoneyInput`; la variante firmada agrega la casilla |
 
 ### 16.2 Props principales
 
 ```ts
-/** C-30. Sin saldo por diseño: no recibe ni muestra balance (FR-014). */
+/** C-30. <select> nativo. Sin saldo por diseño: no recibe ni muestra balance (FR-014). */
 export interface MoneyAccountSelectProps {
   label: string
   value: string | null
-  options: ReadState<readonly { id: string; name: string; typeLabel: string; currency: Currency }[]>
-  pages: PageActions
+  options: ReadState<readonly { id: string; name: string; typeLabel: string; currency: Currency }[]> // typeLabel desde RegularAccountType
+  pages: PageActions // "Ver más cuentas" solo si has_more (limit=100)
   excludeId?: string // S-36: la cuenta de origen no se ofrece como destino
   disabled: boolean
   error: string | null
@@ -846,8 +856,9 @@ export interface AllocationEditorProps {
 
 /** C-33. Un slot vigente; reemplazar = retirar + agregar. */
 export interface CashAttachmentSlotProps {
-  current: AttachmentRowView | null
-  removed: ReadState<readonly AttachmentRowView[]> | null // null hasta pedir "Ver retirados"
+  list: ReadState<{ current: AttachmentRowView | null; removed: readonly AttachmentRowView[] }> // una sola lista: vigente = removed_at null
+  removedExpanded: boolean // "Ver retirados" despliega filas ya leídas
+  pages: PageActions
   upload: UploadView // selección, subiendo, incierto, pendiente
   voidedOperation: boolean
   onPick: (file: File | null) => void
@@ -855,7 +866,7 @@ export interface CashAttachmentSlotProps {
   onRetrySame: () => void
   onOpen: (id: string) => void
   onRemove: (id: string, trigger: HTMLElement) => void
-  onShowRemoved: () => void
+  onToggleRemoved: () => void
 }
 
 /** C-36. El contenedor posee la vista previa y el comando. */
@@ -890,7 +901,7 @@ export function companyToday(timeZone: string, now?: Date): { today: string; tom
 
 ### 16.4 Hooks de datos (features/cash/api.ts)
 
-`useCashPanel(filters)`, `useMoneyAccount(id, asOf)`, `useCashMovements(id, filters)`, `useCashOperation(id)`, `useCashCounts(id)`, `useMoneyAccountOptions(currency?)` (api/ compartido) y comandos `useCreateAccount`, `useUpdateAccount`, `useArchiveAccount`, `useRestoreAccount`, `useCreateOpening`, `useCreateExpense`, `useCreateIncome`, `useCreateTransfer`, `useVoidOperation`, `useCashCountPreview`, `useCreateCashCount`. Cada comando recibe el cuerpo **con** su `request_id` ya congelado por el contenedor (INV-F4) y aplica la invalidación de §11.3 al confirmar.
+`useCashPanel(filters)`, `useMoneyAccount(id)`, `useCashMovements(id, filters)`, `useCashOperation(id)`, `useCashCounts(id)`, `useMoneyAccountOptions(currency?)` (api/ compartido) y comandos `useCreateAccount`, `useUpdateAccount`, `useArchiveAccount`, `useRestoreAccount`, `useCreateOpening`, `useCreateExpense`, `useCreateIncome`, `useCreateTransfer`, `useVoidOperation`, `useCashCountPreview`, `useCreateCashCount`, `useCashAttachments(operationId)`, `useCashAttachmentUpload` (intento congelado, incierto y reintento, como 004; su máquina va después del 201 y sin revisión). Cada comando recibe el cuerpo **con** su `request_id` ya congelado por el contenedor (INV-F4) y aplica la invalidación de §11.3 al confirmar.
 
 ## 17. Formularios y validación
 
@@ -902,7 +913,7 @@ La validación del cliente es UX; **la del servidor es la autoridad**. RHF + Zod
 | Tipo / moneda | Radios; tipos regulares; ARS/USD | Sin historia para cambiarlos |
 | Saldo inicial / contado | Magnitud con `parseMoneyInput` + casilla negativo; `|valor| ≤ MAX_SAFE` | Rango de prefijos y totales (M-3) |
 | Importe de gasto/ingreso/transferencia | > 0, ≤ MAX_SAFE | Rango de saldos y totales |
-| Fecha de negocio | YYYY-MM-DD, ≤ mañana local | Piso de apertura vigente o de alta |
+| Fecha de negocio | YYYY-MM-DD, ≤ mañana de la empresa (`companyToday`) | Piso de apertura vigente o de alta (422) |
 | Categoría | Id de la lista confirmada (no `isListUnconfirmed`) | Activa, del sentido, no reservada |
 | Descripción (gasto/ingreso) | 1–2.000 code points, requerida | Texto válido |
 | Descripción (transferencia/apertura) | 0–2.000; vacío → null | Igual |
@@ -917,7 +928,7 @@ Rigen §18 de 001 a 004 (incluidas 003/INV-F9 y 004/DD-F23). Puntos propios de 0
 
 | Tema | Comportamiento | Criterio |
 |---|---|---|
-| Barra de 5 destinos | Mismo patrón que 4; labels completos, ≥ 44 px de ancho por destino a 320 px; altura real reservada | 1.4.10, 2.4.11, 2.5.8 |
+| Barra de 5 destinos | Mismo patrón que 4; labels completos, ≥ 44 px de ancho por destino a 320 px; ninguna etiqueta predeterminada cortada dentro de una palabra (letra menor por debajo de 360 px); altura real reservada | 1.4.10, 2.4.11, 2.5.8 |
 | Importes firmados | Texto con signo y la palabra “negativo”; color solo de refuerzo; nombre accesible del saldo con la cuenta | 1.4.1, 1.3.1 |
 | Entra / Sale | Palabra visible, no solo icono o color | 1.4.1 |
 | Anuladas | Tachado + “Anulada” en texto; el tachado no es la única señal | 1.4.1 |
@@ -926,7 +937,7 @@ Rigen §18 de 001 a 004 (incluidas 003/INV-F9 y 004/DD-F23). Puntos propios de 0
 | Imputación | `fieldset`/`legend` para el modo; cada fila con nombre que incluye el {proyecto}; Quitar devuelve foco a la fila siguiente, anterior o “Agregar”; resumen en `aria-live="polite"` solo al salir del campo | 2.4.3, 4.1.3 |
 | Tasa implícita | Texto visible con “≈”, no anunciado en cada tecla | 4.1.3 |
 | Resultado en el lugar | El h2 “Gasto registrado” recibe foco; el estado del comprobante se anuncia una vez por cambio | 2.4.3, 4.1.3 |
-| Diálogo de arqueo | El paso 2 mueve el foco a su encabezado; “Cambiar contado” vuelve al campo | 2.4.3 |
+| Diálogo de arqueo | El paso 2 cambia título y botón de envío y mueve el foco a su encabezado (`tabIndex=-1`); “Cambiar contado” vuelve al campo | 2.4.3 |
 | Archivo | Selector nativo, sin arrastre obligatorio; progreso indeterminado con texto | 2.1.1, 2.5.7 |
 
 Revisión manual pendiente como 004: VoiceOver iOS, TalkBack, 320 px, zoom, cámara y descarga de PDF.
@@ -951,15 +962,16 @@ web/src/
     queryKeys.ts                 familias cash y money-account-options
     categories.ts                lectura extraída de configuration/categories, misma clave
     moneyAccountOptions.ts       C-30, compartido con 007
-    attachmentContent.ts         lectura de bytes extraída de projectAttachments (DD-F10)
+    cashAttachments.ts           lista, subida, retiro y contenido de comprobantes de operación
+    attachmentBlob.ts            helper de blob y Content-Disposition extraído de projectAttachments (DD-F10)
     errorMessages.ts             contextos cash*
   lib/
     money.ts                     + formatSignedMoney, composeSignedCents (DD-F6)
     companyDate.ts               companyToday
-    attachments/                 reglas y hooks de archivo extraídos de features/projects
+    attachmentFile.ts            reglas de archivo movidas de features/projects, con tipo propio (DD-F10)
+    useAttachmentContent.ts      generalizado con read y onGone inyectados (DD-F10)
   components/
     MoneyAccountSelect.tsx       C-30
-    ProjectPicker.tsx            C-39
     MoneyField.tsx               C-41
   features/cash/
     CashPanelPage.tsx            S-30
@@ -971,6 +983,7 @@ web/src/
     TransferNewPage.tsx          S-36
     OperationPage.tsx            S-37
     api.ts                       queries y comandos de §16.4
+    useCashAttachmentUpload.ts   subida del comprobante después del 201
     allocations.ts               previewPercentAllocations (pura)
     impliedRate.ts               impliedRateText (pura)
     labels.ts                    clasificaciones, tipos, textos con marcadores
@@ -991,15 +1004,15 @@ Un chunk por pantalla; Caja no entra en el chunk del shell ni de la entrada. Los
 | ID | Decisión y fundamento | Alternativa descartada / costo |
 |---|---|---|
 | DD-F1 | Rutas de la SPA bajo `/cash`, para que el destino Caja quede activo en todas las pantallas de la sección | Copiar los paths de la API (`/money-accounts`, `/cash-expenses`): el destino no se marca en gastos ni operaciones. Costo: los paths no coinciden con la API |
-| DD-F2 | En formularios de 006 la cuenta se elige con C-30 (`/money-account-options`, sin saldo), el mismo componente que usará 007 | Panel con saldo como selector: trae tipos especiales y saldo a un formulario que no lo necesita, y serían dos selectores. Costo: no se ve el saldo al elegir; la advertencia de negativo llega después de guardar (P-2 A ya lo acepta) |
+| DD-F2 | En formularios de 006 la cuenta se elige con C-30 (`/money-account-options`, sin saldo; `<select>` nativo con `limit=100`), el mismo componente que usará 007. Por eso gasto, ingreso y transferencia exigen también `customer_receipts.create` | Panel con saldo como selector: trae tipos especiales y saldo a un formulario que no lo necesita, y serían dos selectores. Costo: no se ve el saldo al elegir; la advertencia de negativo llega después de guardar (P-2 A ya lo acepta) |
 | DD-F3 | Gasto, ingreso y transferencia muestran el resultado en el lugar en vez de navegar, para resolver el comprobante sin salir | Navegar a S-37 y subir ahí: pierde el `File` y el `request_id` en memoria si la persona vuelve atrás. Costo: un estado más en la pantalla |
 | DD-F4 | Anular solo desde S-37, viendo todos los efectos de la operación | Botón en cada fila del historial: anularía una “pata” a la vista y oculta la otra cuenta de una transferencia. Costo: un toque más |
 | DD-F5 | Mientras el contrato no traiga nombres de tercero y {proyectos} en movimientos (H-F2), la fila muestra “Con tercero” / “Imputado a {n} {proyectos}” y los nombres se ven en S-37 | Un pedido por fila para resolver nombres (contra NFR-F6 y 004 NFR-F6); mostrar UUID. Costo: el historial dice menos hasta resolver H-F2 |
-| DD-F6 | Un único helper firmado (`formatSignedMoney`) en `lib/money.ts`, que 004 F7 también usará; `formatMoney` sigue no negativo | Relajar `formatMoney` para aceptar negativos: cambia un contrato que 002–004 asumen. Costo: dos funciones |
+| DD-F6 | Un único helper firmado (`formatSignedMoney`) en `lib/money.ts`, con el formato de `formatMoney` («ARS 12.000,00»); `formatSignedProjectMoney` de 004 (004/ui.md §16, sin implementar) se apoyará en él en 004 F7; `formatMoney` sigue no negativo | Relajar `formatMoney` para aceptar negativos: cambia un contrato que 002–004 asumen. Costo: dos funciones |
 | DD-F7 | Tasa implícita calculada con BigInt a dos decimales, solo como texto con “≈” | Float de JavaScript: contradice ADR-023 aun siendo visual; no mostrarla: contradice Historia 3.2. Costo: helper propio |
 | DD-F8 | Saldo inicial y contado con magnitud + casilla “Saldo negativo (descubierto)” | Admitir “−” en el input: un signo pequeño se pierde en el celular y `parseMoneyInput` no lo acepta. Costo: un control más |
 | DD-F9 | Ficha con secciones Movimientos / Arqueos / Datos, como la ficha de 004 | Todo en una página larga: carga arqueos sin pedirlos. Costo: un toque para ver arqueos |
-| DD-F10 | Extraer las reglas y hooks de archivo de `features/projects` a `lib/attachments/` y `api/attachmentContent.ts`, sin cambiar su comportamiento en proyectos | Duplicarlos en `features/cash` (divergen) o importar de otra feature (viola ESLint). Costo: un cambio que toca 004 con su regresión |
+| DD-F10 | Alcance acotado: (a) mover solo `attachmentFile.ts` a `lib/`, con tipo propio `'image/jpeg' \| 'image/png' \| 'application/pdf'` (004 usa `content_type` y 006 `media_type`); (b) `api/cashAttachments.ts`, con el helper de blob y `Content-Disposition` extraído en `api/`; (c) `useCashAttachmentUpload` propio en `features/cash`, con el mismo patrón (intento congelado, incierto, reintento) pero otra máquina: va después del 201 y sin revisión; (d) `useAttachmentContent` generalizado con `read` y `onGone` inyectados. (a) y (d) tocan 004: tarea propia con regresión de C-24 | Extraer también la subida de 004: su máquina es otra. Duplicar todo en `features/cash`: divergen. Importar de otra feature: viola ESLint. Costo: una tarea de regresión de 004 |
 | DD-F11 | Archivar con saldo conocido distinto de cero muestra `BlockedActionDialog` en vez de enviar | Enviar siempre y esperar 409: el dato es fresco y la explicación es concreta. Si el saldo cambió, el 409 lo cubre |
 | DD-F12 | El panel es tabla en escritorio y tarjetas en celular, con la misma información y orden | Solo tarjetas: cuesta comparar saldos en escritorio. Costo: dos presentaciones del mismo componente |
 
@@ -1009,14 +1022,17 @@ Cada fase entrega su pantalla navegable por teclado y con carga, vacío y error.
 
 | Fase | Depende de | Objetivo | Casos Red principales |
 |---|---|---|---|
-| F1 | B1 | Destino Caja, S-30, S-31, S-32 (Datos + Movimientos), S-37 de apertura y C-34; C-30; helper firmado | Admin ve 5 destinos y Operador 4; Operador por URL → Sin permiso y **ningún** pedido con saldo; totales por moneda sin combinado; saldo negativo con palabra; alta con saldo inicial negativo y cero; acumulado con filtro que oculta filas (texto de BR-F11); anular apertura con motivo, no-op con motivo ajeno; incierto con mismo `request_id` |
-| F2 | B2 | S-34, S-35, C-32, C-39, C-40; anular directos | Gasto en < 20 s de tareas en E2E de celular (medición aparte); categorías de sistema no ofrecidas; imputación 51+51 sobre 101 avisa y el servidor rechaza; por importes 51+50 pasa; `allocations.N` en su fila; {proyecto} USD con gasto ARS muestra la ayuda; terminología Obra/Comitente |
-| F3 | B3 | S-36, S-33, C-35, C-38 | Misma moneda envía igual; distintas no autocompletan; tasa “≈” con BigInt y no enviada (inspección del body); misma cuenta no ofrecida en Hacia; archivar con saldo → BlockedActionDialog; restaurar con nombre ocupado; tipo/moneda con 409; anular transferencia anula dos patas y avisa `account_restored` |
-| F4 | B5 | C-33 en resultado y en S-37 | Gasto confirmado + subida fallida → “Comprobante pendiente”, sin segundo POST de gasto; reintento con mismo id; abrir/descargar `no-store`; retirar y ver retirados; operación anulada admite comprobante; salir con pendiente pide confirmación |
+| F1 | B1 | Destino Caja, S-30, S-31, S-32 (Datos + Movimientos), S-37 de apertura y C-34; C-30; helper firmado | Admin ve 5 destinos y Operador 4; Operador por URL → Sin permiso y **ningún** pedido con saldo; totales por moneda sin combinado; saldo negativo con palabra; alta con saldo inicial negativo y cero; acumulado con filtro que oculta filas (texto de BR-F11); anular apertura con motivo, no-op con motivo ajeno; incierto con mismo `request_id`; S-37 con `cash_effects` vacío (“Esta operación no movió dinero.”, Volver a `/cash`); owner `project` o `quote` sin Anular ni C-33; los formularios piden `/money-account-options` y nunca `/money-accounts`, y C-30 no recibe saldo; barra a 320 px sin etiquetas cortadas dentro de una palabra |
+| F2 | B2 | S-34, S-35, C-32, C-39, C-40; anular directos | Gasto en < 20 s de tareas en E2E de celular (medición aparte); categorías de sistema no ofrecidas; imputación 51+51 sobre 101 avisa y el servidor rechaza; por importes 51+50 pasa; `allocations.N` en su fila; {proyecto} USD con gasto ARS muestra la ayuda; terminología Obra/Comitente; el filtro de categoría de C-31 incluye archivadas y de sistema, y los formularios no; gasto con permisos incompletos (falta `customer_receipts.create`) no se ofrece |
+| F3 | B3 | S-36, S-33, C-35, C-38 | Misma moneda envía igual; distintas no autocompletan; tasa “≈” con BigInt y no enviada (inspección del body); misma cuenta no ofrecida en Hacia; archivar con saldo → BlockedActionDialog; restaurar con nombre ocupado; tipo/moneda con 409; anular transferencia anula dos patas y avisa `account_restored`; renombrar una archivada y restaurar; 409 de anular con cuenta por restaurar y nombre ocupado, con enlaces a Editar; incierto en C-34, C-35, C-36 y C-38 con el diálogo abierto y el mismo `request_id`; camino de la apertura en cero (según la decisión de H-F4) |
+| F4 | B5 | C-33 en resultado y en S-37 | Gasto confirmado + subida fallida → “Comprobante pendiente”, sin segundo POST de gasto; reintento con mismo id; abrir/descargar `no-store`; retirar y ver retirados (los retirados salen de la misma lista, sin segundo pedido); operación anulada admite comprobante; salir con pendiente pide confirmación |
 | F5 | B6 | C-36, C-37 | Diferencia cero sin movimiento; sobrante/faltante con texto; 409 por actividad o día vuelve al paso 1 con contado; movimiento de mañana excluido (fixture); solo cuentas regulares activas |
+| R-004 | Antes de F4 | Regresión de 004 por DD-F10 (a) y (d) | Tests existentes de C-24 sin cambiar aserciones; E2E de archivos de proyecto; checkpoint `npm run check` y `npm run e2e` |
 | F6 | F1–F5 | Verificación | axe por pantalla y diálogo, 320 px con 5 destinos y plural largo, zoom, canarios de privacidad, mediciones como 004 F604, VoiceOver/TalkBack manual |
 
 ## 24. Decisiones del usuario (P-F) — pendientes
+
+Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1 (el Operador sigue con 4 destinos y 007 no necesita un sexto), con P-F2 (con los ajustes de §14.5) y con anular solo desde el detalle (DD-F4); extraer archivos a `lib/` solo en parte (DD-F10 acotada). La decisión final de cada P-F sigue siendo del usuario.
 
 | ID | Pregunta | Opción propuesta (default) | Alternativas / costo |
 |---|---|---|---|
@@ -1032,17 +1048,16 @@ No se inventa nada para cubrirlos. Ninguno vuelve imposible la UI, por eso no se
 | ID | Evidencia y pregunta | Supuesto operativo del diseño | ¿Qué bloquea? |
 |---|---|---|---|
 | H-F1 | Un solo `409 invalid_state` cubre revisión, archivo, apertura existente, nombre ocupado, dependencia ausente y fase no entregada. ¿Se mantiene sin razón estructurada? | Textos neutros por operación (§13.1) y relectura explícita, como 004 H-F1 | No bloquea; impide mensajes exactos por causa |
-| H-F2 | `CashMovement` y `Allocation` traen `party_id` y `project_id` **sin nombre**; tampoco la cuenta del otro lado de una transferencia. No hay lectura por lote de {proyectos} ni terceros por ids. ¿Puede el contrato traer `party: {id,name}`, `project`/`allocations[].project: {id, number, name}` y la cuenta contraparte, como referencias históricas (igual que `account` y `category`)? | DD-F5: la fila dice “Con tercero” / “Imputado a {n} {proyectos}” y S-37 resuelve nombres con una lectura por id distinto (hasta 100 en un gasto, en serie acotada) | No bloquea la caja; **bloquea** mostrar nombres en el historial y hace costosa S-37 con muchas imputaciones |
-| H-F2b | En S-37, resolver hasta 100 {proyectos} por id cuesta hasta 100 pedidos | Mostrar número/nombre solo de los primeros 10 y “y {n} más” hasta H-F2 | Parte de H-F2 |
+| H-F2 | **Pendiente de decisión de contrato.** `CashMovement` y `Allocation` traen `party_id` y `project_id` **sin nombre**; la fila del historial tampoco trae la cuenta del otro lado de una transferencia (S-37 sí: `cash_effects[].account` trae las dos patas con nombre). No hay lectura por lote de {proyectos} ni terceros por ids. ¿Puede el contrato traer `party: {id,name}`, `project`/`allocations[].project: {id, number, name}` y la cuenta contraparte, como referencias históricas (igual que `account` y `category`)? | DD-F5: la fila dice “Con tercero” / “Imputado a {n} {proyectos}”; S-37 resuelve los nombres de los **primeros 10** {proyectos} con una lectura por id y muestra “y {n} más” (regla única). El número y nombre del wireframe de S-37 dependen de esta decisión | No bloquea la caja; **bloquea** mostrar nombres y contraparte en el historial |
 | H-F3 | `MoneyAccount` no indica si tipo y moneda siguen editables (historia, aun anulada) | Se ofrecen con ayuda; decide el servidor (409) | No bloquea |
-| H-F4 | No hay dato de “apertura explícita vigente” ni de la fecha mínima efectiva; una apertura en cero no deja movimiento | C-35 siempre ofrecida en cuentas activas; el servidor responde 409/422 | No bloquea; impide deshabilitar con precisión |
+| H-F4 | **Pendiente de decisión de contrato.** No hay dato de “apertura explícita vigente” ni de la fecha mínima efectiva. Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista; como solo puede haber una vigente, C-35 daría 409 para siempre | Sin supuesto: C-35 no se entrega con cero permitido hasta que haya una salida | **Bloquea C-35** |
 | H-F5 | No hay indicador de comprobante en `CashMovement` ni en `Operation`; saber si una operación lo tiene exige leer sus adjuntos | El historial no muestra “con/sin comprobante”; S-37 lo lee | No bloquea; impide buscar “gastos sin comprobante” |
-| H-F6 | `AccountPanel.totals` es del conjunto filtrado; ¿se recalcula igual en cada página (offset > 0)? | Se muestran los de la respuesta más reciente | No bloquea |
-| H-F7 | Nombre de cuenta duplicado: ¿`409 name_taken` (como categorías de 002) o `invalid_state`? | Se manejan ambos: `name_taken` va al campo, `invalid_state` al texto neutro | No bloquea |
-| H-F8 | ¿Se puede renombrar una cuenta archivada (para resolver el choque al restaurar o al anular)? El plan pide “renombrar una de las cuentas” | Se ofrece Editar también en archivadas; si el servidor rechaza, se explica | Bloquea el camino de salida del 409 de restaurar/anular si no se permite |
-| H-F9 | 007 tendrá pantallas propias (cuentas corrientes) y la barra ya tendría 5 destinos | Se propone resolver en la UI de 007 sin sexto destino | No bloquea 006 |
+| H-F6 | **Respondida**: cada página trae los totales del conjunto completo filtrado | Se muestran los de la página recibida más recientemente, sin rótulo (§11.2) | — |
+| H-F7 | Nombre de cuenta duplicado: el contrato de 006 no declara `name_taken`; llega como `409 invalid_state` junto con las otras causas. ¿Se agrega `name_taken` (como categorías de 002) para marcar el campo? | Texto neutro de §13.1 que nombra el nombre ocupado como causa posible | No bloquea; impide marcar el campo Nombre |
+| H-F8 | **Respondida**: una cuenta archivada se puede renombrar | S-33 admite archivadas y es el enlace de salida del 409 de restaurar y de anular | — |
+| H-F9 | **Respondida**: 007 no agrega un sexto destino (su UI vive en las fichas de tercero y {proyecto}) | — | — |
 
-**Contradicciones entre specs**: no se encontró ninguna que vuelva imposible la UI de 006. La única tensión es de navegación (H-F9) y se resuelve en 007.
+**Contradicciones entre specs**: no se encontró ninguna que vuelva imposible la UI de 006. Quedan pendientes de decisión de contrato H-F2 y H-F4.
 
 ## 26. Riesgos
 
@@ -1053,7 +1068,8 @@ No se inventa nada para cubrirlos. Ninguno vuelve imposible la UI, por eso no se
 | Anular una transferencia pensando que solo afecta una cuenta | Anular solo en S-37 con las dos patas a la vista |
 | Comprobante fallido percibido como gasto perdido | Panel de resultado con “el gasto ya está registrado” y reintento |
 | Quinto destino rompe 320 px | Prueba de barra con plural largo y altura real |
-| Historial pobre por H-F2 | Decisión explícita en §24/§25 antes de implementar F2 |
+| Historial pobre por H-F2 | Decisión de contrato antes de implementar F2 |
+| Apertura en cero sin salida | C-35 no se entrega con cero permitido hasta resolver H-F4 |
 
 ## 27. Matriz de mantenimiento
 
@@ -1065,6 +1081,6 @@ No se inventa nada para cubrirlos. Ninguno vuelve imposible la UI, por eso no se
 | Catálogo de clasificaciones (007, 010) | §3, `labels.ts`, C-31 y S-37 |
 | Selector C-30 | Contrato compartido con 007 y sus consumidores |
 | Helper firmado | Consumidores de 006 y 004 F7 |
-| Reglas de archivo extraídas | Regresión de 004 C-24 y C-33 |
+| `lib/attachmentFile.ts` o `useAttachmentContent` | Regresión de 004 C-24 (tarea R-004) y C-33 |
 | Texto de interfaz | §3, glosario y pruebas con terminología no predeterminada |
 | P-F resuelta | §24, cuerpo afectado y tests esperados |
