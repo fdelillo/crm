@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 005 Presupuestos
-  version: 0.1.2
+  version: 0.1.3
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
     PROPUESTA PENDIENTE DE APROBACIÓN GLOBAL. Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
@@ -14,9 +14,9 @@ info:
     sesión/CSRF; Operador no puede aprobar (confirmado), resto de matriz y permisos nuevos ADR-041 propuestos.
     Sin finanzas sensibles en DTO/PDF. Estado
     expired calculado, invalidación de moneda irreversible. Todo GET/POST devuelve no-store; 405 global con
-    Allow. Idempotencia por tenant/actor/request/huella: lookup temprano y bajo lock antes de precondiciones
-    nuevas, sin otro efecto tras COMMIT incierto. Body de aprobación incluye plan. El YAML describe destino
-    acumulado, no estado implementado.
+    Allow. Idempotencia por tenant/actor/request/huella en todo comando mutante, incluido el PUT de borrador:
+    lookup temprano y bajo lock antes de precondiciones nuevas, sin otro efecto tras COMMIT incierto. Body de
+    aprobación incluye plan. El YAML describe destino acumulado, no estado implementado.
 servers:
   - url: /api/v1
     description: Mismo origen de la aplicación.
@@ -38,7 +38,9 @@ x-integration-contracts:
     compatibility: >-
       Operation con owner quote y kind quote_approval, fuente approved_quote, ApprovalGuard bajo Project lock,
       reconciliación esperando el Project existente (INV-20 de 007). POST /operations/{id}/void y
-      /operations/{id}/attachments de 006 responden 409 para esta operación.
+      /operations/{id}/attachments de 006 responden 409 para esta operación. Anulación: referencias propias
+      de quote antes de los locks y PrepareVoidInTx de caja, vacío por construcción, dentro de
+      VoidQuoteApprovalInTx (plan DD-15, aprobación técnica AP-T1 pendiente).
   quote_approval:
     provider: project.Service
     method: ApplyQuoteApprovalInTx
@@ -227,8 +229,12 @@ paths:
         - Presupuestos
       x-delivery-phase: 2
       description: >-
-        Permisos base: quotes.manage y projects.manage. Un cambio real avanza revision; estado emitido es
-        inmutable. El servidor recalcula todos los totales.
+        Permisos base: quotes.manage y projects.manage. Comando con recibo (kind replace): request_id
+        obligatorio; replay idéntico devuelve su recibo antes de exigir draft, revisión actual o proyecto
+        activo, y el mismo request con otro cuerpo/actor da 409. Un cambio real avanza revision; estado
+        emitido es inmutable. El servidor recalcula todos los totales. Contenido idéntico con revisión actual
+        no cambia revision ni audita, pero registra el recibo. COMMIT incierto se reconcilia por request
+        esperando el Project (503 si no se puede probar); reenviar el mismo request, nunca uno nuevo.
       parameters:
         - name: quoteId
           in: path
@@ -253,7 +259,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Quote'
+                $ref: '#/components/schemas/QuoteResult'
         '400':
           $ref: ../../001-empresas-usuarios/contracts/openapi.yaml#/components/responses/MalformedRequest
         '401':
@@ -458,7 +464,8 @@ paths:
       x-delivery-phase: 4
       description: >-
         Permisos base: quotes.manage y projects.manage. Sin S3/enlace/estado enviado. Exige draft activo,
-        ítems y total positivo; se identifica como borrador y usa branding actual.
+        ítems y total positivo; se identifica como borrador y usa branding actual. No persiste nada, por eso
+        no lleva request_id ni recibo.
       parameters:
         - name: quoteId
           in: path
@@ -818,6 +825,7 @@ paths:
       x-dependencies:
         - 005 fase 7 y libro de 007 reales
         - Delta de anulación InTx004 aprobado e implementado
+        - Aprobación técnica AP-T1 del orden de preparación (plan DD-15)
   /public/quotes/{tenantId}/{linkId}/{signature}/pdf:
     get:
       operationId: downloadPublicQuotePDF
@@ -1547,7 +1555,8 @@ components:
       type: object
       description: >-
         Recibo estable confirmado. Replay se reconoce antes de precondiciones de un comando nuevo y antes de
-        renderer/S3; no repite efectos aunque luego cambió plan, revisión, estado o enlace.
+        renderer/S3; no repite efectos aunque luego cambió plan, revisión, estado o enlace. replace es el
+        reemplazo del contenido de un borrador: quote_revision es la revisión que dejó ese comando.
       required:
         - request_id
         - kind
@@ -1569,6 +1578,7 @@ components:
           enum:
             - create
             - duplicate
+            - replace
             - send
             - discard
             - cancel
@@ -1661,8 +1671,11 @@ components:
       description: >-
         PUT completo solo draft/proyecto activo, máximo 50 ítems y 65.536 bytes UTF-8 reales, incluidos
         estructura y escapes. Caracteres máximos por campo no garantizan caber en cuerpo; exceso 413.
-        Revisión vieja 409; contenido igual con revisión actual no-op. No acepta currency/customer/totals.
+        request_id obligatorio: replay idéntico devuelve el recibo replace aunque la revisión ya avanzó;
+        mismo request con otro cuerpo/actor 409. Revisión vieja con request nuevo 409; contenido igual con
+        revisión actual no-op con recibo. No acepta currency/customer/totals.
       required:
+        - request_id
         - expected_revision
         - title
         - validity_days
@@ -1674,6 +1687,9 @@ components:
         - payment_terms
       additionalProperties: false
       properties:
+        request_id:
+          type: string
+          format: uuid
         expected_revision:
           type: integer
           format: int64
@@ -1719,6 +1735,7 @@ components:
             $ref: '#/components/schemas/QuotePaymentTerm'
     QuoteRevisionRequest:
       type: object
+      description: Solo para preview, que no persiste nada; por eso no lleva request_id.
       required:
         - expected_revision
       additionalProperties: false

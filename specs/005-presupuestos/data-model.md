@@ -1,6 +1,6 @@
 # Modelo de datos: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; falta revisión y aprobación del conjunto 005.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; falta revisión y aprobación del conjunto 005.
 DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Ninguna tabla de este documento existe todavía. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
 
 ## 1. Diagrama ER
@@ -188,7 +188,7 @@ La lectura comprueba link, documento y quote del mismo tenant. Un estado cancela
 |---|---|---|
 | tenant_id,request_id | uuid PK compuesta | Id del comando del cliente; no se recicla. |
 | actor_user_id | uuid FK usuario | Replay exige mismo actor. |
-| command_kind | create/duplicate/send/discard/cancel/revoke_link/approve/void_approval | Semántica cerrada. |
+| command_kind | create/duplicate/replace/send/discard/cancel/revoke_link/approve/void_approval | Semántica cerrada. replace es el PUT del contenido de un borrador. |
 | quote_id,project_id | uuid FK compuestas | Recurso devuelto, también en alta/duplicación. |
 | fingerprint_version | integer 1 | Versión de la representación tipada. |
 | fingerprint | bytea 32 | SHA256 del contenido normalizado, sin logs/respuesta. |
@@ -199,6 +199,8 @@ La lectura comprueba link, documento y quote del mismo tenant. Un estado cancela
 | created_at | timestamptz UTC | Confirmación. |
 
 Append-only SELECT/INSERT. No se almacena payload completo ni respuesta con saldos. La huella incluye actor/tenant/comando/recurso/revisiones y contenido, incluido plan omitido o presente, referencia y motivo. No incluye fecha del servidor, branding posterior, resultado de render o valor transitorio de conversión. Así un reenvío idéntico no falla por cambios externos posteriores. Cambiar normalización exige conservar su versión para históricos. No se inventa TTL de deduplicación en el MVP. Es el único recibo HTTP de approve/void_approval: 007 no registra `operation_commands` para ellos, solo la correlación origin_module quote + origin_command_id = request_id en su fuente.
+
+**replace (PUT del borrador, revisión 2026-12-28).** Es un comando con recibo como los demás: sin él, un reintento con la revisión `n` ya confirmada como `n+1` recibiría 409 y no se podría distinguir «se aplicó» de «no se aplicó». La huella incluye expected_revision y el contenido normalizado completo (título, validez, términos, observaciones, descuento, IVA, ítems en orden con sus ids de entrada y condiciones de pago). result_quote_revision es la revisión que dejó el comando y result_project_revision la del proyecto leída bajo lock (replace no la cambia); document/approval/operation quedan null y result_status es draft. Un reemplazo nuevo con contenido idéntico y revisión actual es no-op de contenido (sin auditoría ni aumento de revisión), pero **registra su recibo** con la revisión vigente, para que su replay y su reconciliación sean estables.
 
 El lookup temprano del recibo sucede antes de precondiciones de un comando nuevo y de render/red. Se repite bajo project lock antes de revisar draft/revisiones: otro intento pudo confirmar mientras se preparaban bytes. SQL UNIQUE y lock hacen atómicos efecto y recibo. COMMIT incierto consulta ese recibo en una tx nueva **después de tomar el Project existente** (INV-18; nunca el Quote nuevo ni el contador), sin repetir lógica financiera. La respuesta separa receipt histórico de quote actual autorizado; el recibo no recrea enlaces ni reemplaza un plan editado después. Esta tabla nunca recibe cláusulas de lock.
 
@@ -237,7 +239,7 @@ Anular conserva referencia, documento, actor y operación. Reaprobar crea fila y
 ### 4.2 Fronteras de 004/006/007 que no se duplican
 
 - 007 crea, con el mandato de quote y en la tx de 005, la Operation (owner quote, kind quote_approval, sin caja), la ProjectFinancialSource approved_quote (quote_id, document_id, base = total del documento, referencia, origin_module quote, origin_command_id, huella financiera) y la entrada +total del libro customer en la moneda del documento. Fuente y entrada son append-only y su vigencia deriva del tombstone.
-- La anulación la ejecuta 007 por el protocolo de 006 (Prepare → Validate con CashBook → MarkVoided → Apply) con referencias de caja vacías; solo cash escribe tablas de cash y no hay nada que restaurar. Las guardas (cobros y ajustes vigentes por existencia, bajo Project) son de 007, expuestas por ApprovalGuard.
+- La anulación la ejecuta 007 por el protocolo de 006 (Prepare → Validate con CashBook → MarkVoided → Apply) con referencias de caja vacías; solo cash escribe tablas de cash y no hay nada que restaurar. Las referencias propias de quote (proyecto, cliente, aprobación y operación) se leen antes de los locks; el Prepare de caja corre dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus listas son vacías por construcción (plan DD-15, aprobación técnica AP-T1 pendiente). Las guardas (cobros y ajustes vigentes por existencia, bajo Project) son de 007, expuestas por ApprovalGuard.
 - ApplyQuoteApprovalInTx de 004 verifica en SnapshotInTx la fuente approved_quote recién escrita con esa operación. Plan omitido conserva vigente; presente cierra/reemplaza versión preservando centavos e historia. LedgerEntry no referencia una cuota: cobertura es derivada.
 - P-4 A está decidida: retirar plan con historia y bloquear ajustes vigentes al anular, sin bloqueo por costos. RetireQuoteApprovalInTx sigue siendo un delta propuesto de 004 F 8 (plan §7): exige la fuente ya no vigente en esa tx, cierra el plan vigente como removed conservando versiones y aumenta la revisión una vez. No se cambia el enum o contrato de 004 sin aprobación de ese delta.
 - El recibo de 005 permite replay después de editar el plan: no aplica otro reemplazo sobre el plan actual.
@@ -263,7 +265,7 @@ La prueba RLS usa SQL real como tenants A/B y crm_app. Admin/Operador se autoriz
 
 | Dueño | Consulta/mutación y locks |
 |---|---|
-| quote | Lista tenant/project con status calculado y limit+1. Mutaciones toman project antes de quotes ordenados por UUID; counter (ya existente) antes de project solo en altas/duplicación. Reconciliación espera el Project. |
+| quote | Lista tenant/project con status calculado y limit+1. Mutaciones, incluido el reemplazo del borrador, toman project antes de quotes ordenados por UUID; counter (ya existente) antes de project solo en altas/duplicación. Reconciliación espera el Project. |
 | project | Proveedor nuevo de LockCommercialProjectInTx usa su store y caller tx. Update ya llama CommercialLinks para identidad/moneda. Quote nunca importa project.store. |
 | quote para 004 | EXISTS de documento histórico para HasEverSentQuote. Moneda actualiza quotes por UUID con project ya bloqueado y propaga errores; sin lock superior. |
 | party/settings | Referencias y contactos por sus propios servicios. Lock de party/role siempre antes de project; lectura preliminar se revalida bajo project. |
@@ -287,4 +289,4 @@ Migraciones futuras nuevas con nombres funcionales. No editar migraciones acepta
 
 ## 9. Mantenimiento
 
-Cambiar campo/constraint/límite exige actualizar ER, plan, OpenAPI y casos TDD en el mismo cambio. Cambiar snapshot conserva lector versionado y evidencia histórica. Cambiar firma/key exige ADR-039 y operación, sin reescribir documentos. Modificar source de 007, catálogo/tombstone de 006 o plan de 004 vuelve a sus diseños y pruebas reales. Nunca resolver un desajuste editando un movimiento o PDF emitido.
+Cambiar campo/constraint/límite exige actualizar ER, plan, OpenAPI y casos TDD en el mismo cambio. Agregar un comando mutante exige su command_kind, su huella, su fila de espera en plan DD-2 y sus casos de reconciliación. Cambiar snapshot conserva lector versionado y evidencia histórica. Cambiar firma/key exige ADR-039 y operación, sin reescribir documentos. Modificar source de 007, catálogo/tombstone de 006 o plan de 004 vuelve a sus diseños y pruebas reales. Nunca resolver un desajuste editando un movimiento o PDF emitido.

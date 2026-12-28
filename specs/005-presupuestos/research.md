@@ -1,6 +1,6 @@
 # Research: Presupuestos (backend)
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
 
 ## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
 
@@ -104,7 +104,7 @@ PR #119 incorporó 18 archivos con 5302 inserciones/169 eliminaciones; 004 inclu
 
 Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no lee todo OpenAPI nuevo. contract.Documents y web/redocly.yaml registran 001–004. CLI usada en 004: Redocly recomendado con config web/redocly.yaml; ejecutar sobre 005 explícito. No npm ci/install y ningún cambio a node_modules. Runner/CLI ya instalada puede reutilizarse desde otro worktree en lectura, anotando ruta/versión real.
 
-## R-13 Alineación con 006/007 aprobados (2026-12-27) → DD-2/5/11/13/14, ADR-042/045
+## R-13 Alineación con 006/007 aprobados (2026-12-27) → DD-2/5/11/13/14/15, ADR-042/043/045
 
 **Problema**: los puertos de libro de 005 eran requisitos consumidores provisionales. 006 y 007 se aprobaron con un catálogo de dueños, un protocolo de anulación, una regla de reconciliación (INV-20) y deltas explícitos para 005 (007 §10, fila «005 PR 151»). Hay que comprobar cada punto y ajustar 005 sin decidir producto nuevo.
 
@@ -119,6 +119,8 @@ Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no le
 | Crear presupuesto espera una fila anterior a él (INV-20) | Sin regla; el contador podía nacer en la tx | INV-18: espera el Project, contador preexistente (C-2 debajo); casos B101/B301. |
 | «reimputar» → «anular y recargar» | «reimputar» en spec/plan/tasks/research/contrato | Reemplazado; BR-07 y escenario US-4.6/4.11. |
 | Retiro de plan de 004 F 8 | Delta mencionado | Firma y reglas del delta en plan §7; fase 8 bloqueada hasta aprobarlo. |
+| Toda reconciliación por request (INV-20), revisión de Codex 2026-12-28 | El PUT de borrador no tenía request_id ni recibo: un COMMIT incierto no se podía reconciliar y el reintento daba 409 por revisión vencida | replace entra al protocolo (command_kind, huella, recibo, fila de espera Project; plan §4.2/DD-2, contrato, casos B203). Se verificó la cobertura: ningún otro comando mutante tenía el hueco; preview y los GET no persisten nada. |
+| Preparación de referencias antes de los locks (ADR-043, 006 §7), revisión de Codex 2026-12-28 | 005 tomaba sus locks y después llamaba a VoidQuoteApprovalInTx, que ejecuta Prepare adentro | Referencias propias preparadas sin locks antes del primer lock; Prepare de caja vacío por construcción dentro de 007, con guarda defensiva; excepción documentada en DD-15 con aprobación técnica AP-T1 pendiente y prueba de orden en B803. Alternativa de frontera separada en 007 descartada por cambiar una firma aprobada. |
 
 Alternativas evaluadas para la fila que espera la reconciliación del alta:
 
@@ -131,7 +133,7 @@ Alternativas evaluadas para la fila que espera la reconciliación del alta:
 
 Alternativas para el motivo de la anulación: guardarlo en quote_approvals además del tombstone y del evento (tres copias del mismo texto personal; descartada); leerlo de 006 para mostrar la historia comercial (nuevo puerto de lectura solo para presentación; descartada); **tombstone como autoridad y evento comercial como historia mostrada, escritos en la misma tx** (elegida, DD-11).
 
-Preguntas de producto que esta alineación encontró y no decide: PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec.
+Preguntas de producto que esta alineación encontró y no decide: PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec. Aprobación técnica que tampoco decide: AP-T1 (plan DD-15).
 
 ## Evidencia local y discrepancias
 
@@ -143,8 +145,8 @@ Preguntas de producto que esta alineación encontró y no decide: PA-1 (aprobar 
 | tenant/logo.go/objectstore | Logo/storage existentes, no publicar key ni copiar log arbitrario del adaptador a 005. |
 | authz/contrato de 001/spec 001 | Operador aprueba hoy en el diseño previo; delta explícito requerido por pedido actual. |
 | contract.go/Makefile/redocly.yaml | Nuevo 005 no cubierto por make lint ni Documents todavía; lint específico indispensable. |
-| specs/006 y 007 aprobadas, ADR-042…047 | Catálogo owner quote/kind quote_approval, protocolo de anulación, ApprovalLedger y INV-20 son diseño aprobado sin código; 005 los consume sin editarlos. |
-| docs/diagramas/27-presupuestos.html | Todavía usa «reimputar» y no refleja la alineación; queda como hallazgo para actualizarlo fuera de esta entrega (solo Markdown). |
+| specs/006 y 007 aprobadas, ADR-042…047 | Catálogo owner quote/kind quote_approval, protocolo de anulación, ApprovalLedger y INV-20 son diseño aprobado sin código; 005 los consume sin editarlos. 007 §6 recibe la anulación con locks ya tomados y ejecuta Prepare adentro, mientras ADR-043 y 006 §7 piden Prepare antes de locks: tensión resuelta para 005 en DD-15, pendiente de AP-T1. |
+| docs/diagramas/27-presupuestos.html | En esta rama ya reemplaza «reimputar» por «anular y recargarlos», pero conserva contenido conceptual anterior sobre la aprobación (anular «revierte su movimiento de cuenta corriente» en vez de anular la operación entera por tombstone, y no menciona el bloqueo por ajustes vigentes); queda como hallazgo pendiente de actualizar. |
 
 ## Medición base y verificaciones del diseño
 
@@ -154,8 +156,9 @@ No hay benchmark/PDF/implementación de 005. Ninguna SC ni fase se declara cumpl
 - Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
 - git diff --check: **exit 0** por hilo orquestador después de las ediciones. La sección aprobada de 004 se conserva sin cambios y ADR-038–041 siguen Status Proposed. Revisión documental independiente de esta ronda en curso; resultado final en el reporte de decisiones.
 - Alineación 2026-12-27: make lint, Redocly de 005 y git diff --check deben volver a correrse sobre este cambio; el resultado real se registra en el reporte de la ronda, no se da por hecho aquí.
+- Precisión 2026-12-28 (contrato 0.1.3: request_id en QuoteReplace, PUT con QuoteResult, kind replace): Redocly de 005 y git diff --check deben volver a correrse; resultado real en el reporte de la ronda.
 - make check no se corre para cerrar fases ni se declara hecho: entrega documental; cada implementación deberá pasarlo con PostgreSQL real y code-reviewer.
 
 ## Mantenimiento
 
-Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Cambios en el diseño aprobado de 006/007 que toquen ApprovalLedger, catálogo owner/kind o reconciliación vuelven a R-13. Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.
+Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Cambios en el diseño aprobado de 006/007 que toquen ApprovalLedger, catálogo owner/kind, protocolo de anulación o reconciliación vuelven a R-13 (y a DD-15 si cambia dónde corre el Prepare). Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.

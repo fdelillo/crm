@@ -1,14 +1,14 @@
 # Tasks: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR siguen pendientes de aprobación.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR siguen pendientes de aprobación.
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-Ninguna tarea está ejecutada por esta redacción. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+Ninguna tarea está ejecutada por esta redacción. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
-Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, y por PA-1/PA-2 de la spec (o la aceptación de sus defaults). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado.
+Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, y por PA-1/PA-2 de la spec (o la aceptación de sus defaults). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
 Una fase por invocación del desarrollador, rama/PR por cambio desde main, merge del usuario y modo de .claude/dev-mode. Los huecos encontrados vuelven al arquitecto; no se resuelven inventando reglas en el código.
 
@@ -46,6 +46,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Decimal 0/0,01/1.000.000/1.000.000,01, exponente/signo/coma/3 decimales | 0,01 y 1.000.000 válidos (escala 100: 1 y 100000000); cero/exceso/formato 422. 0.001 y 1.001 se rechazan, sin redondeo de entrada. JSON number en lugar de string: 400. |
 | Revisión vieja o dos comandos con la misma revisión | 409 sin sobrescribir; un ganador cuando compiten. |
 | Request idéntico, otro cuerpo/actor/plan | Mismo recibo confirmado; incompatibilidad 409. Replay antes de precondiciones nuevas. |
+| Comando mutante sin request_id (incluido el PUT de borrador) | 400 por campo requerido ausente, sin efecto. Solo preview y los GET no lo llevan porque no persisten nada. |
 | COMMIT incierto de cualquier comando | La reconciliación toma el Project existente en tx nueva ≤5 s antes de buscar el request; presencia → recibo, ausencia → no registrado y reenviable, espera agotada → 503 conservando el request. Nunca lectura de quote_commands sin esperar (INV-18). |
 | Método ausente, origen cruzado inseguro, cache | 405 con Allow; 403 CSRF; no-store. |
 | Proveedor ausente o proveedor instalado que falla | 409 sin efectos o 503 recuperable; nunca falso cero/lista vacía. |
@@ -99,7 +100,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Green**: enteros exactos con salidas Money seguras. **Refactor**: una calculadora compartida por casos de uso/PDF.
 - [ ] **T-005-B202** — Implementar cantidades escaladas, cálculo y constraints propios, sin float ni librería decimal para dinero (mismas referencias).
-- [ ] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia. Trazabilidad: US-1, FR-012/013, BR-02/04, INV-3/4/14.
+- [ ] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia/recibo. Trazabilidad: US-1/1.10, FR-012/013, BR-02/04, DD-2, INV-3/4/14/18, INV-20 de 007.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -107,16 +108,20 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Referencia sin precio o en otra moneda | Precio final explícito en moneda del quote; no persistir conversión/tasa. |
 | Cambia catálogo/default luego; conservar ítem cuyo origen se archivó | Copia existente intacta y todavía válida; no exige reactivar catálogo. |
 | Id de ítem ajeno/duplicado, reordenar, borrar y conservar | Pertenencia verificada, duplicación rechazada, posiciones 1..n y sin compartir filas. |
-| Dos PUT con misma revisión, revisión vieja, contenido idéntico actual | Un ganador; 409 vieja; no-op actual sin audit/revisión nueva. |
+| Dos PUT con misma revisión (requests distintos), revisión vieja con request nuevo, contenido idéntico actual con request nuevo | Un ganador; 409 vieja; no-op actual sin audit/revisión nueva, pero con recibo replace registrado con la revisión vigente. |
+| Replay idéntico tras respuesta perdida, también después de otra edición, de emitir o de archivar el proyecto | Mismo recibo replace (quote_revision = la que dejó el comando) sin reaplicar contenido ni exigir draft, revisión actual o proyecto activo; quote del resultado es la lectura actual. |
+| Mismo request_id con otro cuerpo o actor | 409 sin efecto ni revelar el contenido original. |
 | PUT de estado emitido/terminal o proyecto archivado | 409 sin cambiar contenido/snapshot. |
-| Falla una línea, total, término o auditoría | Rollback conserva contenido y revisión anteriores. |
+| Falla una línea, total, término, recibo o auditoría | Rollback conserva contenido, revisión anteriores y ningún recibo. |
+| Barrera después de todas las escrituras del PUT y antes de COMMIT; reconciliación concurrente del mismo request. Variantes: COMMIT; ROLLBACK; barrera retenida más de 5 s | La reconciliación espera el Project, no responde antes. Tras COMMIT devuelve el recibo con revisión n+1, no 409 por revisión vencida; tras ROLLBACK prueba la ausencia y el reenvío del mismo request con expected_revision n aplica el contenido una sola vez; con la espera agotada da 503 y conserva el request. |
+| Orden del PUT | Lookup temprano, catálogo antes de project, Project → quote, lookup final bajo el Project; ninguna escritura antes del Project (INV-18). |
 
-**Green**: agregado consistente bajo lock. **Refactor**: distinguir nueva selección de conservar copia; no locks superiores tardíos.
-- [ ] **T-005-B204** — Implementar PUT, errores por campo/índice y referencias de settings dentro de la tx correspondiente (mismas referencias).
+**Green**: agregado consistente bajo lock y recibo atómico con el contenido. **Refactor**: distinguir nueva selección de conservar copia; no locks superiores tardíos; una sola ruta de recibo/reconciliación compartida con los demás comandos.
+- [ ] **T-005-B204** — Implementar PUT con request_id y recibo replace en quote_commands, reconciliación esperando el Project, errores por campo/índice y referencias de settings dentro de la tx correspondiente (mismas referencias).
 - [ ] **T-005-B205 [T]** — Red de condiciones. Texto libre con "50%" no produce cuotas. Lista vacía o 1..60 condiciones; cada porcentaje 1..10000 y suma 10000. Fechas fijas válidas; offsets 0/3650 válidos, 3651 inválido. Delivery offset sin entrega requiere fecha al aprobar, sin inventar hoy. PUT completo exige campo; null da 400 y vacío significa sin condiciones (US-4.3, FR-016, P-4, INV-4/11).
 - [ ] **T-005-B206** — Implementar condiciones estructuradas y texto separados, sin crear plan de project antes de aprobar (mismas referencias).
 
-**Checkpoint**: make check + Redocly + code-reviewer. Tabla de cálculos exacta y catálogo sin cambios retroactivos.
+**Checkpoint**: make check + Redocly + code-reviewer. Tabla de cálculos exacta, catálogo sin cambios retroactivos y PUT reconciliable.
 
 ### Fase 3 — Duplicación, retiro y vínculos reales de 004
 
@@ -294,7 +299,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 ### Fase 8 — Anulación íntegra de aprobación (BLOQUEADA)
 
-**Dependencias**: fase 7, P-4 A decidida, delta RetireQuoteApprovalInTx de 004 F 8 aprobado/implementado y VoidQuoteApprovalInTx/ApprovalGuard reales de 007 sobre el protocolo de anulación de 006. Cualquier hueco vuelve al arquitecto.
+**Dependencias**: fase 7, P-4 A decidida, delta RetireQuoteApprovalInTx de 004 F 8 aprobado/implementado, aprobación técnica AP-T1 (plan DD-15: Prepare de caja vacío dentro de VoidQuoteApprovalInTx y guarda defensiva de 007) y VoidQuoteApprovalInTx/ApprovalGuard reales de 007 sobre el protocolo de anulación de 006. Cualquier hueco vuelve al arquitecto.
 **Objetivo**: anular con causa, preservando coherencia e historia.
 **Prueba independiente**: anular sin cobros ni ajustes, comprobar tombstone de la operación, plan retirado con versiones y estado sent/expired; con cobro, comprobar bloqueo.
 
@@ -314,14 +319,17 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Alternativas descartadas, enlace propio activo/revocado, referencia anterior | No reactivar alternativas o enlaces; referencia permanece solo en historia anulada. |
 
 **Green**: hechos vigentes y plan según P-4, misma tx. **Refactor**: nunca usar collected==0 como prueba de ausencia de cobros.
-- [ ] **T-005-B802** — Implementar void de quote/007 y retiro de plan de 004 aprobados, cierres/causa/revisiones/auditorías sin tocar costos/caja (mismas referencias).
-- [ ] **T-005-B803 [T]** — Red real de 004/005/006/007, y 010 si sus cobros están instalados. Trazabilidad: BR-04/07, INV-11/13/14/18/19/20.
+- [ ] **T-005-B802** — Implementar void de quote/007 y retiro de plan de 004 aprobados, cierres/causa/revisiones/auditorías sin tocar costos/caja; preparación de referencias propias antes de los locks según DD-15 (mismas referencias).
+- [ ] **T-005-B803 [T]** — Red real de 004/005/006/007, y 010 si sus cobros están instalados. Trazabilidad: BR-04/07, DD-15, ADR-042/043, INV-11/13/14/18/19/20/22.
 
 | Caso | Resultado esperado |
 |---|---|
 | Falla cierre de aprobación, quote, evento, comando, audit de 005; guarda/Prepare/Validate/tombstone/Apply/audit de 007/006; plan/revisión/audit de 004 | Rollback completo, tombstone incluido; aprobación, deuda y plan originales vigentes, sin partes anuladas. |
 | Void contra cobro concurrente, anular y recargar, otro void o reaprobación, misma revisión | Solo orden serial válido bajo el Project; ningún cobro vigente queda con void indebido y un solo cierre/recibo. |
 | Void concurrente con un cobro de otro proyecto de la empresa | Ambos terminan; el void espera CashBook un instante sin deadlock (orden projects → quotes → CashBook). |
+| Orden acordado de preparación y locks (DD-15), observado con pg_locks y puntos de pausa en los bordes: otra tx retiene CashBook; otra tx retiene el Project | Antes del primer lock, 005 ya leyó sin locks sus referencias propias (quote, proyecto, cliente, aprobación y operación); luego toma rol → Project → quotes; `PrepareVoidInTx` corre dentro de VoidQuoteApprovalInTx sin tomar locks y devuelve listas vacías; CashBook se toma solo en `ValidateVoidInTx`. Con CashBook retenido, el void espera ahí ya teniendo Project y quotes; con el Project retenido, espera antes de tener CashBook. Ningún lock de proyecto, rol o cuenta posterior a CashBook. |
+| `PrepareVoidInTx` devuelve referencias no vacías para la operación de la aprobación (fallo inyectado en el borde de cash) | ErrIntegrity antes de `ValidateVoidInTx`: sin CashBook ni otro lock nuevo, rollback total, 500 con alerta, aprobación vigente. |
+| Referencias propias preparadas que cambian antes del lock (otro void o reaprobación concurrente) | Revalidación bajo el Project: 409 sin escritura; nunca se toma un Project o rol distinto del preparado. |
 | Replay después de cambios de plan/quote o nueva aprobación | Recibo original, sin anular aprobación nueva ni retirar plan nuevo. |
 | Mismo request con motivo/approval_id/cuerpo/actor distinto | 409 sin repetir efectos ni revelar ajenos. |
 | COMMIT incierto confirmado/rollback probado/desconocido, con barrera antes del COMMIT | Reconciliación por request tras tomar el Project; sin segundo void; desconocido 503. |
@@ -331,7 +339,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 **Green**: módulos reales; inyección de fallos solo en bordes. **Refactor**: misma jerarquía de locks/replay que aprobación/cobro.
 - [ ] **T-005-B804** — Integrar void real, evidencia y mantenimiento; habilitar capacidad solo tras checkpoint, sin aprobar specs ajenas ni editar ADR Accepted (mismas referencias).
 
-**Checkpoint**: make check + Redocly + code-reviewer, guardas/concurrencia/rollback reales y delta de 004 aprobado. No cerrar con dependencias pendientes.
+**Checkpoint**: make check + Redocly + code-reviewer, guardas/concurrencia/rollback/orden de locks reales, delta de 004 y AP-T1 aprobados. No cerrar con dependencias pendientes.
 
 ### Trazabilidad
 
@@ -342,7 +350,8 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | US-3, FR-005/006/014/018, ADR-036/039/040 | B401–B404, B501–B506, B601–B606 |
 | US-4, FR-007/008/009/011/015/016/019, BR-07, ADR-035/038/042/045 | B205/B206, B301/B302, B503/B504, B701–B704, B801–B804 |
 | Admin/Operador, FR-017, ADR-013/041 | B103/B104, B501/B505, B601, B701/B801 |
-| Reconciliación INV-18 (INV-20 de 007) | Casos comunes, B101/B102, B301, B501, B605, I-11, B803 |
+| Reconciliación INV-18 (INV-20 de 007) | Casos comunes, B101/B102, B203/B204, B301, B501, B605, I-11, B803 |
+| Orden de preparación de la anulación, DD-15/ADR-043, AP-T1 | B802/B803 |
 | Obligación completa de 004 fase 8 | B703, I-01…I-23 y checkpoint real |
 | SC-001 | B505/B506/B603/B604 y futura UI/usuario móvil |
 | SC-002 | B401/B402/B603/B604; publicación completa medida, objetivo todavía no verificado |

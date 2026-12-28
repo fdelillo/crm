@@ -1,6 +1,6 @@
 # Plan técnico (backend): Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: propuesta pendiente de aprobación · **Spec**: [005](spec.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta pendiente de aprobación · **Spec**: [005](spec.md).
 
 ## 1. Constitution Check
 
@@ -10,7 +10,7 @@
 | II. Genérico por configuración | ✅ Unidades y catálogo de 002; nombres configurables; ningún material, rubro o etapa de aluminio codificado. |
 | III. Aislamiento | ✅ tenant_id en cada tabla, filtros y FK compuestas, RLS forzada y rol de empresa. Público verifica capacidad criptográfica antes de entrar a un tenant; no usa rol con lectura global. |
 | IV. Integridad del dinero | ✅ Centavos int64/Money, rango ADR-029, aritmética entera comprobada; sin tipo de cambio guardado. Libro de 007 único: la aprobación es una sola Operation común (dueño quote, tipo quote_approval) con fuente approved_quote y se anula entera por su tombstone (ADR-042/045). Una db.Tx para aprobación/anulación y cuotas de 004. |
-| V. Spec Driven Development | ✅ Todo este conjunto es una propuesta. No modifica decisiones aprobadas de 004/006/007 ni ADR Accepted, no habilita implementación con preguntas sin resolver. Los deltas que pide a 004 se proponen para aprobación explícita. |
+| V. Spec Driven Development | ✅ Todo este conjunto es una propuesta. No modifica decisiones aprobadas de 004/006/007 ni ADR Accepted, no habilita implementación con preguntas sin resolver. Los deltas que pide a 004 y 007 se proponen para aprobación explícita. |
 | VI. Tests primero | ✅ Fases Red/Green/Refactor; cálculos, libro, rollback, concurrencia, RLS y contrato con bordes reales. Ninguna sustitución cierra aprobación integral. |
 | VII. Mobile-first | ✅ Contrato de agregado completo para una edición; 50 ítems por P-3 B; PDF y canales utilizables desde móvil. UI queda al frontend-architect, sin ui.md aquí. |
 | Stack | ✅ Go REST/PostgreSQL/React-TypeScript/OpenAPI/S3/monolito. Solo nueva dependencia propuesta gopdf, ADR-040 (también candidata de ADR-047 de 007). |
@@ -40,6 +40,8 @@ La estructura y detalle siguen PR #119 (985a92c, 2026-12-09): spec refinada, res
 quote es dueño de propuestas, copias de ítems, cálculos, documento emitido, retiro comercial, enlaces y solicitudes repetibles. La entrega autónoma permite armar, duplicar, calcular, previsualizar, emitir, compartir y retirar propuestas sin crear deuda. Envío congela un PDF y snapshot de identidad; el público recibe exclusivamente sus bytes mediante capacidad revocable. Aprobación y anulación se activan después de implementar 006/007 y 004 fases 7/8, con una única transacción que incluye libro y cuotas. Las respuestas del 2026-12-17 son **P-1 B, P-2 A, P-3 B, P-4 A y P-5 A**; están decididas, pero **005 sigue Borrador/propuesta y ADR-038–041 Proposed**. 006/007 quedaron aprobados el 2026-12-19; esta revisión cumple la vuelta a 005 que pedía P-1 B y falta aprobar **todo 005**, incluido el núcleo autónomo.
 
 La vuelta a 005 (2026-12-27) contrastó sus puertos consumidores con los proveedores aprobados y aplica cinco ajustes: (1) **aprobar** consume el `ApprovalLedger` publicado por 007 §6, que crea la única Operation (dueño quote, tipo quote_approval), la fuente approved_quote y la entrada del cliente en la misma db.Tx; `ApplyQuoteApprovalInTx` de 004 solo verifica esa fuente en el snapshot y guarda cuotas, sin segunda autoridad financiera; (2) **anular** pasa por la única puerta de 005, que verifica `ApprovalGuard` bajo Project lock y pide a 007 la anulación íntegra por el protocolo de 006 (tombstone `OperationVoid`), más el retiro del plan de 004 (delta de F 8); (3) **toda reconciliación** de COMMIT incierto de 005 espera el Project existente, nunca una fila creada por el comando (INV-20 de 007), también al crear y duplicar; (4) «reimputar» se reemplaza por **anular y recargar**; (5) modelo, contrato, glosario e índice de ADR quedan coherentes con owners/kinds y fuentes de 006/007. Quedan dos preguntas de producto (spec, PA-1 y PA-2).
+
+La revisión de Codex del 2026-12-28 agrega dos precisiones: el **reemplazo del borrador** (`PUT /quotes/{quoteId}`) entra al mismo protocolo de request_id, recibo y reconciliación esperando el Project que los demás comandos (§4.2, DD-2), y la **anulación** documenta cómo cumple la preparación de referencias antes de los locks de ADR-043 (§4.7, DD-15), lo que requiere una aprobación técnica explícita, AP-T1 (§14).
 
 Arquetipos: API de recursos y máquina de estados; integración S3, renderer local y enlaces a aplicaciones externas. Ningún webhook ni comunicación automática a clientes con P-5 A.
 
@@ -74,7 +76,7 @@ graph TB
 
 Sin imports de stores ajenos. Cada consumidor declara interfaces pequeñas; app las compone. project ya declara CommercialLinks y quote satisface su porción comercial; app combina con el proveedor de vínculos de 007. El adaptador compuesto hace OR de historia comercial y monetaria en **la misma tx**, sin ocultar errores. La composición también debe incluir cualquier versión histórica de plan de 004 mediante una frontera de lectura del propio módulo project, bajo la misma tx y sin nuevos locks superiores. No asumir que el libro de 007 es dueño de esa historia ni leer project.store desde quote. Esta disponibilidad es parte de la verificación de compatibilidad de 004 fase 8 antes de activar la fase financiera. Antes de 007 puede informar monetarios ausentes solo porque ese módulo nunca estuvo instalado; tras instalarlo no se puede volver al vacío. NoCommercialLinks deja de ser válido desde que 005 está instalado, aun con Finance.Available false. Debe ampliarse el guard de composición existente para rechazar una instalación de 005 con adaptador vacío.
 
-quote **no importa** operation ni cash. Según 007 DD-7, ledger crea la única cabecera de la aprobación con el mandato tipado del coordinador quote y, al anular, recorre el protocolo de 006 (Prepare → Validate → MarkVoided → Apply) con referencias de caja vacías; quote solo llama a `ApprovalLedger` dentro de su db.Tx. Las operaciones de dueño quote no admiten comprobantes por el slot de 006 (409 en sus rutas): la evidencia comercial es el QuoteDocument.
+quote **no importa** operation ni cash. Según 007 DD-7, ledger crea la única cabecera de la aprobación con el mandato tipado del coordinador quote y, al anular, recorre el protocolo de 006 (Prepare → Validate → MarkVoided → Apply) con referencias de caja vacías; quote solo llama a `ApprovalLedger` dentro de su db.Tx. Cómo se cumple la preparación previa a los locks en ese caso está en DD-15. Las operaciones de dueño quote no admiten comprobantes por el slot de 006 (409 en sus rutas): la evidencia comercial es el QuoteDocument.
 
 ### 4.2 Alta y edición — primer slice vertical
 
@@ -108,7 +110,7 @@ Defaults y referencias necesarios se leen antes de tomar locks inferiores. El ac
 
 **Reconciliación del alta (INV-18, INV-20 de 007).** Crear y duplicar producen una fila Quote nueva y consumen número: ninguna de las dos filas sirve para esperar un COMMIT incierto. El Quote nuevo no es visible para otra tx hasta el COMMIT (un SELECT con lock devuelve cero filas sin esperar) y tras un ROLLBACK tampoco existe; el contador es de toda la empresa y haría esperar a todas las altas. La fila que se espera es el **Project**, que existía antes del comando y que este toma antes de su primera escritura. Para que eso sea cierto, el contador **existe antes del comando**: lo crea la migración de 005 para las empresas existentes y, para una empresa nueva, un `EnsureQuoteCounter` idempotente en una tx corta previa y separada, sin efecto de negocio ni auditoría; el comando solo lo bloquea (NO KEY UPDATE no es escritura) y lo incrementa después de tomar el Project. La reconciliación abre una tx nueva con contexto independiente de hasta 5 s, toma el Project con `LockCommercialProjectInTx` (que devuelve archivado sin rechazar) y busca el request: presencia devuelve el recibo, ausencia prueba rollback y permite reenviar el mismo request, y solo la espera agotada o la base caída dan 503 outcome unknown. Nunca se lee quote_commands sin esperar.
 
-PUT sustituye el contenido de un borrador con expected_revision. Un borrador nuevo usa descuento null, IVA none y payment_terms vacío; puede estar vacío; las tablas/API exigen consistencia de cada ítem existente. No hay autosave parcial de ítems con totales divergentes. El servidor recalcula todo y nunca acepta subtotal/neto/IVA/total calculados por cliente como autoridad.
+**Edición del borrador (PUT, command_kind replace).** PUT sustituye el contenido de un borrador con request_id y expected_revision; es un comando más del protocolo de recibos (DD-2). Sin request_id, un reintento con la revisión `n` ya confirmada como `n+1` recibiría 409 y no podría distinguir «se aplicó» de «no se aplicó»; por eso el campo es obligatorio. Secuencia: lookup temprano del request (un replay idéntico devuelve su recibo sin exigir draft, revisión actual ni proyecto activo); lectura sin lock del project_id inmutable del quote; referencias de catálogo de 002 antes de project (EXIST-5); `LockCommercialProjectInTx` → quote; lookup final bajo el Project; recién entonces validar draft, proyecto activo y revisión, reemplazar ítems y condiciones, recalcular, auditar y registrar el recibo en la misma tx. Ninguna escritura antes del Project (INV-18). Si la respuesta del COMMIT es incierta, la reconciliación es la del alta: tx nueva de hasta 5 s que toma el mismo Project y busca el request; presencia devuelve el recibo (con la revisión que dejó el comando), ausencia prueba rollback y el mismo request se puede reenviar y aplicar una sola vez, espera agotada da 503 outcome unknown. Un borrador nuevo usa descuento null, IVA none y payment_terms vacío; puede estar vacío; las tablas/API exigen consistencia de cada ítem existente. No hay autosave parcial de ítems con totales divergentes. El servidor recalcula todo y nunca acepta subtotal/neto/IVA/total calculados por cliente como autoridad.
 
 ### 4.3 Preparar PDF y emitir sin tx durante red/render
 
@@ -235,16 +237,16 @@ Reenvío idéntico devuelve la identidad/resultado de aprobación confirmado sin
 
 Mover etapa sigue siendo una elección explícita posterior de 004 con su nueva revisión. El resultado ofrece next_stage_id si existe y es apropiada, pero aprobar no la mueve implícitamente; evitar meter una acción no confirmada en el mismo comando. Si el usuario exige movimiento en un paso, debe agregarse a la propuesta y al protocolo transaccional antes de implementar.
 
-### 4.7 Anulación de aprobación — BLOQUEADA hasta el delta de retiro de 004 F 8
+### 4.7 Anulación de aprobación — BLOQUEADA hasta el delta de retiro de 004 F 8 y la aprobación técnica AP-T1
 
 **Una sola puerta.** La aprobación tiene dueño quote: se anula solo por `POST /quotes/{quoteId}/void-approval`. `POST /operations/{id}/void` de 006 responde 409 invalid_state para owner quote después de movements.void y pertenencia, sin tombstone, comando ni auditoría (006 DD-8, V9). quote no implementa `VoidOwner` de 006.
 
 Admin con quotes.manage + projects.manage + quotes.approve + movements.void (007 DD-7 exige projects.manage + movements.void y quote agrega quotes.approve). Secuencia de un comando nuevo, en la misma db.Tx:
 
-1. Lookup temprano; locks rol customer → Project → quotes por UUID (mismo orden que aprobación y cobros); lookup final bajo Project.
-2. Validar que approval_id es la aprobación vigente del quote (sin cierre) y las revisiones esperadas; si no, 409 (una aprobación ya anulada o reemplazada no es no-op en esta ruta: el estado del presupuesto ya cambió).
+1. Lookup temprano y **preparación sin locks de las referencias propias** (DD-15): quote, su project_id inmutable, el customer del proyecto (fijo desde la primera emisión, INV-6) y la aprobación vigente con su operation_id. Esas filas determinan todos los niveles superiores de la anulación. Después, locks rol customer → Project → quotes por UUID (mismo orden que aprobación y cobros); lookup final bajo Project.
+2. Validar que approval_id es la aprobación vigente del quote (sin cierre) y las revisiones esperadas, y que las referencias preparadas coinciden con las bloqueadas; si no, 409 (una aprobación ya anulada o reemplazada no es no-op en esta ruta: el estado del presupuesto ya cambió). Nunca se toma un rol o Project distinto del preparado.
 3. `ApprovalGuardInTx(projectID)` bajo el Project ya tomado: `SourceKind` approved_quote y `SourceOperationID` = operation_id de la aprobación; si difieren es violación de integridad entre módulos (500 + alerta), no conflicto de usuario. `HasActiveReceipts` (EXISTS de cobros vigentes imputados, incluidos los compensados por rechazo de 010; no collected neto) → 409 hasta **anular y recargar** cada cobro; `HasActiveAdjustments` → 409 hasta anular los ajustes en 004 (P-4 A). Cobros y ajustes anulados no bloquean; costos no bloquean ni se tocan. Un cobro concurrente toma el mismo Project, así que la guarda no puede quedar obsoleta antes del COMMIT.
-4. `VoidQuoteApprovalInTx(VoidApprovalFact)`: 007, dueño de la guarda, la revalida y recorre el protocolo de 006 con referencias de caja vacías: `PrepareVoidInTx` → `ValidateVoidInTx` (cash toma CashBook; orden projects → quotes → CashBook de ADR-043) → `operation.MarkVoidedInTx` (tombstone único con motivo/autor/UTC) → `ApplyVoidInTx` (sin efectos de caja). La fuente approved_quote y su entrada dejan de contar por vigencia derivada; no hay UPDATE ni entrada inversa, ni caja de 006.
+4. `VoidQuoteApprovalInTx(VoidApprovalFact)`: 007, dueño de la guarda, la revalida y recorre el protocolo de 006: `PrepareVoidInTx` devuelve referencias de caja **vacías por construcción** (la aprobación nunca publica caja), por eso corre ya bajo los locks de 005 sin descubrir niveles superiores; si no fueran vacías, ErrIntegrity antes de Validate (DD-15, delta defensivo a 007) → `ValidateVoidInTx` (cash toma CashBook; orden projects → quotes → CashBook de ADR-043) → `operation.MarkVoidedInTx` (tombstone único con motivo/autor/UTC) → `ApplyVoidInTx` (sin efectos de caja). La fuente approved_quote y su entrada dejan de contar por vigencia derivada; no hay UPDATE ni entrada inversa, ni caja de 006.
 5. `RetireQuoteApprovalInTx` (delta propuesto de 004 F 8, §7): lee `SnapshotInTx` en esta tx y exige que la fuente de esa operación ya no esté vigente; cierra el plan vigente como removed con autor/UTC conservando versiones, cuotas y base (si no había plan, no cierra nada); aumenta project.revision una vez y audita en 004. No borra ni edita versiones anteriores y no reinterpreta `ApplyQuoteApprovalInTx` como anulación.
 6. quote cierra QuoteApproval (misma tx que el tombstone), vuelve a sent conservando documento/fecha (observable expired si corresponde), registra el evento approval_voided con motivo, el recibo y su auditoría. COMMIT único; COMMIT incierto se reconcilia esperando el Project.
 
@@ -287,12 +289,13 @@ quote no reactiva otras alternativas ni enlaces revocados; si el propio enlace e
 | INV-15 | Público sin sesión ni mutación, revocado falla 404 antes de S3, sin cache/indexación | B501/B601 |
 | INV-16 | Logs/audit sin importes/textos/token/firma/key/telefono/email/digest/URL | B601/B602 |
 | INV-17 | expired derivado no muta en GET ni cambia fechas, inválido por moneda jamás aprobable | B301/B503/B703 |
-| INV-18 | Todo comando de 005 toma el Project existente antes de su primera escritura y lo retiene hasta el fin; la reconciliación de COMMIT incierto espera ese mismo Project antes de buscar el request. Nunca espera el Quote nuevo ni el contador, y el contador existe antes del comando (INV-20 de 007). | B101/B301/B501/B703/B803 |
+| INV-18 | Todo comando de 005 que persiste efectos (incluido el PUT de borrador) lleva request_id y recibo, toma el Project existente antes de su primera escritura y lo retiene hasta el fin; la reconciliación de COMMIT incierto espera ese mismo Project antes de buscar el request. Nunca espera el Quote nuevo ni el contador, y el contador existe antes del comando (INV-20 de 007). | B101/B203/B301/B501/B703/B803 |
 | INV-19 | Owner quote/kind quote_approval: la única puerta de anulación es void-approval; la ruta común de 006 responde 409 sin efectos y el slot de comprobantes de 006 no admite quote | B703/B803 |
 | INV-20 | La vigencia de una aprobación deriva del tombstone de su Operation; el cierre de QuoteApproval se escribe en la misma tx que el tombstone, cierre ⇔ tombstone, y nunca se desanula | B801/B803 |
 | INV-21 | Sin segunda autoridad financiera: quote no guarda saldo ni monto vigente; 004 lee el monto del snapshot de 007; base de la fuente = total del documento aprobado | B701/B703 |
+| INV-22 | La anulación prepara sin locks las referencias propias que fijan todos sus niveles superiores; las de caja de una quote_approval son vacías y, si no lo fueran, se aborta antes de CashBook; ningún lock de proyecto/rol/cuenta se toma después de CashBook (DD-15, ADR-043) | B803 |
 
-No se altera autoridad monetaria ni archivo de 004. Se propone el cambio explícito de permisos de 001, la nueva semántica local de 005 P-2…P-5 y los deltas de 004 F 7/F 8 de §7. Ningún ADR Accepted se edita.
+No se altera autoridad monetaria ni archivo de 004. Se propone el cambio explícito de permisos de 001, la nueva semántica local de 005 P-2…P-5, los deltas de 004 F 7/F 8 de §7 y el delta defensivo a 007 de DD-15. Ningún ADR Accepted se edita.
 
 ## 6. Decisiones locales (DD-n)
 
@@ -302,7 +305,7 @@ P-1 B exigía primero diseñar/aprobar 006/007 (hecho el 2026-12-19) y luego rev
 
 ### DD-2 — Agregado y concurrencia
 
-quote revision int64 segura desde 1, PUT completo con revisión y nombres funcionales. request_id UUID del cliente para create/duplicate/send/discard/cancel/revoke/approve/void; huella SHA256 de representación tipada/normalizada incluye tenant, actor, comando, recurso, revisiones, referencia y presencia/contenido íntegro del plan. Ausente no equivale a plan vacío/null. Mismo request idéntico guarda resultado comercial del comando; diferente 409. No se loguea huella. Una corrección nueva de draft con contenido idéntico y revisión actual es no-op (sin audit/revision); revisión vieja sigue 409.
+quote revision int64 segura desde 1, PUT completo con revisión y nombres funcionales. request_id UUID del cliente para create/duplicate/replace/send/discard/cancel/revoke/approve/void; huella SHA256 de representación tipada/normalizada incluye tenant, actor, comando, recurso, revisiones, referencia y presencia/contenido íntegro del plan; para replace, el contenido completo del borrador. Ausente no equivale a plan vacío/null. Mismo request idéntico guarda resultado comercial del comando; diferente 409. No se loguea huella. Una corrección nueva de draft con contenido idéntico y revisión actual es no-op (sin audit/revision) que registra igual su recibo con la revisión vigente; revisión vieja sigue 409.
 
 Orden global de 004/ADR-043 conservado: tenant_settings si se necesita lock → parties UUID → party_roles → quote counter (alta/duplicación) → projects UUID → quotes UUID → CashBook (solo al anular, lo toma cash) → documento/link/operación → auditorías. Preparación PDF/logo sin conexión abierta; lecturas de catálogo/defaults no adquieren locks tardíos. Cambiar catálogo no cambia copias existentes; copia al seleccionar puede diferir de catálogo actual y es esperable. No retener lock de proyecto durante red ni render.
 
@@ -311,10 +314,13 @@ Orden global de 004/ADR-043 conservado: tenant_settings si se necesita lock → 
 | Comando de 005 | Fila que espera | Por qué sirve / filas descartadas |
 |---|---|---|
 | create, duplicate | Project (el del pedido o el del origen duplicado) | Existe antes y se toma antes de escribir. Descartadas: el Quote nuevo (invisible hasta el COMMIT, inexistente tras ROLLBACK) y el contador (de toda la empresa; además no debe nacer en esa tx). |
+| replace (PUT de borrador) | Project del presupuesto | Ya existía y se toma antes de reemplazar ítems/condiciones. El Quote también existía, pero el Project es la fila común a todos los comandos de 005 y evita un segundo protocolo. |
 | send, discard, cancel, revoke_link | Project del presupuesto | Ya existía; se toma después de referencias/rol y antes de escribir. |
 | approve, void_approval | Project del presupuesto | Tabla de 007 DD-3. No CashBook: quote no lo bloquea por su cuenta y el Project retenido prueba que terminó toda la tx, caja incluida. |
 
 La reconciliación usa contexto independiente de hasta 5 s, el accessor de project que no rechaza archivado, y no vuelve a tomar rol ni contador.
+
+**Cobertura del protocolo (revisión 2026-12-28).** Todo endpoint de 005 que persiste efectos lleva request_id y recibo: create, duplicate, replace, send, discard, cancel, revoke_link, approve y void_approval. No lo llevan, por no persistir nada, preview (PDF efímero, sin S3 ni estado), GET pdf, GET share (no crea ni renueva enlaces) y el GET público. `EnsureQuoteCounter` es una tx técnica idempotente sin efecto de negocio: repetirla tras una respuesta perdida es inocuo. `ChangeProjectCurrencyInTx` corre dentro del comando Update de 004 y su resultado incierto lo resuelve 004 como dueño de ese comando; 005 no agrega recibo propio.
 
 ### DD-3 — Ítems y catálogo → P-3
 
@@ -371,6 +377,26 @@ Alternativas descartadas: que quote cree la cabecera y llame directamente a oper
 ### DD-14 — Proyecto con fuente ongoing → PA-1 pendiente
 
 Un proyecto dado de alta en curso ya tiene fuente base vigente y anular esa fuente lo archiva de forma terminal (007 DD-7). El diseño permite crear, enviar, duplicar y retirar presupuestos en él, pero approve responde 409 invalid_state y capabilities.approve=false con motivo de fuente existente, sin escribir. Cualquier otra conducta (p. ej., que aprobar cree un ajuste addition) es una decisión de producto abierta y requiere delta a 004/007; no se implementa por convención.
+
+### DD-15 — Preparación de referencias de la anulación antes de los locks → ADR-042/043, 006 §7, 007 §4.6/§6 — requiere aprobación técnica AP-T1
+
+**Contexto.** ADR-043 («Anulación prepara todas las referencias inmutables sin locks, toma niveles en orden y revalida. No descubre luego otro proyecto/rol superior»), el protocolo de 006 §7 (paso 1) y los diagramas de 006 §4 y 007 §4.6 ubican `PrepareVoidInTx` antes de los locks superiores. Pero 007 §6 publica `VoidQuoteApprovalInTx` como una sola llamada que recibe «locks superiores ya tomados» y ejecuta `PrepareVoidInTx` adentro. 005 no puede cumplir el texto literal con esas firmas: no puede llamar a `VoidQuoteApprovalInTx` antes de sus locks (la guarda y la revalidación de 007 necesitan el Project tomado, y el lookup final de 005 ocurre bajo el Project) ni llamar a `cash.PrepareVoidInTx` por su cuenta (DD-13: quote no importa cash). Hoy no hay deadlock posible porque las referencias de caja de una quote_approval son vacías, pero el protocolo queda formalmente incompatible.
+
+**Decisión propuesta.** La preparación previa a los locks se cumple en dos partes, sin cambiar ninguna firma de 007:
+
+1. **Referencias del dueño (005), antes de los locks y sin locks.** En la misma db.Tx, después del lookup temprano, 005 lee el quote, su project_id inmutable, el customer del proyecto (fijo desde la primera emisión, INV-6; toda aprobación tiene documento emitido) y la aprobación vigente con su operation_id. Esas filas fijan **todos** los niveles superiores que la anulación necesita: rol customer, Project y quotes del proyecto. Se revalidan bajo lock (§4.7 paso 2); si no coinciden, 409 o integridad 500, nunca un lock superior nuevo.
+2. **Referencias de caja (006), dentro de `VoidQuoteApprovalInTx`, ya bajo los locks.** Para owner quote/kind quote_approval son vacías por construcción: la aprobación nunca publica CashMovement (`ApproveQuoteInTx` no llama a PostInTx; 007 §4.6 y data-model §4). Una lista vacía no agrega proyecto, rol ni cuenta que bloquear, así que ejecutar `PrepareVoidInTx` en ese punto no descubre ningún nivel superior tarde y preserva la propiedad que ADR-043 protege. CashBook lo toma `ValidateVoidInTx` después de projects y quotes, en el orden total.
+3. **Guarda defensiva (delta a 007, parte de AP-T1).** Si `PrepareVoidInTx` devolviera referencias no vacías para una operación owner quote/kind quote_approval, `VoidQuoteApprovalInTx` responde ErrIntegrity **antes** de `ValidateVoidInTx`, sin tomar CashBook ni otro lock; 005 hace rollback total y responde 500 con alerta. Así la excepción no puede volverse un lock fuera de orden si un cambio futuro llegara a publicar caja en una aprobación.
+
+**Por qué es una excepción y necesita aprobación.** El texto de ADR-043/006 dice «Prepare antes de locks»; acá el Prepare de caja corre después. La equivalencia descansa en que las referencias de caja de la aprobación son vacías, una propiedad del diseño aprobado de 007 que la base no garantiza con un CHECK. Se pide al usuario elegir: **(a, recomendada)** aceptar esta precisión como aplicación de ADR-043 (no cambia la propiedad, solo el punto de llamada de una preparación vacía) junto con el delta defensivo a 007, registrándola en el ADR de 005 que corresponda al aprobar el conjunto; o **(b)** considerarla contraria a ADR-043 y escribir un ADR nuevo que precise ADR-043 para operaciones sin caja, o pedir la alternativa A de debajo.
+
+**Alternativas descartadas.**
+
+- A. Que 007 publique una frontera separada (p. ej. un `PrepareQuoteApprovalVoidInTx` que devuelva un handle opaco con las referencias, consumido después por `VoidQuoteApprovalInTx`) y que 005 la llame antes de sus locks. Cumple el texto, pero cambia una firma aprobada de 007 §6 y agrega un tipo y un handle solo para transportar listas vacías: un cambio mayor que el problema.
+- B. Que quote llame a `cash.PrepareVoidInTx` directamente (adaptado en app). Rompe DD-13 (quote no importa cash) y crea un segundo consumidor del protocolo de caja.
+- C. Llamar a `VoidQuoteApprovalInTx` antes de los locks de 005. Imposible: la guarda de 007 y el lookup final de 005 necesitan el Project tomado.
+
+**Consecuencias.** Ninguna firma cambia; el orden queda verificable con pg_locks (B803); 007 suma una guarda defensiva. La validez de este DD depende de que la aprobación nunca mueva caja: si eso cambiara, vuelve a diseño y este DD deja de aplicar.
 
 ## 7. Modelo de datos e interfaces
 
@@ -454,7 +480,7 @@ type QuoteApprovalRetireResult struct {
 }
 ```
 
-ApprovalFact, ApprovalOperation, ApprovalGuard y VoidApprovalFact reproducen los campos que fija 007 §6 (ApprovalGuard = SourceOperationID, SourceKind, HasActiveReceipts, HasActiveAdjustments, ambos booleanos por existencia sobre todo el proyecto). ApprovalOperation nunca lleva snapshot sensible de caja/costos. 007 valida idempotencia financiera/fuente única y devuelve sus errores centinela (ErrNotFound, ErrInvalidState, ErrRequestConflict, ErrOutcomeUnknown, ErrCapabilityUnavailable, ErrIntegrity), que quote traduce con errors.Is/As; no toma lock superior después de project ni incrementa revisión de 004. El contrato exacto, límites y DDL de 007 son los de su diseño aprobado; un stub no resuelve la dependencia.
+ApprovalFact, ApprovalOperation, ApprovalGuard y VoidApprovalFact reproducen los campos que fija 007 §6 (ApprovalGuard = SourceOperationID, SourceKind, HasActiveReceipts, HasActiveAdjustments, ambos booleanos por existencia sobre todo el proyecto). ApprovalOperation nunca lleva snapshot sensible de caja/costos. 007 valida idempotencia financiera/fuente única y devuelve sus errores centinela (ErrNotFound, ErrInvalidState, ErrRequestConflict, ErrOutcomeUnknown, ErrCapabilityUnavailable, ErrIntegrity), que quote traduce con errors.Is/As; no toma lock superior después de project ni incrementa revisión de 004. El contrato exacto, límites y DDL de 007 son los de su diseño aprobado; un stub no resuelve la dependencia. El único comportamiento adicional que 005 pide a `VoidQuoteApprovalInTx` es la guarda defensiva de DD-15 (ErrIntegrity antes de ValidateVoidInTx si las referencias de caja no son vacías), sin cambio de firma.
 
 CustomerQuoteReference es un tipo nuevo propuesto de party: devuelve identidad, contacto y disponibilidad después de bloquear party/role aun si están archivados/retirados. No usar RequireActiveCustomerInTx actual antes del lookup final, porque rechaza anticipadamente y puede impedir reconocer un envío concurrente ya confirmado. La validación de actividad se aplica solo a un comando nuevo, después del replay bajo project lock. Es la misma necesidad que 007 §10 registra como delta a 003 (referencia que devuelve disponibilidad bajo lock).
 
@@ -471,11 +497,11 @@ Base /api/v1. Todas las rutas privadas quotes.manage y projects.manage; permisos
 | GET /projects/{projectId}/quotes | Lista filtros status/paginación,200 | 1 |
 | POST /projects/{projectId}/quotes | Crear borrador vacío con defaults y request,201/409 | 1 |
 | GET /quotes/{quoteId} | Agregado con totales/capabilities/document metadata,200 | 1 |
-| PUT /quotes/{quoteId} | Reemplazar contenido draft,200/409/422 | 2 |
+| PUT /quotes/{quoteId} | Reemplazar contenido draft con request y recibo replace (QuoteResult),200/409/422 | 2 |
 | POST /quotes/{quoteId}/duplicate | Nuevo draft mismo proyecto/moneda actual/número,201/409 | 3 |
 | POST /quotes/{quoteId}/discard | Retiro comercial draft/sent/expired,200/409 | 3 |
 | POST /quotes/{quoteId}/cancel | Cancelación correctiva Admin con causa,200/409 | 3 |
-| POST /quotes/{quoteId}/preview | PDF borrador con revisión,200 PDF/409 | 4 |
+| POST /quotes/{quoteId}/preview | PDF borrador con revisión, sin request porque no persiste,200 PDF/409 | 4 |
 | POST /quotes/{quoteId}/send | Emitir snapshot/enlace y fijar cliente histórico,200/409 | 5 |
 | GET /quotes/{quoteId}/pdf | Copia emitida autenticada incluso retirada,200 PDF/404 | 5 |
 | GET /quotes/{quoteId}/share | Mismo enlace activo y canales opcionales,200/409 | 5 |
@@ -495,7 +521,7 @@ Todas declaran 503 recuperable (base, sesión, S3, proveedor instalado) y 500 bu
 | Catálogo de 002 | Lecturas internas por interfaz propia, no HTTP; copy de unidad/descripción/reference_price opcional. Archivado solo impide nueva selección. Default de texto/validez se toma al crear. |
 | Cliente de 003 | Documento de contacto solo customer, sin otros roles/reference pay/balances. WhatsApp deriva número principal con comportamiento de 003. Contacto cambiado no altera PDF emitido; get share puede usar destinatario actual. |
 | wa.me/mailto | Solo URL entregada a navegador; no autenticación/headers/timeouts del backend porque no hace llamada. Error abrir app/envío cancelado no revierte la emisión ni demuestra recepción. RFC 6068 no define adjuntos MIME en body de mailto. |
-| ApprovalLedger de 007 / project 004 | Llamadas internas misma tx, sin red, timeout/retry nuevo ni outbox financiero. Capacidad ausente 409; error temporal 503; ErrInvalidState/guardas 409; FieldErrors 422; ErrIntegrity o divergencia entre aprobación y fuente 500 con alerta, sin estado terminal añadido. |
+| ApprovalLedger de 007 / project 004 | Llamadas internas misma tx, sin red, timeout/retry nuevo ni outbox financiero. Capacidad ausente 409; error temporal 503; ErrInvalidState/guardas 409; FieldErrors 422; ErrIntegrity (incluidas referencias de caja no vacías en una anulación, DD-15) o divergencia entre aprobación y fuente 500 con alerta, sin estado terminal añadido. |
 
 ## 9. Modelo de errores
 
@@ -511,7 +537,7 @@ Errores centinela nuevos quote.ErrNotFound/ErrInvalidState/ErrRequestConflict/Er
 | Cuerpo/MIME |413 payload_too_large/415 unsupported_media_type | Sin efecto. |
 | Rate limit público |429 rate_limited y Retry-After | Recuperable; sin lookup si límite IP superado. |
 | DB/S3/render por recurso dependiente no disponible, o COMMIT no comprobable tras esperar el Project |503 service_unavailable | Estado preservado; posible COMMIT incierto requiere el mismo request. No auto-reintentar callback. |
-| Bug renderer, RLS/grants inesperados o divergencia aprobación de 005 / fuente de 007 |500 internal | Alerta con código saneado; ninguna deuda parcial. |
+| Bug renderer, RLS/grants inesperados, divergencia aprobación de 005 / fuente de 007, o referencias de caja no vacías al anular una aprobación |500 internal | Alerta con código saneado; ninguna deuda parcial. |
 | Cancelación/descarte válidos |200 transición explícita | Estos sí son retiros terminales, con causa/actor/UTC; no son errores temporales. |
 
 ## 10. Seguridad
@@ -560,11 +586,13 @@ Eventos seguros: quote_command_committed, quote_command_conflict, quote_document
 |---|---|
 | Publicación 503 antes de tx | Distinguir branding/render/Put por código; comprobar bucket/credenciales/logo; releer draft y repetir mismo request. |
 | COMMIT unknown creciente | Ver si la reconciliación esperó el Project (latencia de espera, timeout de 5 s); devolver resultado si está confirmado. No borrar candidato ni repetir con request nuevo hasta resolver. Nunca concluir rollback sin haber tomado el Project. |
+| PUT de borrador con 409 tras respuesta perdida | Confirmar que el cliente reenvió el mismo request_id (debe recibir el recibo replace); un request nuevo con la revisión vieja es 409 esperado y no prueba que la edición se haya perdido. |
 | Documento referenciado ausente | Alertar integridad, revisar key por acceso restringido fuera logs, backups/S3; no regenerar silenciosamente desde datos actuales. |
 | Público 404 | Verificar internamente estado del enlace/invalidación/cancelación y key-version, sin devolver diagnóstico al público. Revocado es resultado esperado. |
 | Rate limit creciendo o memoria buckets | Revisar tasa/cardinalidad, IP confiable/trusted proxy y TTL; no quitar límite como solución. |
 | Intento aprobación 409 por capacidad o fuente | Confirmar capacidad de 005, base 006 con catálogo quote, ApprovalLedger de 007 y 004 F 7/F 8 reales; si la fuente es ongoing es PA-1, no un fallo. Nunca habilitar stub para destrabar. |
 | Anulación 409 por guarda | Ver cobros/ajustes vigentes del proyecto: anular y recargar cobros en 007, anular ajustes en 004. Si alguien intentó la ruta común de 006, usar void-approval. No anular CashMovement ni editar entradas. |
+| Anulación 500 por referencias de caja no vacías (DD-15) | Incidente de integridad: la operación de una aprobación tiene caja, lo que el diseño prohíbe. No reintentar ni forzar; revisar qué escritor publicó caja con owner quote y volver a diseño antes de habilitar otra vez la anulación. |
 | Divergencia aprobación/fuente (500) | Incidente de integridad entre 005 y 007: cotejar QuoteApproval, Operation, tombstone y fuente con acceso autorizado; no reparar con UPDATE. |
 | Deadlock/lock espera | Revisar orden rol → project → quotes → CashBook; cancelación 503 revierte. No retry con cuerpo viejo; investigar escritores de 007/010 que toman project después de operación. |
 | PDF lento | Separar render/logo/Put, tamaño/ítems/concurrencia; medir contra SC-002 y volver a diseño si hace falta límite o cola. |
@@ -583,9 +611,11 @@ Render fuera de tx, lotes para referencias, índices tenant/project/number y est
 
 Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-17): P-1 B, P-2 A, P-3 B, P-4 A, P-5 A, y prohibición confirmada de aprobación por Operador. Alineación con 006/007 en [spec.md, 2026-12-27](spec.md#alineación-con-006007-aprobados-2026-12-27). Preguntas de producto abiertas: **PA-1** (presupuesto en proyecto en curso; default mantener 409) y **PA-2** (fecha de aprobación; default hoy local); ambas bloquean solo la fase 7. La matriz restante de ADR-041 y el conjunto de diseño siguen propuestos. La integración de 004 ya aprobada no se reabre.
 
-Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7).
+Aprobación técnica pendiente **AP-T1** (DD-15, bloquea solo la fase 8): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
 
-Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 revisados en esta ronda; confirmar dependencia/licencia/fuente tipográfica ADR-040; coordinar delta de permisos de 001. Bloqueantes solo de fase 7: implementación real de 006/007, deltas de 004 F 7 (Source approved_quote, CommercialLinks compuesto) y F 8 (ApplyQuoteApprovalInTx) implementados, y PA-1/PA-2 respondidas o aceptados sus defaults. Solo fase 8: delta RetireQuoteApprovalInTx de 004 aprobado/implementado según política P-4 A decidida; no inventarlo en código.
+Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2).
+
+Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 revisados en esta ronda; confirmar dependencia/licencia/fuente tipográfica ADR-040; coordinar delta de permisos de 001. Bloqueantes solo de fase 7: implementación real de 006/007, deltas de 004 F 7 (Source approved_quote, CommercialLinks compuesto) y F 8 (ApplyQuoteApprovalInTx) implementados, y PA-1/PA-2 respondidas o aceptados sus defaults. Solo fase 8: delta RetireQuoteApprovalInTx de 004 aprobado/implementado según política P-4 A decidida, y AP-T1 aprobada con su guarda defensiva implementada en 007; no inventarlos en código.
 
 ## 15. Riesgos y mitigación
 
@@ -598,6 +628,8 @@ Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 r
 | Cambio de permisos contra 001 actual | Hallazgo explícito y ADR-041 Proposed; actualización conjunta aprobada, tests matriz y no conceder Admin por ocultar botón. |
 | Anulación con neto cero o plan alterado | ApprovalGuard por existencia, source y lock compartido; tombstone único; delta de 004 explícito, replays antes de retiro actual. |
 | Reconciliar esperando el Quote nuevo o el contador | INV-18 y tabla de DD-2; prueba con barrera antes del COMMIT, ROLLBACK y control que demuestra que el Quote nuevo no espera (B101). |
+| Un comando mutante nuevo sin recibo (como lo estaba el PUT) | Cobertura del protocolo listada en DD-2; matriz de mantenimiento exige command_kind, huella y fila de espera para todo comando nuevo; casos comunes rechazan mutaciones sin request_id. |
+| Excepción de preparación de la anulación (DD-15) | Guarda defensiva en 007 y prueba de orden con pg_locks (B803); si la aprobación llegara a mover caja, vuelve a diseño. |
 | Divergencia entre QuoteApproval y fuente de 007 | Misma tx, cierre ⇔ tombstone, 500 con alerta y recomputación en pruebas; nunca reparación automática. |
 | Contrato nuevo sin loader | Lint Redocly específico ahora; tasks agregan Documents/rutas luego; make lint solo no certifica YAML de 005. |
 
@@ -606,17 +638,19 @@ Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 r
 | Cuando cambie | Actualizar en el mismo cambio |
 |---|---|
 | Ruta/payload/permiso/error | OpenAPI de 005, tests contrato/rutas, plan§8/9, matriz de 001 si permiso nuevo y tipos cliente por frontend. |
+| Un comando mutante nuevo o el cuerpo de uno existente | command_kind y huella en data-model §3.7, enum kind de QuoteCommandReceipt, fila de espera y cobertura en DD-2, casos de replay/reconciliación en tasks. |
 | Unidad/precisión/redondeo/descuento/IVA/límite | P-3 aprobada, DD-3/4, data-model/contrato, escenarios B201/B202 y contenido PDF. |
 | Estado/retiro/moneda/vigencia | reglas de spec, stateDiagram, ADR-038, CommercialLinks y casos de 004/005; no editar Accepted sin nuevo ADR. |
 | Clave/ruta pública/cache/rate limits | ADR-039, contrato, runbook/deploy canarios, tests seguridad y rotación. |
 | Snapshot/logo/layout/biblioteca | research/ADR-040, modelo de documento, fixtures y licencia/fuente; no regenerar emitidos. |
 | Frontera aprobación/anulación de 007/004 | Sus diseños aprobados y 005§4.6/4.7/§7, tasks B703/B803 reales, glosario y modelo-dominio. |
-| Catálogo owner/kind, protocolo de anulación o reconciliación de 006/007 | ADR nuevo si toca ADR-042/043/045 Accepted, DD-2/DD-13, INV-18…20, data-model §4 y tasks B101/B703/B803. |
+| Catálogo owner/kind, protocolo de anulación o reconciliación de 006/007 | ADR nuevo si toca ADR-042/043/045 Accepted, DD-2/DD-13/DD-15, INV-18…20/22, data-model §4 y tasks B101/B703/B803. |
+| Que una aprobación pase a mover caja | DD-15 deja de aplicar: volver a diseño de 005/007 y a ADR-043 antes de implementar. |
 | Comandos/runner/registro de contrato | README/Makefile o loader en implementación, tasks y resultado real de checks. |
 
 ## 17. Glosario e impacto documental
 
-Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocument, QuoteLink, QuoteApproval, PaymentTerms y cancelación de Void de movimiento, y nombra la Operation owner quote, ApprovalGuard, la fuente approved_quote y «anular y recargar». ADR-038–041 nuevos Proposed e índice actualizado; no editar ADR Accepted. No cambiar visión/spec 006–010 ni ui.md. La nota aprobada de 004 de spec 005 queda íntegra. Futuro delta de 001 y 004 solo tras aprobación explícita de sus cambios, no autorizado por escribirlos aquí.
+Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocument, QuoteLink, QuoteApproval, PaymentTerms y cancelación de Void de movimiento, y nombra la Operation owner quote, ApprovalGuard, la fuente approved_quote y «anular y recargar». ADR-038–041 nuevos Proposed e índice actualizado; no editar ADR Accepted. No cambiar visión/spec 006–010 ni ui.md. La nota aprobada de 004 de spec 005 queda íntegra. Futuro delta de 001, 004 y 007 solo tras aprobación explícita de sus cambios, no autorizado por escribirlos aquí. Las precisiones del 2026-12-28 no agregan términos nuevos al glosario: «Recibo del comando» y «Reconciliación por el proyecto» ya cubren el PUT.
 
 ## 18. Hallazgos y validación del diseño
 
@@ -624,5 +658,6 @@ Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocu
 - Confirmado: 001 permite aprobación a Operador; pedido actual exige Admin. Se documenta el cambio sin presentar como vigente.
 - Confirmado: contract.Documents carga 001–004 y web/redocly.yaml registra 001–004; make lint no valida 005 nuevo. No se modifica configuración ni código en esta entrega.
 - Alineación 2026-12-27: las firmas de ApprovalLedger de 005 ya coincidían con 007 §6; cambian sus tipos (ApprovalGuard con SourceKind/SourceOperationID), la coordinación (Operation owner quote, protocolo de anulación ejecutado por 007), la reconciliación (INV-18) y el delta de retiro de 004.
-- Hallazgo documental: [docs/diagramas/27-presupuestos.html](../../docs/diagramas/27-presupuestos.html) todavía dice «reimputar» y no refleja esta alineación; no se edita en esta entrega (solo Markdown). docs/modelo-dominio.md decía que ADR-042…044 eran Proposed: se corrige en este cambio.
+- Revisión de Codex del 2026-12-28 (pidió cambios sobre dd3bfe4): (1) el PUT de borrador no tenía request_id ni recibo, así que un COMMIT incierto no se podía reconciliar; se agrega replace al protocolo y se verificó que ningún otro comando mutante tenía el mismo hueco (DD-2); (2) la anulación tomaba los locks y recién después ejecutaba el Prepare de 007, contra el texto de ADR-043; se documenta como DD-15 con aprobación AP-T1 pendiente; (3) la nota sobre el diagrama estaba desactualizada (punto siguiente).
+- Hallazgo documental: [docs/diagramas/27-presupuestos.html](../../docs/diagramas/27-presupuestos.html) ya reemplaza «reimputar» por «anular y recargarlos» en esta rama, pero todavía conserva contenido conceptual anterior sobre la aprobación (dice que anular «revierte su movimiento de cuenta corriente» en vez de anular la operación entera por tombstone, y no menciona el bloqueo por ajustes vigentes); queda pendiente actualizarlo. docs/modelo-dominio.md decía que ADR-042…044 eran Proposed: se corrige en este cambio.
 - Validación del conjunto y resultados reales de las rondas previas se registran en research y en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md. La propuesta previa está en codex-005-diseno-backend.md. Sin benchmarks ni aprobación global de producto por diseño.
