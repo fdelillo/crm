@@ -857,7 +857,7 @@ export interface AllocationEditorProps {
 }
 
 /** C-33. Un slot vigente; reemplazar = retirar + agregar. */
-export interface CashAttachmentSlotProps {
+export interface OperationAttachmentSlotProps {
   list: ReadState<{ current: AttachmentRowView | null; removed: readonly AttachmentRowView[] }> // una sola lista: vigente = removed_at null
   removedExpanded: boolean // "Ver retirados" despliega filas ya leídas
   pages: PageActions
