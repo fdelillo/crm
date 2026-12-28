@@ -1,0 +1,274 @@
+package quote
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/netip"
+	"time"
+
+	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/settings"
+	"github.com/google/uuid"
+)
+
+var (
+	// ErrNotFound maps to 404: the quote or the project does not exist, is another company's or its id is not a UUID.
+	ErrNotFound = errors.New("quote: not found")
+	// ErrInvalidState maps to 409 invalid_state: the project is archived or the counter of numbers is exhausted.
+	ErrInvalidState = errors.New("quote: invalid state")
+	// ErrRequestConflict maps to 409 invalid_state: the request_id was used by another actor, for another command or with
+	// another content (005/DD-2).
+	ErrRequestConflict = errors.New("quote: request id reused with another command")
+	// ErrCapabilityUnavailable maps to 409 invalid_state: approving and voiding an approval need the operations of 006, the
+	// ledger of 007 and phases 7 and 8 of 004, and none of them is installed (005/DD-1, INV-10).
+	ErrCapabilityUnavailable = errors.New("quote: capability unavailable")
+	// ErrProviderFailed maps to 503 service_unavailable: a provider that is installed failed. It is never reported as an
+	// unavailable capability nor as a false one (005/INV-10).
+	ErrProviderFailed = errors.New("quote: an installed provider failed")
+	// ErrOutcomeUnknown maps to 503 service_unavailable: a COMMIT failed and the reconciliation, which waits for the project,
+	// could not prove a commit nor a rollback, so the same request id can be sent again (005/INV-18).
+	ErrOutcomeUnknown = errors.New("quote: the outcome of the commit is unknown")
+	// errApprovalNotDelivered maps to 500: every provider of an approval is installed but this build has no approval flow. A
+	// deployment like that is a wiring bug, never a success nor an approval with no debt (005/BR-06).
+	errApprovalNotDelivered = errors.New("quote: the approval providers are installed but the approval flow is not")
+)
+
+// FieldErrors maps field paths to contract error codes without retaining the submitted values.
+type FieldErrors map[string]string
+
+func (FieldErrors) Error() string { return "quote: invalid fields" }
+
+// RequestMeta contains the request attributes used for audit records.
+type RequestMeta struct {
+	IP        netip.Addr
+	UserAgent string
+}
+
+// Status is the observable status of a quote. expired is not stored: it is derived from a sent quote and its document
+// (005/BR-03, INV-17).
+type Status string
+
+const (
+	StatusDraft     Status = "draft"
+	StatusSent      Status = "sent"
+	StatusApproved  Status = "approved"
+	StatusDiscarded Status = "discarded"
+	StatusExpired   Status = "expired"
+	StatusCancelled Status = "cancelled"
+)
+
+// CommandKind is the closed vocabulary of the commands that leave a receipt (005/data-model §3.7).
+type CommandKind string
+
+const (
+	CommandCreate       CommandKind = "create"
+	CommandDuplicate    CommandKind = "duplicate"
+	CommandReplace      CommandKind = "replace"
+	CommandSend         CommandKind = "send"
+	CommandDiscard      CommandKind = "discard"
+	CommandCancel       CommandKind = "cancel"
+	CommandRevokeLink   CommandKind = "revoke_link"
+	CommandApprove      CommandKind = "approve"
+	CommandVoidApproval CommandKind = "void_approval"
+)
+
+// Money is an amount in cents of a currency, never a float (ADR-029). It is compatible with settings.Money and the Money of the
+// contract of 001.
+type Money struct {
+	AmountCents int64
+	Currency    string
+}
+
+// Discount is the discount of a quote, before the VAT. A quote with no discount has none (a nil *Discount).
+type Discount struct {
+	Kind        string // percent | amount
+	BasisPoints *int   // percent only
+	Amount      *Money // amount only
+}
+
+// VAT is the VAT of a quote: none shows only the total, rate shows the net and the VAT (005/DD-4).
+type VAT struct {
+	Kind        string // none | rate
+	BasisPoints *int   // rate only: 0, 1050 or 2100
+}
+
+// Totals are the amounts the server computed, all in the currency of the quote (005/INV-3).
+type Totals struct {
+	Subtotal Money
+	Discount Money
+	Net      Money
+	VAT      Money
+	Total    Money
+}
+
+// Capabilities is what the caller can do with a quote, by permission, by status and by what is delivered and installed. false
+// is never an amount of zero (005/DD-1, DD-8).
+type Capabilities struct {
+	Edit         bool
+	Duplicate    bool
+	Discard      bool
+	Cancel       bool
+	Preview      bool
+	Send         bool
+	DownloadPDF  bool
+	Share        bool
+	RevokeLink   bool
+	Approve      bool
+	VoidApproval bool
+}
+
+// Quote is the commercial aggregate as both roles see it: its own prices and nothing of costs, margins, cash or balances.
+// The items, payment terms, document, link, approval and retirements arrive with the phases that write them; until then a
+// quote has none.
+type Quote struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	Number           int64
+	Title            string
+	Currency         string
+	Status           Status
+	Revision         int64
+	DuplicatedFromID *uuid.UUID
+	ValidityDays     int
+	Terms            *string
+	Observations     *string
+	Discount         *Discount
+	VAT              VAT
+	Totals           Totals
+	InvalidatedAt    *time.Time
+	InvalidationCode *string
+	Capabilities     Capabilities
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// Receipt is the stable result of a confirmed command, with the revisions it left; it is not the current quote (005/DD-2).
+type Receipt struct {
+	RequestID       uuid.UUID
+	Kind            CommandKind
+	QuoteID         uuid.UUID
+	Status          Status
+	QuoteRevision   int64
+	ProjectRevision int64
+	DocumentID      *uuid.UUID
+	ApprovalID      *uuid.UUID
+	OperationID     *uuid.UUID
+	ScheduleID      *uuid.UUID
+}
+
+// Result is the answer of a command: the quote as it is now, the receipt of the command and the warnings it confirmed.
+type Result struct {
+	Quote    Quote
+	Receipt  Receipt
+	Warnings []string
+}
+
+// NewQuote is the command that creates an empty draft in a project.
+type NewQuote struct {
+	RequestID uuid.UUID
+	ProjectID uuid.UUID
+	Title     string
+}
+
+// ListFilter is the validated query of the list of a project. A nil Status means every status.
+type ListFilter struct {
+	Status *Status
+	Limit  int
+	Offset int
+}
+
+// Page is one page of the list.
+type Page struct {
+	Items   []Quote
+	HasMore bool
+}
+
+// Projects is what quotes need from the projects of 004, in the caller's transaction. The lock is the one every command of 005
+// takes before its first write and the one a reconciliation waits for (005/INV-18); neither method rejects an archived project.
+type Projects interface {
+	LockCommercialProjectInTx(ctx context.Context, tx db.Tx, p authz.Principal, id uuid.UUID) (project.CommercialReference, error)
+	CommercialProjectInTx(ctx context.Context, tx db.Tx, p authz.Principal, id uuid.UUID) (project.CommercialReference, error)
+}
+
+// Defaults is what a new quote copies from the configuration of 002, read in the caller's transaction with no lock.
+type Defaults interface {
+	QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.QuoteDefaults, error)
+}
+
+// SourceKind is the financial source of a project as the ledger of 007 knows it.
+type SourceKind string
+
+const (
+	SourceNone          SourceKind = "none"
+	SourceOngoing       SourceKind = "ongoing"
+	SourceApprovedQuote SourceKind = "approved_quote"
+)
+
+// ApprovalGuard is what the ledger of 007 says about a project before an approval or its void (005/plan §7, 007 §6).
+type ApprovalGuard struct {
+	SourceOperationID    *uuid.UUID
+	SourceKind           SourceKind
+	HasActiveReceipts    bool
+	HasActiveAdjustments bool
+}
+
+// ApprovalLedger is the part of the ledger of 007 that an approval reads before anything else. The rest of its methods arrive
+// with phase 7, when the ledger exists; until then the composition gives UnavailableApprovalLedger.
+type ApprovalLedger interface {
+	Available() bool
+	ApprovalGuardInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID) (ApprovalGuard, error)
+}
+
+// ProjectApprovals says whether the frontiers of an approval in projects exist: ApplyQuoteApprovalInTx of phase 7 of 004 and
+// RetireQuoteApprovalInTx of its phase 8. They are not implemented, so the composition gives UnavailableProjectApprovals.
+type ProjectApprovals interface {
+	QuoteApprovalAvailable() bool
+	QuoteApprovalRetireAvailable() bool
+}
+
+// UnavailableApprovalLedger is the ledger of a deployment where 006 and 007 do not exist: nothing is installed. It never answers
+// a source or an absence of receipts it did not read.
+type UnavailableApprovalLedger struct{}
+
+func (UnavailableApprovalLedger) Available() bool { return false }
+
+func (UnavailableApprovalLedger) ApprovalGuardInTx(context.Context, db.Tx, authz.Principal, uuid.UUID) (ApprovalGuard, error) {
+	return ApprovalGuard{}, ErrCapabilityUnavailable
+}
+
+// UnavailableProjectApprovals is the frontier of projects before phases 7 and 8 of 004.
+type UnavailableProjectApprovals struct{}
+
+func (UnavailableProjectApprovals) QuoteApprovalAvailable() bool       { return false }
+func (UnavailableProjectApprovals) QuoteApprovalRetireAvailable() bool { return false }
+
+// Deps are the collaborators of the service; every one is required.
+type Deps struct {
+	Runner           db.TxRunner
+	Audit            audit.Recorder
+	Clock            clock.Clock
+	Logger           *slog.Logger
+	Projects         Projects
+	Defaults         Defaults
+	Ledger           ApprovalLedger
+	ProjectApprovals ProjectApprovals
+}
+
+// Service is the use cases of quotes.
+type Service struct {
+	d Deps
+}
+
+// NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
+func NewService(d Deps) *Service {
+	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Projects == nil || d.Defaults == nil ||
+		d.Ledger == nil || d.ProjectApprovals == nil {
+		panic("quote: invalid service dependencies")
+	}
+	return &Service{d: d}
+}

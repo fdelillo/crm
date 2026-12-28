@@ -38,6 +38,11 @@ const (
 	ReportsView               Permission = "reports.view"
 	SettingsManage            Permission = "settings.manage"
 	MovementsVoid             Permission = "movements.void"
+	// The three commercial actions of 005 that only an administrator takes (ADR-041): approving a quote, cancelling one with a
+	// cause and revoking its public link. quotes.manage keeps the rest of the quotes for both roles.
+	QuotesApprove     Permission = "quotes.approve"
+	QuotesCancel      Permission = "quotes.cancel"
+	QuotesLinksRevoke Permission = "quotes.links.revoke"
 )
 
 // ErrForbidden is a sentinel for callers that need to distinguish "no permission" from other
@@ -48,7 +53,7 @@ var allPermissions = []Permission{
 	CustomersManage, ProjectsManage, QuotesManage, CustomerReceiptsCreate, BalancesView,
 	ProjectCostsView, SuppliersViewContact, SuppliersManageContact, PartyFinancesManage, MoneyAccountsManage,
 	FinancialOperationsManage, ChecksManage, BankStatementsImport, ReportsView,
-	SettingsManage, MovementsVoid,
+	SettingsManage, MovementsVoid, QuotesApprove, QuotesCancel, QuotesLinksRevoke,
 }
 var operatorPermissions = []Permission{
 	CustomersManage, ProjectsManage, QuotesManage, CustomerReceiptsCreate, BalancesView, SuppliersViewContact, SuppliersManageContact,

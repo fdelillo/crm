@@ -15,9 +15,25 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// pendingOperations are the operations of the 005 contract whose phase has not been delivered: the router does not register them
+// yet, and each one leaves this list in the change that delivers it (with its phase of 005/tasks.md).
+// T-005-B103 (005/DD-12): the approval and its void are registered with their guard; the rest arrive with their phases.
+var pendingOperations = map[string]string{
+	"PUT /api/v1/quotes/{quoteId}":                                  "2",
+	"POST /api/v1/quotes/{quoteId}/duplicate":                       "3",
+	"POST /api/v1/quotes/{quoteId}/discard":                         "3",
+	"POST /api/v1/quotes/{quoteId}/cancel":                          "3",
+	"POST /api/v1/quotes/{quoteId}/preview":                         "4",
+	"POST /api/v1/quotes/{quoteId}/send":                            "5",
+	"GET /api/v1/quotes/{quoteId}/pdf":                              "5",
+	"GET /api/v1/quotes/{quoteId}/share":                            "5",
+	"POST /api/v1/quotes/{quoteId}/revoke-link":                     "5",
+	"GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf": "5",
+}
+
 // contractRouteProblems compares the declared operations with the routes the router implements.
-// implemented holds "METHOD /api/v1/path" keys.
-func contractRouteProblems(ops []contract.Operation, implemented map[string]bool) []string {
+// implemented holds "METHOD /api/v1/path" keys; pending holds the declared operations that are expected to be missing.
+func contractRouteProblems(ops []contract.Operation, implemented map[string]bool, pending map[string]string) []string {
 	var problems []string
 	declared := map[string]bool{}
 	for _, op := range ops {
@@ -26,13 +42,22 @@ func contractRouteProblems(ops []contract.Operation, implemented map[string]bool
 		}
 		key := op.Method + " /api/v1" + op.Path
 		declared[key] = true
-		if !implemented[key] {
+		_, isPending := pending[key]
+		switch {
+		case isPending && implemented[key]:
+			problems = append(problems, "pending operation is already implemented, remove it from pendingOperations: "+key)
+		case !implemented[key] && !isPending:
 			problems = append(problems, "contract route not implemented: "+key)
 		}
 	}
 	for key := range implemented {
 		if !declared[key] {
 			problems = append(problems, "implemented route outside contract: "+key)
+		}
+	}
+	for key := range pending {
+		if !declared[key] {
+			problems = append(problems, "pending operation outside contract: "+key)
 		}
 	}
 	slices.Sort(problems)
@@ -52,8 +77,9 @@ func TestSecondContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
-// T-002-B203 (T-002-B801, T-003-B901, T-004-B605, DD-13): every declared operation has a route and every route is declared;
-// no declared operation may be missing, whatever its contract.
+// T-002-B203 (T-002-B801, T-003-B901, T-004-B605, T-005-B103, DD-13): every declared operation has a route and every route is
+// declared; no declared operation may be missing unless it is pending in pendingOperations, which only holds operations of the
+// contract.
 func TestContractRouteProblems(t *testing.T) {
 	ops := []contract.Operation{
 		{Method: "GET", Path: "/me", ID: "getMe", Document: contract.Documents[0]},
@@ -61,12 +87,16 @@ func TestContractRouteProblems(t *testing.T) {
 		{Method: "GET", Path: "/healthz", ID: "liveness", Document: contract.Documents[0]},
 		{Method: "GET", Path: "/projects", ID: "listProjects", Document: contract.Documents[3]},
 	}
+	pending := map[string]string{"GET /api/v1/later": "9"}
+	ops = append(ops, contract.Operation{Method: "GET", Path: "/later", ID: "later", Document: contract.Documents[4]})
 	tests := []struct {
 		name        string
 		implemented map[string]bool
 		want        []string
 	}{
 		{"every operation has its route", map[string]bool{"GET /api/v1/me": true, "GET /api/v1/stages": true, "GET /api/v1/projects": true}, nil},
+		{"a pending operation that is registered must leave the list", map[string]bool{"GET /api/v1/me": true, "GET /api/v1/stages": true, "GET /api/v1/projects": true, "GET /api/v1/later": true},
+			[]string{"pending operation is already implemented, remove it from pendingOperations: GET /api/v1/later"}},
 		{"operation without route", map[string]bool{"GET /api/v1/me": true, "GET /api/v1/projects": true},
 			[]string{"contract route not implemented: GET /api/v1/stages"}},
 		{"an operation of 004 without route", map[string]bool{"GET /api/v1/me": true, "GET /api/v1/stages": true},
@@ -76,7 +106,7 @@ func TestContractRouteProblems(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := contractRouteProblems(ops, tt.implemented)
+			got := contractRouteProblems(ops, tt.implemented, pending)
 			if len(got) != len(tt.want) {
 				t.Fatalf("problems=%q, want %d containing %q", got, len(tt.want), tt.want)
 			}
@@ -112,7 +142,7 @@ func TestSixthContractRoutesAreRegistered(t *testing.T) {
 			declared[op.Method+" /api/v1"+op.Path] = true
 		}
 	}
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	seen := map[string]bool{}
 	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		key := method + " " + route
@@ -146,13 +176,14 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 		declared[op.Method+" /api/v1"+op.Path] = op.ID
 	}
 	named := 0
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		name, ok := project.OperationName(method, route)
+		ownRoute := strings.HasPrefix(route, "/api/v1/projects") && !strings.HasSuffix(route, "/quotes") // the quotes of a project are 005's
 		switch {
-		case strings.HasPrefix(route, "/api/v1/projects") && (!ok || name != declared[method+" "+route]):
+		case ownRoute && (!ok || name != declared[method+" "+route]):
 			t.Errorf("%s %s is named %q, want the operationId %q", method, route, name, declared[method+" "+route])
-		case !strings.HasPrefix(route, "/api/v1/projects") && ok:
+		case !ownRoute && ok:
 			t.Errorf("%s %s of another module is named %q", method, route, name)
 		case ok:
 			named++
@@ -163,5 +194,19 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 	}
 	if named != 28 {
 		t.Errorf("%d routes of projects are named, want 28", named)
+	}
+}
+
+// T-005-B103 (005/DD-12): the contract of 005 declares 15 operations; the router registers the five of this phase (list, creation,
+// sheet, approval and its void) and pendingOperations names the other ten with their phase.
+func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
+	declared := 0
+	for _, op := range contract.Default(t).Operations() {
+		if op.Document == contract.Documents[4] {
+			declared++
+		}
+	}
+	if declared != 15 || len(pendingOperations) != 10 {
+		t.Errorf("005 declares %d operations with %d pending, want 15 with 10", declared, len(pendingOperations))
 	}
 }

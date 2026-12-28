@@ -16,6 +16,10 @@ var partyTables = map[string]bool{"parties": true, "party_roles": true}
 // Tables of spec 004: projects is the foreign key target of 005 to 010; the counter is locked in the same mode.
 var projectTables = map[string]bool{"projects": true, "project_counters": true}
 
+// Tables of spec 005: quotes are subresources that later specs reference and lock after the project, and the counter is locked in
+// the same mode; the receipts never take a lock (005/data-model §3.7).
+var quoteTables = map[string]bool{"quotes": true, "quote_counters": true}
+
 // Analyze each SELECT scope separately: an unqualified lock on a JOIN locks
 // every relation, while OF limits it to the named aliases (DD-40).
 func rowLockErrors(file, name, sql string) []string {
@@ -50,6 +54,12 @@ func rowLockErrors(file, name, sql string) []string {
 			}
 			if projectTables[table] && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: project rows only FOR NO KEY UPDATE")
+			}
+			if quoteTables[table] && mode != "NO KEY UPDATE" {
+				errors = append(errors, "DD-40: quote rows only FOR NO KEY UPDATE")
+			}
+			if table == "quote_commands" {
+				errors = append(errors, "005/data-model §3.7: the receipts of the quotes never take a lock")
 			}
 			if table == "users" && mode != "NO KEY UPDATE" {
 				errors = append(errors, "DD-40: users must use FOR NO KEY UPDATE")
@@ -271,6 +281,54 @@ func TestProjectStoreLocksOnlyItsOwnRows(t *testing.T) {
 	for name := range consultOnly {
 		if !seen[name] {
 			t.Errorf("guard query %s does not exist in the project store", name)
+		}
+	}
+}
+
+// T-005-B101 (005/DD-2, DD-5, INV-18): quotes and their counter are only locked FOR NO KEY UPDATE, and the receipts never; the SQL of
+// quotes only ever locks its own rows, never a project, a setting, a party, a tenant or a user (the project is locked by its own
+// module, through LockCommercialProjectInTx).
+func TestQuoteRowLocks(t *testing.T) {
+	for _, table := range []string{"quotes", "quote_counters"} {
+		for _, mode := range []string{"UPDATE", "SHARE", "KEY SHARE", "NO KEY UPDATE"} {
+			got := rowLockErrors("internal/quote/store/quotes.sql", "LockQuote", `SELECT id FROM app.`+table+` WHERE tenant_id = @tenant_id FOR `+mode)
+			if mode == "NO KEY UPDATE" {
+				if len(got) != 0 {
+					t.Errorf("%s FOR %s: %v, want none", table, mode, got)
+				}
+			} else if len(got) != 1 || got[0] != "DD-40: quote rows only FOR NO KEY UPDATE" {
+				t.Errorf("%s FOR %s: %v, want quote lock violation", table, mode, got)
+			}
+		}
+	}
+	if got := rowLockErrors("internal/quote/store/quotes.sql", "LockReceipt", `SELECT id FROM app.quote_commands FOR NO KEY UPDATE`); len(got) != 1 {
+		t.Errorf("a lock on the receipts: %v, want one violation", got)
+	}
+	files, err := filepath.Glob("../../quote/store/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("quote store SQL files: %v %v", files, err)
+	}
+	lock := regexp.MustCompile(`(?i)\bFOR\s+(?:NO\s+KEY\s+UPDATE|KEY\s+SHARE|UPDATE|SHARE)\b`)
+	tables := regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(?:app\.)?([a-z_][a-z0-9_]*)`)
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range splitQueries(string(data)) {
+			for _, m := range tables.FindAllStringSubmatch(q.sql, -1) {
+				if !strings.HasPrefix(strings.ToLower(m[1]), "quote") {
+					t.Errorf("%s reads %s: the SQL of quotes reads only its own tables", q.name, m[1])
+				}
+			}
+			if !lock.MatchString(q.sql) {
+				continue
+			}
+			for _, m := range tables.FindAllStringSubmatch(q.sql, -1) {
+				if !quoteTables[strings.ToLower(m[1])] {
+					t.Errorf("%s locks a statement that reads %s: a quote query may only lock quotes and quote_counters", q.name, m[1])
+				}
+			}
 		}
 	}
 }

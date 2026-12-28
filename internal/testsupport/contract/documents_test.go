@@ -45,10 +45,15 @@ var operationsOf006 = []string{
 	"uploadCashAttachment", "removeCashAttachment", "getCashAttachmentContent", "previewCashCount", "listCashCounts", "createCashCount",
 }
 
+var operationsOf005 = []string{
+	"listQuotes", "createQuote", "getQuote", "replaceQuote", "duplicateQuote", "discardQuote", "cancelQuote", "previewQuotePDF",
+	"sendQuote", "downloadQuotePDF", "getQuoteShare", "revokeQuoteLink", "approveQuote", "voidQuoteApproval", "downloadPublicQuotePDF",
+}
+
 // T-003-B201 (003/DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
-	if len(Documents) != 5 {
-		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003, 004 and 006", Documents)
+	if len(Documents) != 6 {
+		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003, 004, 005 and 006", Documents)
 	}
 	v, err := Load()
 	if err != nil {
@@ -70,7 +75,7 @@ func TestSixthContractDeclaresItsOperations(t *testing.T) {
 	var got []string
 	paths := map[string]string{}
 	for _, op := range Default(t).Operations() {
-		if op.Document == Documents[4] {
+		if op.Document == Documents[5] {
 			got = append(got, op.ID)
 			paths[op.ID] = op.Method + " " + op.Path
 		}
@@ -348,7 +353,7 @@ func TestLoadFailsOnDuplicateRoute(t *testing.T) {
 	}
 }
 
-// T-003-B201 (003/DD-13): Operations is the union of operationIds from the contracts of 001 to 004.
+// T-003-B201 (003/DD-13), T-005-B103: Operations is the union of operationIds from the contracts of 001 to 005.
 func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	var got []string
 	for _, op := range Default(t).Operations() {
@@ -358,6 +363,7 @@ func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	want = append(want, operationsOf003...)
 	want = append(want, operationsOf004...)
 	want = append(want, operationsOf006...)
+	want = append(want, operationsOf005...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -441,5 +447,99 @@ func TestRoutesOutsideEveryContractKeepTheGlobalResponses(t *testing.T) {
 	}
 	if err := v.CheckResponse(wrongMethod, response(405, "application/problem+json", problem(405, "method_not_allowed"))); err == nil {
 		t.Fatal("405 without Allow accepted")
+	}
+}
+
+// T-005-B103 (005/DD-12): the 005 contract exposes its 15 operations to the validator, with the paths the router expects, and
+// none of them collides with a route of 001 to 004 (Load would fail on a method and path declared twice).
+func TestFifthContractDeclaresItsOperations(t *testing.T) {
+	var got []string
+	paths := map[string]string{}
+	for _, op := range Default(t).Operations() {
+		if op.Document == Documents[4] {
+			got = append(got, op.ID)
+			paths[op.ID] = op.Method + " " + op.Path
+		}
+	}
+	slices.Sort(got)
+	want := slices.Clone(operationsOf005)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("005 operations differ\n got: %v\nwant: %v", got, want)
+	}
+	for id, path := range map[string]string{"listQuotes": "GET /projects/{projectId}/quotes", "createQuote": "POST /projects/{projectId}/quotes",
+		"getQuote": "GET /quotes/{quoteId}", "approveQuote": "POST /quotes/{quoteId}/approve", "voidQuoteApproval": "POST /quotes/{quoteId}/void-approval",
+		"downloadPublicQuotePDF": "GET /public/quotes/{tenantId}/{linkId}/{signature}/pdf"} {
+		if paths[id] != path {
+			t.Errorf("%s = %q, want %q", id, paths[id], path)
+		}
+	}
+}
+
+// T-005-B103 (005/DD-12, plan §8.1): every operation of 005 declares the 500 and the 503, which libopenapi-validator would accept
+// anyway.
+func TestEveryOperationOfTheFifthContractDeclaresServerErrorAndUnavailable(t *testing.T) {
+	v := Default(t)
+	checked := 0
+	for _, op := range v.Operations() {
+		if op.Document != Documents[4] {
+			continue
+		}
+		checked++
+		statuses, found := v.DeclaredStatuses(op.Method, op.Path)
+		if !found {
+			t.Errorf("%s %s (%s): DeclaredStatuses does not find an operation that Operations lists", op.Method, op.Path, op.ID)
+			continue
+		}
+		for _, want := range []string{"500", "503"} {
+			if !slices.Contains(statuses, want) {
+				t.Errorf("%s %s (%s) does not declare %s; it declares %v", op.Method, op.Path, op.ID, want, statuses)
+			}
+		}
+	}
+	if checked != 15 {
+		t.Errorf("checked %d operations of 005, want 15", checked)
+	}
+}
+
+// T-005-B103 (005/DD-12): the references of the fifth contract resolve: Money, Problem and the responses of 001 and the inputs of a
+// payment schedule of 004. The index does not list the references inside the items of an array, so the ones into 004 are proved by
+// validating a body of the approval: a schedule of 004 is accepted, and one with a member 004 does not declare is refused.
+func TestEveryReferenceOfTheFifthContractResolves(t *testing.T) {
+	v := Default(t)
+	var own []Reference
+	for _, ref := range v.References() {
+		if ref.Document == Documents[4] {
+			own = append(own, ref)
+		}
+	}
+	if len(own) == 0 {
+		t.Fatal("no references listed for the 005 contract")
+	}
+	for _, suffix := range []string{
+		"001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money",
+		"001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Problem",
+		"001-empresas-usuarios/contracts/openapi.yaml#/components/responses/ValidationFailed",
+		"001-empresas-usuarios/contracts/openapi.yaml#/components/securitySchemes/sessionCookie",
+	} {
+		if !slices.ContainsFunc(own, func(ref Reference) bool { return strings.HasSuffix(ref.Ref, suffix) }) {
+			t.Errorf("reference %s not walked from the 005 contract", suffix)
+		}
+	}
+	if unresolved := v.UnresolvedReferences(); len(unresolved) != 0 {
+		t.Errorf("unresolved references: %+v", unresolved)
+	}
+	approve := func(body string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "https://crm.example/api/v1/quotes/6f1c2f2e-0c1e-4c58-9a3a-2f6a7a1f9b11/approve", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "__Host-crm_session", Value: "session"})
+		return req
+	}
+	head := `{"request_id":"6f1c2f2e-0c1e-4c58-9a3a-2f6a7a1f9b12","expected_revision":1,"expected_project_revision":1,"schedule":{"items":[`
+	if err := v.CheckRequest(approve(head + `{"due_date":"2027-01-10","amount":{"amount_cents":100,"currency":"ARS"}},{"due_date":"2027-02-10","basis_points":5000}]}}`)); err != nil {
+		t.Errorf("an approval with a schedule of 004: %v", err)
+	}
+	if err := v.CheckRequest(approve(head + `{"due_date":"2027-01-10","amount":{"amount_cents":100,"currency":"ARS"},"other":1}]}}`)); err == nil {
+		t.Error("a schedule item with a member 004 does not declare was accepted: the schema of 004 is not applied")
 	}
 }

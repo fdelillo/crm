@@ -59,6 +59,7 @@ var Documents = []string{
 	"specs/002-configuracion/contracts/openapi.yaml",
 	"specs/003-terceros/contracts/openapi.yaml",
 	"specs/004-proyectos/contracts/openapi.yaml",
+	"specs/005-presupuestos/contracts/openapi.yaml",
 	"specs/006-cuentas-dinero/contracts/openapi.yaml",
 }
 

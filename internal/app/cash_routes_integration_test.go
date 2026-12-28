@@ -32,7 +32,7 @@ func newCashScenario(t *testing.T) *e2e.Scenario {
 func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	for _, actor := range []string{"admin", "operator"} {
@@ -72,7 +72,7 @@ func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	request := func(method, path string, body any) (*http.Response, []byte) {
@@ -169,7 +169,7 @@ func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	accountID := uuid.New()

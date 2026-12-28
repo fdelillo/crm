@@ -59,6 +59,8 @@ linters:
               desc: platform/* must not import a domain module
             - pkg: github.com/fdelillo/crm/internal/project
               desc: platform/* must not import a domain module
+            - pkg: github.com/fdelillo/crm/internal/quote
+              desc: platform/* must not import a domain module
             - pkg: github.com/fdelillo/crm/internal/app
               desc: platform/* must not import the composition root
         # authz and industrytemplate only know platform/*.
@@ -152,6 +154,40 @@ linters:
           deny:
             - pkg: github.com/fdelillo/crm/internal/industrytemplate
               desc: project does not depend on industrytemplate (004/DD-1)
+        # quote reads the projects and the defaults of the company through the services of project and settings, in its own
+        # transaction (005/plan §4.1, §11); it never imports identity, tenant, party or the composition root, and its tests may build
+        # companies with industrytemplate and parties with party.
+        quote-imports-only-project-settings-platform-and-authz:
+          files:
+            - "**/internal/quote/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/identity
+              desc: quote declares its own ports and does not import identity (005/plan §4.1)
+            - pkg: github.com/fdelillo/crm/internal/tenant
+              desc: quote declares its own ports and does not import tenant (005/plan §4.1)
+            - pkg: github.com/fdelillo/crm/internal/app
+              desc: modules must not import the composition root
+        quote-production-code-does-not-import-party-or-industrytemplate:
+          files:
+            - "**/internal/quote/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: quote reaches the customer through its own ports when it needs it (005/plan §7)
+            - pkg: github.com/fdelillo/crm/internal/industrytemplate
+              desc: quote does not depend on industrytemplate (005/plan §4.1)
+        no-existing-module-imports-quote:
+          files:
+            - "**/internal/identity/**"
+            - "**/internal/tenant/**"
+            - "**/internal/settings/**"
+            - "**/internal/party/**"
+            - "**/internal/project/**"
+            - "**/internal/industrytemplate/**"
+            - "**/internal/authz/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/quote
+              desc: existing modules must not depend on quote (005/plan §4.1); project reaches it through CommercialLinks
         no-existing-module-imports-project:
           files:
             - "**/internal/identity/**"
@@ -181,6 +217,8 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/quote/store
+              desc: a module must not import the store of another module
         no-foreign-store-in-tenant:
           files:
             - "**/internal/tenant/**"
@@ -196,6 +234,8 @@ linters:
             - pkg: github.com/fdelillo/crm/internal/party/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/quote/store
               desc: a module must not import the store of another module
         no-foreign-store-in-settings:
           files:
@@ -217,6 +257,8 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/quote/store
+              desc: a module must not import the store of another module
         no-foreign-store-in-party:
           files:
             - "**/internal/party/**"
@@ -237,9 +279,33 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/quote/store
+              desc: a module must not import the store of another module
         no-foreign-store-in-project:
           files:
             - "**/internal/project/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/quote/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/identity/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/tenant/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/settings/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/platform/audit/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/platform/outbox/store
+              desc: a module must not import the store of another module
+        no-foreign-store-in-quote:
+          files:
+            - "**/internal/quote/**"
           deny:
             - pkg: github.com/fdelillo/crm/internal/cash/store
               desc: a module must not import the store of another module
@@ -252,6 +318,8 @@ linters:
             - pkg: github.com/fdelillo/crm/internal/settings/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/platform/audit/store
               desc: a module must not import the store of another module
@@ -332,6 +400,8 @@ linters:
             - pkg: github.com/fdelillo/crm/internal/party/store
               desc: only the owning module imports its store
             - pkg: github.com/fdelillo/crm/internal/project/store
+              desc: only the owning module imports its store
+            - pkg: github.com/fdelillo/crm/internal/quote/store
               desc: only the owning module imports its store
         # web (the embedded SPA, ADR-019) only imports the standard library and gzhttp.
         web-imports-only-stdlib-and-gzhttp:

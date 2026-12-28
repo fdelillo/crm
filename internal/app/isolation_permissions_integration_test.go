@@ -93,6 +93,11 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/projects/{projectId}/opening/void":                          {401, 403, 409},
 	"GET /api/v1/projects/{projectId}/costs":                                  {401, 403, 409},
 	"POST /api/v1/projects/{projectId}/margin-query":                          {401, 403, 409},
+	"GET /api/v1/projects/{projectId}/quotes":                                 {401, 200, 200},
+	"POST /api/v1/projects/{projectId}/quotes":                                {401, 201, 201},
+	"GET /api/v1/quotes/{quoteId}":                                            {401, 200, 200},
+	"POST /api/v1/quotes/{quoteId}/approve":                                   {401, 403, 409},
+	"POST /api/v1/quotes/{quoteId}/void-approval":                             {401, 403, 409},
 	"GET /api/v1/parties":                                                     {401, 200, 200},
 	"POST /api/v1/parties":                                                    {401, 201, 201},
 	"POST /api/v1/parties/possible-duplicates":                                {401, 200, 200},
@@ -250,11 +255,21 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		case "POST":
 			if strings.HasSuffix(path, "/notes") {
 				body = []byte(`{"request_id":"` + uuid.NewString() + `","body":"Una nota"}`)
+			} else if strings.HasSuffix(path, "/quotes") {
+				body = []byte(`{"request_id":"` + uuid.NewString() + `","title":"Propuesta"}`)
 			} else if strings.HasSuffix(path, "/attachments") {
 				body, ct = attachmentMultipart(t, uuid.NewString(), filefixture.PDF())
 			} else {
 				body = []byte(`{}`)
 			}
+		}
+	case "foreign_quote_id":
+		// A quote of the company, so the permission and the missing providers are the only things that decide between 200, 409
+		// and 403 (005/INV-9, INV-10).
+		own := createQuoteAs(t, f, f.A, "Propuesta propia")
+		path = strings.ReplaceAll(path, "{quoteId}", own.ID.String())
+		if strings.HasPrefix(key, "POST ") {
+			body = []byte(`{}`)
 		}
 	case "foreign_id":
 		target := f.A.Users["operator"].ID
@@ -281,7 +296,7 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 
 // T-B802 (FR-007): anonymous, operator and administrator outcomes for every endpoint are the literal declared ones.
 func TestIsolationPermissionMatrix(t *testing.T) {
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, discardLogger(), (*cash.Service)(nil))
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, discardLogger(), (*cash.Service)(nil))
 	routeCoverage(t, api)
 	for key := range isolationCases {
 		if _, ok := isolationPermissions[key]; !ok {
@@ -310,7 +325,7 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
 					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
 				}
-				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
+				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
 				h := isolationRoot(t, f, api)
 				if key == "POST /api/v1/users/invitations" {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites
@@ -379,6 +394,14 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 							requestPath := strings.ReplaceAll(strings.SplitN(key, " ", 2)[1], "{operationId}", id)
 							requestPath = strings.ReplaceAll(requestPath, "{attachmentId}", uuid.NewString())
 							isolationRequest(t, h, context.Background(), cookie, method, requestPath, ct, body, "", 403)
+						}
+					}
+					if strings.Contains(key, "{quoteId}") {
+						// T-005-B105 (005/INV-9): the permission is decided before the id is parsed or looked up, even with an id that
+						// does not exist.
+						for _, id := range []string{uuid.NewString(), "no-uuid"} {
+							foreign := strings.ReplaceAll(strings.SplitN(key, " ", 2)[1], "{quoteId}", id)
+							isolationRequest(t, h, context.Background(), cookie, method, foreign, ct, body, "", 403)
 						}
 					}
 					if strings.Contains(key, "{catalogItemId}") {
