@@ -1,6 +1,6 @@
 # Plan técnico (backend): Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28 · **Spec**: [005](spec.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28 · DD-16, INV-23/24 y ADR-048 propuestos el 2026-12-28 tras la revisión del PR #155, pendientes de aprobación · **Spec**: [005](spec.md).
 
 ## 1. Constitution Check
 
@@ -21,11 +21,11 @@ No hay excepción constitucional. La aprobación del diseño y de los proveedore
 
 Brownfield: Go 1.27, toolchain go1.27.5, módulo github.com/fdelillo/crm; chi/v5 5.3.2, pgx/v5 5.11.0, sqlc, goose, PostgreSQL 18, minio-go/v7 y ObjectStorage existentes. Tests nativos/table-driven, -race, PostgreSQL real mediante testcontainers; libopenapi y validator existentes. Makefile fija toolchain y define make check/lint/test/test-int. OpenAPI 3.1 canónico, errores RFC 9457 de 001, snake_case, UUIDv7, cookie __Host-crm_session y CSRF común. No se vuelve a elegir el stack.
 
-Evidencia leída: internal/project/{project.go,links.go,update.go,archive.go}, internal/settings/{catalog.go,preferences.go}, internal/party/references.go, internal/tenant/{service.go,logo.go}, internal/platform/{db/db.go,objectstore/s3.go,ratelimit/ratelimit.go}, internal/authz/authz.go, internal/app/{api.go,root.go,routes_projects.go}, internal/testsupport/contract/contract.go y Makefile. En la alineación del 2026-12-27 (rama rebasada sobre main `2f85c24`): specs/006-cuentas-dinero y specs/007-cuentas-corrientes completas (aprobadas el 2026-12-19) y ADR-042…047 Accepted. Las firmas futuras **no existen por estar escritas en plan de 004, 006 o 007**.
+Evidencia leída: internal/project/{project.go,links.go,update.go,archive.go}, internal/settings/{catalog.go,preferences.go}, internal/party/references.go, internal/tenant/{service.go,logo.go}, internal/platform/{db/db.go,objectstore/s3.go,ratelimit/ratelimit.go}, internal/authz/authz.go, internal/app/{api.go,root.go,routes_projects.go}, internal/testsupport/contract/contract.go y Makefile. En la alineación del 2026-12-27 (rama rebasada sobre main `2f85c24`): specs/006-cuentas-dinero y specs/007-cuentas-corrientes completas (aprobadas el 2026-12-19) y ADR-042…047 Accepted. Las firmas futuras **no existen por estar escritas en plan de 004, 006 o 007**. En la revisión del PR #155 (2026-12-28) se leyeron además cmd/crm/serve.go, internal/project/commercial_reference.go, internal/quote/{quote.go,service.go,http.go} y db/migrations/00017_quotes.sql de esa rama.
 
 | Ya existe en el código | Solo diseñado o pendiente |
 |---|---|
-| project.CommercialLinks, IdentityChangeState, CurrencyChangeInput/Result, NoCommercialLinks | Proveedor real quote/libro; hoy composición sin ambos usa NoCommercialLinks. |
+| project.CommercialLinks, IdentityChangeState, CurrencyChangeInput/Result, NoCommercialLinks | Proveedor de quote desde la fase 1 (DD-16, ADR-048) y del libro con 007. El PR #155 instala quote pero todavía compone NoCommercialLinks: lo corrige B108. |
 | Update llama guarda/invalida dentro de misma tx y LockProject; historial de moneda y archivo operativos | Comportamiento real con presupuestos; tests T-004-B202/B502 todavía no certifican integración con 005. |
 | settings.Money, MaxAmountCents, Unit y CatalogItem/QuoteDefaults | Copias de catálogo/defaults InTx para quote; API actual GetQuoteDefaults/ListCatalogItems abre su propia tx. |
 | ObjectStorage Put/Get/Delete privado y protocolo de logo/adjuntos | Renderer, QuoteDocument, envío, enlaces públicos y todos los endpoints de 005. |
@@ -42,6 +42,8 @@ quote es dueño de propuestas, copias de ítems, cálculos, documento emitido, r
 La vuelta a 005 (2026-12-27) contrastó sus puertos consumidores con los proveedores aprobados y aplica cinco ajustes: (1) **aprobar** consume el `ApprovalLedger` publicado por 007 §6, que crea la única Operation (dueño quote, tipo quote_approval), la fuente approved_quote y la entrada del cliente en la misma db.Tx; `ApplyQuoteApprovalInTx` de 004 solo verifica esa fuente en el snapshot y guarda cuotas, sin segunda autoridad financiera; (2) **anular** pasa por la única puerta de 005, que verifica `ApprovalGuard` bajo Project lock y pide a 007 la anulación íntegra por el protocolo de 006 (tombstone `OperationVoid`), más el retiro del plan de 004 (delta de F 8); (3) **toda reconciliación** de COMMIT incierto de 005 espera el Project existente, nunca una fila creada por el comando (INV-20 de 007), también al crear y duplicar; (4) «reimputar» se reemplaza por **anular y recargar**; (5) modelo, contrato, glosario e índice de ADR quedan coherentes con owners/kinds y fuentes de 006/007. Quedan dos preguntas de producto (spec, PA-1 y PA-2).
 
 La revisión de Codex del 2026-12-28 agrega dos precisiones: el **reemplazo del borrador** (`PUT /quotes/{quoteId}`) entra al mismo protocolo de request_id, recibo y reconciliación esperando el Project que los demás comandos (§4.2, DD-2), y la **anulación** documenta cómo cumple la preparación de referencias antes de los locks de ADR-043 (§4.7, DD-15), lo que requiere una aprobación técnica explícita, AP-T1 (§14).
+
+La revisión del PR #155 (2026-12-28) adelanta a la fase 1 el proveedor de vínculos de 004: desde que existen borradores, un cambio de moneda del proyecto los recodifica en la misma transacción, y la guarda de vínculos declara qué módulos cubre para que un despliegue mal compuesto no arranque (DD-16, ADR-048, propuestos).
 
 Arquetipos: API de recursos y máquina de estados; integración S3, renderer local y enlaces a aplicaciones externas. Ningún webhook ni comunicación automática a clientes con P-5 A.
 
@@ -74,7 +76,7 @@ graph TB
     Q --> URL[wa.me o mailto devueltos al usuario]
 ```
 
-Sin imports de stores ajenos. Cada consumidor declara interfaces pequeñas; app las compone. project ya declara CommercialLinks y quote satisface su porción comercial; app combina con el proveedor de vínculos de 007. El adaptador compuesto hace OR de historia comercial y monetaria en **la misma tx**, sin ocultar errores. La composición también debe incluir cualquier versión histórica de plan de 004 mediante una frontera de lectura del propio módulo project, bajo la misma tx y sin nuevos locks superiores. No asumir que el libro de 007 es dueño de esa historia ni leer project.store desde quote. Esta disponibilidad es parte de la verificación de compatibilidad de 004 fase 8 antes de activar la fase financiera. Antes de 007 puede informar monetarios ausentes solo porque ese módulo nunca estuvo instalado; tras instalarlo no se puede volver al vacío. NoCommercialLinks deja de ser válido desde que 005 está instalado, aun con Finance.Available false. Debe ampliarse el guard de composición existente para rechazar una instalación de 005 con adaptador vacío.
+Sin imports de stores ajenos. Cada consumidor declara interfaces pequeñas; app las compone. project ya declara CommercialLinks y quote satisface su porción comercial; app combina con el proveedor de vínculos de 007. El adaptador compuesto hace OR de historia comercial y monetaria en **la misma tx**, sin ocultar errores. La composición también debe incluir cualquier versión histórica de plan de 004 mediante una frontera de lectura del propio módulo project, bajo la misma tx y sin nuevos locks superiores. No asumir que el libro de 007 es dueño de esa historia ni leer project.store desde quote. Esta disponibilidad es parte de la verificación de compatibilidad de 004 fase 8 antes de activar la fase financiera. Antes de 007 puede informar monetarios ausentes solo porque ese módulo nunca estuvo instalado; tras instalarlo no se puede volver al vacío. NoCommercialLinks deja de ser válido desde que 005 está instalado, aun con Finance.Available false. Debe ampliarse el guard de composición existente para rechazar una instalación de 005 con adaptador vacío. Cómo, y desde qué fase, lo fijan DD-16 y ADR-048: cada proveedor declara su cobertura (`LinkSource`), cada módulo instalado la exige en su constructor y el proveedor de quote se instala desde la fase 1.
 
 quote **no importa** operation ni cash. Según 007 DD-7, ledger crea la única cabecera de la aprobación con el mandato tipado del coordinador quote y, al anular, recorre el protocolo de 006 (Prepare → Validate → MarkVoided → Apply) con referencias de caja vacías; quote solo llama a `ApprovalLedger` dentro de su db.Tx. Cómo se cumple la preparación previa a los locks en ese caso está en DD-15. Las operaciones de dueño quote no admiten comprobantes por el slot de 006 (409 en sus rutas): la evidencia comercial es el QuoteDocument.
 
@@ -178,7 +180,7 @@ stateDiagram-v2
 
 expired es vista calculada de stored_status=sent, no escritura de scheduler. Si una aprobación anulada vuelve a sent con fecha pasada, la respuesta observable es expired; conserva sent_at/valid_until originales. No se extienden fechas para volver vigente un documento. approved no vence. discarded/cancelled no se rehabilitan; duplicar crea otra propuesta. La invalidación currency_change es propiedad irreversible ortogonal: stored_status sent puede verse expired o sent pero approvable=false, invalidated_at/reason presentes y enlace revocado. Nunca se confunde firma válida con documento aprobable.
 
-**Proveedor real de CommercialLinks**: CheckIdentityChangeInTx consulta EXISTS de QuoteDocument (cualquier sent confirmado, aun discard/cancel) y el adaptador de 007 para HasCommittedLinks. Antes de 007 no hay hechos financieros pero sí puede haber sent. ChangeProjectCurrencyInTx, llamado por Update existente, no toma locks superiores ni abre otra tx: en project ya bloqueado ordena quotes por UUID, cambia currency de todos los draft sin convertir cents/medidas, recalcula tipos Money; invalida para siempre sent/expired de moneda anterior y revoca sus enlaces; conserva QuoteDocument y snapshot inmutable. Descartados/cancelados ya no son aprobables y sus documentos/enlaces conservan retiro. Marca quote.revision en cambios reales y audita ids/campos/causa codificada, jamás motivo libre. Vuelta de moneda no limpia invalidated_at; el siguiente presupuesto debe tener identidad/fechas propias. Resultado alimenta warnings existentes de 004. Cualquier falla vuelve al runner de 004 y revierte borradores, invalidaciones, enlaces, project.currency, historial, revisión y auditorías.
+**Proveedor real de CommercialLinks**: CheckIdentityChangeInTx consulta EXISTS de QuoteDocument (cualquier sent confirmado, aun discard/cancel) y el adaptador de 007 para HasCommittedLinks. Antes de 007 no hay hechos financieros pero sí puede haber sent. ChangeProjectCurrencyInTx, llamado por Update existente, no toma locks superiores ni abre otra tx: en project ya bloqueado ordena quotes por UUID, cambia currency de todos los draft sin convertir cents/medidas, recalcula tipos Money; invalida para siempre sent/expired de moneda anterior y revoca sus enlaces; conserva QuoteDocument y snapshot inmutable. Descartados/cancelados ya no son aprobables y sus documentos/enlaces conservan retiro. Marca quote.revision en cambios reales y audita ids/campos/causa codificada, jamás motivo libre. Vuelta de moneda no limpia invalidated_at; el siguiente presupuesto debe tener identidad/fechas propias. Resultado alimenta warnings existentes de 004. Cualquier falla vuelve al runner de 004 y revierte borradores, invalidaciones, enlaces, project.currency, historial, revisión y auditorías. La entrega es incremental y nunca vacía (DD-16): desde la fase 1 recodifica borradores y rechaza como error los estados que todavía no sabe tratar; la fase 2 suma ítems y descuento; la fase 3, los retiros; la fase 5, envíos e invalidación.
 
 Archivar un proyecto conserva estados/documentos/enlaces existentes; no cancela ni genera dinero. Todos los comandos comerciales nuevos exigen proyecto activo, excepto cancelación/revocación y anulación correctiva según P-2. Restaurar no revive descartados/cancelados/links revocados. Para cliente erróneo: cancelar/anular con causa (si hay aprobación, primero su anulación integral), archivar y crear otro proyecto; el histórico HasEverSentQuote nunca vuelve false. No se transfiere deuda ni se edita el PDF.
 
@@ -267,6 +269,7 @@ quote no reactiva otras alternativas ni enlaces revocados; si el propio enlace e
 | EXIST-7 | outbox/Mailer existentes no prueban soporte de PDF adjunto | P-5 A solo mailto enlace; B requiere diseño nuevo y no se simula. |
 | EXIST-8 | objectstore privado, Put antes de referencia y COMMIT incierto en logo/adjunto | Snapshot PDF y compensación conservadora; no URL prefirmada ni borrado por error genérico. |
 | EXIST-9 | authz matriz estática, logging patrón/no body y contrato.Documents 001–004 | Delta permisos coordinado, rutas públicas fuera de Authenticate, agregar 005 al loader en implementación. |
+| EXIST-10 | project.NewService no arranca con el proveedor financiero instalado y `Links` igual a NoCommercialLinks (project.go:111, 004/DD-5, fail closed) | Se preserva y se generaliza (ADR-048): con Finance disponible exige cobertura de ledger; quote.NewService exige cobertura de quotes. El chequeo por tipo deja de ser suficiente en cuanto `Links` es el proveedor de quote. |
 
 ### 5.2 Nuevas
 
@@ -278,7 +281,7 @@ quote no reactiva otras alternativas ni enlaces revocados; si el propio enlace e
 | INV-4 | Catálogo/defaults son copias; sin cambio persistido ni actualizaciones retroactivas | B201/B401 |
 | INV-5 | Documento emitido único/inmutable, PDF no cambia por logo/identidad posteriores | B401/B501 |
 | INV-6 | Primera emisión confirmada fija cliente para siempre | B503/B703 |
-| INV-7 | Cambio de moneda atómico recodifica draft e invalida enviados, revoca links sin rehabilitar | B503/B703 |
+| INV-7 | Cambio de moneda atómico recodifica draft e invalida enviados, revoca links sin rehabilitar | B107/B203 (borradores), B303 (retiros), B503/B703 (enviados) |
 | INV-8 | Documento/enlace/estado solo confirmados después de Put; incertidumbre no borra evidencia | B501/B502 |
 | INV-9 | Solo Admin aprueba/anula/cancela/revoca; Operador ve precios comerciales sin finanzas sensibles | B101/B501/B601/B701 |
 | INV-10 | Ninguna aprobación sin base 006 con catálogo quote, ApprovalLedger de 007 y frontera de 004 F 7/F 8 reales; fallo instalado nunca falso cero | B105/B701 |
@@ -294,8 +297,10 @@ quote no reactiva otras alternativas ni enlaces revocados; si el propio enlace e
 | INV-20 | La vigencia de una aprobación deriva del tombstone de su Operation; el cierre de QuoteApproval se escribe en la misma tx que el tombstone, cierre ⇔ tombstone, y nunca se desanula | B801/B803 |
 | INV-21 | Sin segunda autoridad financiera: quote no guarda saldo ni monto vigente; 004 lee el monto del snapshot de 007; base de la fuente = total del documento aprobado | B701/B703 |
 | INV-22 | La anulación prepara sin locks las referencias propias que fijan todos sus niveles superiores; las de caja de una quote_approval son vacías y, si no lo fueran, se aborta antes de CashBook; ningún lock de proyecto/rol/cuenta se toma después de CashBook (DD-15, ADR-043) | B803 |
+| INV-23 | Con 005 instalado, la guarda `project.CommercialLinks` cubre quotes; con el libro instalado, cubre ledger. Ningún despliegue que instale un módulo capaz de crear vínculos compone NoCommercialLinks ni un proveedor que no lo cubra: el proceso no arranca (DD-16, ADR-048) | B107 (CL-13) |
+| INV-24 | Al confirmar cualquier transacción, todo draft tiene la moneda actual de su proyecto, también en sus ítems y descuento por importe: el alta la lee bajo el Project lock y el cambio de moneda de 004 recodifica los drafts en su misma transacción (DD-16) | B107/B203/B301/B303 |
 
-No se altera autoridad monetaria ni archivo de 004. Se propone el cambio explícito de permisos de 001, la nueva semántica local de 005 P-2…P-5, los deltas de 004 F 7/F 8 de §7 y el delta defensivo a 007 de DD-15. Ningún ADR Accepted se edita.
+No se altera autoridad monetaria ni archivo de 004. Se propone el cambio explícito de permisos de 001, la nueva semántica local de 005 P-2…P-5, los deltas de 004 F 7/F 8 de §7, el delta aditivo de 004 de ADR-048 y el delta defensivo a 007 de DD-15. Ningún ADR Accepted se edita.
 
 ## 6. Decisiones locales (DD-n)
 
@@ -398,6 +403,67 @@ Un proyecto dado de alta en curso ya tiene fuente base vigente y anular esa fuen
 
 **Consecuencias.** Ninguna firma cambia; el orden queda verificable con pg_locks (B803); 007 suma una guarda defensiva. La validez de este DD depende de que la aprobación nunca mueva caja: si eso cambiara, vuelve a diseño y este DD deja de aplicar.
 
+### DD-16 — Recodificación de borradores desde la fase 1 → ADR-048, 004 P-3/DD-5, US-4.8 — aprobado por el usuario el 2026-12-28
+
+**Contexto.** La revisión del PR #155 (fase 1) encontró que la composición instala `quote.Service` pero deja `project.Deps.Links` en `NoCommercialLinks{}`, cuyo `ChangeProjectCurrencyInTx` no hace nada. Un borrador creado en un proyecto en ARS queda en ARS cuando un Administrador cambia el proyecto a USD; en la fase 2 se le cargarían precios en ARS, y la conexión prevista para la fase 3 (B303/B304) no corrige los borradores ya desfasados. §4.1 ya decía que `NoCommercialLinks` deja de valer desde que 005 está instalado: el orden de las tareas contradecía el plan.
+
+**Decisión propuesta.** quote instala su proveedor de `project.CommercialLinks` (`quote.ProjectLinks`) en la fase 1 (B107/B108), con la cobertura declarada y verificada al arrancar de ADR-048. El proveedor crece por fases, pero nunca responde «sin vínculos» por lo que todavía no sabe tratar:
+
+| Presupuestos del proyecto | `ChangeProjectCurrencyInTx` | `CheckIdentityChangeInTx` | Desde |
+|---|---|---|---|
+| draft con moneda distinta de la nueva | Recodifica sin convertir centavos: currency, revision+1, updated_by/updated_at y una auditoría `quote.currency_recoded` por draft. Desde la fase 2 también ítems y descuento por importe. `DraftsChanged` = true. | No fija cliente ni moneda. | Fase 1 (ítems: fase 2) |
+| draft con la moneda nueva | Sin cambios (con INV-24 no existe; si existiera, no se toca). | No fija nada. | Fase 1 |
+| discarded o cancelled | Sin cambios ni auditoría: no son aprobables y duplicarlos ya recodifica (DD-6); sus documentos/enlaces conservan su retiro. | Fijan el cliente solo si alguna vez se enviaron (EXISTS de documento, fase 5). | Fase 3 |
+| sent o expired | Hasta B503, error (estado no soportado) que revierte todo el Update. Desde B503, invalidación irreversible y revocación de enlaces; `SentQuotesInvalidated` = true. | Hasta B503, error; desde B503, `HasEverSentQuote` = true. | Fase 5 |
+| approved | Siempre error de integridad: es inalcanzable, porque una aprobación crea vínculos comprometidos (`HasCommittedLinks` del libro) y 004 responde 409 antes de llamar. | Hasta B503, error; luego aporta `HasEverSentQuote`. `HasCommittedLinks` lo informa el libro, no quote. | Fase 7 |
+| aprobación anulada (vuelve a sent) | No llega: `HasCommittedLinks` sigue true para siempre por la historia y 004 responde 409. | Igual que sent. | Fase 8 |
+
+`HasCommittedLinks` de quote es siempre false: los vínculos monetarios son de 006/007, y ADR-048 impide que el libro esté instalado sin que la guarda los cubra.
+
+Reglas de ejecución, todas ya implícitas en EXIST-4/EXIST-5 y DD-2:
+
+1. Corre en la transacción de `Update` de 004, después de `LockProject` (y del lock del cliente nuevo si también cambia el cliente). Toma solo filas de app.quotes del proyecto, FOR NO KEY UPDATE en orden de UUID (projects → quotes, ADR-043). No toma tenant_settings, contador, party ni party_roles, no llama a `Projects` (volvería a entrar en project) y no abre otra transacción.
+2. No deja recibo en quote_commands: el dueño del comando es 004 (DD-2). Tampoco cambia la firma del puerto: por eso la auditoría de quote no lleva IP ni user agent (data-model §7).
+3. Valida la entrada (monedas distintas, ARS/USD) aunque 004 ya lo garantice. Todo error se propaga envuelto y el runner de 004 revierte moneda, historial, revisión, auditorías y borradores juntos.
+4. El replay de un alta confirmado antes del cambio devuelve su recibo original y el quote actual (moneda nueva, revisión siguiente); un PUT con la revisión anterior recibe 409, porque el contenido cambió.
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    participant P as project Update 004
+    participant L as quote ProjectLinks
+    participant D as PostgreSQL
+    A->>P: PATCH moneda USD con motivo y revisión
+    P->>D: BEGIN y LockProject
+    P->>L: CheckIdentityChangeInTx misma tx
+    L->>D: estados no soportados del proyecto
+    L-->>P: sin envíos ni vínculos comprometidos
+    P->>L: ChangeProjectCurrencyInTx de ARS a USD
+    L->>D: drafts del proyecto por UUID con NO KEY UPDATE
+    L->>D: currency revision y auditoría quote.currency_recoded
+    L-->>P: DraftsChanged
+    P->>D: moneda historial revisión y auditoría de 004
+    alt falla una escritura de quote o de 004
+        P->>D: ROLLBACK de los dos módulos
+        P-->>A: error sin cambios
+    else todo válido
+        P->>D: COMMIT único
+        P-->>A: 200 con warning draft_quotes_currency_changed
+    end
+```
+
+**Despliegue.** Lo recomendado es implementar B107/B108 dentro del PR #155, antes de su merge: así nunca existe una base con borradores desfasados y no hace falta reparar datos. Si #155 se mergea antes, rige transitoriamente el camino (a) de la revisión: 005 no se despliega a una base con datos persistentes hasta que B108 esté en main, y antes de habilitarlo se comprueba que ningún draft tenga una moneda distinta de la de su proyecto (runbook §12.2).
+
+**Alternativas descartadas.**
+
+- (a) Solo registrar que 005 no se despliega a datos reales antes de la fase 3: control de proceso que ningún test verifica, contradice §4.1 y deja la fase 2 cargando precios sobre borradores posiblemente desfasados (ADR-048). Queda únicamente como resguardo transitorio si #155 se mergea sin B108.
+- Rechazar el cambio de moneda mientras haya borradores (409): contradice 004 P-3 y US-4.8.
+- No guardar la moneda del draft y derivarla del proyecto al leer: rompe el modelo aprobado (cada Money lleva su moneda, ADR-029), los CHECK de ítems y la comparación con la moneda del documento al emitir.
+- Una auditoría por proyecto en lugar de una por draft: la convención es target quote/id, y el historial de cada presupuesto quedaría sin su cambio de moneda.
+- Recodificar en la fase 3 con un barrido de los borradores desfasados: repara después en lugar de impedir, y no sabe qué precios se cargaron sobre la moneda equivocada.
+
+**Consecuencias.** La fase 1 suma un proveedor pequeño (tres consultas y una auditoría), un cambio aditivo en project (ADR-048) y el ajuste de las composiciones y dobles de prueba que hoy usan NoCommercialLinks con quote (lista en B108). B303/B304 y B503/B504 pasan de «conectar» a «extender» el proveedor. INV-7 queda cubierto para borradores desde la fase 1 e INV-24 es verificable en cada caso.
+
 ## 7. Modelo de datos e interfaces
 
 [data-model.md](data-model.md) manda sobre DDL conceptual; contrato manda sobre HTTP. Tablas propuestas quote_counters, quotes, quote_items, quote_payment_terms, quote_documents, quote_links, quote_commands, quote_approvals y quote_events. Sin tabla propia de deuda/cuotas/caja/saldo/operación.
@@ -408,6 +474,8 @@ Firmas de diseño — **no existen salvo project.CommercialLinks, settings.Money
 // Declaradas por quote, satisfechas por servicios proveedores o adaptadores app.
 type Projects interface {
     LockCommercialProjectInTx(context.Context, db.Tx, authz.Principal, uuid.UUID) (ProjectReference, error)
+    // ADR-048: quote.NewService exige CoversLinksOf(project.LinkSourceQuotes).
+    CoversLinksOf(project.LinkSource) bool
     QuoteApprovalAvailable() bool
     ApplyQuoteApprovalInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, project.QuoteApprovalInput) (project.QuoteApprovalResult, error)
     // Delta propuesto a 004 F 8: no existe ni está aprobado.
@@ -439,6 +507,14 @@ type DocumentRenderer interface {
 type LinkSigner interface {
     Sign(tenantID, linkID uuid.UUID, version string) (string, error)
     Verify(tenantID, linkID uuid.UUID, version, signature string) bool
+}
+
+// Proveedor de quote para 004 (DD-16), en internal/quote/commercial_links.go. Satisface
+// project.CommercialLinks y project.LinkCoverage (CoveredLinkSources = [quotes]); se construye
+// con audit.Recorder y clock.Clock antes de project.NewService y no depende de Projects.
+type ProjectLinks interface {
+    project.CommercialLinks
+    project.LinkCoverage
 }
 
 // Valores que quote entrega o recibe; el adaptador los traduce a los tipos de ledger.
@@ -478,6 +554,13 @@ type QuoteApprovalRetireResult struct {
     ProjectRevision   int64
     RetiredScheduleID *uuid.UUID // nil si no había plan vigente
 }
+
+// Delta aditivo a 004 (ADR-048), tipos propiedad de project. Las firmas de CommercialLinks no cambian.
+type LinkSource string // LinkSourceQuotes "quotes", LinkSourceLedger "ledger"; 006 agrega "cash"
+type LinkCoverage interface {
+    CoveredLinkSources() []LinkSource
+}
+// project.Service agrega CoversLinksOf(LinkSource) bool, calculado en NewService.
 ```
 
 ApprovalFact, ApprovalOperation, ApprovalGuard y VoidApprovalFact reproducen los campos que fija 007 §6 (ApprovalGuard = SourceOperationID, SourceKind, HasActiveReceipts, HasActiveAdjustments, ambos booleanos por existencia sobre todo el proyecto). ApprovalOperation nunca lleva snapshot sensible de caja/costos. 007 valida idempotencia financiera/fuente única y devuelve sus errores centinela (ErrNotFound, ErrInvalidState, ErrRequestConflict, ErrOutcomeUnknown, ErrCapabilityUnavailable, ErrIntegrity), que quote traduce con errors.Is/As; no toma lock superior después de project ni incrementa revisión de 004. El contrato exacto, límites y DDL de 007 son los de su diseño aprobado; un stub no resuelve la dependencia. El único comportamiento adicional que 005 pide a `VoidQuoteApprovalInTx` es la guarda defensiva de DD-15 (ErrIntegrity antes de ValidateVoidInTx si las referencias de caja no son vacías), sin cambio de firma.
@@ -486,11 +569,13 @@ CustomerQuoteReference es un tipo nuevo propuesto de party: devuelve identidad, 
 
 ProjectReference tiene ID/CustomerID/Currency/Revision/Archived/Origin; leer contacto del mismo customer se hace antes de project bajo protocolo de lectura preliminar/revalidación, o lectura sin nuevo lock; nunca se bloquea party después. **Delta propuesto a 004 F 8 (RetireQuoteApprovalInTx)**: misma db.Tx con Project ya tomado, sin COMMIT propio ni locks nuevos; lee SnapshotInTx y exige que la fuente approved_quote de ApprovalOperationID ya no esté vigente en esa tx (si sigue vigente, ErrInvalidState: 007 no anuló); cierra el plan vigente como removed con autor/UTC conservando cabecera, cuotas, base y versiones anteriores; si no hay plan vigente no cierra nada; incrementa project.revision una vez y audita en 004 (project.payment_schedule_removed cuando hubo plan). No recibe motivo (vive en el tombstone) ni reinterpreta ApplyQuoteApprovalInTx como anulación. **Delta propuesto a 004 F 7**: FinanceSnapshot con Source{none|ongoing|approved_quote, OperationID, QuoteID?, DocumentID?, ReferenceAmount?} según 007 §6, y CommercialLinks compuesto instalado aun sin quotes. Ambos deltas los aprueba el usuario junto con este conjunto; no se editan los documentos de 004 aquí.
 
+**Precisión de ADR-048 sobre esos deltas (2026-12-28, propuesta).** El CommercialLinks compuesto de F 7 declara la unión de las coberturas de sus partes y, con el libro instalado, incluye `LinkSourceLedger`; `project.NewService` deja de comparar con NoCommercialLinks por tipo y exige esa cobertura cuando Finance está disponible. El compuesto delega `ChangeProjectCurrencyInTx` a todas sus partes (solo la de quote actúa) y combina resultados con OR, propagando el primer error. El delta de F 8 (`RetireQuoteApprovalInTx`) no cambia: una aprobación, vigente o anulada, deja `HasCommittedLinks` true y 004 rechaza el cambio de moneda antes de llamar al proveedor. El cambio aditivo en project (`LinkSource`, `LinkCoverage`, `CoversLinksOf`) se implementa en B108 de 005 y no modifica el contrato HTTP de 004.
+
 ## 8. Contratos HTTP e integración outbound
 
 ### 8.1 Inbound
 
-Base /api/v1. Todas las rutas privadas quotes.manage y projects.manage; permisos extra por DD-8. IDs malformados/ajenos 404; query inválida 400; error de tipo/JSON/desconocido 400, formato/rango 422. Sesión 401/permiso 403 antes de buscar; CSRF para mutaciones; no-store.
+Base /api/v1. Todas las rutas privadas quotes.manage y projects.manage; permisos extra por DD-8. IDs malformados/ajenos 404; query inválida 400; error de tipo/JSON/desconocido 400, formato/rango 422; campo requerido ausente 422 con código `required` (convención de 004 y del código de la fase 1). Sesión 401/permiso 403 antes de buscar; CSRF para mutaciones; no-store.
 
 | Método/ruta | Propósito y respuestas específicas | Fase |
 |---|---|---|
@@ -512,6 +597,8 @@ Base /api/v1. Todas las rutas privadas quotes.manage y projects.manage; permisos
 
 Todas declaran 503 recuperable (base, sesión, S3, proveedor instalado) y 500 bug. Las de JSON/body declaran 413/415/422; públicas 404/429, sin 401/403 como permiso de sesión. method 405 global Allow, salvo CSRF que puede interceptar antes. GET pdf privado de draft responde 404 documento inexistente; preview requiere draft activo. share sobre cancelled/discarded/invalidated/revocado 409 sin URL. Envío ya emitido con request nuevo 409; replay idéntico 200 conserva emisión aun con estado posterior, sin reactivar enlaces. Idempotencia del comando no implica autorizar lectura de una URL ya revocada. `POST /operations/{id}/void` y `/operations/{id}/attachments` de 006 responden 409 invalid_state para la operación de una aprobación; el contrato de 005 no las redefine.
 
+La recodificación de DD-16 no agrega ruta ni cambia el contrato de 005: se observa en el PATCH de proyectos de 004, que ya declara el warning `draft_quotes_currency_changed`, y en la moneda y revisión del GET del presupuesto.
+
 ### 8.2 Outbound
 
 | Integración | Contrato y errores |
@@ -532,12 +619,12 @@ Errores centinela nuevos quote.ErrNotFound/ErrInvalidState/ErrRequestConflict/Er
 | Sin sesión/permiso | 401 unauthenticated/403 forbidden | Sin consulta autorizada ni estado nuevo. |
 | Recurso ajeno/id malformado/link inválido |404 not_found | Definitivo para esa petición; sin revelar causa de token. |
 | Revisión vieja, archivo, transición inválida, request distinto, capacidad ausente, fuente existente (ongoing o approved_quote), cobros o ajustes vigentes, aprobación ya anulada |409 invalid_state | Rechazo sin escritura; releer/corregir contexto (anular y recargar cobros, anular ajustes en 004). No pasar a cancelled/failed. |
-| Campos/rango/total cero/plan inválido |422 validation_failed | Sin efecto, errors con paths indices cero sin valores. |
-| JSON/formato de tipo/unknown |400 malformed_request | Sin efecto. Decimal string semántico inválido 422. |
+| Campos/rango/total cero/plan inválido, campo requerido ausente (incluido request_id) |422 validation_failed | Sin efecto, errors con paths indices cero sin valores. |
+| JSON/formato de tipo/unknown, null en requerido, miembro repetido |400 malformed_request | Sin efecto. Decimal string semántico inválido 422. |
 | Cuerpo/MIME |413 payload_too_large/415 unsupported_media_type | Sin efecto. |
 | Rate limit público |429 rate_limited y Retry-After | Recuperable; sin lookup si límite IP superado. |
 | DB/S3/render por recurso dependiente no disponible, o COMMIT no comprobable tras esperar el Project |503 service_unavailable | Estado preservado; posible COMMIT incierto requiere el mismo request. No auto-reintentar callback. |
-| Bug renderer, RLS/grants inesperados, divergencia aprobación de 005 / fuente de 007, o referencias de caja no vacías al anular una aprobación |500 internal | Alerta con código saneado; ninguna deuda parcial. |
+| Bug renderer, RLS/grants inesperados, divergencia aprobación de 005 / fuente de 007, referencias de caja no vacías al anular una aprobación, o presupuesto en un estado que el proveedor de vínculos todavía no trata (DD-16) |500 internal | Alerta con código saneado; ninguna deuda parcial. En el cambio de moneda, el Update de 004 se revierte entero. |
 | Cancelación/descarte válidos |200 transición explícita | Estos sí son retiros terminales, con causa/actor/UTC; no son errores temporales. |
 
 ## 10. Seguridad
@@ -546,7 +633,7 @@ BOLA/IDOR: tenant en toda FK/query; row-level security no reemplaza checks del h
 
 Límites iniciales propuestos: público por IP (IPv4 exacta/IPv6 /64) burst 20 +1/3s; después de firma válida por enlace burst 10 +1/6s; idleTTL≥hora y políticas existentes de ratelimit. El límite por enlace nunca crea buckets para firmas inválidas. Son cuotas por proceso, no defensa distribuida global; cuota de proxy si se escala y medición de cardinalidad en cierre. No CORS público permisivo ni bypass CSRF para métodos inseguros; no los hay. HSTS/HTTPS común. Firma solo formato canónico, comparación constante. Cryptographic keys fuera repo/config sensible protegida, arranque exige key/version cuando módulo público activo; no fallback vacío.
 
-Auditoría funcional: creación/edición/copia/envío/descarte/cancelación/revocación/invalidación/aprobación/anulación en tx, actor/UTC/ids y campos, sin texto/importes. Motivos viven en filas de evento comercial y en el tombstone de 006, no audit.Data. GET públicos no crean auditoría de negocio por cada descarga: métricas agregadas, sin IP/token/tenant como etiquetas; así polling/robots no generan escrituras de terceros. Leer documentos requiere autorización antes de S3, y revocar no borra evidencia. No datos de proveedores/socios/empleados ni costos en snapshot/PDF/respuestas/errores. Los mensajes de 409 por guarda dicen qué hay que corregir (cobros o ajustes vigentes) sin importes, saldos ni cuentas. Texto comercial libre puede contener datos sensibles introducidos por usuario: se muestra como texto compartido y no se clasifica mágicamente.
+Auditoría funcional: creación/edición/copia/envío/descarte/cancelación/revocación/invalidación/recodificación/aprobación/anulación en tx, actor/UTC/ids y campos, sin texto/importes. Motivos viven en filas de evento comercial y en el tombstone de 006, no audit.Data. GET públicos no crean auditoría de negocio por cada descarga: métricas agregadas, sin IP/token/tenant como etiquetas; así polling/robots no generan escrituras de terceros. Leer documentos requiere autorización antes de S3, y revocar no borra evidencia. No datos de proveedores/socios/empleados ni costos en snapshot/PDF/respuestas/errores. Los mensajes de 409 por guarda dicen qué hay que corregir (cobros o ajustes vigentes) sin importes, saldos ni cuentas. Texto comercial libre puede contener datos sensibles introducidos por usuario: se muestra como texto compartido y no se clasifica mágicamente.
 
 ## 11. Estructura de paquetes
 
@@ -561,12 +648,12 @@ internal/quote/
   links.go                 estado de acceso y firmas de enlace
   approvals.go             coordinación InTx de aprobación y anulación con 004/007
   reconcile.go             reconciliación de COMMIT incierto esperando el Project
-  commercial_links.go      proveedor de CommercialLinks de 004
+  commercial_links.go      proveedor de CommercialLinks de 004 (desde la fase 1, DD-16)
   http.go                  adaptación contrato, permisos y errores
   pdf/                     adaptador gopdf de DocumentRenderer
   store/                   sqlc propio
 internal/app/              composición real, rutas privadas/públicas, adaptador ApprovalLedger y vínculos combinados
-internal/project/          accessor de lock y deltas InTx aprobados, sin import quote
+internal/project/          accessor de lock, cobertura de la guarda de vínculos (ADR-048) y deltas InTx aprobados, sin import quote
 internal/settings/         lecturas snapshot/defaults declaradas por consumidor
 internal/party/            contacto documental customer sin finanzas
 internal/tenant/           branding snapshot sin publicar key
@@ -594,18 +681,21 @@ Eventos seguros: quote_command_committed, quote_command_conflict, quote_document
 | Anulación 409 por guarda | Ver cobros/ajustes vigentes del proyecto: anular y recargar cobros en 007, anular ajustes en 004. Si alguien intentó la ruta común de 006, usar void-approval. No anular CashMovement ni editar entradas. |
 | Anulación 500 por referencias de caja no vacías (DD-15) | Incidente de integridad: la operación de una aprobación tiene caja, lo que el diseño prohíbe. No reintentar ni forzar; revisar qué escritor publicó caja con owner quote y volver a diseño antes de habilitar otra vez la anulación. |
 | Divergencia aprobación/fuente (500) | Incidente de integridad entre 005 y 007: cotejar QuoteApproval, Operation, tombstone y fuente con acceso autorizado; no reparar con UPDATE. |
+| El proceso no arranca con «does not read the links» o similar (ADR-048) | Composición incompleta: un módulo instalado no está cubierto por la guarda de vínculos de project. Componer su proveedor (o el adaptador compuesto) en serve.go; nunca volver a NoCommercialLinks para arrancar. |
+| Cambio de moneda de proyecto con 500 (DD-16) | El proveedor de quote encontró un presupuesto en un estado que esta versión no trata (sent/approved antes de las fases 5/7) o falló una escritura; el Update se revirtió entero. Revisar con acceso autorizado los estados del proyecto; no forzar la moneda por SQL. |
+| Borrador con moneda distinta de la de su proyecto | Violación de INV-24 (por ejemplo, datos creados con una versión sin B108). Inventariar los drafts afectados con acceso autorizado antes de habilitar 005 sobre esa base; corregirlos con un cambio de moneda del proyecto o recreándolos, nunca con UPDATE directo sin auditoría. |
 | Deadlock/lock espera | Revisar orden rol → project → quotes → CashBook; cancelación 503 revierte. No retry con cuerpo viejo; investigar escritores de 007/010 que toman project después de operación. |
 | PDF lento | Separar render/logo/Put, tamaño/ítems/concurrencia; medir contra SC-002 y volver a diseño si hace falta límite o cola. |
 
 ### 12.3 Requisitos de despliegue
 
-D-1: proxy/app/CDN/APM no registran tokens, URLs completas, query, cuerpos, destinatarios, filename o bytes; canarios autenticados y públicos con secreto distinto verifican ausencia incluyendo 404/405/429/500. D-2: bucket privado, cifrado/transporte y políticas existentes de S3; ninguna URL pública/presign accesible. D-3: key de firma dedicada disponible y versión estable entre instancias, sin logs; plan de rotación/restauración de secretos con backups para reproducir enlaces vigentes. D-4: rol tenant/filtros/RLS tests y grants mínimos; no rol global nuevo para público. D-5: documentos no cacheados por service worker/proxy ni indexados; comprobar headers reales y CDN. D-6: al activar la fase 7, arranque exige el coordinador quote instalado si existen operaciones owner quote (006 DD-12) y el contador de presupuestos presente para cada empresa. Estas condiciones se verifican antes de producción, no se afirman por declararlas.
+D-1: proxy/app/CDN/APM no registran tokens, URLs completas, query, cuerpos, destinatarios, filename o bytes; canarios autenticados y públicos con secreto distinto verifican ausencia incluyendo 404/405/429/500. D-2: bucket privado, cifrado/transporte y políticas existentes de S3; ninguna URL pública/presign accesible. D-3: key de firma dedicada disponible y versión estable entre instancias, sin logs; plan de rotación/restauración de secretos con backups para reproducir enlaces vigentes. D-4: rol tenant/filtros/RLS tests y grants mínimos; no rol global nuevo para público. D-5: documentos no cacheados por service worker/proxy ni indexados; comprobar headers reales y CDN. D-6: al activar la fase 7, arranque exige el coordinador quote instalado si existen operaciones owner quote (006 DD-12) y el contador de presupuestos presente para cada empresa. D-7: 005 no se despliega a una base con datos persistentes sin B108 (DD-16); si alguna vez corrió sin él, ningún draft con moneda distinta de la de su proyecto. Estas condiciones se verifican antes de producción, no se afirman por declararlas.
 
 ## 13. Performance y pruebas de carga
 
 Objetivos propuestos por P-3: render PDF p95 <3 s y publicación total p95 <3 s medidos por separado, 50 ítems con textos distribuidos que caben ≤64 KiB, logo≤2MiB/dimensiones de 001, concurrencia 5, entorno/versiones declaradas y sin confundir promedio con percentil. SC-002 todavía **no medido**; el diseño no afirma capacidad/benchmark de gopdf. Lista/ficha p95 <500 ms con 10.000 quotes/tenant, list limit 100, documentos públicos p95 de autorización <200 ms excluye transferencia de S3. SC-001 requiere prueba de uso móvil <5 min y coordinación frontend posterior.
 
-Render fuera de tx, lotes para referencias, índices tenant/project/number y estado, no N+1. Documentos congelados evitan regenerar en cada GET. Límite propuesto de salida de 15 MiB/100 páginas para detectar documento patológico (422 si datos exceden capacidad documentada, ningún envío); render sin recursos remotos. Estos topes quedan confirmados por P-3 B (resto igual a A) y se conservan tras revisar el máximo de 50 ítems: textos extensos, 60 condiciones, logo y saltos de página pueden dominar la salida. Son límites independientes; no se infiere una página por ítem ni se reduce el máximo a 50 páginas. Probar 15 MiB y 100 páginas exactos y cada exceso; el adaptador debe paginar sin truncar, detener el exceso y preservar el borrador. Todavía falta medición real de recursos/latencia y aprobación del conjunto. No se propone caché/worker extra sin evidencia. Pruebas de aislamiento/concurrencia reales son prioridad sobre microbenchmark local. La anulación de aprobación toma CashBook un instante (protocolo único de 006): medirla junto con cobros concurrentes de la empresa, sin optimizarla antes de evidencia.
+Render fuera de tx, lotes para referencias, índices tenant/project/number y estado, no N+1. Documentos congelados evitan regenerar en cada GET. Límite propuesto de salida de 15 MiB/100 páginas para detectar documento patológico (422 si datos exceden capacidad documentada, ningún envío); render sin recursos remotos. Estos topes quedan confirmados por P-3 B (resto igual a A) y se conservan tras revisar el máximo de 50 ítems: textos extensos, 60 condiciones, logo y saltos de página pueden dominar la salida. Son límites independientes; no se infiere una página por ítem ni se reduce el máximo a 50 páginas. Probar 15 MiB y 100 páginas exactos y cada exceso; el adaptador debe paginar sin truncar, detener el exceso y preservar el borrador. Todavía falta medición real de recursos/latencia y aprobación del conjunto. No se propone caché/worker extra sin evidencia. Pruebas de aislamiento/concurrencia reales son prioridad sobre microbenchmark local. La anulación de aprobación toma CashBook un instante (protocolo único de 006): medirla junto con cobros concurrentes de la empresa, sin optimizarla antes de evidencia. La recodificación de DD-16 suma al PATCH de moneda una consulta por índice (tenant, project, stored_status) y una escritura más una auditoría por draft; no se fija objetivo propio porque el cambio de moneda es raro y su costo crece con los drafts de un solo proyecto.
 
 ## 14. Supuestos y preguntas abiertas
 
@@ -613,7 +703,9 @@ Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-1
 
 Aprobación técnica **AP-T1**, decidida por el usuario el 2026-12-28 en la opción (a) (DD-15; el conjunto 005 sigue pendiente de aprobación): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
 
-Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2).
+Pendiente de aprobación (2026-12-28): **DD-16 y ADR-048** (proveedor de vínculos de quote desde la fase 1 y cobertura declarada de la guarda, con su delta aditivo a 004). Default propuesto: aprobar e implementar B107/B108 dentro del PR #155 antes de su merge.
+
+Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2); la auditoría de la recodificación no lleva IP ni user agent porque el puerto de 004 no los recibe y no se cambia su firma (DD-16).
 
 Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 revisados en esta ronda; confirmar dependencia/licencia/fuente tipográfica ADR-040; coordinar delta de permisos de 001. Bloqueantes solo de fase 7: implementación real de 006/007, deltas de 004 F 7 (Source approved_quote, CommercialLinks compuesto) y F 8 (ApplyQuoteApprovalInTx) implementados, (PA-1/PA-2 ya decididas). Solo fase 8: delta RetireQuoteApprovalInTx de 004 aprobado/implementado según política P-4 A decidida, y AP-T1 aprobada con su guarda defensiva implementada en 007; no inventarlos en código.
 
@@ -632,6 +724,7 @@ Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 r
 | Excepción de preparación de la anulación (DD-15) | Guarda defensiva en 007 y prueba de orden con pg_locks (B803); si la aprobación llegara a mover caja, vuelve a diseño. |
 | Divergencia entre QuoteApproval y fuente de 007 | Misma tx, cierre ⇔ tombstone, 500 con alerta y recomputación en pruebas; nunca reparación automática. |
 | Contrato nuevo sin loader | Lint Redocly específico ahora; tasks agregan Documents/rutas luego; make lint solo no certifica YAML de 005. |
+| Borradores desfasados por un despliegue sin B108 o por un módulo de vínculos no compuesto (006/007 en paralelo) | DD-16 en la fase 1, guarda de cobertura al arrancar (ADR-048, INV-23), INV-24 en cada caso de prueba y runbook para inventariar; B108 recomendado dentro del PR #155. La cobertura declarada no prueba que el proveedor lea lo que dice: lo verifican B107/B503/B703. |
 
 ## 16. Matriz de mantenimiento
 
@@ -641,6 +734,8 @@ Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 r
 | Un comando mutante nuevo o el cuerpo de uno existente | command_kind y huella en data-model §3.7, enum kind de QuoteCommandReceipt, fila de espera y cobertura en DD-2, casos de replay/reconciliación en tasks. |
 | Unidad/precisión/redondeo/descuento/IVA/límite | P-3 aprobada, DD-3/4, data-model/contrato, escenarios B201/B202 y contenido PDF. |
 | Estado/retiro/moneda/vigencia | reglas de spec, stateDiagram, ADR-038, CommercialLinks y casos de 004/005; no editar Accepted sin nuevo ADR. |
+| Un estado o una tabla con dinero que el cambio de moneda deba tratar | Tabla de DD-16, data-model §6/§7, proveedor `ProjectLinks` y casos B107/B203/B303/B503. |
+| Un módulo nuevo que puede crear vínculos comerciales a un proyecto | ADR-048 (constante `LinkSource`, cobertura del proveedor, chequeo en su constructor, adaptador compuesto), EXIST-10/INV-23 y casos CL-13. |
 | Clave/ruta pública/cache/rate limits | ADR-039, contrato, runbook/deploy canarios, tests seguridad y rotación. |
 | Snapshot/logo/layout/biblioteca | research/ADR-040, modelo de documento, fixtures y licencia/fuente; no regenerar emitidos. |
 | Frontera aprobación/anulación de 007/004 | Sus diseños aprobados y 005§4.6/4.7/§7, tasks B703/B803 reales, glosario y modelo-dominio. |
@@ -650,7 +745,7 @@ Bloqueantes de toda implementación de 005: aprobar spec/plan/tasks/ADR de 005 r
 
 ## 17. Glosario e impacto documental
 
-Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocument, QuoteLink, QuoteApproval, PaymentTerms y cancelación de Void de movimiento, y nombra la Operation owner quote, ApprovalGuard, la fuente approved_quote y «anular y recargar». ADR-038–041 nuevos Proposed e índice actualizado; no editar ADR Accepted. No cambiar visión/spec 006–010 ni ui.md. La nota aprobada de 004 de spec 005 queda íntegra. Futuro delta de 001, 004 y 007 solo tras aprobación explícita de sus cambios, no autorizado por escribirlos aquí. Las precisiones del 2026-12-28 no agregan términos nuevos al glosario: «Recibo del comando» y «Reconciliación por el proyecto» ya cubren el PUT.
+Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocument, QuoteLink, QuoteApproval, PaymentTerms y cancelación de Void de movimiento, y nombra la Operation owner quote, ApprovalGuard, la fuente approved_quote y «anular y recargar». ADR-038–041 nuevos Proposed e índice actualizado; no editar ADR Accepted. No cambiar visión/spec 006–010 ni ui.md. La nota aprobada de 004 de spec 005 queda íntegra. Futuro delta de 001, 004 y 007 solo tras aprobación explícita de sus cambios, no autorizado por escribirlos aquí. Las precisiones del 2026-12-28 no agregan términos nuevos al glosario: «Recibo del comando» y «Reconciliación por el proyecto» ya cubren el PUT. DD-16 tampoco: «recodificar» ya es el término de 004 para el borrador que cambia de moneda sin conversión. ADR-048 se agrega al índice como Proposed.
 
 ## 18. Hallazgos y validación del diseño
 
@@ -660,4 +755,5 @@ Agregar sección propuesta de 005 en glosario/modelo-dominio distingue QuoteDocu
 - Alineación 2026-12-27: las firmas de ApprovalLedger de 005 ya coincidían con 007 §6; cambian sus tipos (ApprovalGuard con SourceKind/SourceOperationID), la coordinación (Operation owner quote, protocolo de anulación ejecutado por 007), la reconciliación (INV-18) y el delta de retiro de 004.
 - Revisión de Codex del 2026-12-28 (pidió cambios sobre dd3bfe4): (1) el PUT de borrador no tenía request_id ni recibo, así que un COMMIT incierto no se podía reconciliar; se agrega replace al protocolo y se verificó que ningún otro comando mutante tenía el mismo hueco (DD-2); (2) la anulación tomaba los locks y recién después ejecutaba el Prepare de 007, contra el texto de ADR-043; se documenta como DD-15 con aprobación AP-T1 pendiente; (3) la nota sobre el diagrama estaba desactualizada (punto siguiente).
 - Hallazgo documental: [docs/diagramas/27-presupuestos.html](../../docs/diagramas/27-presupuestos.html) ya reemplaza «reimputar» por «anular y recargarlos» en esta rama, pero todavía conserva contenido conceptual anterior sobre la aprobación (dice que anular «revierte su movimiento de cuenta corriente» en vez de anular la operación entera por tombstone, y no menciona el bloqueo por ajustes vigentes); queda pendiente actualizarlo. docs/modelo-dominio.md decía que ADR-042…044 eran Proposed: se corrige en este cambio.
+- Revisión del PR #155 (2026-12-28, rama `feat/005-quote-drafts`): (1) instala quote con `NoCommercialLinks` en la composición, contra §4.1; se resuelve con DD-16, ADR-048 y B107/B108; (2) tasks.md y data-model.md no reflejaban lo ejecutado: se tildan B101–B106 y se registran en data-model §3.1/§3.2/§3.7 las PK `id` con sus UNIQUE equivalentes y las columnas de quote_commands que llegan en fases posteriores; (3) `request_id` ausente da 422 en el código y en las notas de 004, mientras tasks.md decía 400: vale 422 y se corrige tasks.md (el contrato no fijaba 400, no se toca). La renumeración de la migración la resuelve el PR, no este diseño.
 - Validación del conjunto y resultados reales de las rondas previas se registran en research y en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md. La propuesta previa está en codex-005-diseno-backend.md. Sin benchmarks ni aprobación global de producto por diseño.

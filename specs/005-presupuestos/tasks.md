@@ -1,12 +1,12 @@
 # Tasks: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR aprobados el 2026-12-28.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR aprobados el 2026-12-28. B107/B108, DD-16 y ADR-048 se proponen el 2026-12-28 tras la revisión del PR #155 y están pendientes de aprobación.
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-Ninguna tarea está ejecutada por esta redacción. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, propuestos). Ninguna otra tarea está ejecutada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
 Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, (PA-1/PA-2 decididas el 2026-12-28). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
@@ -46,18 +46,19 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Decimal 0/0,01/1.000.000/1.000.000,01, exponente/signo/coma/3 decimales | 0,01 y 1.000.000 válidos (escala 100: 1 y 100000000); cero/exceso/formato 422. 0.001 y 1.001 se rechazan, sin redondeo de entrada. JSON number en lugar de string: 400. |
 | Revisión vieja o dos comandos con la misma revisión | 409 sin sobrescribir; un ganador cuando compiten. |
 | Request idéntico, otro cuerpo/actor/plan | Mismo recibo confirmado; incompatibilidad 409. Replay antes de precondiciones nuevas. |
-| Comando mutante sin request_id (incluido el PUT de borrador) | 400 por campo requerido ausente, sin efecto. Solo preview y los GET no lo llevan porque no persisten nada. |
+| Comando mutante sin request_id (incluido el PUT de borrador) | 422 validation_failed con `request_id/required`, sin efecto. Es la convención del proyecto para un campo requerido ausente (notas de 004 y `internal/quote/http.go`): `request_id` null, de otro tipo o repetido es 400 malformed_request; con formato inválido, 422 `invalid_format`. Solo preview y los GET no lo llevan porque no persisten nada. |
 | COMMIT incierto de cualquier comando | La reconciliación toma el Project existente en tx nueva ≤5 s antes de buscar el request; presencia → recibo, ausencia → no registrado y reenviable, espera agotada → 503 conservando el request. Nunca lectura de quote_commands sin esperar (INV-18). |
 | Método ausente, origen cruzado inseguro, cache | 405 con Allow; 403 CSRF; no-store. |
 | Proveedor ausente o proveedor instalado que falla | 409 sin efectos o 503 recuperable; nunca falso cero/lista vacía. |
 
 ### Fase 1 — Borrador y ficha por HTTP (primer slice vertical)
 
-**Dependencias**: conjunto aprobado y delta de permisos de 001 autorizado. No requiere finanzas/PDF.
-**Objetivo**: crear, listar y leer un borrador con número propio, capabilities y contrato.
-**Prueba independiente**: crear PR-0001 en un tenant y comprobar que otro no lo ve.
+**Dependencias**: conjunto aprobado y delta de permisos de 001 autorizado. No requiere finanzas/PDF. B107/B108 requieren además aprobar DD-16 y ADR-048 (delta aditivo al código de 004).
+**Objetivo**: crear, listar y leer un borrador con número propio, capabilities y contrato; y que un cambio de moneda del proyecto lo recodifique en la misma transacción de 004.
+**Prueba independiente**: crear PR-0001 en un tenant y comprobar que otro no lo ve; cambiar el proyecto de ARS a USD y comprobar que PR-0001 queda en USD.
+**Estado**: B101–B106 ejecutadas en el PR #155 (pendiente de merge: su revisión pide además renumerar la migración). Se recomienda implementar B107/B108 en ese mismo PR antes del merge; si se mergea antes, 005 no se despliega a una base con datos persistentes hasta que B108 esté en main (ver DD-16).
 
-- [ ] **T-005-B101 [T]** — Red de alta/lectura/persistencia. Trazabilidad: US-1.1/1.7/1.9, FR-001/010/013/017, BR-01/04/06, ADR-029/035/041, INV-1/2/9/10/18, INV-20 de 007.
+- [x] **T-005-B101 [T]** — Red de alta/lectura/persistencia. Trazabilidad: US-1.1/1.7/1.9, FR-001/010/013/017, BR-01/04/06, ADR-029/035/041, INV-1/2/9/10/18, INV-20 de 007. Ejecutada en el PR #155.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -72,13 +73,42 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | SQL directo de tenant A/B y crm_app; FK ajena | RLS/FK/grants bloquean cruces; crm_app sin acceso de negocio. |
 
 **Green**: handler/service/store/DB y auditoría reales. **Refactor**: no duplicar contador ni transacciones.
-- [ ] **T-005-B102** — Implementar tablas operativas, contador con backfill y EnsureQuoteCounter en tx previa, RLS/grants, accessor de project dentro de su módulo y reconciliación que espera el Project; puertos con la misma db.Tx, sin stores ajenos (mismas referencias).
-- [ ] **T-005-B103 [T]** — Red de matriz/rutas/contrato. Admin y Operador conservan quotes.manage; solo Admin obtiene quotes.approve, quotes.cancel y quotes.links.revoke. Comparar FR-007, enum Permission, authz y /me tras aprobación del delta. Operador en acciones restringidas recibe 403 aun con id inventado. Documents carga 005, resuelve Money de 001 y Schedule inputs de 004 y registra las 15 operaciones sin colisiones con 006/007. Validar errores globales 404/405 y requests solo en respuestas 2xx, conforme ADR-014 (BR-05, FR-017, ADR-013/014/041, INV-9).
-- [ ] **T-005-B104** — Implementar el delta coordinado aprobado de 001 y registrar contrato/rutas; no editar ADR Accepted ni generar UI/cliente en este rol (mismas referencias).
-- [ ] **T-005-B105 [T]** — Red de capacidades: approve/void registrados, pero 409 sin escritura mientras falten 006/007 reales o 004 fases 7/8; capabilities false, cero movimientos/cuotas. Proveedor instalado que falla produce 503. Permiso y pertenencia se comprueban antes del guard (FR-008/017, ADR-035, INV-10).
-- [ ] **T-005-B106** — Implementar guards explícitos y handlers contratados pendientes, sin mocks productivos ni montos ficticios (mismas referencias).
+- [x] **T-005-B102** — Implementar tablas operativas, contador con backfill y EnsureQuoteCounter en tx previa, RLS/grants, accessor de project dentro de su módulo y reconciliación que espera el Project; puertos con la misma db.Tx, sin stores ajenos (mismas referencias). Ejecutada en el PR #155; las diferencias de PK con el modelo quedaron registradas en data-model §3.1, §3.2 y §3.7.
+- [x] **T-005-B103 [T]** — Red de matriz/rutas/contrato. Admin y Operador conservan quotes.manage; solo Admin obtiene quotes.approve, quotes.cancel y quotes.links.revoke. Comparar FR-007, enum Permission, authz y /me tras aprobación del delta. Operador en acciones restringidas recibe 403 aun con id inventado. Documents carga 005, resuelve Money de 001 y Schedule inputs de 004 y registra las 15 operaciones sin colisiones con 006/007. Validar errores globales 404/405 y requests solo en respuestas 2xx, conforme ADR-014 (BR-05, FR-017, ADR-013/014/041, INV-9). Ejecutada en el PR #155.
+- [x] **T-005-B104** — Implementar el delta coordinado aprobado de 001 y registrar contrato/rutas; no editar ADR Accepted ni generar UI/cliente en este rol (mismas referencias). Ejecutada en el PR #155.
+- [x] **T-005-B105 [T]** — Red de capacidades: approve/void registrados, pero 409 sin escritura mientras falten 006/007 reales o 004 fases 7/8; capabilities false, cero movimientos/cuotas. Proveedor instalado que falla produce 503. Permiso y pertenencia se comprueban antes del guard (FR-008/017, ADR-035, INV-10). Ejecutada en el PR #155.
+- [x] **T-005-B106** — Implementar guards explícitos y handlers contratados pendientes, sin mocks productivos ni montos ficticios (mismas referencias). Ejecutada en el PR #155.
+- [ ] **T-005-B107 [T]** — Red del proveedor de vínculos de presupuestos en el cambio de moneda y de cliente de 004, y de la cobertura de la guarda. Trazabilidad: US-4.8, FR-010/015, 004 P-3/DD-5, DD-2/16, ADR-043/048, INV-7/18/23/24, EXIST-4/10.
 
-**Checkpoint**: make check + Redocly de 005 + code-reviewer. Alta/numeración/RLS/reconciliación reales; ninguna aprobación financiera ni SC cerrada.
+| ID | Caso | Resultado esperado |
+|---|---|---|
+| CL-01 | **Aceptación.** Proyecto en ARS con el borrador PR-0001 creado por POST; un Admin hace PATCH del proyecto a USD con motivo y la revisión vigente | 200 con el warning `draft_quotes_currency_changed`. GET del presupuesto: currency USD, revision 2, totales cero en USD. En la misma transacción quedan la moneda USD del proyecto, una fila de historial de moneda, la auditoría de 004 `project.currency_changed` y una auditoría `quote.currency_recoded` por borrador (project_id, from_currency, to_currency, revision; sin motivo ni importes), todas con el mismo `created_at`, que es el instante de la transacción. INV-24 se cumple. |
+| CL-02 | Varios borradores del proyecto, un borrador de otro proyecto de la misma empresa y otro de otra empresa | Se recodifican todos los del proyecto, bloqueados en orden de UUID; los ajenos quedan intactos (moneda, revisión, updated_at) y sin auditoría. |
+| CL-03 | Proyecto sin presupuestos | Sin warning de borradores ni auditoría de quote; la respuesta de 004 no cambia respecto de hoy. |
+| CL-04 | Ida y vuelta ARS→USD→ARS | El borrador acompaña cada cambio: revisión +1 y una auditoría por cambio, warning en los dos PATCH. |
+| CL-05 | Cambio de cliente con solo borradores, con y sin cambio de moneda en el mismo PATCH | Permitido: HasEverSentQuote y HasCommittedLinks son false. El borrador no guarda cliente; solo se recodifica si cambia la moneda. |
+| CL-06 | Replay del POST de alta (mismo request_id) después del cambio | Mismo recibo (result_quote_revision 1, sin 409) y quote actual en USD con revisión 2. |
+| CL-07 | Alta concurrente con el cambio de moneda del mismo proyecto, con una barrera antes del COMMIT de cada lado, en los dos órdenes | Resultado serial por el Project lock: o el alta posterior nace en USD, o el borrador confirmado antes en ARS se recodifica. Al terminar se cumple INV-24. Sin deadlock. |
+| CL-08 | Falla inyectada en la auditoría `quote.currency_recoded`, en el UPDATE del borrador o en la consulta de estados del proveedor | El PATCH responde error (500 sin detalle) y revierte todo: moneda, historial, revisión y auditorías del proyecto; los borradores conservan moneda y revisión. Nunca se responde «sin borradores». |
+| CL-09 | Falla inyectada en una escritura de 004 posterior al proveedor (UpdateProjectFields, historial o auditoría `project.currency_changed`) | Los borradores vuelven a ARS con su revisión original: el proveedor escribe en la transacción de quien lo llama. |
+| CL-10 | Locks del proveedor, observados con pg_locks en una llamada directa dentro de una tx que ya tomó el Project | Solo agrega locks sobre app.quotes y la inserción en audit_log; ninguno sobre tenant_settings, quote_counters, parties, party_roles ni otra tabla superior al Project (ADR-043). No abre otra transacción: sus escrituras no son visibles para otra sesión antes del COMMIT del llamador y desaparecen con su ROLLBACK. |
+| CL-11 | Presupuesto del proyecto con stored_status sent o approved, insertado por SQL de prueba (ninguna ruta los crea antes de las fases 5 y 7) | Los dos métodos devuelven error: el PATCH de moneda y el de cliente fallan con rollback total. Nunca false ni no-op. B503 reemplaza este caso para sent y B703 para approved. |
+| CL-12 | Entrada inválida al proveedor: misma moneda de origen y destino, o moneda fuera de ARS/USD (unitaria) | Error sin escrituras. 004 nunca la envía, pero el proveedor no la interpreta. |
+| CL-13 | Composición (unitarias de constructor) | `quote.NewService` con un Projects que no cubre quotes (project compuesto con NoCommercialLinks o con un proveedor que solo declara ledger o cash) entra en panic; con el proveedor de quote arranca. `project.NewService` con Finance disponible y un proveedor que no cubre ledger (NoCommercialLinks o solo quotes) entra en panic, como hoy con NoCommercialLinks. |
+| CL-14 | Proyecto archivado | 004 rechaza el PATCH (409) antes de llamar al proveedor; borradores intactos. |
+
+**Green**: PATCH real de 004 con el proveedor real de quote, sin dobles de project ni de quote; un helper de prueba compara la moneda de cada borrador con la de su proyecto al final de cada caso (INV-24). Se sustituyen solo el Clock y el Recorder de auditoría que falla en CL-08/CL-09. **Refactor**: un único lugar para la regla de qué estados se recodifican; nombres por funcionalidad, nada de fase ni de tarea en identificadores.
+- [ ] **T-005-B108** — Implementar el proveedor de vínculos de presupuestos, la cobertura declarada de ADR-048 y la composición (mismas referencias). Seguimiento concreto sobre el código del PR #155:
+  1. `internal/project/links.go`: agregar `LinkSource` (`LinkSourceQuotes`, `LinkSourceLedger`) y la interfaz `LinkCoverage`; reescribir el comentario de `NoCommercialLinks` («ningún módulo que cree vínculos está instalado»). `NoCommercialLinks` no implementa `LinkCoverage`.
+  2. `internal/project/project.go`: `NewService` calcula la cobertura de `d.Links` y reemplaza el chequeo por tipo de la línea 111 por «Finance disponible ⇒ cubre ledger»; nuevo método `(*Service) CoversLinksOf(LinkSource) bool`; actualizar el comentario de `Deps.Links` (líneas 90–92).
+  3. `internal/quote/commercial_links.go` (nuevo): tipo `ProjectLinks` con constructor `NewProjectLinks(audit.Recorder, clock.Clock)`, que implementa `project.CommercialLinks` y `CoveredLinkSources() = [quotes]`, con las reglas de plan DD-16. Consultas nuevas en el SQL de `internal/quote/store` (sqlc): bloquear los borradores del proyecto en orden de UUID, actualizarlos (currency, revision, updated_by, updated_at; los grants por columna de la migración ya los permiten) y comprobar la existencia de estados no soportados. No hace falta migración.
+  4. `internal/quote/quote.go`: agregar `CoversLinksOf(project.LinkSource) bool` a la interfaz `Projects`; `NewService` entra en panic si no cubre `LinkSourceQuotes`.
+  5. Composición: en `cmd/crm/serve.go`, `internal/testsupport/fixture/e2e/scenario.go` e `internal/quote/env_integration_test.go`, construir `quote.NewProjectLinks` antes de `project.NewService` y pasarlo como `Links`; actualizar el comentario de `serve.go` (líneas 95–96). Las composiciones que no instalan quote siguen con `NoCommercialLinks`.
+  6. Dobles de prueba: `noProjects` (`internal/quote/service_test.go`) implementa `CoversLinksOf`; los dobles que se componen con Finance disponible declaran cobertura de ledger: `installedLinks` (`internal/app/projects_integration_test.go`), `fakeLinks` (`internal/project/env_integration_test.go`, usado con Finance en `stage_move_integration_test.go`), `noopLinks` (`internal/project/service_test.go`) y `recordingLedger` (`internal/app/project_work_scenario_integration_test.go`) si actúa como `Links`.
+  7. Si al implementar ya existe en main otro proveedor de vínculos (el de cash de 006, T-006-B204), componer en `internal/app` el adaptador de ADR-048 con sus casos (OR de estados, primer error propagado, cobertura unión, cambio de moneda delegado); si no, lo agrega quien instale el segundo proveedor.
+  8. Trazabilidad en comentarios: `// T-005-B108 (005/DD-16, ADR-048, INV-7, INV-23, INV-24)`.
+
+**Checkpoint**: make check + Redocly de 005 + code-reviewer. Alta/numeración/RLS/reconciliación reales y recodificación de borradores en el cambio de moneda de 004 con la guarda de cobertura; ninguna aprobación financiera ni SC cerrada.
 
 ### Fase 2 — Ítems, contenido y cálculos exactos
 
@@ -100,7 +130,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Green**: enteros exactos con salidas Money seguras. **Refactor**: una calculadora compartida por casos de uso/PDF.
 - [ ] **T-005-B202** — Implementar cantidades escaladas, cálculo y constraints propios, sin float ni librería decimal para dinero (mismas referencias).
-- [ ] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia/recibo. Trazabilidad: US-1/1.10, FR-012/013, BR-02/04, DD-2, INV-3/4/14/18, INV-20 de 007.
+- [ ] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia/recibo. Trazabilidad: US-1/1.10, FR-012/013, BR-02/04, DD-2/16, INV-3/4/14/18/24, INV-20 de 007.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -115,18 +145,20 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Falla una línea, total, término, recibo o auditoría | Rollback conserva contenido, revisión anteriores y ningún recibo. |
 | Barrera después de todas las escrituras del PUT y antes de COMMIT; reconciliación concurrente del mismo request. Variantes: COMMIT; ROLLBACK; barrera retenida más de 5 s | La reconciliación espera el Project, no responde antes. Tras COMMIT devuelve el recibo con revisión n+1, no 409 por revisión vencida; tras ROLLBACK prueba la ausencia y el reenvío del mismo request con expected_revision n aplica el contenido una sola vez; con la espera agotada da 503 y conserva el request. |
 | Orden del PUT | Lookup temprano, catálogo antes de project, Project → quote, lookup final bajo el Project; ninguna escritura antes del Project (INV-18). |
+| Cambio de moneda del proyecto con un borrador con ítems y descuento por importe (DD-16) | Precio unitario y subtotal de cada ítem y descuento por importe recodificados sin convertir centavos; totales iguales en centavos en la moneda nueva; revisión +1 y una auditoría `quote.currency_recoded`. Una falla en cualquier fila revierte también el cambio de 004. INV-24 incluye las monedas de los ítems. |
+| PUT con la revisión anterior a un cambio de moneda | 409: el cambio de moneda avanzó la revisión del borrador. |
 
 **Green**: agregado consistente bajo lock y recibo atómico con el contenido. **Refactor**: distinguir nueva selección de conservar copia; no locks superiores tardíos; una sola ruta de recibo/reconciliación compartida con los demás comandos.
-- [ ] **T-005-B204** — Implementar PUT con request_id y recibo replace en quote_commands, reconciliación esperando el Project, errores por campo/índice y referencias de settings dentro de la tx correspondiente (mismas referencias).
+- [ ] **T-005-B204** — Implementar PUT con request_id y recibo replace en quote_commands, reconciliación esperando el Project, errores por campo/índice y referencias de settings dentro de la tx correspondiente; extender el proveedor de vínculos de B108 a quote_items y al descuento por importe en la misma transacción (mismas referencias).
 - [ ] **T-005-B205 [T]** — Red de condiciones. Texto libre con "50%" no produce cuotas. Lista vacía o 1..60 condiciones; cada porcentaje 1..10000 y suma 10000. Fechas fijas válidas; offsets 0/3650 válidos, 3651 inválido. Delivery offset sin entrega requiere fecha al aprobar, sin inventar hoy. PUT completo exige campo; null da 400 y vacío significa sin condiciones (US-4.3, FR-016, P-4, INV-4/11).
 - [ ] **T-005-B206** — Implementar condiciones estructuradas y texto separados, sin crear plan de project antes de aprobar (mismas referencias).
 
 **Checkpoint**: make check + Redocly + code-reviewer. Tabla de cálculos exacta, catálogo sin cambios retroactivos y PUT reconciliable.
 
-### Fase 3 — Duplicación, retiro y vínculos reales de 004
+### Fase 3 — Duplicación, retiro y vínculos de 004 con estados de retiro
 
-**Objetivo**: duplicar/retirar y conectar CommercialLinks antes del primer envío.
-**Prueba independiente**: nueva alternativa con número/fecha propios, cancelación con causa y recodificación de drafts.
+**Objetivo**: duplicar/retirar y extender a los estados de retiro el proveedor de vínculos instalado en B108.
+**Prueba independiente**: nueva alternativa con número/fecha propios, cancelación con causa y cambio de moneda que recodifica borradores y respeta descartados/cancelados.
 
 - [ ] **T-005-B301 [T]** — Red de estados/fechas/replays. Trazabilidad: US-1.9/4.1/4.8/4.9, FR-001/009/012/015, P-2, ADR-038, INV-2/14/17/18.
 
@@ -145,8 +177,8 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Green**: conservar historia y causa sin movimientos implícitos. **Refactor**: estado derivado fuera del almacenamiento.
 - [ ] **T-005-B302** — Implementar duplicación/contador/comandos y eventos de descarte/cancelación, sin DELETE ni fechas reutilizadas (mismas referencias).
-- [ ] **T-005-B303 [T]** — Red de CommercialLinks real: drafts solos permiten corregir cliente/moneda por 004, recodificando sin conversión. Instalar quote con NoCommercialLinks debe rechazar composición aun sin Finance. Error del proveedor instalado se propaga. Falla en drafts o auditoría de 004 revierte project/quote. Bajo project lock no tomar locks superiores ni abrir tx nueva. Los hechos financieros reales se completan en B703 (004 P-3, DD-2/5, INV-6/7).
-- [ ] **T-005-B304** — Implementar proveedor y composición combinada con el libro cuando exista. Mantener capacidades ausentes explícitas, nunca fallback vacío por error (mismas referencias).
+- [ ] **T-005-B303 [T]** — Red de vínculos con los estados de retiro (el proveedor real existe desde B108). Trazabilidad: US-4.8/4.9, 004 P-3/DD-5, DD-6/16, ADR-048, INV-6/7/24. Casos: borradores descartados o cancelados conservan moneda y revisión, no se auditan y no hacen fallar el cambio (no son aprobables y duplicarlos ya recodifica, DD-6); cambio de cliente con descartados/cancelados que nunca se enviaron, permitido; duplicado confirmado antes del cambio, recodificado como cualquier borrador; duplicado posterior, nace en la moneda nueva; sent/approved siguen siendo error (CL-11) hasta B503/B703; error del proveedor instalado se propaga y revierte project/quote. Si al implementar ya existe otro proveedor de vínculos en main y B108 no compuso el adaptador: casos del adaptador de ADR-048 (OR de estados, primer error propagado sin degradar, cobertura unión, cambio de moneda delegado y resultados combinados, misma tx, sin locks superiores). Los hechos financieros reales se completan en B703.
+- [ ] **T-005-B304** — Extender el proveedor de B108 a descartados/cancelados según B303 y, si corresponde, componer el adaptador de ADR-048 en app. Mantener capacidades ausentes explícitas, nunca fallback vacío por error (mismas referencias).
 
 **Checkpoint**: make check + Redocly + code-reviewer. B503 completa el comportamiento con enviados reales; esta fase no certifica aún T-004-B202/B502 ni aprobación.
 
@@ -198,13 +230,13 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Green**: publicación segura real sin fingir transacción distribuida. **Refactor**: solicitud primero, precondiciones nuevas después; reconciliación por intento.
 - [ ] **T-005-B502** — Implementar emisión, firma/versiones/keys, acceso público/privado, revocación y rate limits existentes. Conservar documento histórico y no agregarlo al barrido de adjuntos de 004 (mismas referencias).
-- [ ] **T-005-B503 [T]** — Red real de 004+005. Trazabilidad: obligación de 004, US-4.8/4.9, FR-010/015, ADR-034/035, INV-6/7/14/17.
+- [ ] **T-005-B503 [T]** — Red real de 004+005. Trazabilidad: obligación de 004, US-4.8/4.9, FR-010/015, ADR-034/035/048, INV-6/7/14/17/24.
 
 | Caso | Resultado esperado |
 |---|---|
 | Primer envío y luego vencimiento/descarte/cancelación/revocación | HasEverSentQuote permanece true; cambio de cliente 409 para siempre. |
 | Error de cliente en enviado | Admin cancela con causa, archiva y crea otro proyecto; sin reasignación o transferencia histórica. |
-| Draft, sent y expired en ARS; cambio permitido a USD | Draft recodificado sin convertir cents; enviados conservan moneda/PDF, invalidación irreversible y links revocados; warnings de 004. |
+| Draft, sent y expired en ARS; cambio permitido a USD | Draft recodificado sin convertir cents (comportamiento de B107/B203); enviados conservan moneda/PDF, invalidación irreversible y links revocados; warnings de 004. Reemplaza CL-11 para sent. |
 | ARS→USD→ARS | No se borra invalidación ni reactiva enlace; moneda igual no basta para aprobar. |
 | Duplicar/reemitir tras cambio o vuelta | Nuevos UUID/número y created_at/sent_at/valid_until propios. |
 | Hechos financieros originales anulados y plan retirado | Guarda comprometida permanente; completar con libro real en B703, no certificar mediante stub. |
@@ -212,7 +244,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Envío contra cambio de cliente/moneda o archivo | Mismo lock y resultado serial válido; ningún documento confirmado para identidad/moneda obsoleta. |
 
 **Green**: integración pendiente de T-004-B202/B502 sobre datos reales. **Refactor**: sin segunda tx, locks superiores tardíos ni guard vacío.
-- [ ] **T-005-B504** — Conectar ambos métodos CommercialLinks y evidenciar rollback. No marcar aprobada la fase financiera de 004 ni su integración real de aprobación (mismas referencias).
+- [ ] **T-005-B504** — Extender el proveedor de B108: HasEverSentQuote por EXISTS de quote_documents (también de presupuestos descartados o cancelados después de enviarse), invalidación irreversible de sent/expired y revocación de sus enlaces; quitar el rechazo de sent de CL-11 (approved sigue siendo error hasta B703). Evidenciar rollback. No marcar aprobada la fase financiera de 004 ni su integración real de aprobación (mismas referencias).
 - [ ] **T-005-B505 [T]** — Red de canales: teléfono principal de 003 derivable/no derivable/ausente, email ausente/presente, reservados y CRLF, contacto cambiado y enlace revocado. wa.me/mailto codificados correctamente; null si falta canal, mailto solo enlace y cero SMTP. Operador no cancela/revoca; precios comerciales permitidos sin datos sensibles. Abrir/cerrar la app no prueba entrega ni cambia emisión (FR-006/017/018, P-5, INV-9/16).
 - [ ] **T-005-B506** — Implementar share y proveedor de contacto de 003, sin suponer teléfono/email en CustomerReference de 004 y sin logs de destinatarios/tokens (mismas referencias).
 
@@ -348,7 +380,8 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | US-1, FR-001/002/003/010/013, BR-01/04 | B101–B106, B201–B204, B301–B304 |
 | US-2, FR-004, P-3, ADR-029 | B201/B202/B401/B402 |
 | US-3, FR-005/006/014/018, ADR-036/039/040 | B401–B404, B501–B506, B601–B606 |
-| US-4, FR-007/008/009/011/015/016/019, BR-07, ADR-035/038/042/045 | B205/B206, B301/B302, B503/B504, B701–B704, B801–B804 |
+| US-4, FR-007/008/009/011/015/016/019, BR-07, ADR-035/038/042/045 | B107/B108, B205/B206, B301/B302, B503/B504, B701–B704, B801–B804 |
+| Vínculos comerciales de 004: recodificación de borradores y cobertura de la guarda (US-4.8, DD-16, ADR-048, INV-7/23/24) | B107/B108, B203/B204, B303/B304, B503/B504, I-17 |
 | Admin/Operador, FR-017, ADR-013/041 | B103/B104, B501/B505, B601, B701/B801 |
 | Reconciliación INV-18 (INV-20 de 007) | Casos comunes, B101/B102, B203/B204, B301, B501, B605, I-11, B803 |
 | Orden de preparación de la anulación, DD-15/ADR-043, AP-T1 | B802/B803 |
