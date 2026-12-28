@@ -2,6 +2,7 @@
 
 **Spec**: [spec.md](../specs/005-presupuestos/spec.md) · **Fecha**: 2026-12-28 · **Autor**: frontend-architect (propuesta de Duet)
 **Estado**: **Borrador para revisión.** No está aprobado ni pasado a `specs/005-presupuestos/ui.md`. Ninguna tarea se considera implementada por estar escrita aquí.
+**Revisión 1** (sesión de la Mac, 2026-12-28): 30 cambios aplicados. Implica cambios de diseño de 004 que se escriben en `004/ui.md` con su regresión (§22, DD-F11).
 **Base del diseño**: `main` `68b8ede`, rama `propuesta/ui-005-006-007`.
 **Contrato canónico**: [005](../specs/005-presupuestos/contracts/openapi.yaml), aprobado el 2026-12-28, con referencias a 001 (Money/Problem) y a 004 (entradas de cuotas). Se consumen también 002 (catálogo, defaults), 003 (cliente) y 004 (proyecto, etapas, cuotas).
 
@@ -24,14 +25,14 @@ En `main` no hay nada de presupuestos en `web/`. Lo que existe y se reutiliza, v
 | Evidencia | Uso en 005 |
 |---|---|
 | `features/projects/ProjectPage.tsx` y su navegación de secciones (`section=`) | La sección nueva **{Presupuestos}** se agrega a la ficha S-26 como las demás: enlace con `aria-current`, consulta solo al elegirla |
-| `features/projects/components/ProjectStageDialog.tsx` (C-21) | Después de aprobar se ofrece “Cambiar etapa” abriendo ese mismo diálogo (Historia 4.7) |
-| `features/configuration/catalog` (lectura `GET /catalog-items`) | Selector de catálogo; se extrae la lectura a `api/catalog.ts` con su clave |
-| `GET /settings/quote-defaults` (002) | Solo informativo: el servidor copia los defaults al crear |
-| `lib/money.ts` (`parseMoneyInput`, `formatMoney`) | Precios y totales en centavos; los presupuestos no tienen importes negativos |
+| `features/projects/ProjectStageChanger.tsx` (C-21), sección `section=stages` | Después de aprobar se ofrece el **enlace** “Cambiar etapa {del proyecto}” a `/projects/:projectId?section=stages`. `features/quotes` no puede importar el cambiador (ESLint, `eslint.config.js`), y preseleccionar la etapa sería un cambio de 004 que no se hace ahora |
+| `features/configuration/catalog/api.ts` (`useCatalogItems`) | Se extrae tal cual a `api/catalog.ts`, misma clave y misma consulta (`include_archived=true`); C-45 filtra en el cliente `archived=false`. Toca 002: regresión de los tests de catálogo de configuración |
+| `lib/money.ts` (`parseMoneyInput`, `formatMoney`) | Precios y totales en centavos; los presupuestos no tienen importes negativos. El lexer de `parseMoneyInput` se extrae para que `parseQuoteDecimal` use las mismas reglas («1.000» = mil; «1.5» y «1,5» = uno coma cinco), sin cambiar `parseMoneyInput` |
 | `lib/textLength.ts`, `trimSpace.ts`, `useDebouncedValue.ts` | Largos en code points, recorte, búsqueda del catálogo |
 | `components/FormDialog`, `ConfirmDialog`, `BlockedActionDialog`, `FormAlert`, `ErrorState`, `EmptyState`, `RefreshErrorAlert`, `LiveRegion` | Diálogos de ítem, enviar, retirar y anular; estados de red |
-| `api/projectAttachments.ts` (`readProjectAttachment` con `cache: 'no-store'`) y `useAttachmentContent.ts` | Patrón de lectura autenticada de bytes y descarga de PDF (004/DD-F11, DD-F19) |
-| `lib/unsavedChanges.ts` | Guard del editor de borrador |
+| `api/projectAttachments.ts` y `useAttachmentContent.ts` | Descarga de PDF con la generalización de `useAttachmentContent` en `lib/` (`read` y `onGone` inyectados, cambio 12d de la revisión de 006): **una sola tarea compartida por 005 y 006** (R-004), con regresión de C-24. `api/quoteDocuments.ts` usa el helper de `Content-Disposition` extraído de `api/projectAttachments.ts` |
+| `lib/unsavedChanges.ts` (`useUnsavedChangesGuard`, `LeaveWithoutSavingDialog`) | Guard de S-39 y S-40 |
+| `features/projects/returnContext.ts`, `features/projects/api.ts` (`queryKeys.projects.write`) | Vuelta a la sección con su contexto; cola de escritura del {proyecto} que comparten las mutaciones de {presupuestos} |
 | `lib/terminology.ts` | Marcadores de {presupuesto} con género |
 
 **Validación prevista** al implementar: `npm run check` en `web/`, `make check`, `npm run e2e`; entrada `005` en `web/redocly.yaml` y `generated/005.ts`.
@@ -86,13 +87,13 @@ Los totales del editor se muestran mientras se edita con la misma aritmética en
 | S-39 | `/projects/:projectId/quotes/:quoteId/edit` | Editor del borrador en una pantalla | F2 / B2 |
 | S-40 | `/projects/:projectId/quotes/:quoteId/approve` | Aprobar: confirmación de vencido, referencia en otra moneda, plan de cobros opcional | F6 / B7 (bloqueada) |
 | C-42 | En S-26 | Lista de {presupuestos} {del proyecto} | F1 |
-| C-43 | En C-42 | Diálogo “{Nuevo/Nueva:presupuesto}” (solo título) | F1 |
+| C-43 | En C-42 | Diálogo “{Nuevo/Nueva:presupuesto}” (solo título). Su contenedor es `features/projects/ProjectQuotes.tsx` (código de 004) | F1 |
 | C-44 | En S-39 | Diálogo de ítem (catálogo o libre, medidas, precio) | F2 |
 | C-45 | En C-44 | Selector de catálogo con ayuda de conversión | F2 |
 | C-46 | En S-38/S-39/S-40 | Resumen de totales (subtotal, descuento, neto, IVA, total) | F1 |
 | C-47 | En S-39 | Descuento e IVA | F2 |
 | C-48 | En S-39 | Condiciones de pago estructuradas | F2 |
-| C-49 | En S-38 | Enviar y compartir (WhatsApp, correo, copiar, descargar) | F5 / B5 |
+| C-49 | Confirmación de envío: desde S-38 (borrador) y desde S-39 tras guardar. Bloque Compartir: **solo en S-38** | Enviar y compartir (WhatsApp, correo, copiar, descargar) | F5 / B5 |
 | C-50 | En S-38 | Diálogos de retiro: descartar, cancelar, revocar enlace | F3 / B3 · F5 / B5 |
 | C-51 | En S-38 | Anular aprobación | F7 / B8 (bloqueada) |
 | C-52 | En S-40 (y en S-29 de 004) | Editor de filas de cuotas compartido | F6 |
@@ -113,10 +114,10 @@ flowchart TD
     SH[C-49 Enviar y compartir]
     RET[C-50 Descartar · Cancelar · Revocar]
     VOID[C-51 Anular aprobación]
-    STAGE[C-21 Cambiar etapa de 004]
+    STAGE[S-26 section stages de 004]
     CARD -->|section quotes| SEC
     SEC -->|Nuevo| NEW
-    NEW -->|201 y replace| ED
+    NEW -->|201 y push| ED
     SEC -->|Número y título| Q
     Q -->|Editar| ED
     ED -->|Guardar y salir| Q
@@ -125,12 +126,12 @@ flowchart TD
     Q -->|Duplicar 201| ED
     Q -->|Aprobar| AP
     AP -->|200 y replace| Q
-    Q -->|Cambiar etapa tras aprobar| STAGE
+    Q -->|Enlace Cambiar etapa tras aprobar| STAGE
     Q --> VOID
     Q -->|Volver| SEC
 ```
 
-Las rutas quedan bajo `/projects/:projectId/` para que el destino {Proyectos} siga activo y la vuelta sea natural. Si `quote.project_id` no coincide con `:projectId`, la pantalla reemplaza la URL por la correcta (no muestra datos con una ruta engañosa). Crear y duplicar llevan al editor con `replace` del diálogo; guardar en el editor **no** sale solo (DD-F3). Aprobar reemplaza la ruta de aprobación por la ficha. Volver desde S-38 vuelve a la sección con su filtro.
+Las rutas quedan bajo `/projects/:projectId/` para que el destino {Proyectos} siga activo y la vuelta sea natural. Si `quote.project_id` no coincide con `:projectId`, la pantalla reemplaza la URL por la correcta (no muestra datos con una ruta engañosa). Crear y duplicar llevan al editor con **`push`** (C-43 es un diálogo, no una ruta: con `replace`, Atrás saldría {del proyecto}); guardar en el editor **no** sale solo (DD-F3). S-40 → S-38 tras aprobar y S-39 → S-38 tras enviar usan `replace`. **Volver desde S-38** (“← {Presupuestos} de P-0012”) lleva a `/projects/:projectId?section=quotes` conservando `quote_status` (llega en `location.state` desde C-42, solo el search) y el `returnTo` de 004 (`features/projects/returnContext.ts`); sin `state`, a `?section=quotes`. El wireframe de §14.2 sigue esta regla.
 
 ## 6. Rutas, sesión y autorización
 
@@ -148,7 +149,7 @@ RequireSession → AppShell
 | URL de S-38/S-39/S-40 | UUID de {proyecto} y {presupuesto} | Sin números ni títulos en la ruta |
 | Memoria | Borrador del editor, `request_id` y cuerpo congelado, recibo, enlace para compartir | Solo la instancia; el enlace público **no** va a `history.state` ni a caché persistente |
 
-Permisos: las pantallas exigen `quotes.manage` + `projects.manage` (ambos roles hoy). Cada acción se ofrece solo si su `capabilities.*` es true. Sin `quotes.manage`, la sección no aparece; por URL, “Sin permiso” tras 403. 401 sale por el mecanismo central y descarta borrador, `File` y enlaces. **La autorización real la hace el servidor**; `capabilities` es UX.
+Permisos: las pantallas exigen `quotes.manage` + `projects.manage` (ambos roles hoy). Cada acción se ofrece solo si su `capabilities.*` es true. Sin alguno de los dos permisos, la sección no aparece; por URL, `ForbiddenState` (“Sin permiso”) tras 403. 401 sale por el mecanismo central y descarta borrador, `File` y enlaces. **La autorización real la hace el servidor**; `capabilities` es UX.
 
 ## 7. Reglas de UI (BR-F)
 
@@ -181,7 +182,7 @@ Permisos: las pantallas exigen `quotes.manage` + `projects.manage` (ambos roles 
 | NFR-F2 | Sin scroll horizontal desde 320 px, con 50 ítems de descripción máxima y textos de 2.000 | E2E a 320 px |
 | NFR-F3 | Recalcular totales al editar un ítem en ≤ 50 ms con 50 ítems bajo CPU 4× | Medición con perfil, como 004 F604 |
 | NFR-F4 | LCP p75 ≤ 2,5 s en S-38; INP ≤ 200 ms en el editor | Igual que 004 |
-| NFR-F5 | Chunk del editor ≤ 40 KB gzip; la sección de la ficha no carga el editor | Build |
+| NFR-F5 | Chunk del editor ≤ 40 KB gzip; la sección de la ficha no carga el editor; el chunk de S-38 no carga `ScheduleRowsEditor`, que es solo de S-40 | Build |
 | NFR-F6 | Cero enlaces públicos, firmas, títulos, descripciones o importes en URL de SPA, storage, consola o métricas | Tests de privacidad con canarios |
 | NFR-F7 | SC-001: 5 ítems y WhatsApp en menos de 5 minutos desde el celular | Prueba de tarea registrada aparte |
 | NFR-F8 | Cuerpo del PUT ≤ 65.536 bytes: la UI avisa antes de enviar si lo excede | Unitaria con textos Unicode de 4 bytes |
@@ -192,12 +193,12 @@ El servidor calcula `capabilities` por permiso, estado, archivo del {proyecto} y
 
 | Acción | Capacidad | Hoy (según ADR-041 propuesto) |
 |---|---|---|
-| Editar borrador | `edit` | Ambos roles; no en archivado |
+| Editar borrador | `edit` | Ambos roles; solo borrador; no en archivado |
 | Duplicar | `duplicate` | Ambos; no en archivado |
-| Descartar | `discard` | Ambos; no aprobado ni cancelado |
+| Descartar | `discard` | Ambos; no aprobado ni cancelado; no en {proyecto} archivado |
 | Cancelar con causa | `cancel` | Administrador; también en archivado |
-| Vista previa | `preview` | Ambos; borrador |
-| Enviar | `send` | Ambos; borrador con ítems y total > 0 |
+| Vista previa | `preview` | Ambos; solo borrador |
+| Enviar | `send` | Ambos; borrador. `QuoteCapabilities` no depende del contenido: sin ítems o con total cero, el aviso local de §14.3 y el 422 lo cubren |
 | Descargar PDF emitido | `download_pdf` | Ambos |
 | Compartir | `share` | Ambos; enlace activo |
 | Revocar enlace | `revoke_link` | Administrador |
@@ -209,7 +210,7 @@ Explicaciones cuando una acción esperable no está (sin pedir nada para averigu
 - {Proyecto} archivado: aviso común “{El proyecto} está {archivado/archivada:proyecto}: {los presupuestos} se consultan. Se puede cancelar o revocar un enlace.”
 - `origin` del {proyecto} igual a `ongoing` y {presupuesto} enviado/vencido: “{Este proyecto} se cargó en curso: no se puede aprobar {un presupuesto}. Si {el cliente} aceptó un trabajo extra, registralo como adicional en la sección Comercial.” (PA-1 A).
 - Invalidado por moneda: el texto de §3.
-- Aprobar ausente por proveedores: no hay dato que lo distinga de “no sos Administrador” (H-F3); para quien tiene el permiso de aprobar en `/me` (cuando exista), se muestra “Aprobar todavía no está disponible.”.
+- Aprobar ausente: con `capabilities.approve=false` no se muestra “Aprobar” ni un aviso genérico; solo las explicaciones de datos ya leídos (invalidado, `origin=ongoing` por PA-1, archivado). “Aprobar todavía no está disponible.” se habilita recién cuando `/me` traiga `quotes.approve` (delta de 001). Nunca se deduce del rol.
 
 ## 10. Arquitectura e invariantes
 
@@ -235,7 +236,7 @@ graph TB
     QP --> DATA --> CACHE --> API
 ```
 
-La ficha de 004 no importa `features/quotes`: lee la lista con `api/quotes.ts` y la presenta con un componente compartido por props (mismo patrón que S-22 de 003 con `ProjectSummaryList`). Las funciones de cálculo son puras y viven en `features/quotes/calc.ts`. El editor de cuotas C-52 va a `components/` porque lo comparten S-40 y S-29 de 004.
+La ficha de 004 no importa `features/quotes`: el contenedor de la sección es `features/projects/ProjectQuotes.tsx` (código de 004), que lee la lista con `useProjectQuotes` de `api/quotes.ts` y la presenta con `QuoteSummaryList` (C-42, en `components/`) y C-43. `useCreateQuote(projectId)` va en `features/projects/api.ts` con el mismo `scope`/`mutationKey` que las demás escrituras {del proyecto}. Es una tarea de 004 con regresión de `ProjectPage.test.tsx` y `ProjectRefreshFocus.test.tsx`. Las funciones de cálculo son puras y viven en `features/quotes/calc.ts`. El editor de cuotas C-52 va a `components/` porque lo comparten S-40 y S-29 de 004.
 
 ### 10.2 Invariantes (INV-F)
 
@@ -247,8 +248,8 @@ La ficha de 004 no importa `features/quotes`: lee la lista con `api/quotes.ts` y
 | INV-F4 | Cada comando congela `request_id` y cuerpo; reintento explícito idéntico; nada automático | Unitarias de comandos |
 | INV-F5 | El enlace público no aparece en URL de SPA, `history.state`, storage, consola ni QueryCache persistente; se retira al salir de S-38 | Test de privacidad |
 | INV-F6 | Una acción solo aparece con su capacidad en true; ninguna se muestra por rol | Tests con matrices de capabilities |
-| INV-F7 | Las mutaciones de un {presupuesto} y las del {proyecto} comparten el scope `project:{id}` de 004 | Test de cola con dos envíos |
-| INV-F8 | Tras aprobar o anular la aprobación se invalidan la ficha, finanzas, cuotas e historia de etapas {del proyecto} (claves de 004) | Integración |
+| INV-F7 | Las mutaciones de un {presupuesto} y las del {proyecto} comparten el scope `project:{id}` y la `mutationKey` de 004 (`queryKeys.projects.write(projectId)`). La cola serializa dentro de una pestaña; entre dispositivos la defensa sigue siendo el 409 | Test de cola con dos envíos |
+| INV-F8 | Tras aprobar o anular la aprobación se invalidan `['quotes']` (aprobar descarta las alternativas y revoca sus enlaces), la ficha y las finanzas {del proyecto} y, cuando 004 F8 lo agregue, `payment-schedule`. Aprobar no mueve la etapa: no se invalida `stage-history` | Integración |
 | INV-F9 | El editor conserva lo escrito ante refetch, 409 o 503 | Tests de formulario |
 | INV-F10 | Foco: llegada por RootLayout; acciones que quitan su disparador lo entregan a un destino estable (004/INV-F9) | Tests de foco |
 | INV-F11 | Terminología configurable en todos los textos, con ambos géneros | Tests con Cotización/Obra/Comitente |
@@ -270,19 +271,22 @@ La ficha de 004 no importa `features/quotes`: lee la lista con `api/quotes.ts` y
 
 | Familia | Clave |
 |---|---|
-| Lista | `['projects', projectId, 'quotes', {status}]` (bajo la familia de 004 para invalidar en bloque) |
-| Ficha | `['quotes', quoteId]` |
-| Compartir | `['quotes', quoteId, 'share']`, `gcTime: 0` |
-| Catálogo | `['settings', 'catalog-items']` existente |
+| Todo | `['quotes']` |
+| Lista | `['projects', projectId, 'quotes', {status}]` (bajo la familia de 004; `useInfiniteQuery` + `useListPaging`, sin `offset` en la clave) |
+| Ficha | `['quotes', 'detail', quoteId]` |
+| Compartir | `['quotes', quoteId, 'share']`, `gcTime: 0`. Separada de la ficha: invalidar la ficha no relee `share` (tras un retiro daría un 409 innecesario) |
+| Catálogo | Clave existente de `useCatalogItems()` |
+
+Todas se escriben en `queryKeys.quotes`.
 
 | Comando confirmado | Efecto en caché |
 |---|---|
-| Crear / duplicar | Sembrar `['quotes', id]` con `result.quote`; invalidar listas {del proyecto} |
+| Crear / duplicar | Sembrar `['quotes', 'detail', id]` con `result.quote`; invalidar listas {del proyecto} |
 | Reemplazar borrador | Sembrar con `result.quote` (incluye totales del servidor); invalidar listas |
 | Enviar | Sembrar; invalidar listas; refetch de compartir |
 | Descartar / cancelar / revocar | Sembrar; invalidar listas y compartir |
-| Aprobar / anular aprobación | Sembrar; invalidar listas, `projects.detail`, `finance`, `payment-schedule`, `stage-history` de 004 |
-| Cambio de moneda en 004 | Ya invalida `['projects']`; se suma `['quotes']` porque borradores y enviados cambian |
+| Aprobar / anular aprobación | Sembrar; invalidar `['quotes']`, listas, `projects.detail` y `finance` de 004; `payment-schedule` cuando 004 F8 lo agregue |
+| Cambio de moneda, archivar o restaurar en 004 | **Cambio de 004 a declarar**: hoy `useUpdateProject` no invalida `['projects']` (`features/projects/api.ts`). Con DD-16 un cambio de moneda cambia `currency` y `revision` de cada borrador, y archivar o restaurar cambia las `capabilities`. `useUpdateProject` (si el cuerpo trae `currency`), `useArchiveProject` y `useRestoreProject` invalidan `['projects', id, 'quotes']` y `['quotes']`; casos nuevos en `ProjectEditPage.test.tsx` y `ProjectArchive.test.tsx` |
 
 ## 12. Contrato de consumo del API
 
@@ -306,8 +310,8 @@ La ficha de 004 no importa `features/quotes`: lee la lista con `api/quotes.ts` y
 | Recurso de otras specs | Uso |
 |---|---|
 | GET /projects/{projectId} (004) | Cabecera, `revision` (para `expected_project_revision`), `currency`, `origin`, `estimated_delivery_date`, `archived`, `customer` |
-| GET /stages (002) y C-21 (004) | “Cambiar etapa” después de aprobar |
-| GET /catalog-items (002) | C-45; sin búsqueda en el contrato: se filtra en el cliente sobre la lista activa |
+| GET /stages (002) | Después de aprobar, si hay una etapa siguiente por posición, se nombra junto al enlace (“Siguiente sugerida: {etapa}”), sin preseleccionarla |
+| GET /catalog-items (002) | C-45 con `useCatalogItems()` (`include_archived=true`); sin búsqueda en el contrato: se filtra en el cliente `archived=false`. Un ítem copiado del catálogo conserva su copia aunque el ítem se archive |
 | Esquemas `ScheduleAmountInput`/`SchedulePercentInput` (004) | Filas de C-52 |
 
 Ejemplo de tipos del PUT (el valor es el tipo):
@@ -336,10 +340,15 @@ Contextos nuevos: `quote`, `quoteCreate`, `quoteReplace`, `quoteDuplicate`, `quo
 | Situación | Texto propuesto / acción | Conservación y foco |
 |---|---|---|
 | Lectura falla | “No pudimos cargar esta información.” · Reintentar | ErrorState local; la ficha {del proyecto} no se desmonta |
-| 404 {presupuesto} | “No encontramos {este presupuesto}.” · Volver a {los presupuestos} | Descartar caché |
+| 403 de pantalla | `ForbiddenState` cuando falta `quotes.manage` o `projects.manage` | Sin revelar existencia |
+| 404 {presupuesto} (lectura o comando) | “No encontramos {este presupuesto}.” · Volver a {los presupuestos} | Sacar la ficha de la caché e invalidar la lista |
+| 403 de comando | Patrón `reconcileFailedWrite` de 004: relee `/me` y la ficha, la acción deja de ofrecerse, sin toast global | Datos locales intactos |
+| 400 / 500 | `messageForError`; sin reintento automático | Datos locales intactos |
+| Sin conexión | Igual que 004: banner existente; al enviar, “No pudimos confirmar el envío. Revisá tu conexión.” | Sin cola ni reenvío al reconectar; estado incierto si el envío salió |
 | 422 del PUT | Por campo: `items.N.campo` a la tarjeta del ítem N **del pedido congelado** (se bloquea reordenar mientras se envía); resumen enlazado | Abrir el ítem con error; foco al resumen |
 | 413 del PUT | “El {presupuesto} tiene demasiado texto para guardarlo de una vez. Acortá descripciones o condiciones.” | Borrador intacto |
 | 409 guardar borrador | “No pudimos guardar. Puede que {el presupuesto} ya no sea un borrador, que lo haya cambiado otra persona o que {el proyecto} esté {archivado/archivada:proyecto}.” · Actualizar datos para revisar | Borrador intacto; comparar/descartar explícito (004 §11.4) |
+| 422 enviar o vista previa | “Para {enviar / ver la vista previa}, agregá al menos un ítem y que el total sea mayor que cero.” | Foco al resumen |
 | 409 enviar | “No pudimos enviar {el presupuesto}. Revisá que {el proyecto} y {el cliente} sigan activos y que no haya cambiado nada desde que lo abriste.” · Actualizar | Sin reenvío |
 | 409 duplicar | “No pudimos duplicar {el presupuesto}. Revisá que {el proyecto} siga activo.” | Sin reenvío |
 | 409 descartar/cancelar/revocar | “No pudimos completar esta acción. Revisá el estado {del presupuesto}.” · Actualizar | Motivo intacto |
@@ -347,9 +356,12 @@ Contextos nuevos: `quote`, `quoteCreate`, `quoteReplace`, `quoteDuplicate`, `quo
 | 409 aprobar | “No pudimos aprobar {el presupuesto}. Puede que haya cambiado {el proyecto}, que ya haya otro aprobado o que la aprobación todavía no esté disponible.” · Actualizar | Plan y referencia intactos |
 | 409 anular aprobación | “No pudimos anular la aprobación. Si hay cobros imputados o ajustes vigentes en {el proyecto}, primero anulalos (y volvé a cargar los cobros a cuenta o en otro {proyecto} si corresponde).” | Motivo intacto; enlace a la sección Comercial |
 | 422 aprobar | Errores por campo del plan (`schedule.items.N.*`) a su fila de C-52 | Igual |
-| Vista previa 409/422 | “Para la vista previa, {el presupuesto} necesita al menos un ítem y un total mayor que cero, y los cambios guardados.” | Sin descarga |
+| 409 vista previa | “Guardá los cambios antes de ver la vista previa.” · Actualizar datos | Sin descarga |
 | Red/503 tras enviar un comando | “No pudimos confirmar si se guardó.” · Reintentar el mismo envío / Revisar {el presupuesto} | Mismo `request_id` y cuerpo |
+| Alta o duplicación incierta | Mientras S-26 o S-38 sigan montadas se conserva el intento; al tocar de nuevo “Nuevo” o “Duplicar” se ofrece primero **Reintentar el mismo envío** (mismo `request_id` y cuerpo), para no generar otro número. Si se descarta, se relee la lista | Un intento por pantalla |
 | PDF ausente (503 en descarga) | “No pudimos descargar el PDF. Probá de nuevo en un rato.” | Sin regenerar |
+
+Por qué un pedido nuevo no duplica efectos fuera del alta y la duplicación: guardar lleva `expected_revision` (un segundo PUT con la revisión vieja da 409); enviar, descartar, cancelar y revocar son transiciones de estado (repetirlas sobre el estado ya alcanzado da 409 o no-op); aprobar exige estado aprobable y un solo aprobado por {proyecto}. Solo alta y duplicación crean un número nuevo, por eso conservan el intento incierto.
 
 ## 14. Pantallas y matriz de estados
 
@@ -357,7 +369,7 @@ Contextos nuevos: `quote`, `quoteCreate`, `quoteReplace`, `quoteDuplicate`, `quo
 
 ```text
 {Presupuestos}                          [ + {Nuevo/Nueva:presupuesto} ]
-Estado: [ Todos | Borradores | {Enviados/Enviadas:presupuesto} | ... ]
+Estado: [ Todos | Borradores | {Enviados/Enviadas:presupuesto} (vigentes) | {Vencidos/Vencidas:presupuesto} | ... ]
 [ PR-0003 · Ventanas planta alta         {Enviado}   ]
 [ Total ARS 1.234.567,89 · Vence el 15/01/2027        ]
 [ PR-0002 · Alternativa con DVH          Borrador    ]
@@ -366,9 +378,9 @@ Estado: [ Todos | Borradores | {Enviados/Enviadas:presupuesto} | ... ]
 [ Ver más                                              ]
 ```
 
-Cada fila: enlace en número y título a S-38, estado como insignia con texto, total con moneda (`totals.total`), y según estado: “Vence el {valid_until}” o “Venció el {fecha}”, “{Aprobado/Aprobada:presupuesto} el {fecha}”, “Ya no se puede aprobar: cambió la moneda”. Sin descripciones de ítems en la fila. Filtro por estado como lista de enlaces con `aria-current` (el contrato acepta un solo estado). Orden del servidor (número descendente). Ver más de a 20.
+Cada fila: enlace en número y título a S-38, estado como insignia con texto, total con moneda (`totals.total`), y según estado: “Vence el {valid_until}” o “Venció el {fecha}”, “{Aprobado/Aprobada:presupuesto} el {fecha}”, “Ya no se puede aprobar: cambió la moneda”. Sin descripciones de ítems en la fila. Filtro por estado como lista de enlaces con `aria-current` (el contrato acepta un solo estado). El filtro `sent` excluye los vencidos: se rotula “{Enviados/Enviadas:presupuesto} (vigentes)” y “{Vencidos/Vencidas:presupuesto}” va aparte. Un invalidado por moneda aparece con su estado guardado más la marca. Las filas de descartado y cancelado muestran el aviso de retiro de §14.2. Orden del servidor (número descendente). Ver más de a 20.
 
-C-43: FormDialog con **Título** (1–120). Ayuda: “Se crea vacío, en {la moneda} {del proyecto} ({moneda}), con la validez y las condiciones de Ajustes.”. 201 → replace a S-39. Sin `capabilities` de lista para crear: el botón aparece con `quotes.manage` y {proyecto} activo; el servidor decide (H-F4).
+C-43: FormDialog con **Título** (1–120). Ayuda: “Se crea vacío, en {la moneda} {del proyecto} ({moneda}), con la validez y las condiciones de Ajustes.”. 201 → **push** a S-39. Sin `capabilities` de lista para crear: el botón se habilita con `useCan('quotes.manage') && useCan('projects.manage') && !project.archived` (el contrato exige los dos permisos); el servidor decide (H-F4). Alta incierta: §13.
 
 | Estado | Qué se ve |
 |---|---|
@@ -381,7 +393,7 @@ C-43: FormDialog con **Título** (1–120). Ayuda: “Se crea vacío, en {la mon
 ### 14.2 S-38 Ficha {del presupuesto}
 
 ```text
-[ ← {Proyecto} P-0012 ]
+[ ← {Presupuestos} de P-0012 ]
 PR-0003 · Ventanas planta alta
 {Enviado} el 01/01/2027 · Vence el 15/01/2027 · Enlace activo
 [ Aviso: invalidado por moneda / archivado / aprobado ]
@@ -397,9 +409,11 @@ Condiciones · Observaciones · Condiciones de pago
 [ Descartar ] [ Cancelar ] [ Revocar enlace ]   (capacidad)
 ```
 
-El h1 es número + título; `document.title` “{número} · {proyecto} · {empresa}”. Debajo, el estado con fechas y el estado del enlace. Avisos persistentes según corresponda (invalidado, archivado, aprobado con fecha y referencia, último retiro con su motivo de `last_retirement`). Borrador: “Editar” como acción primaria, “Vista previa” y “Enviar”. Ítems: lista ordenada, cada uno con la cuenta legible de cómo se llega al subtotal (“2 × 1,50 m × 1,20 m = 3,60 m²”), formateada desde los decimales del servidor sin recalcular el subtotal. Condiciones de pago: “50 % · seña · al aprobar”, “50 % · contra entrega · 0 días desde la entrega”, “30 % · fecha fija 10/02/2027”.
+El h1 es número + título; `document.title` “{número} · {proyecto} · {empresa}”. Debajo, el estado con fechas y el estado del enlace. Avisos persistentes según corresponda (invalidado, archivado, aprobado con fecha y referencia, último retiro). El aviso de retiro cubre los cinco valores de `last_retirement.kind`, y `reason` puede ser `null` (entonces se omite “Motivo: …”): descartado (“Descartado el {fecha}. Motivo: …”), cancelado (“Cancelado el {fecha}. Causa: …”), `currency_invalidated` (“Ya no se puede aprobar: cambió la moneda {del proyecto} el {fecha}.”), `link_revoked` (“Enlace revocado el {fecha}. Motivo: …”) y `approval_voided` (“Aprobación anulada el {fecha}. Motivo: …”), con géneros según el marcador. Los avisos de `QuoteResult.warnings`, que no están en `Quote`, sobreviven a la navegación por `history.state` (`useHistoryStateValue`): duplicar en otra moneda (`draft_quotes_currency_changed`) → “Copiamos los precios sin convertirlos a {moneda}. Revisalos antes de enviar.”; `schedule_difference` → “Las cuotas no suman exactamente el total. Revisá el plan en {el proyecto}.” con enlace a `?section=schedule`. Borrador: “Editar” como acción primaria, “Vista previa” y “Enviar”. Ítems: lista ordenada, cada uno con la cuenta legible de cómo se llega al subtotal (“2 × 1,50 m × 1,20 m = 3,60 m²”), formateada desde los decimales del servidor sin recalcular el subtotal. Condiciones de pago: “50 % · seña · al aprobar”, “50 % · contra entrega · 0 días desde la entrega”, “30 % · fecha fija 10/02/2027”.
 
-Después de aprobar: aviso “{Aprobado/Aprobada:presupuesto} el {fecha}. Se registró la deuda de {el cliente} y {el plan de cobros} si lo cargaste.” y acción secundaria **“Cambiar etapa {del proyecto}”** que abre C-21 de 004 con la etapa siguiente por posición preseleccionada (Historia 4.7). La sección Comercial de 004 muestra el resultado financiero; esta ficha no muestra saldos.
+Después de aprobar: aviso “{Aprobado/Aprobada:presupuesto} el {fecha}. Se registró la deuda de {el cliente} y {el plan de cobros} si lo cargaste.” y el **enlace** secundario “Cambiar etapa {del proyecto}” a `/projects/:projectId?section=stages` (Historia 4.7). Si `GET /stages` da una etapa siguiente por posición, se nombra: “Siguiente sugerida: {etapa}”, sin preseleccionar (sería un cambio de 004). La sección Comercial de 004 muestra el resultado financiero; esta ficha no muestra saldos.
+
+S-38, S-39 y S-40 leen `useProject(projectId)` para la cabecera, `revision` (`expected_project_revision`), `currency`, `origin`, `archived`, `estimated_delivery_date` y `customer`. La revisión se congela al abrir cada confirmación.
 
 | Estado | Qué se ve |
 |---|---|
@@ -430,13 +444,13 @@ Condiciones de pago (C-48)   [ + Agregar condición ]
 [ Guardar ] [ Vista previa ] [ Enviar… ]  [ Salir ]
 ```
 
-- **Ítems como tarjetas**, en orden, con “Subir”/“Bajar” (sin arrastre). “Agregar ítem” abre C-44; “Editar” también. “Quitar” saca la tarjeta del borrador local sin confirmación (se recupera con “Salir” sin guardar) y entrega el foco a la tarjeta siguiente, la anterior o “Agregar ítem”.
+- **Ítems como tarjetas**, en orden, con “Subir”/“Bajar” (sin arrastre). En el borde no se muestra el botón que ya no aplica; si un movimiento deja la tarjeta primera o última, el foco pasa al otro botón de la misma tarjeta, nunca al `body`. “Agregar ítem” abre C-44; “Editar” también. “Quitar” saca la tarjeta del borrador local sin confirmación (se recupera con “Salir” sin guardar) y entrega el foco a la tarjeta siguiente, la anterior o “Agregar ítem”.
 - **Totales en vivo** con `calc.ts` (§16.3), sin indicador de “estimado”: es la misma regla. Junto a “Guardar”, “Sin guardar” cuando hay cambios. Al guardar, los totales y subtotales vuelven del servidor.
 - **Guardar** envía el PUT completo con `expected_revision` y un `request_id` nuevo; el editor queda abierto (DD-F3) y anuncia “Guardaste los cambios.”. Sin autoguardado.
 - **Vista previa** exige estar guardado: con cambios, el botón dice “Guardar y ver vista previa” (guarda y después pide el PDF). Descarga el PDF como 004 (DD-F5).
 - **Enviar…** desde el editor guarda primero si hace falta y abre la confirmación de C-49.
 - Avisos previos, sin pedido: sin ítems o total cero → “Para enviar, agregá al menos un ítem con total mayor que cero.”; cuerpo estimado > 65.536 bytes → texto de 413 (NFR-F8).
-- Salir con cambios: guard “Tenés cambios sin guardar. ¿Salir igual?”.
+- Salir con cambios, también por el enlace “← PR-0003” (vuelve a S-38): `useUnsavedChangesGuard` con `LeaveWithoutSavingDialog`. Foco de llegada: el h1.
 - Validez 1–365 días. Condiciones y Observaciones 0–2.000, texto plano.
 
 | Estado | Qué se ve |
@@ -444,14 +458,14 @@ Condiciones de pago (C-48)   [ + Agregar condición ]
 | Carga | Skeleton; no se muestra un formulario con datos parciales |
 | No es borrador / sin `edit` | Aviso “Solo se editan los borradores. Para cambiar {este presupuesto}, duplicalo.” con Duplicar si hay capacidad |
 | Envío | “Guardando…”, controles congelados, sin reordenar |
-| Error | §13 sin perder el borrador |
+| Error | §13 sin perder el borrador, incluidas las filas 403, 404, 503 y sin conexión |
 | Success | Totales del servidor, “Guardado”, revisión nueva |
 
 ### 14.4 C-44 Ítem y C-45 Catálogo
 
 FormDialog “Agregar ítem” / “Editar ítem”, con dos caminos arriba: **Desde el catálogo** (C-45) o **Ítem libre**. Campos: Descripción (1–500), Unidad (radios: Unidad, m², Metro lineal, Hora, Otra + “Nombre de la unidad” 1–20), Cantidad (C-53), y según unidad Ancho y Alto en metros o Largo en metros, Precio unitario en la moneda {del presupuesto}. Debajo, en vivo: “3,60 m² × 120.000,00 = 432.000,00” o “Subtotal 432.000,00”. Cambiar de unidad conserva cantidad y precio y limpia medidas que ya no aplican.
 
-**C-45**: lista de ítems activos del catálogo con búsqueda local por nombre (300 ms); cada opción muestra nombre, unidad y precio de referencia o “A cotizar”. Al elegir, copia descripción, unidad, etiqueta y precio si está en la misma moneda. Si el precio está **en otra moneda**: “El precio de referencia es USD 100,00. Para usarlo en ARS, indicá el tipo de cambio o escribí el precio final.” con un campo transitorio “Tipo de cambio (no se guarda)” que calcula el precio con BigInt y mitad hacia arriba; el resultado se copia a “Precio unitario”, editable. Solo se envía el precio final (BR-F6). Sin precio: “Escribí el precio final.”.
+**C-45**: lista de ítems del catálogo filtrada en el cliente a `archived=false` (una sola lectura de `useCatalogItems()`), con búsqueda local por nombre (300 ms); cada opción muestra nombre, unidad y precio de referencia o “A cotizar”. Al elegir, copia descripción, unidad, etiqueta y precio si está en la misma moneda. Si el precio está **en otra moneda**: “El precio de referencia es USD 100,00. Para usarlo en ARS, indicá el tipo de cambio o escribí el precio final.” con un campo transitorio “Tipo de cambio (no se guarda): 1 USD = X ARS” (X con hasta 4 decimales) que calcula el precio con BigInt y mitad hacia arriba a centavo: USD→ARS, precio × X; ARS→USD, precio ÷ X. Si el resultado supera `MAX_AMOUNT_CENTS`, no se calcula y se pide escribir el precio final; el resultado se copia a “Precio unitario”, editable. Solo se envía el precio final (BR-F6). Sin precio: “Escribí el precio final.”.
 
 ### 14.5 C-46 Totales, C-47 Descuento e IVA
 
@@ -463,9 +477,9 @@ Lista opcional de hasta 60 filas: Descripción (0–120), Porcentaje, Vencimient
 
 ### 14.7 C-49 Enviar y compartir (Historia 3, P-5 A)
 
-**Confirmación** (ConfirmDialog): “¿Enviar {el presupuesto} PR-0003?” / “Se genera el PDF definitivo y un enlace para compartir. Desde el primer envío, {el cliente} {del proyecto} queda {fijo/fija:cliente}. Después no se puede editar: para cambiarlo, se duplica.” · **Enviar** / Cancelar. Pendiente: “Generando el PDF…”. Congela `request_id` y revisiones.
+**Confirmación** (ConfirmDialog), desde S-38 (borrador) o desde S-39 tras guardar: “¿Enviar {el presupuesto} PR-0003?” / “Se genera el PDF definitivo y un enlace para compartir. Se envía a {customer.name}. Desde el primer envío, {el cliente} {del proyecto} queda {fijo/fija:cliente}. Después no se puede editar: para cambiarlo, se duplica.” · **Enviar** / Cancelar. Si `customer.archived` o `!customer.role_active`: “{El cliente} está {archivado/archivada:cliente}. Restauralo en Agenda para poder enviar.”, sin botón Enviar. Pendiente: “Generando el PDF…”. Congela `request_id` y revisiones.
 
-**Después del 200** (en S-38, sección “Compartir” que recibe el foco):
+**Después del 200** (en S-38; el bloque “Compartir” existe solo en S-38 y recibe el foco):
 
 ```text
 {Enviado/Enviada:presupuesto} el 01/01/2027 · Vence el 15/01/2027
@@ -489,7 +503,7 @@ FormDialog con motivo 1–2.000 cuando corresponde, botón destructivo con el ve
 
 ### 14.9 S-40 Aprobar (Historia 4, P-4 A, PA-1 A, PA-2 A)
 
-Solo con `capabilities.approve`. Pantalla, no diálogo: el plan puede tener hasta 60 filas.
+Solo con `capabilities.approve`. Pantalla, no diálogo: el plan puede tener hasta 60 filas. Con `approve=false` (también por URL directa) se muestra el estado de §9, sin “Aprobar” ni aviso genérico, con enlace a S-38.
 
 ```text
 [ ← PR-0003 ]
@@ -505,9 +519,10 @@ Plan de cobros (opcional)   ( ) No cargar ahora ( ) Cargar
 [ Aprobar ] [ Cancelar ]
 ```
 
-- **Referencia**: en la otra moneda (ARS↔USD), positiva, opcional; ayuda “Es informativa: no se usa para calcular cobros.”.
+- **Referencia** (`reference_amount`): su moneda es fija, la otra de ARS/USD respecto {del proyecto}, y no se elige; positiva, opcional; ayuda “Es informativa: no se usa para calcular cobros.”.
 - **Plan**: “No cargar ahora” conserva el plan anterior si lo hay (contrato: omitir conserva). “Cargar” muestra C-52 precargado desde `payment_terms`: fecha fija → esa fecha; desde la aprobación → hoy + días; desde la entrega → `estimated_delivery_date` + días, o la fila queda **sin fecha** con “Indicá la fecha: {el proyecto} no tiene entrega estimada.”. Porcentajes como porcentajes. Todas las fechas editables. Fechas calculadas como texto de calendario, sin `Date` local que corra el día.
-- **Aprobar** congela todo con `request_id`; 200 → replace a S-38 con toast “Aprobaste {el presupuesto}.” y el aviso de §14.2. Warning `schedule_difference` → aviso persistente “Las cuotas no suman exactamente el total por redondeo de centavos.”.
+- **Aprobar** congela todo con `request_id` y la revisión {del proyecto}; 200 → replace a S-38 con toast “Aprobaste {el presupuesto}.” y el aviso de §14.2. Warning `schedule_difference` → “Las cuotas no suman exactamente el total. Revisá el plan en {el proyecto}.” con enlace a `?section=schedule` (llevado en `history.state`, §14.2).
+- Guard de salida (`useUnsavedChangesGuard`) y foco de llegada en el h1, como S-39; filas 403, 404, 503 y sin conexión de §13.
 - Si la capacidad cambia a false al releer (por ejemplo otra persona aprobó otra alternativa): aviso y vuelta a S-38.
 
 ### 14.10 C-51 Anular aprobación (P-4 A)
@@ -516,7 +531,7 @@ FormDialog “¿Anular la aprobación?” / “Se anula entera la deuda registra
 
 ### 14.11 C-52 Editor de filas de cuotas (compartido con 004 S-29)
 
-Filas de 1 a 60: Descripción opcional, Fecha (requerida), y **Importe** o **Porcentaje** según el modo del plan (un modo por plan, como en 004 S-29). Resumen “Suman ARS X de Y” o “Suman 100 %”. Agregar/Quitar con foco como C-48. Es presentación pura; S-40 y S-29 de 004 lo controlan con RHF. Este documento define su contrato (§16.2); 004 lo adopta en su F8.
+Filas de 1 a 60: Descripción opcional, Fecha (requerida), y **Importe** o **Porcentaje** según el modo del plan (un modo por plan, como en 004 S-29). Alineado con 004 §14.11: en modo porcentaje no se exige que sume 100 % (se muestra la suma); en modo importe, “Falta distribuir {importe}” o “Las cuotas superan el monto en {importe}”. Foco al agregar: la Fecha de la fila nueva; al quitar: la Fecha siguiente o anterior, o “Agregar cuota”. Es presentación pura; S-40 y S-29 de 004 lo controlan con RHF. Este documento define su contrato (§16.2); 004 lo adopta en su F8.
 
 ## 15. Secuencias
 
@@ -579,7 +594,7 @@ sequenceDiagram
 | ID | Componente | Frontera |
 |---|---|---|
 | C-42 | `QuoteSummaryList` (components/) | Presentación por props para la ficha de 004 |
-| C-43 | `QuoteCreateDialog` | FormDialog; contenedor en la ficha |
+| C-43 | `QuoteCreateDialog` | FormDialog; contenedor `features/projects/ProjectQuotes.tsx` (004), comando `useCreateQuote(projectId)` en `features/projects/api.ts` |
 | C-44 / C-45 | `QuoteItemDialog` / `CatalogItemPicker` | Presentación; la página posee el `useFieldArray` |
 | C-46 | `QuoteTotals` | Presentación pura |
 | C-47 | `QuoteDiscountVatFields` | Controlado por RHF |
@@ -642,14 +657,14 @@ export interface ScheduleRowsEditorProps {
 ### 16.3 Funciones puras (`features/quotes/calc.ts`)
 
 ```ts
-/** "1,5" o "1.50" → "1.50" (canónico) o un problema; sin float. Escala 100, 0,01..1.000.000. */
+/** Mismas reglas léxicas que parseMoneyInput (lexer común extraído en lib/money.ts): "1.000" = mil; "1.5" y "1,5" = 1.50. Sin float. Escala 100, 0,01..1.000.000. */
 export function parseQuoteDecimal(text: string): { ok: true; value: QuoteDecimalString; scaled: bigint } | { ok: false; reason: 'empty' | 'format' | 'zero' | 'too_large' | 'too_many_decimals' }
 /** DD-4 del plan: base escalada × precio, redondeo mitad hacia arriba una vez por ítem. */
 export function itemSubtotalCents(item: QuoteItemDraft): bigint | null
 /** Subtotal = suma de ítems redondeados; descuento; neto; IVA una vez sobre el neto; total. */
 export function quoteTotals(items: readonly QuoteItemDraft[], discount: DiscountDraft, vat: VatDraft): { subtotal: bigint; discount: bigint; net: bigint; vat: bigint; total: bigint; overflow: boolean }
-/** C-45: precio de referencia × tipo transitorio → centavos de la moneda del presupuesto. */
-export function convertReferencePrice(referenceCents: number, rateText: string): number | null
+/** C-45: "1 USD = X ARS"; USD→ARS × X, ARS→USD ÷ X; mitad hacia arriba a centavo con BigInt; null si supera MAX_AMOUNT_CENTS. */
+export function convertReferencePrice(referenceCents: number, from: Currency, to: Currency, rateText: string): number | null
 /** S-40: fechas concretas desde las condiciones; null si falta la entrega. */
 export function preloadSchedule(terms: readonly QuotePaymentTerm[], today: string, delivery: string | null): readonly { description: string | null; dueDate: string | null; basisPoints: number }[]
 /** NFR-F8: tamaño en bytes UTF-8 del cuerpo que se enviaría. */
@@ -706,8 +721,8 @@ web/src/
   api/
     generated/005.ts           derivado
     quotes.ts                  lista por proyecto, compartida con la ficha de 004
-    catalog.ts                 lectura de catálogo extraída de configuration
-    quoteDocuments.ts          descarga de PDF (vista previa y emitido) con no-store
+    catalog.ts                 useCatalogItems() extraído tal cual de configuration
+    quoteDocuments.ts          readQuotePreview(quoteId, expectedRevision, signal) (POST, parseAs blob) y readQuoteDocument(quoteId, signal) (GET), ambos no-store
   components/
     QuoteSummaryList.tsx       C-42
     ScheduleRowsEditor.tsx     C-52, compartido con 004 S-29
@@ -719,7 +734,10 @@ web/src/
     calc.ts                    totales, decimales, conversión, precarga (puras)
     labels.ts                  estados y textos con marcadores
     components/                C-43 a C-51, C-53
-  features/projects/ProjectPage.tsx   suma section=quotes
+  features/projects/ProjectPage.tsx   suma section=quotes (004)
+  features/projects/ProjectQuotes.tsx contenedor de la sección (004)
+  features/projects/api.ts            useCreateQuote(projectId) (004)
+  lib/money.ts                        lexer común con parseQuoteDecimal (regresión de money.test.ts)
 web/e2e/
   quotes-draft.spec.ts         armar, guardar, vista previa
   quotes-send.spec.ts          enviar, compartir, descargar, revocar
@@ -742,23 +760,29 @@ El editor recalcula totales en cada cambio de un campo de ítem: con 50 ítems s
 | DD-F6 | Compartir con enlaces a las URL que arma el servidor, abiertas por el toque | Abrir WhatsApp automáticamente tras enviar: el navegador lo bloquea y sorprende. Costo: un toque más |
 | DD-F7 | Aprobar en pantalla propia (S-40) | Diálogo: 60 filas de cuotas no entran bien en un modal en el celular. Costo: una navegación |
 | DD-F8 | Acciones por `capabilities`, explicaciones solo con datos ya leídos (`origin`, `archived`, `invalidated_at`) | Pedir algo para averiguar por qué no se puede: no existe ese dato (H-F3). Costo: un caso queda sin explicación precisa |
-| DD-F9 | Mutaciones de {presupuesto} en el scope `project:{id}` de 004 | Scope propio: un cambio de moneda o etapa podría cruzarse con un envío y dar 409 evitables. Costo: se serializan con las del {proyecto} |
-| DD-F10 | El editor de cuotas C-52 se define aquí y se comparte con 004 S-29 | Dos editores: divergen en reglas de fechas y porcentajes. Costo: 004 F8 adopta este contrato |
+| DD-F9 | Mutaciones de {presupuesto} en el scope `project:{id}` y la `mutationKey` de 004 (`queryKeys.projects.write(projectId)`); la cola serializa dentro de una pestaña y entre dispositivos defiende el 409 | Scope propio: un cambio de moneda o etapa podría cruzarse con un envío y dar 409 evitables. Costo: se serializan con las del {proyecto} |
+| DD-F10 | El editor de cuotas C-52 se define aquí y se comparte con 004 S-29. **004/ui.md §14.11 y su tabla C-27 se actualizan en el mismo cambio** para remitir a C-52 | Dos editores: divergen en reglas de fechas y porcentajes. Costo: 004 F8 adopta este contrato |
+| DD-F11 | Cambios de diseño de 004 que esta UI implica, a escribir en `004/ui.md` con su regresión: `section=quotes`; el contenedor y el alta en `features/projects`; la invalidación de {presupuestos} al cambiar moneda, archivar o restaurar; C-52; el enlace del aviso de cambio de moneda de 004 a los borradores (H-F9) | Esconderlos en 005: 004 quedaría desactualizada. Costo: un PR de documentación de 004 |
 
 ## 23. Plan de pruebas de frontend (borrador de tasks.md §Frontend)
 
 | Fase | Depende de | Objetivo | Casos Red principales |
 |---|---|---|---|
-| F1 | B1 | Sección en S-26, C-42, C-43, S-38 lectura, C-46 | Lista por estado; vacío y archivado; crear con título → editor; terminología Cotización (f.) |
-| F2 | B2 | S-39, C-44, C-45, C-47, C-48, C-53, `calc.ts` | Vectores de DD-4 (m², lineal, unidad; descuento %, importe; IVA none/0/1050/2100); 2 decimales; coma y punto; conversión de catálogo no enviada; 50 ítems; 413 previo; 409 conserva borrador; `items.N` en su tarjeta |
-| F3 | B3 | Duplicar, descartar, cancelar | Duplicar en otra moneda muestra el aviso de revisar precios; descartar borrador sin motivo y enviado con motivo; cancelar con causa |
-| F4 | B4 | Vista previa | Con cambios pide guardar; descarga `no-store`; 409/422 explicados |
-| F5 | B5 | Enviar, compartir, descargar, revocar | Confirmación con cliente fijo; incierto con mismo `request_id`; WhatsApp/correo como enlaces; sin teléfono; copiar con y sin portapapeles; revocado; enlace ausente de URL/storage/consola |
-| F6 | B7 + 007 + 004 F7/F8 reales | S-40, C-52 | Vencido exige casilla; invalidado no ofrece aprobar; `origin` ongoing explica PA-1; precarga con entrega ausente pide fecha; `schedule_difference`; Cambiar etapa después |
-| F7 | B8 + delta 004 F8 | C-51 | 409 explica cobros/ajustes sin afirmar cuál; vuelve a enviado o vencido |
-| F8 | F1–F7 | Verificación | axe, 320 px con 50 ítems, SC-001 en celular real, privacidad |
+| F1 | B1 | Sección en S-26, C-42, C-43, S-38 lectura, C-46 | Lista por estado; vacío y archivado; crear con título → editor con `push`; terminología Cotización (f.); sección solo con `section=quotes` (regresión de `ProjectPage.test.tsx` y `ProjectRefreshFocus.test.tsx`); “Nuevo” exige los dos permisos; alta incierta reabre con el mismo `request_id`; `ForbiddenState`; sin conexión; `sent` no incluye vencidos; claves de `queryKeys.quotes`; lint de fronteras en verde |
+| F2 | B2 | S-39, C-44, C-45, C-47, C-48, C-53, `calc.ts` | Vectores de DD-4 (m², lineal, unidad; descuento %, importe; IVA none/0/1050/2100); 2 decimales; coma y punto; conversión de catálogo no enviada; 50 ítems; 413 previo; 409 conserva borrador; `items.N` en su tarjeta; una sola lectura de catálogo con filtro local; “1.000” en Cantidad = mil (regresión de `money.test.ts`); envío 422 vs 409; {cliente} archivado bloquea Enviar; guard de “← PR-0003”; Subir/Bajar en los bordes sin foco al `body` |
+| F3 | B3 | Duplicar, descartar, cancelar | Duplicar en otra moneda muestra el aviso de revisar precios, que sobrevive a navegación y recarga; duplicación incierta; descartar borrador sin motivo y enviado con motivo; cancelar con causa; los 5 `last_retirement.kind` con y sin motivo; regresión de 004 (cambio de moneda, archivar y restaurar invalidan `['quotes']`, en `ProjectEditPage.test.tsx` y `ProjectArchive.test.tsx`) |
+| F4 | B4 + R-004 | Vista previa | Con cambios pide guardar; descarga `no-store`; preview 422 vs 409; PDF con el hook generalizado revoca el Object URL al desmontar |
+| F5 | B5 | Enviar, compartir, descargar, revocar | Confirmación con cliente fijo; incierto con mismo `request_id`; WhatsApp/correo como enlaces; sin teléfono; copiar con y sin portapapeles; revocado; enlace ausente de URL/storage/consola; invalidar la ficha no relee `share`; revocar y compartir da 409 sin URL; 503 de `GET /pdf` sin regenerar |
+| F6 | B7 + 007 + 004 F7/F8 reales | S-40, C-52 | Vencido exige casilla; invalidado no ofrece aprobar; `origin` ongoing explica PA-1; precarga con entrega ausente pide fecha; `schedule_difference` en modo importe con enlace al plan; aprobar invalida `['quotes']`; enlace a `section=stages`; guard y foco de S-40; referencia con moneda fija; `approve=false` sin botón ni aviso genérico |
+| F7 | B8 + delta 004 F8 | C-51 | 409 explica cobros/ajustes sin afirmar cuál; vuelve a enviado o vencido; invalidaciones de anular |
+| R-004 | Antes de F4 | Tarea compartida con 006: `useAttachmentContent` generalizado en `lib/` | Regresión de C-24 de 004 (ver 006 §23) |
+| F8 | F1–F7 | Verificación | axe, 320 px con 50 ítems, SC-001 en celular real, privacidad; medición de H-F2 |
+
+Cada fase cierra con su checkpoint real: `npm run check` y, donde corresponda, `npm run e2e`.
 
 ## 24. Decisiones del usuario (P-F) — pendientes
+
+Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1, P-F2 y P-F3 en su opción A y con DD-F1 a DD-F10 con los ajustes aplicados. La decisión final sigue siendo del usuario.
 
 | ID | Pregunta | Opción propuesta (default) | Alternativas / costo |
 |---|---|---|---|
@@ -770,16 +794,17 @@ El editor recalcula totales en cada cambio de un campo de ítem: con 50 ítems s
 
 | ID | Evidencia y pregunta | Supuesto operativo | ¿Qué bloquea? |
 |---|---|---|---|
-| H-F1 | Un solo `409 invalid_state` (QuoteConflict) para revisión, archivo, transición, fuente existente, cobros o ajustes vigentes y capacidad ausente. El plan §10 dice que “los mensajes de 409 por guarda dicen qué hay que corregir”, pero esa información estaría en `detail`, que la UI no usa como discriminador | Textos neutros que nombran las causas posibles (§13) | No bloquea; impide decir exactamente “hay cobros” o “hay ajustes” |
-| H-F2 | La lista de {presupuestos} devuelve el agregado completo con hasta 50 ítems cada uno; con 20 por página puede ser pesado en celular | Se acepta; se mide en F8 | No bloquea |
-| H-F3 | `capabilities.approve=false` no distingue “sin permiso”, “proveedores no instalados”, “{proyecto} en curso” ni “estado no aprobable”. Los permisos `quotes.approve`, `quotes.cancel` y `quotes.links.revoke` todavía no están en el enum de 001 | Se explica lo que se puede con datos ya leídos (DD-F8); el resto queda sin explicación | No bloquea; para mostrar “todavía no disponible” al Administrador hace falta el permiso en `/me` |
-| H-F4 | No hay capacidad para **crear** un {presupuesto} (no existe recurso antes) | “{Nuevo/Nueva:presupuesto}” con `quotes.manage` y {proyecto} activo; decide el servidor | No bloquea |
-| H-F5 | `QuoteDocumentMetadata` trae `customer_id` pero no el nombre {del cliente} al emitir | La ficha muestra {el cliente} actual {del proyecto}, no el del documento | No bloquea; si el nombre cambió, la ficha no muestra el emitido |
-| H-F6 | `GET /catalog-items` no tiene búsqueda ni paginación | Filtro local sobre la lista activa | No bloquea mientras el catálogo sea chico |
-| H-F7 | `last_retirement.actor_user_id` es un id, sin nombre | Se muestra “por un usuario de la empresa” hasta tener el nombre | No bloquea |
-| H-F8 | El editor de cuotas de 004 (S-29, F8) no está implementado; S-40 depende de un componente compartido que define este documento | C-52 definido aquí; 004 F8 lo adopta | Coordinación con 004 F8 |
+| H-F1 | Un solo `409 invalid_state` (QuoteConflict) para revisión, archivo, transición, fuente existente, cobros o ajustes vigentes y capacidad ausente. El plan §10 dice que “los mensajes de 409 por guarda dicen qué hay que corregir”, pero esa información estaría en `detail`, que la UI no usa como discriminador | Textos neutros que nombran las causas posibles (§13). **Aceptado sin cambiar el contrato** | No bloquea; impide decir exactamente “hay cobros” o “hay ajustes” |
+| H-F2 | La lista de {presupuestos} devuelve el agregado completo con hasta 50 ítems cada uno; con 20 por página puede ser pesado en celular | Se mide en F8; si no alcanza, bajar a `limit=10` | No bloquea |
+| H-F3 | `capabilities.approve=false` no distingue “sin permiso”, “proveedores no instalados”, “{proyecto} en curso” ni “estado no aprobable”. Los permisos `quotes.approve`, `quotes.cancel` y `quotes.links.revoke` todavía no están en el enum de 001 | Se explica lo que se puede con datos ya leídos (DD-F8); el resto queda sin explicación. **Aceptado sin cambiar el contrato** | No bloquea; para mostrar “todavía no disponible” al Administrador hace falta el permiso en `/me` |
+| H-F4 | No hay capacidad para **crear** un {presupuesto} (no existe recurso antes) | “{Nuevo/Nueva:presupuesto}” con `quotes.manage`, `projects.manage` y {proyecto} activo; decide el servidor. **Aceptado sin cambiar el contrato** | No bloquea |
+| H-F5 | **No es un hueco**: desde el primer envío {el cliente} {del proyecto} queda fijo, así que el del documento es el mismo tercero | La ficha muestra {el cliente} {del proyecto} | — |
+| H-F6 | `GET /catalog-items` no tiene búsqueda ni paginación | Filtro local sobre una sola lectura. **Aceptado sin cambiar el contrato** | No bloquea mientras el catálogo sea chico |
+| H-F7 | `last_retirement.actor_user_id` y quien aprobó vienen como id, sin nombre. **Propuesta para 0.2.0** (aditiva, la escribe backend-architect): `Author {id, name}` en el autor del retiro y en quien aprobó | Hasta 0.2.0, “por un usuario de la empresa” | No bloquea |
+| H-F8 | El editor de cuotas de 004 (S-29, F8) no está implementado; S-40 depende de un componente compartido que define este documento | C-52 definido aquí; 004 F8 lo adopta, con los ajustes de §14.11 y DD-F10 | Coordinación con 004 F8 |
+| H-F9 | Un borrador recodificado por DD-16 (cambio de moneda) no se distingue en `Quote` | El aviso de cambio de moneda de 004 enlaza a los borradores {del proyecto} (DD-F11), sin tocar el contrato | No bloquea |
 
-**Contradicciones entre specs**: no se encontró ninguna que vuelva imposible la UI. Dos tensiones para revisar: (1) H-F1 frente al plan §10, que promete mensajes de guarda precisos que la UI no puede leer sin parsear `detail`; (2) la Historia 3.5 dice “el cliente de correo con el PDF adjunto o su enlace” y P-5 A fija solo el enlace: se diseña con P-5 A.
+**Contradicciones entre specs**: no se encontró ninguna que vuelva imposible la UI. Dos tensiones: (1) H-F1 frente al plan §10, que promete mensajes de guarda precisos que la UI no puede leer sin parsear `detail` (aceptado); (2) la Historia 3.5 dice “el cliente de correo con el PDF adjunto o su enlace” y P-5 A fija solo el enlace: se diseña con P-5 A. La contradicción entre §5 y el wireframe de S-38 sobre “Volver” quedó resuelta (§5).
 
 ## 26. Riesgos
 
@@ -802,4 +827,6 @@ El editor recalcula totales en cada cambio de un campo de ítem: con 50 ítems s
 | Editor de cuotas | C-52 y sus dos consumidores (S-40, 004 S-29) |
 | Permisos de ADR-041 en 001 | §9 y explicaciones de H-F3 |
 | Terminología | §3, marcadores y pruebas con ambos géneros |
+| Claves del libro {del cliente} cuando 007 las defina | Sumarlas a INV-F8 y a la invalidación de aprobar y anular |
+| `useAttachmentContent` o el lexer de `lib/money.ts` | Regresión de 004 C-24 (R-004) y de `money.test.ts` |
 | P-F resuelta | §24 y cuerpo afectado |
