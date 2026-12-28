@@ -1,12 +1,12 @@
 # Tasks: Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR aprobados el 2026-12-28. B107/B108, DD-16 y ADR-048 se proponen el 2026-12-28 tras la revisión del PR #155 y están pendientes de aprobación.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A decididas; spec/plan/ADR aprobados el 2026-12-28. B107/B108, DD-16 y ADR-048 se agregaron el 2026-12-28 tras la revisión del PR #155 y fueron aprobados por el usuario el mismo día.
 
 ## Backend
 
 ### Puerta de entrada y estado
 
-B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, propuestos). Ninguna otra tarea está ejecutada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Ninguna otra tarea está ejecutada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
 Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, (PA-1/PA-2 decididas el 2026-12-28). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
@@ -53,7 +53,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 ### Fase 1 — Borrador y ficha por HTTP (primer slice vertical)
 
-**Dependencias**: conjunto aprobado y delta de permisos de 001 autorizado. No requiere finanzas/PDF. B107/B108 requieren además aprobar DD-16 y ADR-048 (delta aditivo al código de 004).
+**Dependencias**: conjunto aprobado y delta de permisos de 001 autorizado. No requiere finanzas/PDF. B107/B108 se apoyan en DD-16 y ADR-048, aprobados el 2026-12-28 (delta aditivo al código de 004).
 **Objetivo**: crear, listar y leer un borrador con número propio, capabilities y contrato; y que un cambio de moneda del proyecto lo recodifique en la misma transacción de 004.
 **Prueba independiente**: crear PR-0001 en un tenant y comprobar que otro no lo ve; cambiar el proyecto de ARS a USD y comprobar que PR-0001 queda en USD.
 **Estado**: B101–B106 ejecutadas en el PR #155 (pendiente de merge: su revisión pide además renumerar la migración). Se recomienda implementar B107/B108 en ese mismo PR antes del merge; si se mergea antes, 005 no se despliega a una base con datos persistentes hasta que B108 esté en main (ver DD-16).
