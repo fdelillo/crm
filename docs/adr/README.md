@@ -71,13 +71,18 @@ Reglas:
 | [035](035-autoridad-financiera-y-capacidades-de-proyectos.md) | Autoridad única del libro y activación explícita de capacidades del proyecto | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [036](036-adjuntos-privados-y-compensacion-s3.md) | Adjuntos privados, retiro lógico y compensación conservadora de S3 | Accepted (aprobado por el usuario, 2026-12-09) | 004 |
 | [037](037-barrido-horario-limpieza-adjuntos-retirados.md) | Barrido horario por empresa que limpia los adjuntos retirados con limpieza pendiente | Accepted (decisión del usuario, 2026-12-10) | 004 (revisión 2 del PR #132) |
-| 038–041 | Reservados por PR #151, diseño de 005 en origin/docs/005-quotes-design | Proposed; no archivos locales en esta rama | 005 |
+| [038](038-presupuestos-documento-inmutable-y-ciclo-de-vida.md) | Emisión inmutable de presupuestos y retiro con historia | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [039](039-enlaces-publicos-pdf-capacidad-tenant-revocable.md) | PDF público por capacidad firmada y revocable por empresa | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [040](040-generacion-pdf-go-gopdf.md) | Generación local PDF Go con gopdf | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
+| [041](041-permisos-comerciales-de-presupuestos.md) | Separación estática de permisos comerciales de presupuestos | Accepted (aprobado por el usuario, 2026-12-28) | 005 |
 | [042](042-operaciones-compartidas-y-anulacion-integra.md) | Identidad común de operación y anulación íntegra entre libros | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [043](043-consistencia-caja-y-orden-de-locks.md) | Saldos derivados y orden de locks compartido de caja | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [044](044-caja-inicial-y-categorias-de-arqueo.md) | Caja efectivo por empresa y categorías de arqueo por sentido | Accepted (aprobado por el usuario, 2026-12-19) | 006 |
 | [045](045-libro-por-rol-y-coordinacion-financiera.md) | Libro por rol y coordinación financiera sin segunda autoridad | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [046](046-aplicaciones-de-pago-y-costos-al-origen.md) | Aplicaciones estables de pago y costos en el hecho de origen | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [047](047-documentos-financieros-privados-y-pdf-local.md) | Evidencia privada posterior y PDF financiero autenticado local | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
+
+Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exigía diseñar/aprobar primero 006/007 (aprobados el 2026-12-19) y volver luego a revisar/aprobar todo 005 y sus ADR. La revisión del 2026-12-27 alineó 005 con ADR-042…047 sin editarlos: la aprobación es una única `Operation` de 006 con dueño quote y tipo quote_approval, creada por 007 con fuente approved_quote en la misma db.Tx que las cuotas de 004 (ADR-042/045); se anula entera por su tombstone, solo desde la ruta propia de 005 y tras `ApprovalGuard` bajo Project lock; toda reconciliación de 005 espera el Project existente (INV-20 de 007); quote toma sus filas después de projects y antes de CashBook (ADR-043); ADR-040 y ADR-047 comparten el adaptador gopdf candidato. Siguen propuestos ADR-038–041, el resto de la matriz de ADR-041 y los deltas de 004 F 7/F 8 (incluido el retiro del plan al anular).
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -164,4 +169,5 @@ aprobados junto con 006: libro por rol/moneda y coordinador completo con caja 00
 estables/costo al origen, evidencia/PDF privados. Producto registrado: P-1 B
 (apertura general solo customer/supplier) y P-2…P-9 A, tal cual. No editan ni reemplazan ADR Accepted ni ADR-042…044 de 006; los
 deltas de 004/005/009/003/001 se enumeran en plan 007 y siguen propuestos hasta que los
-apruebe cada spec; el de 006 ya está incorporado en su diseño.
+apruebe cada spec; el de 006 ya está incorporado en su diseño. La revisión de 005 del
+2026-12-27 incorpora el delta que le corresponde en su propio diseño, todavía Proposed.
