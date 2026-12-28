@@ -1,6 +1,6 @@
 # Research: Presupuestos (backend)
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 se aprobaron el 2026-12-28; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). R-14 (revisión del PR #155, 2026-12-28) sostiene DD-16 y ADR-048, propuestos. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 se aprobaron el 2026-12-28; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). R-14 (revisión del PR #155, 2026-12-28) sostiene DD-16 y ADR-048, aprobados por el usuario el 2026-12-28. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
 
 ## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
 
