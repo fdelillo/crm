@@ -11,6 +11,14 @@ aprueba 007. Una fase por invocación de backend-developer; code-reviewer revisa
 cada diff antes de cierre. Hallazgo de diseño vuelve al arquitecto y usuario, no se
 resuelve inventando negocio en código. No hay sección de frontend ni ui.md en esta entrega.
 
+**Contrato 0.2.0 (aprobado por el usuario el 2026-12-28, tras la revisión de la interfaz)**:
+cambios aditivos de respuesta, sin tocar spec.md: `MoneyAccount.current_opening`,
+`CashMovement.party`, `Allocation.project` y `409 name_taken` declarado en alta, renombre y
+restauración. Tareas nuevas: B105–B108 cierran la Fase 1 (B105/B106 ajustan lo ya
+implementado; B107/B108 dejan los puertos de etiquetas listos antes de la Fase 2); C10/C11 en
+la Fase 2; M5/M7 ampliados y M13 en la Fase 3; V4 precisado. Sin ADR: no cambia ninguna
+decisión, solo expone datos que el diseño ya derivaba (data-model §4.3 y §6).
+
 Secuencia acordada en 005 P-1 B: diseñar/aprobar 006 y 007 → implementar 006/007 → 004 fase 7
 → 004 fase 8 → aprobación de 005. 006 se puede entregar autónoma bajo P-1 A; integrar
 caja+CC no se acredita con un doble ni con dos transacciones. Estas fases no implementan
@@ -82,7 +90,7 @@ y reenviar cada request sin duplicar nada. Caja no espera CC ni presupuesto.
 | A1 | Empresa nueva base ARS o USD, plantilla cualquiera; gasto con fecha anterior al alta en Caja efectivo | CashBook y una Caja efectivo cero en base, opening_date null y sin piso hasta apertura explícita; acepta retroactivo; configuración intacta y seeder compuesto construible sin tenant.Service |
 | A2 | Empresas previas sin caja, gasto de diciembre tras migrar en enero, backfill repetido y renombre/caja archivada | Crear faltante por clave con opening_date null; acepta gasto anterior a migración. Apertura explícita (`createCashOpening`, Fase 3): fija piso mientras vigente; anularla devuelve ausencia de piso; en Fase 1 solo se prueba el piso de la apertura inicial del alta y su anulación. No duplicar/recrear ni pisar configuración |
 | A3 | Alta inicial positivo/negativo/cero, fecha válida, monedas correctas | Cuenta+operación/apertura/movimiento de sentido exacto salvo cero; cero solo cuenta/comando |
-| A4 | Fecha >mañana local, balance de otra moneda, nombre repetido activo | 422/409 sin cuenta/origen/audit parcial |
+| A4 | Fecha >mañana local, balance de otra moneda, nombre repetido activo | 422/409 sin cuenta/origen/audit parcial; el nombre repetido es 409 name_taken (contrato 0.2.0) |
 | A5 | Historial 0/1/101 filas, límite 20/100, página 2 y filtros | Paginación estable dentro respuesta; acumulados de cuenta completa y saldo actual exacto |
 | A6 | Panel de más cuentas que página y varias monedas | Totales de conjunto completo por moneda, ninguna suma ARS+USD |
 | A7 | Anular apertura con motivo, replay, nuevo request anulación ya alcanzada | Tombstone único, saldo recalculado, motivo/autor primeros intactos, no desanulación |
@@ -113,9 +121,46 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
   ADR-013, INV-1/9).
 - [ ] **T-006-B104** — Implementar permisos/DTO selector y completar pruebas contrato,
   rutas/manifest y privacidad de primer slice; no registrar cobro ni activar Finance de 004.
+- [ ] **T-006-B105 [T]** — Red: contrato 0.2.0 sobre lo entregado en B101–B104. US-1/4,
+  FR-001/005/014, DD-5, INV-3/17/20, data-model §4.3; tabla A (A14–A19). Unitarias de la
+  derivación de apertura vigente; integración HTTP/DB de ficha, panel e historial.
+
+| Caso A | Entrada / condición | Salida esperada |
+|---|---|---|
+| A14 | Alta con opening_balance positivo y negativo, ARS y USD; GET ficha y panel | current_opening = {operation_id de la operación opening del alta, effective_on = opening_date, balance = inicial firmado en la moneda de la cuenta}; operation_id es el mismo del movimiento de apertura del historial |
+| A15 | Alta a cero; Caja efectivo sembrada en registro y creada por backfill | current_opening null; opening_date sin cambio (fecha del alta en manual, null en la sembrada) |
+| A16 | Anular la apertura del alta; replay del mismo void; request nuevo sobre la ya anulada | current_opening null en ficha y panel; opening_date intacta vuelve a ser la fecha mínima; el no-op no altera nada |
+| A17 | Panel de 100 cuentas mezclando apertura vigente, anulada y ausente; ficha con as_of anterior y posterior a la anulación | Una consulta de cash_openings por página y un lote de ValidityInTx, ningún Get por cuenta ni lock nuevo; current_opening no depende de as_of (estado actual, como archived) |
+| A18 | Fixture SQL con dos cash_openings sin tombstone en una cuenta, o apertura cuya operación no existe | 500 con alerta de integridad, sin elegir una ni responder parcial |
+| A19 | Bytes JSON de MoneyAccount (ficha y panel) y de CashMovement (historial y GET /operations/{id}) | Lista exacta de claves 0.2.0: current_opening siempre presente (objeto o null); party siempre presente y null en toda fila de Fase 1, que nunca tiene party_id; allocations vacío. contract.Documents valida contra 0.2.0 |
+
+  **Green**: current_opening derivado de cash_openings + vigencia, sin columna nueva ni estado
+  materializado; party null emitido sin consultar party mientras ninguna fila tenga
+  party_id. **Refactor**: una sola definición de «apertura vigente», que en Fase 3 reutiliza la
+  guarda de createCashOpening (M6) para no tener dos criterios.
+- [ ] **T-006-B106** — Implementar sobre el código de B102/B104, sin rehacerlo: lectura por
+  lote de cash_openings de las cuentas pedidas más ValidityInTx; DTO MoneyAccount.current_opening
+  y CashMovement.party; actualizar las listas exactas de claves de las pruebas de bytes
+  existentes y registrar el contrato 0.2.0. Sin migración: cash_openings existe desde B102.
+- [ ] **T-006-B107 [T]** — Red: puertos de etiquetas por lote fuera de cash, consumidos desde la
+  Fase 2 (data-model §6, plan §7.1). FR-005/014, INV-20; tabla A (A20–A22).
+
+| Caso A | Entrada / condición | Salida esperada |
+|---|---|---|
+| A20 | PartyLabelsInTx con 0/1/1000 ids: terceros de cualquier rol o sin rol, archivados, con rol quitado | Una consulta por lote (lote vacío no consulta); id, nombre actual y archived; ningún contacto, dato fiscal, rol ni saldo |
+| A21 | ProjectLabelsInTx con proyectos activos, archivados, cerrados y de origen ongoing | Una consulta por lote; id, number, nombre actual y archived; ningún cliente, moneda, etapa ni importe |
+| A22 | Ids de otra empresa (rol de empresa con RLS), inexistentes, duplicados y 1001 ids | Ajeno e inexistente quedan fuera del resultado (el consumidor con FK lo trata como integridad 500); duplicado aparece una vez; más de 1000 es error de programación sin consulta; ninguna cláusula de lock (regla estática de A12) |
+
+  **Green**: cada módulo satisface su puerto; cash declara las interfaces del consumidor y no
+  hace JOIN con parties ni projects. **Refactor**: no reutilizar CustomerSummariesInTx de 004,
+  que solo cubre clientes y expone role_active: es otra frontera.
+- [ ] **T-006-B108** — Implementar party.PartyLabelsInTx y project.ProjectLabelsInTx con sus
+  consultas sqlc y la composición app hacia cash. Quedan conectadas al historial y a
+  GET /operations en B202, cuando existen filas con party_id e imputaciones.
 
 **Checkpoint**: make check + Redocly + diff + code-reviewer. Cuentas/apertura inicial/void/panel/selector
 reales, backfill y registro atómicos, sin afirmar integración 007. Evidencia SC-002 inicial.
+Forma 0.2.0 de MoneyAccount/CashMovement y puertos de etiquetas probados (B105–B108).
 
 ### Fase 2 — Ingreso, gasto e imputación original a proyectos
 
@@ -125,6 +170,7 @@ ingreso separado, consulta hechos y guarda de identidad del proyecto aun al anul
 
 - [ ] **T-006-B201 [T]** — Red: US-2, FR-002/004/007/009, BR-01/03/06,
   P-3 A, ADR-029/035/042/043, INV-4/6/8/11/16; Q1–Q8 y tabla C, incluida anulación completa de gasto/ingreso por HTTP antes de cerrar esta fase.
+  C10/C11 cubren las etiquetas del contrato 0.2.0.
 
 | Caso C | Entrada / condición | Salida esperada |
 |---|---|---|
@@ -137,6 +183,8 @@ ingreso separado, consulta hechos y guarda de identidad del proyecto aun al anul
 | C7 | Porcentaje 1/10000, 0/10001, sumas>10000, cálculo 0 o multiplicación amplia | Exacto mitad arriba o 422, nunca float/overflow; suma materializada≤gasto |
 | C8 | Imputaciones por importe suma 0, suma>gasto, moneda distinta; aporte 006 al proyecto en MAX_SAFE/exceso | 422 sin salida ni costo para inválidos; entero máximo válido y total propio 006 seguro. Total conjunto 006/007 requiere protocolo de integración DD-4 antes de activar 004 |
 | C9 | Fallo segunda imputación/audit, archivo proyecto/tercero concurrente | Nada parcial; una serialización válida con Project locks ordenados |
+| C10 | Gasto con tercero y dos imputaciones; después renombrar y archivar el tercero y uno de los proyectos; ingreso sin tercero | Historial y GET /operations devuelven party {id, name, archived} y allocations[].project {id, number, name, archived} con los valores actuales; party null donde party_id es null; ids y hechos sin cambio |
+| C11 | Página de 100 movimientos con terceros repetidos e imputaciones a muchos proyectos distintos; proveedor de etiquetas falla; FK válida cuyo id falta en el lote | Ids distintos en lotes de hasta 1000 por proveedor, sin Get por fila ni locks; fallo de un lote → 503 de la respuesta entera; id ausente → 500 de integridad, nunca nombre vacío ni fila parcial |
 
 **Green**: gasto/costos siempre un commit, interfaz de categorías/party devuelve estado
 sin rechazar replay antes de mutex final. **Refactor**: cálculo puro único y adaptadores
@@ -144,6 +192,8 @@ InTx sin store ajeno ni snapshot financiero ficticio.
 - [ ] **T-006-B202** — Implementar directos y su anulación íntegra por HTTP (incluidas todas las imputaciones),
   referencias nuevas de settings/party/project,
   validaciones/materialización de imputaciones, constraints/RLS y autoría (mismas referencias).
+  Conectar PartyLabelsInTx/ProjectLabelsInTx (B108) a historial y operación para CashMovement.party
+  y Allocation.project (C10/C11).
 - [ ] **T-006-B203 [T]** — Red: historia de costo fija cliente/moneda del proyecto aun
   tras void; carrera cambio de moneda/archivo vs gasto, dos gastos con proyectos orden
   inverso, total original por moneda en límite; snapshot paginado bajo Project lock suma
@@ -180,20 +230,22 @@ reanular apertura y corregirla, archivar cuenta vacía, provocar carrera archivo
 | M2 | Misma cuenta, distinta moneda de cuenta/payload, iguales monedas/importes desiguales | 422 sin ninguna pata |
 | M3 | ARS → USD y USD → ARS con ambos importes exactos | Guardar solo importes originales, nunca cotización/float ni coste |
 | M4 | Error segunda pata/audit y requests simultáneos de transferencia; dos gastos concurrentes con proyectos {P1, P2} y {P2, P1} (retomar C9/B203 con barreras) | Transferencia revierte/replay único. Instrumentar que ambos gastos adquieren proyectos en UUID ascendente antes de CashBook y finalizan sin deadlock; no atribuir esa garantía a locks de cuentas inexistentes |
-| M5 | Renombre y cambio moneda/tipo sin historia; con movimiento/apertura explícita aun anulados | Cambio válido solo antes de historia; luego 409; nombre puede corregirse con revisión |
-| M6 | Apertura explícita cero/no cero, otra vigente, fecha posterior al primer ordinario, corregida tras void | Cero conserva constancia sin fila 0; máximo una vigente; inválida 422/409; historia preservada |
-| M7 | Archivo saldo 0/no 0, entrada concurrente, restauración con nombre ocupado/revisión vieja | Solo cero atómico; conflicto conserva todo; no recrear default_cash |
+| M5 | Renombre y cambio moneda/tipo sin historia; con movimiento/apertura explícita aun anulados; renombre de una activa al nombre de otra activa (también con otra mayúscula/minúscula); renombre de una archivada al nombre de una activa y de otra archivada | Cambio de tipo/moneda válido solo antes de historia; luego 409 invalid_state; nombre puede corregirse con revisión. Activa con nombre de otra activa 409 name_taken sin cambios. Archivada: PATCH 200 en ambos casos, porque una archivada no ocupa el nombre; revisión aumenta |
+| M6 | Apertura explícita cero/no cero, otra vigente, fecha posterior al primer ordinario, corregida tras void | Cero conserva constancia sin fila 0; máximo una vigente; inválida 422/409; historia preservada. current_opening refleja cada paso: la nueva (también la de cero, sin fila en historial), null tras anularla; POST /opening con current_opening no null 409 invalid_state |
+| M7 | Archivo saldo 0/no 0, entrada concurrente, restauración con nombre ocupado/revisión vieja; luego renombrar la archivada (PATCH → 200) y restaurar con la revisión devuelta | Solo cero atómico; conflicto conserva todo; no recrear default_cash. Restauración con nombre ocupado 409 name_taken; revisión vieja 409 invalid_state. Tras el PATCH 200 sobre la archivada, restaurar con la revisión nueva → 200, cuenta activa con el nombre nuevo y la otra activa intacta |
 | M8 | Fecha hoy/mañana/hoy+2 en zona empresa, retroactivo anterior apertura | Acepta hoy/mañana, rechaza fuera; saldo actual incluye mañana |
 | M9 | Filtro fecha/categoría/tercero/proyecto/estado oculta filas y hay anuladas | Acumulados de toda cuenta, anuladas 0, panel misma foto; as_of vigente hoy |
 | M10 | Retroactivo o void deja prefijo de cuenta o total actual fuera de rango aunque saldo individual final cabe | Nuevo 422/void 409 íntegro; nunca respuesta monetaria insegura |
 | M11 | M=MAX_SAFE; A +M día 1/−M día 3, B +M retroactivo día 2 | Comandos válidos; panel as_of día 2 include total 2 M rechaza 422 en as_of, sin parcial. Cuenta A/B a fecha válida por separado. Filtro que cabe responde exacto. |
 | M12 | A +M día 1/−M día 2/−M día 3, B +M día 2; anular primera salida A | Void válido, total actual M; as_of día 2 total 2 M → 422 íntegro. Probar exclude/include/only con A archivada después de quedar 0 y ambas monedas separadas. |
+| M13 | Transferencia que deja una cuenta en cero, se archiva y otra activa toma su nombre; anular la transferencia; renombrar la archivada (PATCH → 200) y reintentar la anulación con request nuevo | Primera anulación 409 invalid_state (no name_taken: se rechaza la anulación, no la cuenta) sin tombstone ni cambios; tras el renombre, 200 con account_restored y la cuenta activa con el nombre nuevo |
 
 **Green**: prefijos/totales seguros y saldos derivados sin caché; archivo/revisión/actividad
 coherentes. **Refactor**: una rutina de validación de post y lecturas sin N+1/locks superiores.
 - [ ] **T-006-B302** — Implementar transferencias y su anulación completa por HTTP, incluida restauración
   atómica de cuentas que vuelven a tener saldo, edición/revisión/archivo/restauración,
   nueva apertura, consultas combinadas/as_of y verificación completa de rangos (mismas referencias).
+  Errores de nombre según plan §9: name_taken en alta/renombre/restauración, invalid_state en la anulación.
 - [ ] **T-006-B303 [T]** — Red: SQL intenta cambiar moneda histórica/cabecera/movimientos,
   cuenta especial por API manual, campos de tasa desconocidos, total panel sobre 2 monedas;
   canario en descriptions y filtros; límites de revisión. **Green**: privilegios protegen
@@ -224,7 +276,7 @@ inyectar fallo del participante y observar cero cambio parcial.
 | V1 | Gasto con varios proyectos, transferencia o apertura/arqueo | Tombstone único; todas patas y costos dejan de contar; historia inmutable |
 | V2 | Motivo vacío/>2000; Operador; ajeno; repetir mismo request/otro motivo | 422/403/404/409; no filtración ni cambio |
 | V3 | Nuevo request sobre ya anulada | No-op conserva primera razón/autor, no otra auditoría |
-| V4 | Cuenta archivada saldo 0 queda con saldo tras void | Restaurar en misma tx y advertir account_restored; si nombre ocupado 409 de todo |
+| V4 | Cuenta archivada saldo 0 queda con saldo tras void | Restaurar en misma tx y advertir account_restored; si nombre ocupado 409 invalid_state de todo (M13) |
 | V5 | Categoría/tercero/proyecto archivados, fecha muy antigua | Anulación correctiva permitida si demás guardas se cumplen; no cierre temporal |
 | V6 | Falla guard/asiento/tombstone/audit/comando/restauración | Todos los efectos originales siguen vigentes, sin cambios parciales |
 | V7 | Dos void concurrentes; void vs post/archivo/proyecto editado | Una serialización válida y un tombstone; mismo orden global |
@@ -403,14 +455,15 @@ SC-001 y pruebas con usuario pendientes si aún falta frontend; reportarlo expre
 
 | Historia / objetivo | FR / SC | ADR / DD | Pruebas |
 |---|---|---|---|
-| US-1 cuentas/aperturas/caja inicial | FR-001/010/011; SC-002 | ADR 029/043/044, DD-4/5 | B101/103/301/303 |
+| US-1 cuentas/aperturas/caja inicial | FR-001/010/011; SC-002 | ADR 029/043/044, DD-4/5 | B101/103/105/301/303 |
 | US-2 directos/costos/comprobante | FR-002/004/007/013; SC-001/002 | ADR 035/036/042, DD-6/9 | B201/203/501/503 |
 | US-3 transferencia/multimoneda | FR-003/007; SC-002 | ADR 029/042/043, DD-1/4 | B301/303/401 |
-| US-4 saldos/historial | FR-005/008/014; SC-002 | ADR 043, DD-2/7/11 | B101/103/301/701/703 |
+| US-4 saldos/historial | FR-005/008/014; SC-002 | ADR 043, DD-2/7/11 | B101/103/105/107/301/701/703 |
 | US-5 anular/reintentar | FR-006/007/009 | ADR 042/043, DD-3/8/12 | B101/401/403/501 |
 | US-6 arqueo | FR-012/011/005 | ADR 028/044, DD-10 | B601/603 |
 | Integración con 007 (deltas a–d) | FR-006/007/009/013 | ADR 042/043, DD-3/8/9/12 | B101/401/403/501 |
 | Aislamiento/seguridad/operación | NFR-001…004; SC-001/002 | ADR 005/013/043, plan §10/12/13 | B103/203/303/503/701/703 |
+| Contrato 0.2.0: apertura vigente, etiquetas, name_taken (revisión UI 2026-12-28) | FR-001/005/014 | DD-5, data-model §4.3/§6, plan §7.1/§9 | B105/107/201 (C10/C11)/301 (M5/M6/M7/M13) |
 
 Cambiar endpoint/modelo/locks/vigencia/participantes exige actualizar plan/modelo/research,
 OpenAPI, esta tabla y pruebas relacionadas en el mismo cambio. Los checklists no sustituyen
