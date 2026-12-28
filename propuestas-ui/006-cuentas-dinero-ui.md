@@ -2,7 +2,7 @@
 
 **Spec**: [spec.md](../specs/006-cuentas-dinero/spec.md) · **Fecha**: 2026-12-28 · **Autor**: frontend-architect (propuesta de Duet)
 **Estado**: **Borrador para revisión.** No está aprobado ni pasado a `specs/006-cuentas-dinero/ui.md`. Ninguna tarea se considera implementada por estar escrita aquí.
-**Revisión 1** (sesión de la Mac, 2026-12-28): 24 cambios aplicados. Quedan **pendientes de decisión de contrato** H-F2 (nombres y contraparte en el historial) y H-F4 (apertura en cero, que bloquea C-35).
+**Revisiones** (sesión de la Mac, 2026-12-28): ronda 1 (24 cambios) y ronda 2 (B1–B3, A2–A7) aplicadas. Quedan **pendientes de decisión de contrato** H-F2 (nombres y contraparte en el historial) y H-F4 (apertura en cero, que bloquea C-35).
 **Base del diseño**: `main` `68b8ede`, rama `propuesta/ui-005-006-007`.
 **Contrato canónico**: [006 v0.1.0](../specs/006-cuentas-dinero/contracts/openapi.yaml), aprobado el 2026-12-19, con referencias a 001; se consumen también 002 (categorías), 003 (terceros) y 004 (proyectos).
 
@@ -259,7 +259,7 @@ graph TB
     SHARED[components compartidos y primitives Radix]
     READS[api categories parties projects lecturas compartidas]
     DATA[features cash api queries y comandos]
-    FILES[lib attachmentFile y api cashAttachments]
+    FILES[lib attachmentFile y useOperationAttachmentUpload, api operationAttachments y operations]
     CACHE[TanStack Query y queryKeys]
     HTTP[api client unwrap errores]
     API[Go API REST 001 a 006]
@@ -271,7 +271,7 @@ graph TB
     CACHE --> HTTP --> API
 ```
 
-`features/cash/` contiene páginas, comandos y componentes no compartidos. `useCategories()` se extrae de `features/configuration/categories/api.ts` a `api/categories.ts` tal cual: misma clave y misma consulta (`include_archived=true`, sin `type`); cada pantalla filtra en el cliente (como 004 hizo con etapas). El selector de cuenta sin saldo (C-30) y su lectura van a `components/` y `api/moneyAccountOptions.ts` porque 007 los usa. Archivos, con alcance acotado (DD-F10): `attachmentFile.ts` a `lib/`, `api/cashAttachments.ts` con el helper de blob y `Content-Disposition` extraído en `api/`, `useAttachmentContent` generalizado y un `useCashAttachmentUpload` propio en `features/cash`. No se agrega store, capa Repository ni wrapper del router.
+`features/cash/` contiene páginas, comandos y componentes no compartidos. `useCategories()` se extrae de `features/configuration/categories/api.ts` a `api/categories.ts` tal cual: misma clave y misma consulta (`include_archived=true`, sin `type`); cada pantalla filtra en el cliente (como 004 hizo con etapas). El selector de cuenta sin saldo (C-30) y su lectura van a `components/` y `api/moneyAccountOptions.ts` porque 007 los usa. Archivos, con alcance acotado (DD-F10): `attachmentFile.ts` a `lib/`, `api/operationAttachments.ts` con el helper de blob y `Content-Disposition` extraído en `api/`, `useAttachmentContent` generalizado y `lib/useOperationAttachmentUpload.ts`. **Ubicación compartida con 007** (que usa los mismos componentes en sus operaciones): C-32, C-33 y C-34 van a `components/` como presentación; `impliedRateText` y `previewPercentAllocations` van a `lib/`; el comando de anular va a `api/operations.ts`; `settlementRemainder` lo ubica 007. No se agrega store, capa Repository ni wrapper del router.
 
 ### 10.2 Invariantes del diseño (INV-F)
 
@@ -341,6 +341,8 @@ Ningún saldo se escribe a mano en caché: el recibo no trae saldos (contrato), 
 ### 11.4 Resultados inciertos
 
 Igual que 004 §11.4. Todos los comandos de 006 llevan `request_id`. Ante red caída, 503 o abort después de enviar: “No pudimos confirmar si se guardó.” con **Reintentar el mismo envío** (mismo id y cuerpo) y **Revisar la cuenta** (relee historial). Para 503 el contrato dice explícitamente que no se infiere rollback. Cambiar el contenido después de un resultado incierto exige primero resolverlo o aceptar el aviso “Puede haberse guardado: revisá la cuenta antes de cargarlo de nuevo.”. Tras recargar se pierde el intento en memoria; no se promete recuperarlo (H-F5 de 004).
+
+**Foco**: INV-F10 cubre el foco al llegar a una pantalla (lo pone RootLayout); INV-F9, el foco después de una acción (diálogos, retiros, resultado en el lugar). Un resultado incierto no mueve el foco: queda en el aviso del diálogo o del formulario.
 
 **En diálogos** (C-34 anular, C-35 apertura, C-36 arqueo, C-38 archivar o restaurar): ante red o 503 el diálogo **queda abierto** con “No pudimos confirmar si se guardó.” y **Reintentar el mismo envío** (mismo `request_id` y cuerpo). “Cerrar” descarta el intento, y es seguro porque ningún reintento posterior duplica efectos: anular de nuevo es no-op y conserva el primer motivo; una segunda apertura da 409 si la primera se guardó; un arqueo nuevo da 409 porque cambió la actividad; archivar o restaurar un estado ya alcanzado es no-op. Al cerrar se relee lo afectado.
 
@@ -425,13 +427,13 @@ Se usan `ApiError`, `messageForError`, `applyServerFieldErrors` y el manejo glob
 | 400/415 JSON | “No pudimos enviar los datos. Actualizá la aplicación y probá de nuevo.” | Defecto; formulario intacto |
 | 422 | Error por campo y resumen enlazado si hay varios; `allocations.N` a su fila del pedido congelado | Foco al resumen o primer inválido |
 | 422 en `as_of` del panel | “No podemos calcular el saldo a esa fecha con estos filtros. Probá sin filtro de moneda o con otra fecha.” | Filtros intactos |
-| 409 nueva cuenta / editar | “No pudimos guardar la cuenta. Puede que ya haya una cuenta activa con ese nombre o que la cuenta haya cambiado.” · Actualizar datos | Borrador intacto (H-F7: el contrato de 006 no declara `name_taken`) |
+| 409 nueva cuenta / editar | `name_taken` (0.2.0, H-F7): “Ya hay una cuenta activa con ese nombre.” en el campo Nombre. `invalid_state`: “No pudimos guardar la cuenta. Puede que la cuenta haya cambiado.” · Actualizar datos | Borrador intacto |
 | 409 gasto | “No pudimos registrar el gasto. Revisá que la cuenta, la categoría y {los proyectos} sigan activos.” · Actualizar opciones | Formulario intacto; sin reenvío. Una fecha anterior al piso es 422 (§13.2) |
 | 409 ingreso | “No pudimos registrar el ingreso. Revisá que la cuenta y la categoría sigan activas.” · Actualizar opciones | Igual |
 | 409 transferencia | “No pudimos registrar la transferencia. Revisá que las dos cuentas sigan activas.” | Igual |
 | 409 apertura | “No pudimos registrar el saldo inicial. Si ya hay uno vigente, anulalo primero desde su operación.” | Diálogo abierto, valores intactos |
 | 409 archivar | “No pudimos archivar la cuenta. Para archivarla, el saldo tiene que ser cero.” · Actualizar | Releer la cuenta |
-| 409 restaurar | “No pudimos restaurar la cuenta. Puede que ya haya otra cuenta activa con el mismo nombre. Cambiá el nombre de esta cuenta o el de la cuenta activa que lo usa.” · enlace **Editar esta cuenta** (S-33 admite archivadas) | Releer la cuenta |
+| 409 restaurar | `name_taken` (0.2.0): “Ya hay otra cuenta activa con este nombre. Cambiá el nombre de esta cuenta o el de la cuenta activa que lo usa.” · enlace **Editar esta cuenta** (S-33 admite archivadas). `invalid_state`: “No pudimos restaurar la cuenta. Actualizá para ver su estado.” | Releer la cuenta |
 | 409 anular | “No pudimos anular la operación. Puede que una cuenta archivada que se restauraría tenga el nombre ocupado, o que el estado haya cambiado.” Debajo, cada cuenta archivada de `cash_effects` con su enlace **Editar** para cambiarle el nombre · Actualizar operación | Motivo intacto |
 | Operación de dueño `project` o `quote` | No se ofrece Anular (S-37 lee `owner`). Texto fijo: “Esta operación se anula desde {el proyecto}.” / “Esta operación se anula desde {el presupuesto}.” | Sin botón |
 | 409 arqueo confirmar | “Cambió algo desde el cálculo (un movimiento nuevo o el día). Calculá de nuevo la diferencia.” | Vuelve al paso 1 con el contado cargado; foco a “Calcular diferencia” |
@@ -656,7 +658,7 @@ Comprobante (C-33)                             (solo owner cash o ledger)
 
 El h1 combina el `kind` y la fecha. “Efectos en caja” lista **todos** los `cash_effects` (una transferencia muestra las dos patas con sus cuentas, con nombre en `cash_effects[].account`, enlazadas a S-32). Si `complete_effects` es false (operación de 007), se agrega “Esta operación también tiene efectos en cuentas corrientes.” y el enlace a su detalle de 007.
 
-**Según `owner`**: con `cash` o `ledger`, se ofrecen **Anular** (C-34) y el comprobante (C-33), cada uno con su permiso (§9; con `ledger`, el comprobante exige además `party_finances.manage`). Con `project` o `quote`, ni botón ni comprobante, y el texto “Esta operación se anula desde {el proyecto}.” / “Esta operación se anula desde {el presupuesto}.”.
+**Según `owner`**: con `cash` o `ledger`, se ofrecen **Anular** (C-34) y el comprobante (C-33), cada uno con su permiso (§9; con `ledger`, el comprobante exige además `party_finances.manage`). Un Administrador sin `party_finances.manage` que abre una operación de dueño `ledger` no ve el comprobante (ni su sección) y no ve Anular. Con `project` o `quote`, ni botón ni comprobante, y el texto “Esta operación se anula desde {el proyecto}.” / “Esta operación se anula desde {el presupuesto}.”.
 
 **`cash_effects` vacío es normal** (apertura o arqueo en cero, operaciones de dueño externo): en lugar de la lista, “Esta operación no movió dinero.”, con el título armado con `kind` y fecha. Volver usa el origen de `state`; sin él, la cuenta del primer efecto, y sin efectos, `/cash`.
 
@@ -668,7 +670,7 @@ Resultado: toast “Anulaste la operación.”; la ficha muestra el bloque “An
 
 ### 14.10 C-35 Registrar saldo inicial (P-2 A, US-1.7)
 
-**Pendiente de decisión de contrato (H-F4).** Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista y, como solo puede haber una vigente, C-35 respondería 409 para siempre en esa cuenta. C-35 **no se entrega con el cero permitido** mientras no haya una salida (por ejemplo, que el contrato rechace la apertura en cero, o que la operación se pueda encontrar y anular). El diseño previsto, sujeto a esa decisión:
+**Pendiente de decisión de contrato (H-F4).** Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista y, como solo puede haber una vigente, C-35 respondería 409 para siempre en esa cuenta. C-35 **no se entrega con el cero permitido** mientras no haya una salida. Opción recomendada: `MoneyAccount.current_opening {operation_id, effective_on, balance} | null` en 0.2.0; con él, la sección Datos muestra “Saldo inicial vigente: {saldo} al {fecha} · Ver operación” y C-35 solo se ofrece sin apertura vigente. Alternativas con su costo: prohibir el cero (rompe M-5) o enlazar la operación solo desde el resultado del alta (se pierde al salir). El diseño previsto, sujeto a esa decisión:
 
 FormDialog con Saldo inicial (C-41 firmado), Fecha (máximo mañana) y Descripción opcional; ayuda “Solo puede haber un saldo inicial vigente. Para cambiarlo, anulá el anterior desde su operación y registrá uno nuevo. Fija la fecha desde la que se cargan movimientos.” Envía `expected_revision` de la cuenta leída; si la cuenta se está releyendo o la lectura falló, el envío queda bloqueado con explicación. La UI no puede saber si hay una apertura vigente (H-F4): la acción se ofrece en cuentas activas y el servidor responde 409. Resultado incierto como §11.4.
 
@@ -689,7 +691,7 @@ Con saldo conocido distinto de cero, “Archivar” abre `BlockedActionDialog` (
 
 ### 14.13 C-33 Comprobante (P-5 A, FR-013)
 
-Slot único por operación. Sin comprobante vigente: “Sin comprobante.” y selector “Sacar foto o elegir archivo” (sin forzar `capture`) + “Agregar comprobante”, con la ayuda **“JPEG, PNG o PDF, hasta 15 MiB. Solo lo ven los administradores.”**. Con comprobante: tipo, tamaño, dimensiones, autor/fecha, **Abrir** (imagen) o **Descargar** (PDF) y **Retirar**. Para reemplazarlo se retira y se agrega otro (el contrato no tiene reemplazo atómico). `GET /operations/{id}/attachments` devuelve metadatos e historia en **una sola lista paginada** (no hay `include_removed`): el vigente es el de `removed_at = null`. “Ver retirados” despliega las filas retiradas ya leídas (y Ver más si hay `has_more`), sin abrir/descargar, con “Retirado · {fecha}” o “Retirado; limpieza pendiente · {fecha}”. Lectura, pestaña bloqueada, revocación, subida incierta, cancelar carga y textos: como 004 §14.6, con `lib/attachmentFile.ts`, `api/cashAttachments.ts`, `useAttachmentContent` generalizado y `useCashAttachmentUpload` (DD-F10). Solo en operaciones de dueño `cash` o `ledger`. En una operación anulada se puede seguir agregando evidencia; se muestra “La operación está anulada; el comprobante se conserva como evidencia.”.
+Slot único por operación. Sin comprobante vigente: “Sin comprobante.” y selector “Sacar foto o elegir archivo” (sin forzar `capture`) + “Agregar comprobante”, con la ayuda **“JPEG, PNG o PDF, hasta 15 MiB. Solo lo ven los administradores.”**. Con comprobante: tipo, tamaño, dimensiones, autor/fecha, **Abrir** (imagen) o **Descargar** (PDF) y **Retirar**. Para reemplazarlo se retira y se agrega otro (el contrato no tiene reemplazo atómico). `GET /operations/{id}/attachments` devuelve metadatos e historia en **una sola lista paginada** (no hay `include_removed`): el vigente es el de `removed_at = null`. “Ver retirados” despliega las filas retiradas ya leídas (y Ver más si hay `has_more`), sin abrir/descargar, con “Retirado · {fecha}” o “Retirado; limpieza pendiente · {fecha}”. Lectura, pestaña bloqueada, revocación, subida incierta, cancelar carga y textos: como 004 §14.6, con `lib/attachmentFile.ts`, `api/operationAttachments.ts`, `useAttachmentContent` generalizado y `useOperationAttachmentUpload` (DD-F10). Solo en operaciones de dueño `cash` o `ledger`. En una operación anulada se puede seguir agregando evidencia; se muestra “La operación está anulada; el comprobante se conserva como evidencia.”.
 
 ## 15. Secuencias
 
@@ -800,9 +802,9 @@ Contenedores traen datos y resuelven permisos, terminología y errores; los de p
 |---|---|---|
 | C-30 | `MoneyAccountSelect` (components/) | `<select>` nativo, presentación compartida con 007; el contenedor posee la query de opciones (`limit=100`) |
 | C-31 | `CashMovementList` | Presentación; filas, Ver más y filtros controlados |
-| C-32 | `AllocationEditor` | Presentación controlada por RHF (`useFieldArray`) de la página |
-| C-33 | `CashAttachmentSlot` | Presentación; la página lee la lista única y sube, abre y retira con `useCashAttachmentUpload` y `useAttachmentContent` |
-| C-34 | `OperationVoidDialog` | FormDialog con motivo; contenedor S-37 |
+| C-32 | `AllocationEditor` (components/) | Presentación compartida con 007, controlada por RHF (`useFieldArray`) de la página |
+| C-33 | `OperationAttachmentSlot` (components/) | Presentación compartida con 007; la página lee la lista única y sube, abre y retira con `useOperationAttachmentUpload` y `useAttachmentContent` |
+| C-34 | `OperationVoidDialog` (components/) | FormDialog con motivo, compartido con 007; contenedor S-37 (y S-51 de 007); comando en `api/operations.ts` |
 | C-35 | `OpeningDialog` | FormDialog; contenedor S-32 |
 | C-36 / C-37 | `CashCountDialog` / `CashCountList` | FormDialog en dos pasos; lista por props |
 | C-38 | `AccountArchiveActions` | ConfirmDialog/BlockedActionDialog |
@@ -819,7 +821,7 @@ export interface MoneyAccountSelectProps {
   value: string | null
   options: ReadState<readonly { id: string; name: string; typeLabel: string; currency: Currency }[]> // typeLabel desde RegularAccountType
   pages: PageActions // "Ver más cuentas" solo si has_more (limit=100)
-  excludeId?: string // S-36: la cuenta de origen no se ofrece como destino
+  excludeIds?: readonly string[] // S-36: la de origen no se ofrece como destino; 007: las ya elegidas en otros medios
   disabled: boolean
   error: string | null
   onChange: (id: string) => void
@@ -869,6 +871,25 @@ export interface CashAttachmentSlotProps {
   onToggleRemoved: () => void
 }
 
+/** C-34. El contenedor arma la descripción con kind y cash_effects (o los efectos de 007). */
+export interface OperationVoidDialogProps {
+  open: boolean
+  title: string // "¿Anular esta operación?"
+  effectsText: readonly string[] // una línea por efecto, ya con nombres
+  reason: string
+  reasonError: string | null
+  pending: boolean
+  outcome: 'idle' | 'uncertain' | 'conflict' // incierto: queda abierto con Reintentar el mismo envío (§11.4)
+  conflict: { text: string; archivedAccounts: readonly { name: string; editHref: string }[] } | null
+  onReasonChange: (value: string) => void
+  onSubmit: () => void // primer envío o reintento con el mismo request_id
+  onOpenChange: (open: boolean) => void
+  returnFocusRef: React.RefObject<HTMLElement | null>
+}
+
+// api/operations.ts. onVoided es la opción que usa 007 para releer sus libros.
+export function useVoidOperation(options?: { onVoided?: (receipt: CommandReceipt) => void }): VoidCommand
+
 /** C-36. El contenedor posee la vista previa y el comando. */
 export interface CashCountDialogProps {
   open: boolean
@@ -901,7 +922,7 @@ export function companyToday(timeZone: string, now?: Date): { today: string; tom
 
 ### 16.4 Hooks de datos (features/cash/api.ts)
 
-`useCashPanel(filters)`, `useMoneyAccount(id)`, `useCashMovements(id, filters)`, `useCashOperation(id)`, `useCashCounts(id)`, `useMoneyAccountOptions(currency?)` (api/ compartido) y comandos `useCreateAccount`, `useUpdateAccount`, `useArchiveAccount`, `useRestoreAccount`, `useCreateOpening`, `useCreateExpense`, `useCreateIncome`, `useCreateTransfer`, `useVoidOperation`, `useCashCountPreview`, `useCreateCashCount`, `useCashAttachments(operationId)`, `useCashAttachmentUpload` (intento congelado, incierto y reintento, como 004; su máquina va después del 201 y sin revisión). Cada comando recibe el cuerpo **con** su `request_id` ya congelado por el contenedor (INV-F4) y aplica la invalidación de §11.3 al confirmar.
+`useCashPanel(filters)`, `useMoneyAccount(id)`, `useCashMovements(id, filters)`, `useCashOperation(id)`, `useCashCounts(id)`, `useMoneyAccountOptions(currency?)` (api/ compartido) y comandos `useCreateAccount`, `useUpdateAccount`, `useArchiveAccount`, `useRestoreAccount`, `useCreateOpening`, `useCreateExpense`, `useCreateIncome`, `useCreateTransfer`, `useCashCountPreview`, `useCreateCashCount`. Compartidos con 007, fuera de `features/cash`: `useVoidOperation({ onVoided? })` en `api/operations.ts`, `useOperationAttachments(operationId)` en `api/operationAttachments.ts` y `useOperationAttachmentUpload` en `lib/` (intento congelado, incierto y reintento, como 004; su máquina va después del 201 y sin revisión). Cada comando recibe el cuerpo **con** su `request_id` ya congelado por el contenedor (INV-F4) y aplica la invalidación de §11.3 al confirmar.
 
 ## 17. Formularios y validación
 
@@ -962,7 +983,8 @@ web/src/
     queryKeys.ts                 familias cash y money-account-options
     categories.ts                lectura extraída de configuration/categories, misma clave
     moneyAccountOptions.ts       C-30, compartido con 007
-    cashAttachments.ts           lista, subida, retiro y contenido de comprobantes de operación
+    operationAttachments.ts      lista, subida, retiro y contenido de comprobantes de operación (006 y 007)
+    operations.ts                lectura de operación y comando de anular (006 y 007)
     attachmentBlob.ts            helper de blob y Content-Disposition extraído de projectAttachments (DD-F10)
     errorMessages.ts             contextos cash*
   lib/
@@ -970,9 +992,15 @@ web/src/
     companyDate.ts               companyToday
     attachmentFile.ts            reglas de archivo movidas de features/projects, con tipo propio (DD-F10)
     useAttachmentContent.ts      generalizado con read y onGone inyectados (DD-F10)
+    useOperationAttachmentUpload.ts  subida de comprobante después del 201 (006 y 007)
+    allocations.ts               previewPercentAllocations (pura)
+    impliedRate.ts               impliedRateText (pura)
   components/
     MoneyAccountSelect.tsx       C-30
     MoneyField.tsx               C-41
+    AllocationEditor.tsx         C-32
+    OperationAttachmentSlot.tsx  C-33
+    OperationVoidDialog.tsx      C-34
   features/cash/
     CashPanelPage.tsx            S-30
     AccountNewPage.tsx           S-31
@@ -983,11 +1011,8 @@ web/src/
     TransferNewPage.tsx          S-36
     OperationPage.tsx            S-37
     api.ts                       queries y comandos de §16.4
-    useCashAttachmentUpload.ts   subida del comprobante después del 201
-    allocations.ts               previewPercentAllocations (pura)
-    impliedRate.ts               impliedRateText (pura)
     labels.ts                    clasificaciones, tipos, textos con marcadores
-    components/                  C-31 a C-38
+    components/                  C-31, C-35 a C-38
 web/e2e/
   cash-operation.spec.ts         alta, gasto, transferencia, anulación reales
   cash-attachments.spec.ts       comprobante real y pendiente
@@ -1012,7 +1037,7 @@ Un chunk por pantalla; Caja no entra en el chunk del shell ni de la entrada. Los
 | DD-F7 | Tasa implícita calculada con BigInt a dos decimales, solo como texto con “≈” | Float de JavaScript: contradice ADR-023 aun siendo visual; no mostrarla: contradice Historia 3.2. Costo: helper propio |
 | DD-F8 | Saldo inicial y contado con magnitud + casilla “Saldo negativo (descubierto)” | Admitir “−” en el input: un signo pequeño se pierde en el celular y `parseMoneyInput` no lo acepta. Costo: un control más |
 | DD-F9 | Ficha con secciones Movimientos / Arqueos / Datos, como la ficha de 004 | Todo en una página larga: carga arqueos sin pedirlos. Costo: un toque para ver arqueos |
-| DD-F10 | Alcance acotado: (a) mover solo `attachmentFile.ts` a `lib/`, con tipo propio `'image/jpeg' \| 'image/png' \| 'application/pdf'` (004 usa `content_type` y 006 `media_type`); (b) `api/cashAttachments.ts`, con el helper de blob y `Content-Disposition` extraído en `api/`; (c) `useCashAttachmentUpload` propio en `features/cash`, con el mismo patrón (intento congelado, incierto, reintento) pero otra máquina: va después del 201 y sin revisión; (d) `useAttachmentContent` generalizado con `read` y `onGone` inyectados. (a) y (d) tocan 004: tarea propia con regresión de C-24 | Extraer también la subida de 004: su máquina es otra. Duplicar todo en `features/cash`: divergen. Importar de otra feature: viola ESLint. Costo: una tarea de regresión de 004 |
+| DD-F10 | Alcance acotado: (a) mover solo `attachmentFile.ts` a `lib/`, con tipo propio `'image/jpeg' \| 'image/png' \| 'application/pdf'` (004 usa `content_type` y 006 `media_type`); (b) `api/operationAttachments.ts`, con el helper de blob y `Content-Disposition` extraído en `api/`; (c) `lib/useOperationAttachmentUpload.ts`, compartido con 007 (que sube comprobantes de compra por el mismo componente), con el mismo patrón (intento congelado, incierto, reintento) pero otra máquina: va después del 201 y sin revisión; (d) `useAttachmentContent` generalizado con `read` y `onGone` inyectados. (a) y (d) tocan 004: tarea propia con regresión de C-24 | Extraer también la subida de 004: su máquina es otra. Duplicar todo en `features/cash`: divergen. Importar de otra feature: viola ESLint. Costo: una tarea de regresión de 004 |
 | DD-F11 | Archivar con saldo conocido distinto de cero muestra `BlockedActionDialog` en vez de enviar | Enviar siempre y esperar 409: el dato es fresco y la explicación es concreta. Si el saldo cambió, el 409 lo cubre |
 | DD-F12 | El panel es tabla en escritorio y tarjetas en celular, con la misma información y orden | Solo tarjetas: cuesta comparar saldos en escritorio. Costo: dos presentaciones del mismo componente |
 
@@ -1027,12 +1052,12 @@ Cada fase entrega su pantalla navegable por teclado y con carga, vacío y error.
 | F3 | B3 | S-36, S-33, C-35, C-38 | Misma moneda envía igual; distintas no autocompletan; tasa “≈” con BigInt y no enviada (inspección del body); misma cuenta no ofrecida en Hacia; archivar con saldo → BlockedActionDialog; restaurar con nombre ocupado; tipo/moneda con 409; anular transferencia anula dos patas y avisa `account_restored`; renombrar una archivada y restaurar; 409 de anular con cuenta por restaurar y nombre ocupado, con enlaces a Editar; incierto en C-34, C-35, C-36 y C-38 con el diálogo abierto y el mismo `request_id`; camino de la apertura en cero (según la decisión de H-F4) |
 | F4 | B5 | C-33 en resultado y en S-37 | Gasto confirmado + subida fallida → “Comprobante pendiente”, sin segundo POST de gasto; reintento con mismo id; abrir/descargar `no-store`; retirar y ver retirados (los retirados salen de la misma lista, sin segundo pedido); operación anulada admite comprobante; salir con pendiente pide confirmación |
 | F5 | B6 | C-36, C-37 | Diferencia cero sin movimiento; sobrante/faltante con texto; 409 por actividad o día vuelve al paso 1 con contado; movimiento de mañana excluido (fixture); solo cuentas regulares activas |
-| R-004 | Antes de F4 | Regresión de 004 por DD-F10 (a) y (d) | Tests existentes de C-24 sin cambiar aserciones; E2E de archivos de proyecto; checkpoint `npm run check` y `npm run e2e` |
+| R-004 | Antes de F4 | Regresión de 004 por DD-F10 (a) y (d). **Tarea compartida con 005**, que también toca archivos y helpers de 004 | `attachmentFile.test.ts`, `ProjectAttachments.test.tsx` y `attachmentCommands.test.tsx` sin cambiar aserciones; E2E de archivos de proyecto; checkpoint `npm run check` y `npm run e2e` |
 | F6 | F1–F5 | Verificación | axe por pantalla y diálogo, 320 px con 5 destinos y plural largo, zoom, canarios de privacidad, mediciones como 004 F604, VoiceOver/TalkBack manual |
 
 ## 24. Decisiones del usuario (P-F) — pendientes
 
-Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1 (el Operador sigue con 4 destinos y 007 no necesita un sexto), con P-F2 (con los ajustes de §14.5) y con anular solo desde el detalle (DD-F4); extraer archivos a `lib/` solo en parte (DD-F10 acotada). La decisión final de cada P-F sigue siendo del usuario.
+Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1 (el Operador sigue con 4 destinos y 007 no necesita un sexto), con P-F2 (con los ajustes de §14.5) y con anular solo desde el detalle (DD-F4); extraer archivos a `lib/` solo en parte (DD-F10 acotada). La decisión final de cada P-F sigue siendo del usuario; **P-F3 y P-F4 quedan pendientes** y mientras tanto rigen sus defaults (A).
 
 | ID | Pregunta | Opción propuesta (default) | Alternativas / costo |
 |---|---|---|---|
@@ -1048,12 +1073,12 @@ No se inventa nada para cubrirlos. Ninguno vuelve imposible la UI, por eso no se
 | ID | Evidencia y pregunta | Supuesto operativo del diseño | ¿Qué bloquea? |
 |---|---|---|---|
 | H-F1 | Un solo `409 invalid_state` cubre revisión, archivo, apertura existente, nombre ocupado, dependencia ausente y fase no entregada. ¿Se mantiene sin razón estructurada? | Textos neutros por operación (§13.1) y relectura explícita, como 004 H-F1 | No bloquea; impide mensajes exactos por causa |
-| H-F2 | **Pendiente de decisión de contrato.** `CashMovement` y `Allocation` traen `party_id` y `project_id` **sin nombre**; la fila del historial tampoco trae la cuenta del otro lado de una transferencia (S-37 sí: `cash_effects[].account` trae las dos patas con nombre). No hay lectura por lote de {proyectos} ni terceros por ids. ¿Puede el contrato traer `party: {id,name}`, `project`/`allocations[].project: {id, number, name}` y la cuenta contraparte, como referencias históricas (igual que `account` y `category`)? | DD-F5: la fila dice “Con tercero” / “Imputado a {n} {proyectos}”; S-37 resuelve los nombres de los **primeros 10** {proyectos} con una lectura por id y muestra “y {n} más” (regla única). El número y nombre del wireframe de S-37 dependen de esta decisión | No bloquea la caja; **bloquea** mostrar nombres y contraparte en el historial |
-| H-F3 | `MoneyAccount` no indica si tipo y moneda siguen editables (historia, aun anulada) | Se ofrecen con ayuda; decide el servidor (409) | No bloquea |
-| H-F4 | **Pendiente de decisión de contrato.** No hay dato de “apertura explícita vigente” ni de la fecha mínima efectiva. Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista; como solo puede haber una vigente, C-35 daría 409 para siempre | Sin supuesto: C-35 no se entrega con cero permitido hasta que haya una salida | **Bloquea C-35** |
+| H-F2 | **Pendiente de decisión de contrato.** `CashMovement` y `Allocation` traen `party_id` y `project_id` **sin nombre**; la fila del historial tampoco trae la cuenta del otro lado de una transferencia (S-37 sí: `cash_effects[].account` trae las dos patas con nombre). No hay lectura por lote de {proyectos} ni terceros por ids. Propuesta para **0.2.0**: `party: {id, name, archived}` en movimiento y `allocations[].project: {id, number, name, archived}` en imputación, como referencias históricas (igual que `account` y `category`). **Opcional**: la cuenta contraparte de una transferencia en la fila; §14.4 y DD-F5 aceptan verla solo en S-37 | DD-F5: la fila dice “Con tercero” / “Imputado a {n} {proyectos}”; S-37 resuelve los nombres de los **primeros 10** {proyectos} con una lectura por id y muestra “y {n} más” (regla única). El número y nombre del wireframe de S-37 dependen de esta decisión | No bloquea la caja; **bloquea** mostrar nombres de tercero y {proyectos} en el historial |
+| H-F3 | `MoneyAccount` no indica si tipo y moneda siguen editables (historia, aun anulada). `activity_revision` no sirve para deducirlo: cambia también por actividad que no es historia | Se ofrecen con ayuda; decide el servidor (409) | No bloquea |
+| H-F4 | **Pendiente de decisión de contrato.** No hay dato de “apertura explícita vigente” ni de la fecha mínima efectiva. Una apertura en cero crea una operación sin movimiento que no aparece en ninguna lista; como solo puede haber una vigente, C-35 daría 409 para siempre. **Opción recomendada (0.2.0)**: `MoneyAccount.current_opening: {operation_id, effective_on, balance} \| null`; la ficha muestra la apertura vigente con enlace a su operación (para anularla) y su fecha como fecha mínima. Alternativas: prohibir la apertura en cero (rompe M-5); enlazar la operación solo en el resultado del alta (se pierde al salir) | Sin supuesto: C-35 no se entrega con cero permitido hasta que haya una salida | **Bloquea C-35** |
 | H-F5 | No hay indicador de comprobante en `CashMovement` ni en `Operation`; saber si una operación lo tiene exige leer sus adjuntos | El historial no muestra “con/sin comprobante”; S-37 lo lee | No bloquea; impide buscar “gastos sin comprobante” |
 | H-F6 | **Respondida**: cada página trae los totales del conjunto completo filtrado | Se muestran los de la página recibida más recientemente, sin rótulo (§11.2) | — |
-| H-F7 | Nombre de cuenta duplicado: el contrato de 006 no declara `name_taken`; llega como `409 invalid_state` junto con las otras causas. ¿Se agrega `name_taken` (como categorías de 002) para marcar el campo? | Texto neutro de §13.1 que nombra el nombre ocupado como causa posible | No bloquea; impide marcar el campo Nombre |
+| H-F7 | **Propuesta para 0.2.0**: declarar `409 name_taken` en alta, renombre y restauración de cuenta. No amplía el enum: `name_taken` ya existe en `ErrorCode` de 001 desde 0.6.0. La anulación sigue con `invalid_state` (la causa del nombre ocupado se explica con los enlaces a Editar) | §13.1 ya separa los dos textos | No bloquea; sin el cambio, el nombre ocupado cae en el texto de `invalid_state` |
 | H-F8 | **Respondida**: una cuenta archivada se puede renombrar | S-33 admite archivadas y es el enlace de salida del 409 de restaurar y de anular | — |
 | H-F9 | **Respondida**: 007 no agrega un sexto destino (su UI vive en las fichas de tercero y {proyecto}) | — | — |
 
