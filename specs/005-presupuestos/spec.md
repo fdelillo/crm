@@ -3,7 +3,7 @@
 **Rama funcional**: `005-presupuestos`
 **Rama de esta propuesta**: `docs/005-quotes-design`
 **Creada**: 2026-09-27
-**Estado**: Borrador — propuesta pendiente de aprobación
+**Estado**: Borrador — propuesta pendiente de aprobación. Alineada el 2026-12-27 con los diseños aprobados de 006 y 007 (2026-12-19).
 **Entrada**: Un proyecto puede tener varios presupuestos (versiones o alternativas).
 Cada uno tiene ítems con medidas, cantidades y precios, IVA opcional, y genera un PDF
 con el logo de la empresa que se envía por WhatsApp o email. Al aprobar uno, se fija
@@ -39,6 +39,18 @@ Respuestas del usuario aplicadas al diseño propuesto: **P-1 B, P-2 A, P-3 B, P-
 - **P-5 — R: A.** Abrir el cliente de correo con destinatario, asunto y enlace al PDF; permitir descargar el PDF y adjuntarlo manualmente. WhatsApp usa el teléfono principal derivado por 003 y wa.me con mensaje codificado. Enviar registra emisión y disponibilidad del documento; no demuestra que se abrió la app ni que el destinatario lo recibió. Cumple el "PDF adjunto o su enlace" existente sin prometer adjuntos desde mailto.
 - **Permisos — decisión confirmada:** el **Operador no puede aprobar presupuestos**; no es un supuesto. El resto de la matriz de ADR-041 sigue como propuesta. El delta correspondiente de spec/contrato/authz de 001 queda pendiente para la implementación coordinada, después de la aprobación del diseño; 001 no se modifica aquí.
 
+### Alineación con 006/007 aprobados (2026-12-27)
+
+006 (caja y base común `Operation`, ADR-042…044) y 007 (cuentas corrientes, ADR-045…047) quedaron aprobados el 2026-12-19. Esta revisión cumple la vuelta a 005 que exigía P-1 B y ajusta el diseño a esos proveedores sin decidir producto nuevo. **005 sigue Borrador** y ADR-038–041 siguen Proposed hasta que el usuario apruebe el conjunto. Las respuestas anteriores se conservan íntegras; lo que sigue precisa cómo se cumplen:
+
+- **Aprobar es una sola acción anulable entera.** La deuda del cliente por el total del documento es una única operación común de 006 con dueño *presupuesto* (`quote`, tipo `quote_approval`), que 007 registra como fuente base `approved_quote` del proyecto. Aprobación comercial, alternativas descartadas, deuda, plan opcional de 004 y auditorías se confirman en una sola transacción. 005 no guarda saldo ni monto financiero propio y 004 calcula cuotas sobre el monto que 007 informa para esa operación.
+- **Anular la aprobación** se hace solo desde la acción del presupuesto: la ruta común de anulación de operaciones de 006 la rechaza y remite aquí. Anula la operación completa con su motivo (evidencia única de 006), retira el plan de cobros vigente de 004 conservando todas sus versiones y vuelve el presupuesto a enviado (o vencido). Sigue bloqueada mientras exista cualquier cobro vigente imputado al proyecto o cualquier ajuste vigente, aunque el cobrado neto sea cero; costos no bloquean.
+- **«Anular y recargar», no «reimputar».** 007 no ofrece reimputar cobros (P-2 A de 007): un cobro imputado por error se anula y, si corresponde, se registra otro cobro a cuenta o en otro proyecto. Ese es el único camino para liberar la guarda de cobros.
+- **Respuesta perdida en cualquier comando.** Crear, duplicar, enviar, descartar, cancelar, revocar, aprobar y anular reconocen su resultado esperando una fila que existía antes del comando (el proyecto) y nunca una que el propio comando crea, como exige INV-20 de 007. Si no se puede probar, el sistema informa resultado desconocido y conserva el mismo pedido para reenviarlo.
+- El retiro del plan al anular es un **delta de 004 fase 8** que debe aprobar el usuario junto con este conjunto; sin él la anulación sigue no disponible.
+
+Quedan dos preguntas de producto que esta revisión no decide (ver [Preguntas abiertas](#preguntas-abiertas)).
+
 ### Alternativas evaluadas en la propuesta inicial del 2026-12-17
 
 Se conservan las opciones originales y sus recomendaciones como antecedente. Las respuestas de la sesión anterior gobiernan el diseño actualizado; las opciones no elegidas no son límites ni decisiones vigentes. La aprobación global de spec/plan/tasks/ADR sigue pendiente de la vuelta posterior a 006/007.
@@ -73,7 +85,7 @@ Los borradores nuevos empiezan sin descuento, sin IVA y sin condiciones estructu
 - **B**: precarga solo descripción/porcentaje; todas las fechas se ingresan al aprobar. Anular conserva el plan informativo vigente sin proyección hasta otra fuente válida; ajustes deben resolverse igual que A. Menos anclajes, mayor carga manual y más estados informativos.
 - **C**: mismas condiciones estructuradas que A, pero anular exige retirar manualmente el plan y anular los ajustes antes. Menos efectos del comando, más pasos del usuario.
 
-El bloqueo con cobros y la reversión de la entrada cliente son requisitos existentes, no opciones. Un rechazo de cheque no es una anulación de cobro: un cobro original aún vigente, aunque compensado por rechazo, sigue bloqueando; consultar existencia de cobros vigentes, no saldo neto cero. Reimputar todos los cobros vigentes fuera del proyecto permite anular si las demás guardas se cumplen. La política de ajustes/plan de esta pregunta requiere un delta aprobado de la frontera de 004 antes de implementar la fase de anulación; no se modifica su diseño aprobado por esta propuesta.
+El bloqueo con cobros y la reversión de la entrada cliente son requisitos existentes, no opciones. Un rechazo de cheque no es una anulación de cobro: un cobro original aún vigente, aunque compensado por rechazo, sigue bloqueando; consultar existencia de cobros vigentes, no saldo neto cero. Anular cada cobro vigente imputado y, si corresponde, recargarlo a cuenta o en otro proyecto («anular y recargar»; 007 no ofrece reimputación) permite anular la aprobación si las demás guardas se cumplen. La política de ajustes/plan de esta pregunta requiere un delta aprobado de la frontera de 004 antes de implementar la fase de anulación; no se modifica su diseño aprobado por esta propuesta.
 
 #### P-5 — ¿Qué alcance tiene el envío por email?
 
@@ -91,6 +103,7 @@ No se presume teléfono de WhatsApp o email cuando 003 no lo tiene: se permite c
 - **BR-04**: cada mutación pide revisión del presupuesto; envío/aprobación piden también revisión del proyecto. request_id distingue reenvío idéntico de otro comando y conserva su resultado confirmado; mismo id con otro actor/cuerpo/plan da conflicto.
 - **BR-05**: **Confirmado: el Operador no aprueba; aprobación reservada a Administrador.** El resto de la matriz sigue propuesto: ambos arman, duplican, descartan borradores o enviados, generan PDF, envían y ven precios comerciales; Administrador anula aprobación, cancela con causa o revoca enlaces. Ningún DTO/PDF expone costos, margen, caja ni cuentas de proveedores/empleados/socios. El delta de la fila histórica FR-007, contrato y authz de 001 se aplicará coordinado al implementar el diseño aprobado, según ADR-041 Proposed; 001 no se modifica aquí.
 - **BR-06**: aprobación y anulación financieras no están disponibles mientras falten sus proveedores reales; no se confirma una aprobación para crear deuda después ni se usa un mock en producción.
+- **BR-07**: una aprobación es exactamente una operación financiera anulable entera; su anulación excluye todos sus efectos de deuda a la vez y no existe anulación parcial ni reimputación. Corregir un cobro mal imputado es anularlo y recargarlo.
 
 Escenarios complementarios propuestos:
 
@@ -98,19 +111,21 @@ Escenarios complementarios propuestos:
 |---|---|---|
 | US-1.7 | Dos altas concurrentes en una empresa, o repetición de request | Números únicos; repetición idéntica conserva presupuesto; rollback no consume número confirmado. |
 | US-1.8 | Ítem lineal, descuento máximo y tres opciones de IVA | Longitud por cantidad y bases/redondeos de P-3 exactos; descuento excesivo se rechaza sin guardar. |
+| US-1.9 | Respuesta perdida al crear o duplicar (resultado incierto) | Se reconoce el presupuesto creado o se prueba que no se creó esperando el proyecto, nunca el presupuesto nuevo; reenviar el mismo pedido no crea un segundo número. Sin prueba, resultado desconocido y se conserva el pedido. |
 | US-3.6 | Falla render/S3 o cambian revisión/moneda durante envío | Ningún envío/enlace/cliente fijo parcial; documento no referenciado privado se compensa solo con rollback probado. |
 | US-3.7 | Enlace sin sesión, inválido, revocado o de otra empresa | Solo PDF del documento autorizado; respuestas indistinguibles 404; ninguna acción de aprobación pública. |
 | US-3.8 | Cambia empresa/logo/cliente después de emisión | Descarga del enviado devuelve la misma copia; vista previa de un nuevo borrador usa los datos actuales. |
 | US-4.8 | Cambio de moneda con borradores y enviados/vencidos, y vuelta posterior | Borradores recodificados sin conversión; enviados históricos inválidos, enlaces revocados sin rehabilitación. |
 | US-4.9 | Error de cliente en enviado/aprobado | Administrador cancela o anula con causa conservada, archiva y crea otro proyecto; jamás reasigna el original. |
 | US-4.10 | Con/sin plan, plan previo, replay tras editar cuotas, dos aprobaciones y fallos de escritura/auditoría | Misma db.Tx de 005/007/004; una fuente/deuda y cuotas íntegras; fallo revierte todos; replay no reemplaza cuotas nuevamente. |
-| US-4.11 | Sin cobros vigentes, con cobros, con cobro rechazado por cheque o reimputado | Anular solo bajo las guardas de P-4; no basta collected=0; movimientos históricos íntegros y causa obligatoria. |
+| US-4.11 | Sin cobros vigentes, con cobros, con cobro rechazado por cheque, o con cobros anulados y recargados a cuenta | Anular solo bajo las guardas de P-4; no basta collected=0; movimientos históricos íntegros y causa obligatoria. |
+| US-4.12 | Ajuste vigente o anulado; anulación pedida por la ruta común de operaciones de 006 | Ajuste vigente bloquea hasta anularlo en 004 y uno anulado no; la ruta común rechaza y remite a la acción del presupuesto, sin efecto. |
 
-Requisitos propuestos adicionales: **FR-012** edición/duplicación y estados según P-2; **FR-013** revisión y solicitudes repetibles; **FR-014** aislamiento del acceso público y revocación; **FR-015** cancelación/anulación con causa e historia; **FR-016** condiciones de pago estructuradas, cuotas de 004 en la misma aprobación; **FR-017** matriz de BR-05 y capacidades explícitas; **FR-018** copia inmutable y envío sin garantía de entrega externa.
+Requisitos propuestos adicionales: **FR-012** edición/duplicación y estados según P-2; **FR-013** revisión y solicitudes repetibles; **FR-014** aislamiento del acceso público y revocación; **FR-015** cancelación/anulación con causa e historia; **FR-016** condiciones de pago estructuradas, cuotas de 004 en la misma aprobación; **FR-017** matriz de BR-05 y capacidades explícitas; **FR-018** copia inmutable y envío sin garantía de entrega externa; **FR-019** anulación íntegra de la aprobación (BR-07) con retiro del plan vigente conservando sus versiones, bloqueada por cobros o ajustes vigentes.
 
 Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representativo en celular, incluyendo abrir wa.me, con objetivo <5 min y resultado documentado; no se afirma logrado en diseño. SC-002 se verifica en fase autónoma con 50 ítems y textos distribuidos dentro de 65.536 bytes, logo de 2 MiB y concurrencia 5 sobre el entorno documentado: generación y publicación completas p95 <3 s, incluyendo lectura de logo, render, Put y confirmación. Los topes PDF de 15 MiB/100 páginas siguen independientes del número de ítems; textos, condiciones, logo y paginación deben probarse, sin afirmar que 50 ítems aseguren caber. Desglosar esos tiempos además del total; no excluir etapas para declarar cumplido SC-002. Si no cumple, volver al diseño antes de prometerlo. Lista/ficha objetivo propuesto p95 <500 ms con 10.000 presupuestos/tenant; accesos públicos y secretos no se registran en logs/proxy/analítica.
 
-**Pendientes**: diseñar y aprobar primero 006/007; luego revisar los puntos de P-1 y aprobar el conjunto 005 y ADR-038–041. El delta de anulación de 004 y la aplicación coordinada en 001 también siguen pendientes. No quedan preguntas nuevas de producto en esta ronda. La integración 004 aprobada conserva autoridad y no queda sustituida por estas respuestas.
+**Pendientes**: 006/007 ya están diseñados y aprobados (2026-12-19) y esta revisión alinea 005 con ellos. Falta que el usuario apruebe el conjunto 005 y ADR-038–041, el delta de 004 (fase 7: fuente `approved_quote` y vínculos compuestos; fase 8: retiro del plan al anular) y la aplicación coordinada en 001. Quedan las dos preguntas de producto de [Preguntas abiertas](#preguntas-abiertas). La integración 004 aprobada conserva autoridad y no queda sustituida por estas respuestas.
 
 ## Escenarios de usuario y pruebas
 
@@ -186,7 +201,7 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
    otra moneda conserva precios sin convertir y advierte revisión como 004.
 2. **Dado** un proyecto con varios presupuestos, **cuando** un Administrador aprueba uno (permiso confirmado; Operador no puede), **entonces**
    queda *aprobado*, las demás alternativas activas pasan a *descartado*, el monto del proyecto se fija y la
-   cuenta corriente del cliente aumenta por el total.
+   cuenta corriente del cliente aumenta por el total, todo como una única operación.
 3. **Dado** la aprobación, **cuando** el usuario lo desea, **entonces** puede anotar el
    **equivalente de referencia** en la otra moneda (ej. USD 1.000 ≈ ARS 1.200.000).
    Es informativo: no genera movimientos ni se usa para calcular cobros.
@@ -198,13 +213,20 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
    con porcentajes que permiten esta precarga se definen en esta spec.
 4. **Dado** un presupuesto aprobado, **entonces** no se puede editar. Para cambiarlo
    se registran adicionales/bonificaciones en el proyecto o se anula la aprobación.
-5. **Dado** un presupuesto aprobado sin cobros imputados al proyecto, **cuando** un
-   Administrador anula la aprobación indicando un motivo, **entonces** se revierte el
-   movimiento de cuenta corriente y el presupuesto vuelve a *enviado*.
-6. **Dado** un presupuesto aprobado con cobros, **cuando** se intenta anular la
-   aprobación, **entonces** el sistema lo impide hasta anular o reimputar los cobros.
+5. **Dado** un presupuesto aprobado sin cobros vigentes imputados al proyecto ni ajustes
+   vigentes, **cuando** un Administrador anula la aprobación indicando un motivo,
+   **entonces** se anula entera la operación de aprobación (la cuenta corriente vuelve
+   a no contar esa deuda), se retira el plan de cobros vigente conservando sus versiones
+   y el presupuesto vuelve a *enviado* (o *vencido* si pasó su fecha).
+6. **Dado** un presupuesto aprobado con cobros vigentes imputados, **cuando** se intenta
+   anular la aprobación, **entonces** el sistema lo impide hasta anular esos cobros
+   (y recargarlos a cuenta o en otro proyecto si corresponde); un cobro rechazado por
+   cheque sigue vigente y bloquea.
 7. **Dado** la aprobación, **entonces** el sistema ofrece mover el proyecto a la
    siguiente etapa.
+8. **Dado** un presupuesto aprobado con ajustes vigentes del proyecto, **cuando** se intenta
+   anular la aprobación, **entonces** el sistema lo impide hasta anular esos ajustes en el
+   proyecto; los costos imputados no la impiden ni se anulan.
 
 ### Casos borde
 
@@ -214,6 +236,12 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
   del PDF al enviarlo.
 - Los importes se redondean a 2 decimales por ítem; los totales se calculan sumando
   los ítems ya redondeados.
+- Un proyecto dado de alta *en curso* (004) ya tiene su fuente base: se pueden armar y
+  enviar presupuestos, pero aprobar uno se rechaza mientras esa fuente esté vigente, y
+  anularla archiva el proyecto de forma terminal (007 DD-7). Qué ofrecer en ese caso es
+  la pregunta abierta PA-1.
+- Una respuesta perdida en cualquier comando se resuelve reenviando el mismo pedido; nunca
+  con un pedido nuevo mientras el resultado sea desconocido.
 
 ## Requisitos
 
@@ -230,8 +258,8 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 - **FR-005**: El sistema DEBE generar un PDF con la identidad de la empresa.
 - **FR-006**: El sistema DEBE permitir compartir por WhatsApp (enlace `wa.me`) y por email mediante cliente de correo con destinatario, asunto y enlace; permite descargar PDF para adjuntarlo manualmente (P-5 A), sin garantía de entrega.
 - **FR-007**: El sistema DEBE permitir un único presupuesto aprobado por proyecto.
-- **FR-008**: La aprobación DEBE generar, de forma atómica, el movimiento en la cuenta
-  corriente del cliente en la moneda del presupuesto.
+- **FR-008**: La aprobación DEBE generar, de forma atómica y como una única operación
+  anulable entera, el movimiento en la cuenta corriente del cliente en la moneda del presupuesto.
 - **FR-009**: El sistema DEBE permitir duplicar presupuestos a un borrador nuevo editable con copia completa y original intacto según P-2 A; corregir enviado = duplicar → editar → enviar.
 - **FR-010**: Los borradores y nuevas emisiones DEBEN usar la moneda del proyecto; los enviados conservan la moneda histórica, y un cambio de moneda los vuelve no aprobables según la integración 004 del 2026-12-09.
 - **FR-011**: El sistema DEBE permitir registrar, al aprobar, un equivalente de
@@ -243,6 +271,8 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
   alícuota IVA, condiciones, observaciones, totales.
 - **Ítem (QuoteItem)**: descripción, ítem de catálogo de origen (opcional), unidad,
   cantidad, ancho, alto, precio unitario, subtotal, orden.
+- **Aprobación (QuoteApproval)**: historia comercial de una aprobación, ligada a una
+  única operación común de 006 (dueño presupuesto) cuya deuda lleva 007; no es saldo.
 
 ## Criterios de éxito
 
@@ -255,10 +285,30 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 - Aceptación/firma online del cliente, facturación fiscal, stock e impuestos contables.
 - Entrega certificada por WhatsApp/email, automatización de mensajes y cotizaciones externas.
 - Editar documentos ya emitidos, trasladar deuda a otro cliente o reactivar una invalidación por moneda.
-- Diseñar o implementar caja, libro financiero, reportes o cheques de las specs 006–010 dentro de esta propuesta. P-1 B exige diseñar/aprobar primero 006/007 y verificar sus fronteras al volver a aprobar todo 005.
+- Reimputar cobros o anular parcialmente una aprobación: 007 no lo ofrece; se anula y se recarga.
+- Diseñar o implementar caja, libro financiero, reportes o cheques de las specs 006–010 dentro de esta propuesta. 006/007 ya están aprobados (2026-12-19); 005 solo consume sus puertos.
 
 ## Supuestos
 
 - El PDF no es un comprobante fiscal.
 - No hay firma ni aprobación online por parte del cliente en el MVP: la aprobación la
   registra un usuario de la empresa.
+- Mientras PA-2 no se responda, la fecha de la aprobación es el día local de la empresa
+  al confirmarla, sin fecha retroactiva.
+
+## Preguntas abiertas
+
+Ninguna bloquea el núcleo autónomo (fases 1–6). Ambas bloquean solo la fase 7 de aprobación
+y tienen un default propuesto.
+
+- **PA-1 — Presupuesto en un proyecto dado de alta en curso.** Hoy aprobar se rechaza
+  porque el proyecto ya tiene fuente base, y anular esa fuente archiva el proyecto para
+  siempre (007 DD-7); en la práctica, un proyecto en curso nunca puede aprobar un
+  presupuesto. **Default propuesto**: mantenerlo así; la acción aprobar aparece no
+  disponible con su motivo, y si el cliente acepta un trabajo extra se registra un ajuste
+  *adicional* en 004. Alternativa: que aprobar en ese caso cree un ajuste adicional en vez
+  de una fuente base, lo que exige un delta a 007 y 004.
+- **PA-2 — Fecha de la aprobación.** **Default propuesto**: el día local de la empresa al
+  confirmar, sin elegir otra; las condiciones «desde aprobación» parten de ese día.
+  Alternativa: permitir una fecha anterior (hasta hoy) cuando el cliente aceptó días antes,
+  con el mismo límite de fechas que 007 aplica a sus fuentes.

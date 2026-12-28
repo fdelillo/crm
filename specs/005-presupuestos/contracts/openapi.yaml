@@ -1,13 +1,12 @@
 openapi: 3.1.0
 info:
   title: CRM - API 005 Presupuestos
-  version: 0.1.1
+  version: 0.1.2
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
     PROPUESTA PENDIENTE DE APROBACIÓN GLOBAL. Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
-    Primero diseñar/aprobar 006/007 y volver a revisar/aprobar todo 005; ADR-038–041 siguen Proposed.
-    Puertos de libro son requisitos consumidores para 006/007 sujetos a ajuste cuando estos se aprueben.
-    No habilita implementación ni aprueba 006/007. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
+    006/007 aprobados el 2026-12-19; puertos alineados el 2026-12-27; falta aprobar todo 005; ADR-038–041 siguen Proposed.
+    No habilita implementación. Contrato canónico para tipos cliente. Conserva integración de 004 aprobada el 2026-12-09. Núcleo
     autónomo fases 1–6; aprobar/anular solo tras dependencias reales y delta de 004, sin mocks de cierre. Base
     /api/v1, JSON <= 65.536 bytes, snake_case, Money compartido de 001 hasta 2^53-1, sin float ni tipo de cambio
     guardado. Tipos JSON/campos desconocidos 400; valores/formato/rango 422; UUID de ruta ajeno/malformado
@@ -35,11 +34,11 @@ x-integration-contracts:
     provider_specs:
       - '006'
       - '007'
-    status: Requisito consumidor provisional
+    status: Alineado con 006/007 aprobados (2026-12-19), revisión 2026-12-27
     compatibility: >-
-      P-1 B exige diseñar/aprobar primero 006/007 y volver a revisar/aprobar todo 005. Los puertos de libro
-      consumidos por 005 están sujetos a ajuste al aprobar esos proveedores: firmas/tipos/errores, fuente
-      única, cobros/ajustes e historia, idempotencia y COMMIT incierto, locks/atomicidad/revisión con 004.
+      Operation con owner quote y kind quote_approval, fuente approved_quote, ApprovalGuard bajo Project lock,
+      reconciliación esperando el Project existente (INV-20 de 007). POST /operations/{id}/void y
+      /operations/{id}/attachments de 006 responden 409 para esta operación.
   quote_approval:
     provider: project.Service
     method: ApplyQuoteApprovalInTx
@@ -65,7 +64,8 @@ x-integration-contracts:
     method: RetireQuoteApprovalInTx
     atomicity: >-
       P-4 A decidida; delta técnico de 004 pendiente de aprobación: retirar plan vigente y revisión junto
-      con anulación de 007 y quote. No
+      con anulación de 007 y quote. Delta de 004 F8: exige la fuente ya no vigente en la misma tx y conserva
+      las versiones. No
       reinterpretar ApplyQuoteApprovalInTx como anulación.
 paths:
   /projects/{projectId}/quotes:
@@ -762,7 +762,7 @@ paths:
       description: >-
         Permisos base: quotes.manage y projects.manage. BLOQUEADA. Guard existencia de cobros vigentes
         imputados, no collected neto: rechazo de cheque no anula el cobro original. Con cobros 409 hasta
-        anular/reimputar. Misma tx anula operación de 007, retira plan vigente de 004 conservando historia y
+        anular y recargar (007 no reimputa). Misma tx: 007 anula por tombstone la operación owner quote/quote_approval, retira plan vigente de 004 conservando historia y
         vuelve a sent/expired. No toca caja/costos ni reactiva alternativas. Motivo obligatorio. Ajustes
         vigentes bloquean por P-4 A decidida; costos no bloquean.
       parameters:

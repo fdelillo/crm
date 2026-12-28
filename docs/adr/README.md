@@ -82,7 +82,7 @@ Reglas:
 | [046](046-aplicaciones-de-pago-y-costos-al-origen.md) | Aplicaciones estables de pago y costos en el hecho de origen | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [047](047-documentos-financieros-privados-y-pdf-local.md) | Evidencia privada posterior y PDF financiero autenticado local | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 
-Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exige diseñar/aprobar primero 006/007 y volver luego a revisar/aprobar todo 005 y sus ADR. Puertos de libro de 005 son requisitos consumidores sujetos a ajuste al aprobar esos proveedores; el resto de la matriz de ADR-041 sigue propuesto.
+Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exigía diseñar/aprobar primero 006/007 (aprobados el 2026-12-19) y volver luego a revisar/aprobar todo 005 y sus ADR. La revisión del 2026-12-27 alineó 005 con ADR-042…047 sin editarlos: la aprobación es una única `Operation` de 006 con dueño quote y tipo quote_approval, creada por 007 con fuente approved_quote en la misma db.Tx que las cuotas de 004 (ADR-042/045); se anula entera por su tombstone, solo desde la ruta propia de 005 y tras `ApprovalGuard` bajo Project lock; toda reconciliación de 005 espera el Project existente (INV-20 de 007); quote toma sus filas después de projects y antes de CashBook (ADR-043); ADR-040 y ADR-047 comparten el adaptador gopdf candidato. Siguen propuestos ADR-038–041, el resto de la matriz de ADR-041 y los deltas de 004 F 7/F 8 (incluido el retiro del plan al anular).
 
 Los ADR 001–014 quedaron `Accepted` el 2026-09-29, al aprobarse el plan de la spec 001.
 
@@ -169,4 +169,5 @@ aprobados junto con 006: libro por rol/moneda y coordinador completo con caja 00
 estables/costo al origen, evidencia/PDF privados. Producto registrado: P-1 B
 (apertura general solo customer/supplier) y P-2…P-9 A, tal cual. No editan ni reemplazan ADR Accepted ni ADR-042…044 de 006; los
 deltas de 004/005/009/003/001 se enumeran en plan 007 y siguen propuestos hasta que los
-apruebe cada spec; el de 006 ya está incorporado en su diseño.
+apruebe cada spec; el de 006 ya está incorporado en su diseño. La revisión de 005 del
+2026-12-27 incorpora el delta que le corresponde en su propio diseño, todavía Proposed.

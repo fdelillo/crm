@@ -4,11 +4,11 @@
 **Fecha**: 2026-12-17
 **Origen**: spec 005 FR-005/SC-002, research R-6; dependencia nueva pendiente de aprobación.
 
-P-3 B está decidida: cantidades/medidas hasta 2 decimales y 50 ítems, resto A. Biblioteca/fuente y este ADR siguen Proposed; P-1 B exige diseñar/aprobar primero 006/007 y volver a revisar/aprobar todo 005.
+P-3 B está decidida: cantidades/medidas hasta 2 decimales y 50 ítems, resto A. Biblioteca/fuente y este ADR siguen Proposed; P-1 B exigía diseñar/aprobar primero 006/007 (aprobados el 2026-12-19) y queda pendiente revisar/aprobar todo 005.
 
 ## Contexto
 
-PDF comercial con español, medidas, logo, tablas y páginas debe salir del backend Go sin servicio externo. La constitución fija S3 para archivos y requiere justificar bibliotecas. El objetivo<3s no tiene todavía medición.
+PDF comercial con español, medidas, logo, tablas y páginas debe salir del backend Go sin servicio externo. La constitución fija S3 para archivos y requiere justificar bibliotecas. El objetivo<3s no tiene todavía medición. ADR-047 (Accepted, 007) propone el mismo adaptador gopdf para el estado de cuenta y el recibo de cobro, sin aprobar este ADR ni instalar la dependencia.
 
 ## Decisión propuesta
 
@@ -21,6 +21,7 @@ Fuente propuesta Noto Sans estática, archivo compatible fijado y embebido; su [
 - Mantiene un solo binario y documento simple sin proceso/servicio PDF adicional.
 - Puerto pequeño aísla layout y permite cambiar biblioteca sin cambiar documento histórico.
 - PDF emitido se conserva como bytes; actualizaciones futuras no regeneran evidencia.
+- Una sola biblioteca para los PDF de 005 y 007 evita dos dependencias con el mismo fin.
 
 ## Alternativas consideradas
 
@@ -31,4 +32,4 @@ Fuente propuesta Noto Sans estática, archivo compatible fijado y embebido; su [
 
 ## Consecuencias
 
-El adaptador debe resolver/poblar páginas, verificar acentos y medir latencia/memoria con fixtures. No se promete que biblioteca haga layout perfecto ni que SC-002 esté alcanzado. Se requieren pruebas textuales/visuales, licencia/pin de fuente y dependencias, y publicación completa medida <3 s con 50 ítems dentro de 65.536 bytes; incumplimiento vuelve al diseño. Se revisan y conservan 15 MiB/100 páginas confirmados por P-3 B: textos, 60 condiciones, logo y layout también dominan la salida; límites independientes del número de ítems, sin truncar ni prometer cabida de todos los máximos textuales. Estado Proposed hasta aprobación explícita del conjunto y de biblioteca/fuente.
+El adaptador debe resolver/poblar páginas, verificar acentos y medir latencia/memoria con fixtures. No se promete que biblioteca haga layout perfecto ni que SC-002 esté alcanzado. Se requieren pruebas textuales/visuales, licencia/pin de fuente y dependencias, y publicación completa medida <3 s con 50 ítems dentro de 65.536 bytes; incumplimiento vuelve al diseño. Se revisan y conservan 15 MiB/100 páginas confirmados por P-3 B: textos, 60 condiciones, logo y layout también dominan la salida; límites independientes del número de ítems, sin truncar ni prometer cabida de todos los máximos textuales. El módulo que implemente primero (005 o 007) incorpora la dependencia con ADR-026 y el otro reutiliza el mismo pin y fuente; cada uno conserva su propio puerto de renderer, sin importarse. Estado Proposed hasta aprobación explícita del conjunto y de biblioteca/fuente.

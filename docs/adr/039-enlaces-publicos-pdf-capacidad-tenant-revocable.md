@@ -4,7 +4,7 @@
 **Fecha**: 2026-12-17
 **Origen**: spec 005, FR-014 propuesto, DD-7. Aplica aislamiento ADR-005 y almacenamiento ADR-011/036 sin editarlos.
 
-Las respuestas del 2026-12-17 no aceptan este ADR: sigue Proposed. P-1 B exige primero diseñar/aprobar 006/007 y volver a revisar/aprobar el conjunto 005 y ADR-038–041.
+Las respuestas del 2026-12-17 no aceptan este ADR: sigue Proposed. P-1 B exigía primero diseñar/aprobar 006/007 (aprobados el 2026-12-19); la revisión del 2026-12-27 no cambia esta decisión y queda pendiente revisar/aprobar el conjunto 005 y ADR-038–041.
 
 ## Contexto
 
@@ -33,4 +33,4 @@ QuoteLink y estado/invalidation de Quote son la autoridad de revocación; solo G
 
 ## Consecuencias
 
-Key dedicada estable entre instancias y respaldada; arranque falla cerrado si falta. Rotación normal conserva claves de versiones activas; incidente puede invalidar masivamente y requiere operación explícita. No garantiza recuperar PDF descargados ni detener un stream autorizado antes de revocar. Rate limits son por proceso, no una cuota global distribuida. Esta propuesta no requiere escribir configuración en esta entrega documental.
+Key dedicada estable entre instancias y respaldada; arranque falla cerrado si falta. Rotación normal conserva claves de versiones activas; incidente puede invalidar masivamente y requiere operación explícita. No garantiza recuperar PDF descargados ni detener un stream autorizado antes de revocar. Rate limits son por proceso, no una cuota global distribuida. Esta propuesta no requiere escribir configuración en esta entrega documental. 007 (ADR-047) eligió no ofrecer enlaces públicos para sus PDF financieros; esta capacidad queda limitada al documento comercial de 005.

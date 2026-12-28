@@ -1,6 +1,6 @@
 # Research: Presupuestos (backend)
 
-**Fecha**: 2026-12-17 · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; primero se diseñan/aprueban 006/007 y después se revisa y aprueba 005. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 siguen pendientes de aprobación; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
 
 ## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
 
@@ -12,7 +12,7 @@
 | **B, decidida 2026-12-17** | Diseñar/aprobar 006/007 antes de volver a revisar y aprobar todo 005; menor incertidumbre de puertos a costa de postergar entrega comercial. |
 | C | Revisión/entrega coordinada grande; simplifica planificación conjunta y aumenta tamaño/espera. |
 
-Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → aprobación de 005. No es una pregunta reabierta. Plan de 004§4.7 y obligación después del checkpoint de fase 8 exigen pruebas reales de tres módulos, replay con plan y rollback de cada escritura/auditoría; tasks de 005§fase 7 lo enumera. Los borradores de 006–010 fueron leídos: 007 es autoridad del libro; 006 de caja; 010 rechazo es operación compensatoria distinta de anulación; 009 consume proyección de 004 y 008 no crea movimientos sin confirmación. No se inventa diseño físico de esos módulos aquí. Los puertos de libro consumidos por 005 se presentan como requisitos consumidores para diseñar 006/007, sujetos explícitamente a ajuste cuando estos se aprueben. Al volver a 005 se revisarán firmas/tipos/errores, idempotencia y COMMIT incierto, fuente única, guardas/historia de cobros y ajustes, locks/atomicidad/revisión con 004, aprobación/anulación/cuotas y artefactos afectados (plan §3). Esta puerta abarca también el núcleo autónomo.
+Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → aprobación de 005. No es una pregunta reabierta. Plan de 004§4.7 y obligación después del checkpoint de fase 8 exigen pruebas reales de tres módulos, replay con plan y rollback de cada escritura/auditoría; tasks de 005§fase 7 lo enumera. 007 es autoridad del libro; 006 de caja y de la identidad común Operation; 010 rechazo es operación compensatoria distinta de anulación; 009 consume proyección de 004 y 008 no crea movimientos sin confirmación. No se inventa diseño físico de esos módulos aquí. La primera parte de B está cumplida: 006/007 aprobados el 2026-12-19. La revisión de firmas/tipos/errores, idempotencia y COMMIT incierto, fuente única, guardas/historia de cobros y ajustes, locks/atomicidad/revisión con 004, aprobación/anulación/cuotas y artefactos afectados se hizo el 2026-12-27 y se resume en R-13. Falta la aprobación del conjunto, que abarca también el núcleo autónomo.
 
 ## R-2 Frontera con código real de 004 → DD-2, DD-11
 
@@ -20,7 +20,7 @@ project/links.go define CommercialLinks y dos guardas históricas. Update ya lo 
 
 Se recomienda satisfacer ese puerto desde 005 y combinar en app con vínculos de 007; los métodos InTx no toman settings/party después de project. Leer store ajeno, llamar servicios HTTP o comenzar otra tx rompe aislamiento/atomicidad. Accessor comercial de project y ApplyQuoteApprovalInTx todavía están **diseñados**, no implementados. El primero se puede entregar como frontera operativa al integrar 005; el segundo y las cuotas requieren 004 fase 8.
 
-Anular aprobación necesita una frontera nueva de retiro de plan/revisión de 004; no basta invocar ApplyQuoteApprovalInTx al revés. Se propone RetireQuoteApprovalInTx y se bloquea la fase de anulación hasta aprobar su delta. Esta documentación no edita plan de 004 Accepted.
+Anular aprobación necesita una frontera nueva de retiro de plan/revisión de 004; no basta invocar ApplyQuoteApprovalInTx al revés. Se propone RetireQuoteApprovalInTx como delta de 004 F 8 (plan §7: exige la fuente ya no vigente en la tx, cierra el plan como removed conservando versiones, revisión +1) y se bloquea la fase de anulación hasta aprobar su delta; 007 §10 registra la misma necesidad. Esta documentación no edita plan de 004 Accepted.
 
 ## R-3 Estados y emisión inmutable → P-2, ADR-038
 
@@ -46,9 +46,11 @@ Se revisaron los límites derivados: cuerpo 65.536 bytes UTF-8 reales se conserv
 
 Contador por tenant con NO KEY UPDATE y UNIQUE, como proyectos, en misma tx de alta. MAX(number)+1 pierde carreras; secuencia global mezcla empresas y se aparta de la convención; correlativo fiscal sin huecos no es requisito. UUIDv7 público independiente. Repetir request/actor/cuerpo devuelve recibo confirmado, no un segundo número. Misma solicitud con plan diferente 409. Hash versionado de representación tipada, sin mapa JSON no determinista, conserva semántica histórica.
 
+A diferencia de `EnsureProjectCounter` de 004, que puede crear su contador dentro del alta, la fila de quote_counters debe existir antes del comando (R-13, alternativa C-2): así el alta no escribe nada antes de tomar el Project que espera su reconciliación.
+
 ## R-6 PDF Go, licencia y fuentes → P-3, ADR-040
 
-Se consultaron fuentes primarias el 2026-12-17; no se tomó una afirmación de un blog como garantía técnica. Recomendación **provisional**: github.com/signintech/gopdf, detrás de DocumentRenderer. Su [README del proyecto](https://github.com/signintech/gopdf) documenta incorporación de fuentes Unicode e imágenes JPEG/PNG y su [licencia original](https://raw.githubusercontent.com/signintech/gopdf/master/LICENSE) es MIT. Su [go.mod](https://raw.githubusercontent.com/signintech/gopdf/master/go.mod) declara gofpdi como dependencia; debe revisarse/pinnearse junto con su licencia al implementar, no ignorarla porque no se use importación de PDFs.
+Se consultaron fuentes primarias el 2026-12-17; no se tomó una afirmación de un blog como garantía técnica. Recomendación **provisional**: github.com/signintech/gopdf, detrás de DocumentRenderer. Su [README del proyecto](https://github.com/signintech/gopdf) documenta incorporación de fuentes Unicode e imágenes JPEG/PNG y su [licencia original](https://raw.githubusercontent.com/signintech/gopdf/master/LICENSE) es MIT. Su [go.mod](https://raw.githubusercontent.com/signintech/gopdf/master/go.mod) declara gofpdi como dependencia; debe revisarse/pinnearse junto con su licencia al implementar, no ignorarla porque no se use importación de PDFs. ADR-047 (Accepted, 007) propone el mismo adaptador para sus PDF financieros sin aprobar ADR-040; quien implemente primero incorpora la dependencia con ADR-026 y el otro reutiliza ese pin.
 
 | Alternativa | Ventaja | Costo/razón para no recomendarla aquí |
 |---|---|---|
@@ -66,7 +68,7 @@ El logo ya se valida PNG/JPEG ≤2 MiB y ≤2000 por lado en tenant/logo.go. Bra
 
 ObjectStorage actual solo Put/Get/Delete y usa minio-go; no tiene List, firma pública ni adjuntos de correo. Reutilizarlo y el patrón Put→referencia/audit→COMMIT del logo/adjunto es consistente. Bytes congelados más snapshot tipado preservan evidencia; regenerar al descargar puede cambiar logo, fuentes o layout y se descarta. Guardar PDF en DB duplica almacenamiento decidido y agranda backups.
 
-S3 y PostgreSQL no comparten transacción. Compensar solo rollback probado; frente a COMMIT incierto, releer request bajo lock y conservar objeto ante duda. Key distinta por intento impide que compensación perdedora borre PDF confirmado por otra solicitud. Cancelar/revocar conserva documento histórico; no se conecta al barrido ADR-037 de adjuntos retirados porque su política es otra. Huérfanos privados sin referencia pueden requerir inventario operativo del proveedor, ya admitido por ADR-036; no se finge una API List nueva.
+S3 y PostgreSQL no comparten transacción. Compensar solo rollback probado; frente a COMMIT incierto, releer request en tx nueva después de tomar el Project existente (INV-18) y conservar objeto ante duda. Key distinta por intento impide que compensación perdedora borre PDF confirmado por otra solicitud. Cancelar/revocar conserva documento histórico; no se conecta al barrido ADR-037 de adjuntos retirados porque su política es otra. Huérfanos privados sin referencia pueden requerir inventario operativo del proveedor, ya admitido por ADR-036; no se finge una API List nueva.
 
 ## R-8 Público sin sesión, claves y revocación → ADR-039
 
@@ -90,17 +92,46 @@ La [guía oficial WhatsApp click-to-chat](https://faq.whatsapp.com/5913398998672
 
 Texto libre QuoteDefaults.Terms de 002 es deliberado; no se parsea ni transforma retrospectivamente. Condiciones estructuradas propias de 005 guardan porcentaje y regla de vencimiento para precarga. API de aprobación envía ScheduleDraft con fechas concretas e inputs exactos de 004, que materializa sobre snapshot de la operación de 007 recién creada. Omitir plan conserva vigente; enviar null/vacío no significa quitarlo. Cuotas resultantes pueden diferir por redondeo de 004; no asignar residual oculto ni forzar igualdad que 004 no exige.
 
-Anulación: saldo neto cero no prueba ausencia de cobros vigentes (p. ej. cheque compensado por rechazo). Consultar existencia del hecho vigente y reimputación real. P-4 A decidida retira plan conservando historia, bloquea ajustes vigentes y conserva costos y alternativas; B (plan sin proyección) y C (retiro manual previo) no se eligieron. La política ya está resuelta; la frontera técnica de retiro de 004 sigue necesitando su delta aprobado e implementación, sin inventarla en código. Referencia opcional solo informativa en otra moneda, no tipo de cambio ni instrucción de cobro.
+Anulación: saldo neto cero no prueba ausencia de cobros vigentes (p. ej. cheque compensado por rechazo). Consultar existencia del hecho vigente (ApprovalGuard de 007). No existe reimputación de cobros (007 P-2 A): un cobro mal imputado se anula y, si corresponde, se recarga a cuenta o en otro proyecto; solo eso libera la guarda. P-4 A decidida retira plan conservando historia, bloquea ajustes vigentes y conserva costos y alternativas; B (plan sin proyección) y C (retiro manual previo) no se eligieron. La política ya está resuelta; la frontera técnica de retiro de 004 sigue necesitando su delta aprobado e implementación, sin inventarla en código. Referencia opcional solo informativa en otra moneda, no tipo de cambio ni instrucción de cobro.
 
 ## R-11 Permisos comerciales → pedido explícito, ADR-041
 
-Hallazgo verificado: FR-007 de 001 y Permission de 001 describen quotes.manage incluyendo aprobar a ambos roles; código authz otorga ese permiso a ambos. **Confirmado por el usuario: Operador no puede aprobar presupuestos, aprobación solo Admin.** El resto de la matriz sigue propuesto (incluidas anulación/cancelación/revocación). Se propone separar permisos estáticos quotes.approve, quotes.cancel y quotes.links.revoke, mantener quotes.manage de ambos para armar/enviar/ver precios y movements.void para anular. Cambiar 001 requiere spec/contrato/matriz y tests juntos al implementar, después de aprobar el conjunto y el delta técnico; no editar Accepted ADR-013 ni usar if role dispersos. No se pregunta si Operador ve costos: visión/ADR-035 ya los excluyen y DTO/PDF lo respetan.
+Hallazgo verificado: FR-007 de 001 y Permission de 001 describen quotes.manage incluyendo aprobar a ambos roles; código authz otorga ese permiso a ambos. **Confirmado por el usuario: Operador no puede aprobar presupuestos, aprobación solo Admin.** El resto de la matriz sigue propuesto (incluidas anulación/cancelación/revocación). Se propone separar permisos estáticos quotes.approve, quotes.cancel y quotes.links.revoke, mantener quotes.manage de ambos para armar/enviar/ver precios y movements.void para anular. Cambiar 001 requiere spec/contrato/matriz y tests juntos al implementar, después de aprobar el conjunto y el delta técnico; no editar Accepted ADR-013 ni usar if role dispersos. No se pregunta si Operador ve costos: visión/ADR-035 ya los excluyen y DTO/PDF lo respetan. 007 DD-7 pide para la ruta propia de anulación projects.manage + movements.void y que quote agregue quotes.approve: coincide con esta matriz.
 
 ## R-12 Validación y convenciones → DD-12
 
 PR #119 incorporó 18 archivos con 5302 inserciones/169 eliminaciones; 004 incluye contrato, modelo, plan, research, spec refinada, tasks backend, ADR-034–036 e impacto documental. 005 adopta el conjunto y convención; no copia estados de implementación ni aprobación. Documentos Markdown y contracts/*.yaml solamente; no código, tests ejecutables ni configuración para validar.
 
 Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no lee todo OpenAPI nuevo. contract.Documents y web/redocly.yaml registran 001–004. CLI usada en 004: Redocly recomendado con config web/redocly.yaml; ejecutar sobre 005 explícito. No npm ci/install y ningún cambio a node_modules. Runner/CLI ya instalada puede reutilizarse desde otro worktree en lectura, anotando ruta/versión real.
+
+## R-13 Alineación con 006/007 aprobados (2026-12-27) → DD-2/5/11/13/14, ADR-042/045
+
+**Problema**: los puertos de libro de 005 eran requisitos consumidores provisionales. 006 y 007 se aprobaron con un catálogo de dueños, un protocolo de anulación, una regla de reconciliación (INV-20) y deltas explícitos para 005 (007 §10, fila «005 PR 151»). Hay que comprobar cada punto y ajustar 005 sin decidir producto nuevo.
+
+| Punto de 007 §10 / 006 | Situación en 005 antes | Ajuste aplicado |
+|---|---|---|
+| ApprovalFact/Guard/Operation contra el proveedor | Firmas iguales; ApprovalGuard sin campos fijados | Tipos copiados de 007 §6 (SourceOperationID, SourceKind, HasActiveReceipts, HasActiveAdjustments); errores centinela de 007 traducidos por quote. |
+| owner quote y request completo | Operación «de 007» sin dueño ni kind | Operation owner quote/kind quote_approval creada por 007 con mandato de quote; quote_commands es el único recibo; correlación origin_module+origin_command_id en la fuente (DD-13). |
+| Fuente única y ApplyQuoteApprovalInTx | Ya en una db.Tx | Se explicita sin segunda autoridad: 004 lee el monto del snapshot; quote no guarda saldo; divergencia = 500 (INV-21). |
+| void EXISTS(cobros vigentes) y ajustes vigentes | Guarda descrita | ApprovalGuard bajo Project lock y revalidación por 007; anulación íntegra por tombstone de 006 con el protocolo completo, CashBook incluido (§4.7). |
+| Anulación solo por su ruta propia (M-3) | Ruta propia ya existía | La ruta común de 006 responde 409; INV-19; casos I-21 y B801. |
+| Aprobar y anular reconcilian con el Project | Implícito | Explícito en §4.6/§4.7 y DD-2. |
+| Crear presupuesto espera una fila anterior a él (INV-20) | Sin regla; el contador podía nacer en la tx | INV-18: espera el Project, contador preexistente (C-2 debajo); casos B101/B301. |
+| «reimputar» → «anular y recargar» | «reimputar» en spec/plan/tasks/research/contrato | Reemplazado; BR-07 y escenario US-4.6/4.11. |
+| Retiro de plan de 004 F 8 | Delta mencionado | Firma y reglas del delta en plan §7; fase 8 bloqueada hasta aprobarlo. |
+
+Alternativas evaluadas para la fila que espera la reconciliación del alta:
+
+| Alternativa | Evaluación |
+|---|---|
+| C-1 El Quote nuevo | Descartada: invisible para otra tx hasta el COMMIT (el SELECT con lock devuelve cero filas sin esperar) e inexistente tras ROLLBACK; no distingue los dos casos (mismo motivo que 007 descarta el Project nuevo del alta en curso). |
+| **C-2 El Project, con contador preexistente** | Elegida: el Project existe antes y se toma antes de la primera escritura. El contador se crea por migración/EnsureQuoteCounter en tx previa, así el alta no escribe antes del Project. Costo: un paso idempotente extra para empresas nuevas. |
+| C-3 El contador de presupuestos | Descartada: puede no existir (mismo problema que `project_counters` en 007) y serializa todas las altas de la empresa. |
+| C-4 tenant_settings | Descartada: existe antes, pero haría esperar a toda la empresa por un solo proyecto. |
+
+Alternativas para el motivo de la anulación: guardarlo en quote_approvals además del tombstone y del evento (tres copias del mismo texto personal; descartada); leerlo de 006 para mostrar la historia comercial (nuevo puerto de lectura solo para presentación; descartada); **tombstone como autoridad y evento comercial como historia mostrada, escritos en la misma tx** (elegida, DD-11).
+
+Preguntas de producto que esta alineación encontró y no decide: PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec.
 
 ## Evidencia local y discrepancias
 
@@ -112,6 +143,8 @@ Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no le
 | tenant/logo.go/objectstore | Logo/storage existentes, no publicar key ni copiar log arbitrario del adaptador a 005. |
 | authz/contrato de 001/spec 001 | Operador aprueba hoy en el diseño previo; delta explícito requerido por pedido actual. |
 | contract.go/Makefile/redocly.yaml | Nuevo 005 no cubierto por make lint ni Documents todavía; lint específico indispensable. |
+| specs/006 y 007 aprobadas, ADR-042…047 | Catálogo owner quote/kind quote_approval, protocolo de anulación, ApprovalLedger y INV-20 son diseño aprobado sin código; 005 los consume sin editarlos. |
+| docs/diagramas/27-presupuestos.html | Todavía usa «reimputar» y no refleja la alineación; queda como hallazgo para actualizarlo fuera de esta entrega (solo Markdown). |
 
 ## Medición base y verificaciones del diseño
 
@@ -120,8 +153,9 @@ No hay benchmark/PDF/implementación de 005. Ninguna SC ni fase se declara cumpl
 - GOCACHE=/private/tmp/crm-005-design-go-cache make lint: ejecutado por hilo orquestador, **exit 0**, gofmt/vet, golangci-lint 0 issues, sqlc diff y sync-agents --check. Advertencias no fatales de cache de golangci-lint en ~/Library/Caches/golangci-lint por permisos del entorno.
 - Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
 - git diff --check: **exit 0** por hilo orquestador después de las ediciones. La sección aprobada de 004 se conserva sin cambios y ADR-038–041 siguen Status Proposed. Revisión documental independiente de esta ronda en curso; resultado final en el reporte de decisiones.
+- Alineación 2026-12-27: make lint, Redocly de 005 y git diff --check deben volver a correrse sobre este cambio; el resultado real se registra en el reporte de la ronda, no se da por hecho aquí.
 - make check no se corre para cerrar fases ni se declara hecho: entrega documental; cada implementación deberá pasarlo con PostgreSQL real y code-reviewer.
 
 ## Mantenimiento
 
-Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.
+Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Cambios en el diseño aprobado de 006/007 que toquen ApprovalLedger, catálogo owner/kind o reconciliación vuelven a R-13. Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.

@@ -1,6 +1,6 @@
 # Modelo de datos: Presupuestos
 
-**Fecha**: 2026-12-17 · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. Primero diseño/aprobación de 006/007; luego revisión y aprobación del conjunto 005.
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados · **Estado**: Proposed; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; falta revisión y aprobación del conjunto 005.
 DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Ninguna tabla de este documento existe todavía. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
 
 ## 1. Diagrama ER
@@ -20,12 +20,15 @@ erDiagram
     Quote ||--o{ QuoteCommand : reconoce
     QuoteDocument ||--o{ QuoteApproval : registra
     Project ||--o{ QuoteApproval : fuente
-    QuoteApproval }o--|| LedgerOperation : referencia_futura
+    QuoteApproval ||--|| Operation : "owner quote de 006"
+    Operation ||--o| OperationVoid : "tombstone de 006"
+    Operation ||--|| ProjectFinancialSource : "approved_quote de 007"
+    ProjectFinancialSource }o--|| QuoteDocument : "documento aprobado"
     Project ||--o{ PaymentSchedule : "acuerdo de 004"
     PaymentSchedule ||--o{ PaymentScheduleItem : "cuotas de 004"
 ```
 
-LedgerOperation es **concepto proveedor de 007 pendiente**, no nombre/DDL aprobado de una tabla. Sus puertos son requisitos consumidores para diseñar 006/007, sujetos a ajuste cuando se aprueben; P-1 B exige volver a revisar/aprobar todo 005 después. PaymentSchedule y sus items son de 004, no se crean desde 005. PartyRole customer sigue perteneciendo a 003 y el customer_id del proyecto es su referencia viva; QuoteDocument congela solo los datos de contacto que muestra el PDF.
+Operation y OperationVoid son de 006 y ProjectFinancialSource (con su LedgerEntry) de 007, según sus diseños aprobados el 2026-12-19; 005 no los crea ni los escribe: 007 los construye con el mandato tipado de quote dentro de la tx de 005 (plan DD-13). La operación de una aprobación tiene owner quote y kind quote_approval, sin CashMovement. PaymentSchedule y sus items son de 004, no se crean desde 005. PartyRole customer sigue perteneciendo a 003 y el customer_id del proyecto es su referencia viva; QuoteDocument congela solo los datos de contacto que muestra el PDF.
 
 ## 2. Convenciones compartidas y límites propuestos
 
@@ -47,7 +50,9 @@ LedgerOperation es **concepto proveedor de 007 pendiente**, no nombre/DDL aproba
 | tenant_id | uuid PK y FK Tenant | Un contador por empresa. |
 | last_number | bigint 0..MAX_SAFE, NOT NULL | Último número confirmado. |
 
-Lock NO KEY UPDATE antes de project; alta/duplicación+incremento en la misma tx. Alta concurrente nunca MAX(number)+1. Si falla antes de COMMIT no queda número confirmado consumido; un número ya confirmado nunca se reutiliza aunque termine cancelado. Diseño no fiscal, no garantiza ausencia de huecos. No UPDATE de tenant ni DELETE; se inicializa para empresas existentes y nuevas durante implementación, sin cambiar migraciones aceptadas anteriores.
+Lock NO KEY UPDATE antes de project; alta/duplicación+incremento en la misma tx. Alta concurrente nunca MAX(number)+1. Si falla antes de COMMIT no queda número confirmado consumido; un número ya confirmado nunca se reutiliza aunque termine cancelado. Diseño no fiscal, no garantiza ausencia de huecos. No UPDATE de tenant ni DELETE.
+
+**La fila existe antes de cualquier alta** (plan DD-5, INV-18): la migración de 005 la crea para las empresas existentes y, para una empresa nueva, `EnsureQuoteCounter` la inserta de forma idempotente en una tx corta previa y separada, sin efecto de negocio ni auditoría, sin cambiar migraciones aceptadas anteriores. El comando de alta solo la bloquea y la incrementa después de tomar el Project; nunca la crea. No es fila de espera de una reconciliación: es de toda la empresa.
 
 ### 3.2 app.quotes
 
@@ -79,7 +84,7 @@ Constraints conceptuales: descuento none sin entradas, percent solo basis_points
 
 Duplicar copia título, todos los ítems con IDs nuevos, descuento, IVA, validity_days, condiciones y textos a un borrador editable, en moneda vigente del proyecto; no reaplica catálogo/defaults. Si la moneda difiere, mantiene los centavos de precios y descuento por importe sin conversión, recalcula totales y conserva el aviso draft_quotes_currency_changed en el comando. Otro UUID/número/created_at, revision inicial; sin invalidación, retiros, aprobación o documento/enlace heredados. Su envío y vencimiento se fijarán al emitirlo. El original y sus fechas permanecen intactos; corregir enviado = duplicar → editar → enviar.
 
-stored_status=approved exige aprobación vigente/documento existente por protocolo y UNIQUE de §4; sent exige documento; draft no tiene documento/invalidation. Invalidación no cambia PDF ni borra status histórico: approvable=false para siempre, incluso si currency de proyecto vuelve. Discard/cancel no limpian invalidación. No DELETE de quotes. UPDATE permitido solo a columnas de estado/revisión/campos draft por el servicio; identity/tenant/number/project/created inmutables por grants. Inmutabilidad de contenido tras emisión es regla del servicio bajo lock, no se afirma que el rol SQL discrimina Admin/Operador.
+stored_status=approved exige aprobación vigente/documento existente por protocolo y UNIQUE de §4; sent exige documento; draft no tiene documento/invalidation. Invalidación no cambia PDF ni borra status histórico: approvable=false para siempre, incluso si currency de proyecto vuelve. Discard/cancel no limpian invalidación. No DELETE de quotes. UPDATE permitido solo a columnas de estado/revisión/campos draft por el servicio; identity/tenant/number/project/created inmutables por grants. Inmutabilidad de contenido tras emisión es regla del servicio bajo lock, no se afirma que el rol SQL discrimina Admin/Operador. Las filas de quotes son subrecurso comercial bloqueable (ADR-043): se toman después de projects y antes de CashBook.
 
 Índices:
 
@@ -133,7 +138,7 @@ Lista opcional vacía o 1..60 filas; si existe suma 10000 por regla del agregado
 | currency | ARS/USD | Moneda histórica del documento. |
 | snapshot_version | integer 1 | Discriminante del esquema tipado, evolucionable sin reescribir históricos. |
 | snapshot | jsonb NOT NULL | Forma cerrada descrita debajo; solo datos comerciales necesarios. |
-| total_cents,total_currency | bigint 1..MAX_SAFE+ARS/USD | Total congelado; autoridad comercial de aprobación. |
+| total_cents,total_currency | bigint 1..MAX_SAFE+ARS/USD | Total congelado; autoridad comercial que alimenta ApprovalFact. La deuda la lleva solo 007. |
 | object_key | text NOT NULL UNIQUE | Generada por servidor/intento, nunca URL ni entrada del usuario. |
 | content_type | text const application/pdf | Tipo fijo. |
 | byte_size | bigint 1..15728640 | Límite salida 15 MiB confirmado P-3 B, independiente del número de ítems. |
@@ -144,7 +149,7 @@ Lista opcional vacía o 1..60 filas; si existe suma 10000 por regla del agregado
 | sent_at | timestamptz NOT NULL | UTC del candidato confirmado dentro del mismo día local. |
 | sent_by | uuid FK usuario | Emisor. |
 
-Append-only: SELECT/INSERT, sin UPDATE/DELETE al rol aplicación. Snapshot más bytes se conserva incluso cancelación/descarte/invalidación/archivo. No borrar documento al revocar enlace ni usar cleanup_pending de adjuntos de 004. Históricos permanecen para auditoría y PDF inmutable; nueva versión de snapshot cambia solo futuras emisiones. Índice(tenant_id,customer_id,quote_id) opcional no necesario para guarda: guarda busca docs de quotes por project index. Nunca consultar documentos por customer solo para permitir reasignación (mismo customer en múltiples proyectos es correcto).
+Append-only: SELECT/INSERT, sin UPDATE/DELETE al rol aplicación. Snapshot más bytes se conserva incluso cancelación/descarte/invalidación/archivo. No borrar documento al revocar enlace ni usar cleanup_pending de adjuntos de 004. Históricos permanecen para auditoría y PDF inmutable; nueva versión de snapshot cambia solo futuras emisiones. Índice(tenant_id,customer_id,quote_id) opcional no necesario para guarda: guarda busca docs de quotes por project index. Nunca consultar documentos por customer solo para permitir reasignación (mismo customer en múltiples proyectos es correcto). UNIQUE(tenant_id,quote_id,id) o equivalente sirve de destino a la FK que la migración de 005 agrega desde `project_financial_sources(tenant_id, quote_id, document_id)` de 007.
 
 Snapshot tipado/cerrado de diseño:
 
@@ -188,14 +193,14 @@ La lectura comprueba link, documento y quote del mismo tenant. Un estado cancela
 | fingerprint_version | integer 1 | Versión de la representación tipada. |
 | fingerprint | bytea 32 | SHA256 del contenido normalizado, sin logs/respuesta. |
 | result_quote_revision,result_project_revision | bigint 1..MAX_SAFE | Revisiones al confirmar, distintas del estado actual. |
-| document_id,approval_id | uuid nullable | Resultado específico con FK propias. |
+| document_id,approval_id,operation_id | uuid nullable | Resultado específico con FK propias; operation_id es la Operation de 006 de approve/void_approval. |
 | result_status | estado comercial | Recibo estable del comando. |
 | result_warning_code | text nullable schedule_difference/draft_quotes_currency_changed | Aviso confirmado de aprobación o duplicación con otra moneda; se conserva para replay, no se recalcula desde estado posterior. |
 | created_at | timestamptz UTC | Confirmación. |
 
-Append-only SELECT/INSERT. No se almacena payload completo ni respuesta con saldos. La huella incluye actor/tenant/comando/recurso/revisiones y contenido, incluido plan omitido o presente, referencia y motivo. No incluye fecha del servidor, branding posterior, resultado de render o valor transitorio de conversión. Así un reenvío idéntico no falla por cambios externos posteriores. Cambiar normalización exige conservar su versión para históricos. No se inventa TTL de deduplicación en el MVP.
+Append-only SELECT/INSERT. No se almacena payload completo ni respuesta con saldos. La huella incluye actor/tenant/comando/recurso/revisiones y contenido, incluido plan omitido o presente, referencia y motivo. No incluye fecha del servidor, branding posterior, resultado de render o valor transitorio de conversión. Así un reenvío idéntico no falla por cambios externos posteriores. Cambiar normalización exige conservar su versión para históricos. No se inventa TTL de deduplicación en el MVP. Es el único recibo HTTP de approve/void_approval: 007 no registra `operation_commands` para ellos, solo la correlación origin_module quote + origin_command_id = request_id en su fuente.
 
-El lookup temprano del recibo sucede antes de precondiciones de un comando nuevo y de render/red. Se repite bajo project lock antes de revisar draft/revisiones: otro intento pudo confirmar mientras se preparaban bytes. SQL UNIQUE y lock hacen atómicos efecto y recibo. COMMIT incierto consulta ese recibo bajo el mismo lock, sin repetir lógica financiera. La respuesta separa receipt histórico de quote actual autorizado; el recibo no recrea enlaces ni reemplaza un plan editado después.
+El lookup temprano del recibo sucede antes de precondiciones de un comando nuevo y de render/red. Se repite bajo project lock antes de revisar draft/revisiones: otro intento pudo confirmar mientras se preparaban bytes. SQL UNIQUE y lock hacen atómicos efecto y recibo. COMMIT incierto consulta ese recibo en una tx nueva **después de tomar el Project existente** (INV-18; nunca el Quote nuevo ni el contador), sin repetir lógica financiera. La respuesta separa receipt histórico de quote actual autorizado; el recibo no recrea enlaces ni reemplaza un plan editado después. Esta tabla nunca recibe cláusulas de lock.
 
 ### 3.8 app.quote_events
 
@@ -204,7 +209,7 @@ El lookup temprano del recibo sucede antes de precondiciones de un comando nuevo
 | tenant_id,id,quote_id | uuid PK/FK | Historia comercial. |
 | kind | discarded/cancelled/currency_invalidated/approved/approval_voided/link_revoked | Hechos cerrados. |
 | from_status,to_status | stored_status | Invalidación conserva estado; aprobación/void registran transición. |
-| reason | text nullable 1..2000 | Obligatorio en cancelación, void, revocación Admin y descarte de enviado. |
+| reason | text nullable 1..2000 | Obligatorio en cancelación, void, revocación Admin y descarte de enviado. En approval_voided es el mismo texto del tombstone de 006, escrito en la misma tx. |
 | related_id | uuid nullable | Aprobación/enlace/evento referido, validado por tipo. |
 | actor_user_id,created_at | uuid/timestamptz UTC | Autoría inmutable. |
 
@@ -217,48 +222,53 @@ Append-only. La causa original nunca se reemplaza por una posterior. Motivos per
 | Columna | Tipo/restricción | Semántica |
 |---|---|---|
 | tenant_id,id,quote_id,project_id,document_id | uuid PK/FK compuestas propias | Una identidad comercial por aprobación. |
-| ledger_operation_id | uuid NOT NULL | Operación de 007; FK física solo cuando su esquema esté aprobado. |
+| operation_id | uuid NOT NULL, FK compuesta (tenant_id, operation_id, operation_owner) → operations(tenant_id, id, owner) de 006 | La Operation owner quote, kind quote_approval que crea 007. |
+| operation_owner | text NOT NULL CHECK = quote | Columna constante que fija el dueño en la FK (UNIQUE(tenant_id,id,owner) de 006). |
 | approved_by,approved_at | uuid/timestamptz UTC | Aprobador Admin. |
 | reference_cents,reference_currency | bigint nullable 1..MAX_SAFE y otra moneda | Referencia opcional, sin efecto sobre deuda. |
-| voided_at,voided_by,void_reason | timestamptz/uuid/text nullable 1..2000 | Todos o ninguno; cierre único junto con anulación de 007. |
+| voided_at,voided_by | timestamptz/uuid nullable, ambos o ninguno | Marca de cierre escrita en la misma tx que el tombstone de la operación. |
 
-El total histórico proviene del documento. No hay saldo, cobrado ni movimiento duplicados. UNIQUE(tenant_id,ledger_operation_id); UNIQUE parcial por (tenant_id,project_id) y por quote con voided_at IS NULL. El libro valida además fuente única contra ongoing; el índice de quote no puede garantizar la fuente de otro módulo.
+El total histórico proviene del documento. No hay saldo, cobrado ni movimiento duplicados. UNIQUE(tenant_id,operation_id); UNIQUE parcial por (tenant_id,project_id) y por quote con voided_at IS NULL. El libro valida además fuente única contra ongoing; el índice de quote no puede garantizar la fuente de otro módulo.
 
-Anular conserva referencia, documento, actor y operación. Reaprobar crea fila y operación nuevas, nunca desanula un movimiento. Grants de UPDATE solo para cierre, sin cambio de importe/identidad/fecha y sin DELETE.
+**Vigencia (INV-20).** La autoridad sobre si la aprobación está anulada es el `OperationVoid` de su operación (ADR-042): motivo, autor y UTC viven allí. voided_at/voided_by son una marca comercial que se escribe en la misma tx que el tombstone y existe para que el UNIQUE parcial no necesite un JOIN con una tabla de otro módulo (007 descarta índices parciales con JOIN a tombstone por la misma razón). Cierre ⇔ tombstone se comprueba en las pruebas de integración; una divergencia es error de integridad 500, nunca se repara con UPDATE. La tabla no guarda el motivo: queda en el tombstone y en el evento approval_voided.
 
-### 4.2 Fronteras de 004/007 que no se duplican
+Anular conserva referencia, documento, actor y operación. Reaprobar crea fila y operación nuevas, nunca desanula un movimiento. Grants de UPDATE solo para voided_at/voided_by, sin cambio de importe/identidad/fecha y sin DELETE.
 
-- 007 registra +total en cuenta corriente customer y moneda del documento, sin caja/costo; conserva operación inmutable y anulación con causa.
-- ApplyQuoteApprovalInTx de 004 verifica fuente recién escrita. Plan omitido conserva vigente; presente cierra/reemplaza versión preservando centavos e historia. LedgerEntry no referencia una cuota: cobertura es derivada.
-- P-4 A está decidida: retirar plan con historia y bloquear ajustes vigentes al anular, sin bloqueo por costos. RetireQuoteApprovalInTx sigue siendo un delta propuesto de 004: cierra el plan como removed y actualiza revisión. No se cambia el enum o contrato de 004 sin aprobación de ese delta.
+### 4.2 Fronteras de 004/006/007 que no se duplican
+
+- 007 crea, con el mandato de quote y en la tx de 005, la Operation (owner quote, kind quote_approval, sin caja), la ProjectFinancialSource approved_quote (quote_id, document_id, base = total del documento, referencia, origin_module quote, origin_command_id, huella financiera) y la entrada +total del libro customer en la moneda del documento. Fuente y entrada son append-only y su vigencia deriva del tombstone.
+- La anulación la ejecuta 007 por el protocolo de 006 (Prepare → Validate con CashBook → MarkVoided → Apply) con referencias de caja vacías; solo cash escribe tablas de cash y no hay nada que restaurar. Las guardas (cobros y ajustes vigentes por existencia, bajo Project) son de 007, expuestas por ApprovalGuard.
+- ApplyQuoteApprovalInTx de 004 verifica en SnapshotInTx la fuente approved_quote recién escrita con esa operación. Plan omitido conserva vigente; presente cierra/reemplaza versión preservando centavos e historia. LedgerEntry no referencia una cuota: cobertura es derivada.
+- P-4 A está decidida: retirar plan con historia y bloquear ajustes vigentes al anular, sin bloqueo por costos. RetireQuoteApprovalInTx sigue siendo un delta propuesto de 004 F 8 (plan §7): exige la fuente ya no vigente en esa tx, cierra el plan vigente como removed conservando versiones y aumenta la revisión una vez. No se cambia el enum o contrato de 004 sin aprobación de ese delta.
 - El recibo de 005 permite replay después de editar el plan: no aplica otro reemplazo sobre el plan actual.
 
 ## 5. RLS y privilegios
 
-Cada tabla sigue ADR-005: ENABLE/FORCE RLS y policy tenant_id=app.current_tenant_id en USING/WITH CHECK. Grants mínimos por el mecanismo de roles de empresa existente. FK compuestas para proyecto, usuarios, catálogo, documento y relaciones propias; UNIQUE referenciados adecuados. Sin BYPASSRLS, consultas globales de libro ni directorio privilegiado de enlaces.
+Cada tabla sigue ADR-005: ENABLE/FORCE RLS y policy tenant_id=app.current_tenant_id en USING/WITH CHECK. Grants mínimos por el mecanismo de roles de empresa existente. FK compuestas para proyecto, usuarios, catálogo, documento, operación de 006 y relaciones propias; UNIQUE referenciados adecuados. Sin BYPASSRLS, consultas globales de libro ni directorio privilegiado de enlaces.
 
 Público verifica HMAC y liga el tenant con InTenantTx. Si un locator firmado no encuentra empresa/rol/enlace, responde 404 uniforme sin registrar path/token; una falla real de DB sigue siendo 503 saneada. El locator sin firma nunca permite entrar al tenant.
 
 | Tabla | Permisos normales propuestos |
 |---|---|
-| counters | SELECT/INSERT/UPDATE last_number, sin DELETE. |
+| counters | SELECT/INSERT/UPDATE last_number, sin DELETE. INSERT solo por EnsureQuoteCounter/migración. |
 | quotes | SELECT/INSERT/UPDATE de columnas declaradas; identidades y creación inmutables, sin DELETE. |
 | items/terms | SELECT/INSERT/UPDATE/DELETE mediante protocolo de draft; son contenido comercial, no movimientos. |
 | documents/commands/events | SELECT/INSERT, sin UPDATE/DELETE. |
 | links | SELECT/INSERT/UPDATE solo retiro único, sin DELETE. |
-| approvals | SELECT/INSERT/UPDATE solo cierre único, sin DELETE. |
+| approvals | SELECT/INSERT/UPDATE solo voided_at/voided_by, sin DELETE. |
 
-La prueba RLS usa SQL real como tenants A/B y crm_app. Admin/Operador se autorizan en authz, no en roles SQL distintos dentro del mismo tenant. Los grants no condicionan UPDATE/DELETE de ítems a draft: esa regla se aplica bajo lock en servicio y se verifica por integración. La inmutabilidad de movimientos pertenece a las garantías propias de 007.
+La prueba RLS usa SQL real como tenants A/B y crm_app. Admin/Operador se autorizan en authz, no en roles SQL distintos dentro del mismo tenant. Los grants no condicionan UPDATE/DELETE de ítems a draft: esa regla se aplica bajo lock en servicio y se verifica por integración. La inmutabilidad de movimientos pertenece a las garantías propias de 006/007.
 
 ## 6. Consultas y locks por dueño
 
 | Dueño | Consulta/mutación y locks |
 |---|---|
-| quote | Lista tenant/project con status calculado y limit+1. Mutaciones toman project antes de quotes ordenados por UUID; counter antes de project solo en altas/duplicación. |
+| quote | Lista tenant/project con status calculado y limit+1. Mutaciones toman project antes de quotes ordenados por UUID; counter (ya existente) antes de project solo en altas/duplicación. Reconciliación espera el Project. |
 | project | Proveedor nuevo de LockCommercialProjectInTx usa su store y caller tx. Update ya llama CommercialLinks para identidad/moneda. Quote nunca importa project.store. |
 | quote para 004 | EXISTS de documento histórico para HasEverSentQuote. Moneda actualiza quotes por UUID con project ya bloqueado y propaga errores; sin lock superior. |
 | party/settings | Referencias y contactos por sus propios servicios. Lock de party/role siempre antes de project; lectura preliminar se revalida bajo project. |
-| ledger 007 | Source/receipts/adjustments/void en la misma tx; role→project→hechos. Sin saldo paralelo ni snapshot de commits distintos. |
+| ledger 007 | Source/entrada/guardas/void en la misma tx; rol→project→hechos. Sin saldo paralelo ni snapshot de commits distintos. Snapshot/Guard/Links no toman locks superiores. |
+| operation/cash 006 | Cabecera y tombstone de la operación los escribe 007 con mandato de quote; CashBook solo al anular, por ValidateVoidInTx, después de projects y quotes. quote no las consulta directamente. |
 | público | Firma antes de DB; lookup tenant/link/document/quote; terminar tx antes de Get S3. No prometer interrupción de streams previos a revocar. |
 
 Expired usa fecha actual en document_timezone. Filtro sent excluye expired. GET no toca revision/updated_at/audit. La guarda irreversible no se deduce solo de diferencia actual de moneda: puede haber ida y vuelta.
@@ -267,14 +277,14 @@ Expired usa fecha actual en document_timezone. Filtro sent excluye expired. GET 
 
 Acciones propuestas: quote.created/content_updated/duplicated/sent/discarded/cancelled/link_revoked/currency_invalidated/approved/approval_voided. Target quote/id; data con command id, recursos, revisión, campos y código cerrado. Sin fingerprint, precio, total, descripción, nombre, motivo, contacto, key, digest, firma, URL o referencia monetaria.
 
-Motivos viven en QuoteEvent/QuoteApproval/QuoteLink y permisos de empresa. Auditoría comercial es de 005, proyecto/cuotas de 004 y financiera de 007; ninguna registra las otras como duplicados.
+Motivos viven en QuoteEvent/QuoteLink, en el tombstone de 006 para la anulación y en permisos de empresa. Auditoría comercial es de 005, proyecto/cuotas de 004 y financiera de 007/006; ninguna registra las otras como duplicados.
 
 ## 8. Mapeo a Go y migraciones
 
 quote.Money compatible con settings.Money y contrato compartido de 001; sin extracción prematura de un paquete global. DecimalQuantity se decodifica de string hacia entero escalado; nunca float. sqlc/pgx usan int64 y timestamptz UTC en microsegundos. Snapshot se serializa con tipo cerrado versionado, no mapa arbitrario del usuario. Intermedios math/big estándar cuando corresponda y rango validado antes de escribir.
 
-Migraciones futuras nuevas con nombres funcionales. No editar migraciones aceptadas de 001–004; la numeración real se obtiene al implementar. Ninguna fila approved se crea antes de los gates financieros. DDL de operaciones de 007 y cuotas de 004 permanece en sus módulos.
+Migraciones futuras nuevas con nombres funcionales. No editar migraciones aceptadas de 001–004; la numeración real se obtiene al implementar. Ninguna fila approved se crea antes de los gates financieros. La migración del núcleo crea las tablas de §3 y el backfill de quote_counters. La migración de la fase 7, delegada por los diseños aprobados de 006 (data-model §3.1) y 007 (data-model §3.10), amplía el CHECK owner-kind de `operations` con (quote, quote_approval), crea quote_approvals con su FK a operations y agrega las FK de `project_financial_sources(quote_id, document_id)` hacia quotes/quote_documents; antes de ella la base rechaza esas filas. DDL de operaciones/tombstone de 006, fuentes/entradas de 007 y cuotas de 004 permanece en sus módulos.
 
 ## 9. Mantenimiento
 
-Cambiar campo/constraint/límite exige actualizar ER, plan, OpenAPI y casos TDD en el mismo cambio. Cambiar snapshot conserva lector versionado y evidencia histórica. Cambiar firma/key exige ADR-039 y operación, sin reescribir documentos. Modificar source de 007 o plan de 004 vuelve a sus diseños y pruebas reales. Nunca resolver un desajuste editando un movimiento o PDF emitido.
+Cambiar campo/constraint/límite exige actualizar ER, plan, OpenAPI y casos TDD en el mismo cambio. Cambiar snapshot conserva lector versionado y evidencia histórica. Cambiar firma/key exige ADR-039 y operación, sin reescribir documentos. Modificar source de 007, catálogo/tombstone de 006 o plan de 004 vuelve a sus diseños y pruebas reales. Nunca resolver un desajuste editando un movimiento o PDF emitido.
