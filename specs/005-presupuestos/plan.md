@@ -237,7 +237,7 @@ Reenvío idéntico devuelve la identidad/resultado de aprobación confirmado sin
 
 Mover etapa sigue siendo una elección explícita posterior de 004 con su nueva revisión. El resultado ofrece next_stage_id si existe y es apropiada, pero aprobar no la mueve implícitamente; evitar meter una acción no confirmada en el mismo comando. Si el usuario exige movimiento en un paso, debe agregarse a la propuesta y al protocolo transaccional antes de implementar.
 
-### 4.7 Anulación de aprobación — BLOQUEADA hasta el delta de retiro de 004 F 8 y la aprobación técnica AP-T1
+### 4.7 Anulación de aprobación — BLOQUEADA hasta el delta de retiro de 004 F 8 (AP-T1 decidida a)
 
 **Una sola puerta.** La aprobación tiene dueño quote: se anula solo por `POST /quotes/{quoteId}/void-approval`. `POST /operations/{id}/void` de 006 responde 409 invalid_state para owner quote después de movements.void y pertenencia, sin tombstone, comando ni auditoría (006 DD-8, V9). quote no implementa `VoidOwner` de 006.
 
@@ -611,7 +611,7 @@ Render fuera de tx, lotes para referencias, índices tenant/project/number y est
 
 Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-17): P-1 B, P-2 A, P-3 B, P-4 A, P-5 A, y prohibición confirmada de aprobación por Operador. Alineación con 006/007 en [spec.md, 2026-12-27](spec.md#alineación-con-006007-aprobados-2026-12-27). Preguntas de producto abiertas: **PA-1** (presupuesto en proyecto en curso; default mantener 409) y **PA-2** (fecha de aprobación; default hoy local); ambas bloquean solo la fase 7. La matriz restante de ADR-041 y el conjunto de diseño siguen propuestos. La integración de 004 ya aprobada no se reabre.
 
-Aprobación técnica pendiente **AP-T1** (DD-15, bloquea solo la fase 8): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
+Aprobación técnica **AP-T1**, decidida por el usuario el 2026-12-28 en la opción (a) (DD-15; el conjunto 005 sigue pendiente de aprobación): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
 
 Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2).
 
