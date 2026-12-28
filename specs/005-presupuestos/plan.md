@@ -1,6 +1,6 @@
 # Plan técnico (backend): Presupuestos
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28 · DD-16, INV-23/24 y ADR-048 propuestos el 2026-12-28 tras la revisión del PR #155, pendientes de aprobación · **Spec**: [005](spec.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28 · DD-16, INV-23/24 y ADR-048 aprobados por el usuario el 2026-12-28 tras la revisión del PR #155 · **Spec**: [005](spec.md).
 
 ## 1. Constitution Check
 
@@ -43,7 +43,7 @@ La vuelta a 005 (2026-12-27) contrastó sus puertos consumidores con los proveed
 
 La revisión de Codex del 2026-12-28 agrega dos precisiones: el **reemplazo del borrador** (`PUT /quotes/{quoteId}`) entra al mismo protocolo de request_id, recibo y reconciliación esperando el Project que los demás comandos (§4.2, DD-2), y la **anulación** documenta cómo cumple la preparación de referencias antes de los locks de ADR-043 (§4.7, DD-15), lo que requiere una aprobación técnica explícita, AP-T1 (§14).
 
-La revisión del PR #155 (2026-12-28) adelanta a la fase 1 el proveedor de vínculos de 004: desde que existen borradores, un cambio de moneda del proyecto los recodifica en la misma transacción, y la guarda de vínculos declara qué módulos cubre para que un despliegue mal compuesto no arranque (DD-16, ADR-048, propuestos).
+La revisión del PR #155 (2026-12-28) adelanta a la fase 1 el proveedor de vínculos de 004: desde que existen borradores, un cambio de moneda del proyecto los recodifica en la misma transacción, y la guarda de vínculos declara qué módulos cubre para que un despliegue mal compuesto no arranque (DD-16, ADR-048, aprobados).
 
 Arquetipos: API de recursos y máquina de estados; integración S3, renderer local y enlaces a aplicaciones externas. Ningún webhook ni comunicación automática a clientes con P-5 A.
 
