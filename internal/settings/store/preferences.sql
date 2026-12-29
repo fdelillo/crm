@@ -4,6 +4,10 @@
 -- No row: pgx.ErrNoRows, which readTenantSettings turns into ErrTenantSettingsMissing (002/DD-19).
 SELECT * FROM app.tenant_settings WHERE tenant_id = @tenant_id;
 
+-- name: GetCategoriesByIDs :many
+SELECT id, name, type, archived_at FROM app.categories
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]);
+
 -- name: UpdateLabels :exec
 -- Runs after LockTenantSettings (002/DD-10): the writes of one company run one after the other.
 UPDATE app.tenant_settings SET

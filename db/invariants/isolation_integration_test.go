@@ -29,7 +29,7 @@ func companyTables(t *testing.T) []string {
 // Declared so that a table skipped by the sweep is a visible decision, not a silent one.
 var (
 	// T-003-B102, plan §5.1: replaceable contacts have no UPDATE. T-004-B101, data-model §5: the stage history is append-only; so is the currency history (T-004-B202) and the notes (T-004-B301).
-	tablesWithoutCompanyUpdate = []string{"audit_log", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes"}
+	tablesWithoutCompanyUpdate = []string{"audit_log", "cash_movements", "cash_openings", "operation_commands", "operation_voids", "operations", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes"}
 	tablesWithCompanyDelete    = []string{"party_phones"} // T-003-B102, plan §5.1: replaceable contacts may be deleted.
 )
 
@@ -82,7 +82,12 @@ func TestIsolation_CompanyRoleNeverReachesAnotherCompany(t *testing.T) {
 	asRole(t, app, b.Role, func(ctx context.Context, tx pgx.Tx) {
 		for _, table := range tables {
 			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.`+table+` WHERE id = $1`, b.Rows[table]).Scan(&n); err != nil || n != 1 {
+			// cash_books uses tenant_id as its key (one row per company).
+			key := "id"
+			if table == "cash_books" {
+				key = "tenant_id"
+			}
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.`+table+` WHERE `+key+` = $1`, b.Rows[table]).Scan(&n); err != nil || n != 1 {
 				t.Errorf("after the attempts, B's row in %s: count = %d (err %v), want 1", table, n, err)
 			}
 		}

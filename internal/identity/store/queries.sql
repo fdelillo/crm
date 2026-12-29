@@ -12,6 +12,9 @@ RETURNING id;
 INSERT INTO app.user_tokens (tenant_id, user_id, purpose, token_hash, created_at, expires_at)
 VALUES (@tenant_id, @user_id, 'email_verification', @token_hash, @created_at, @expires_at);
 
+-- name: GetAuthors :many
+SELECT id, name FROM app.users WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]);
+
 -- name: GetSessionUser :one
 SELECT s.id AS session_id, s.user_id, s.revoked_at, s.created_at, s.last_seen_at, s.expires_at,
        u.email, u.name, u.role, u.status, u.email_verified_at

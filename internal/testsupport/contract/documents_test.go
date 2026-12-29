@@ -38,10 +38,17 @@ var operationsOf004 = []string{
 	"getProjectCosts", "queryProjectMargin",
 }
 
+var operationsOf006 = []string{
+	"listMoneyAccounts", "createMoneyAccount", "getMoneyAccount", "updateMoneyAccount", "createCashOpening",
+	"archiveMoneyAccount", "restoreMoneyAccount", "listCashMovements", "listMoneyAccountOptions", "createCashExpense",
+	"createCashIncome", "createCashTransfer", "getCashOperation", "voidFinancialOperation", "listCashAttachments",
+	"uploadCashAttachment", "removeCashAttachment", "getCashAttachmentContent", "previewCashCount", "listCashCounts", "createCashCount",
+}
+
 // T-003-B201 (003/DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
-	if len(Documents) != 4 {
-		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003 and 004", Documents)
+	if len(Documents) != 5 {
+		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003, 004 and 006", Documents)
 	}
 	v, err := Load()
 	if err != nil {
@@ -54,6 +61,46 @@ func TestLoadReadsEveryDocument(t *testing.T) {
 	for _, doc := range Documents {
 		if !seen[doc] {
 			t.Errorf("no operation comes from %s; documents seen: %v", doc, seen)
+		}
+	}
+}
+
+// T-006-B101: the 006 contract exposes its full 21-operation phase manifest.
+func TestSixthContractDeclaresItsOperations(t *testing.T) {
+	var got []string
+	paths := map[string]string{}
+	for _, op := range Default(t).Operations() {
+		if op.Document == Documents[4] {
+			got = append(got, op.ID)
+			paths[op.ID] = op.Method + " " + op.Path
+		}
+	}
+	slices.Sort(got)
+	want := slices.Clone(operationsOf006)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("006 operations differ\n got: %v\nwant: %v", got, want)
+	}
+	wantPaths := map[string]string{
+		"listMoneyAccounts": "GET /money-accounts", "createMoneyAccount": "POST /money-accounts",
+		"getMoneyAccount": "GET /money-accounts/{accountId}", "updateMoneyAccount": "PATCH /money-accounts/{accountId}",
+		"createCashOpening": "POST /money-accounts/{accountId}/opening", "archiveMoneyAccount": "POST /money-accounts/{accountId}/archive",
+		"restoreMoneyAccount": "POST /money-accounts/{accountId}/restore", "listCashMovements": "GET /money-accounts/{accountId}/movements",
+		"listMoneyAccountOptions": "GET /money-account-options", "createCashExpense": "POST /cash-expenses",
+		"createCashIncome": "POST /cash-incomes", "createCashTransfer": "POST /cash-transfers",
+		"getCashOperation": "GET /operations/{operationId}", "voidFinancialOperation": "POST /operations/{operationId}/void",
+		"listCashAttachments": "GET /operations/{operationId}/attachments", "uploadCashAttachment": "POST /operations/{operationId}/attachments",
+		"removeCashAttachment":     "DELETE /operations/{operationId}/attachments/{attachmentId}",
+		"getCashAttachmentContent": "GET /operations/{operationId}/attachments/{attachmentId}/content",
+		"previewCashCount":         "POST /money-accounts/{accountId}/cash-count-preview", "listCashCounts": "GET /money-accounts/{accountId}/cash-counts",
+		"createCashCount": "POST /money-accounts/{accountId}/cash-counts",
+	}
+	if len(paths) != len(wantPaths) {
+		t.Fatalf("006 route manifest has %d paths, want %d", len(paths), len(wantPaths))
+	}
+	for id, path := range wantPaths {
+		if paths[id] != path {
+			t.Errorf("%s = %q, want %q", id, paths[id], path)
 		}
 	}
 }
@@ -310,6 +357,7 @@ func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	want := append(slices.Clone(operationsOf001), operationsOf002...)
 	want = append(want, operationsOf003...)
 	want = append(want, operationsOf004...)
+	want = append(want, operationsOf006...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

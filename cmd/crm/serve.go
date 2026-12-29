@@ -10,6 +10,7 @@ import (
 
 	"github.com/fdelillo/crm/db/migrations"
 	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/identity/emails"
 	"github.com/fdelillo/crm/internal/party"
@@ -74,7 +75,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	if err != nil {
 		return err
 	}
-	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger, tenant.WithObjectStorage(storage))
+	companies := tenant.NewService(runner, users, app.NewTemplateSeeder(settings.NewTemplateSeeder(c), cash.Seeder{}), hasher, recorder, logger, tenant.WithObjectStorage(storage))
 	smtp, err := mailer.NewSMTP(mailer.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort,
 		Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom})
 	if err != nil {
@@ -93,7 +94,8 @@ func runServe(ctx context.Context, args []string, e env) error {
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
-	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger)
+	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger,
+		cash.NewService(runner, recorder, companies, users, configuration, c))
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

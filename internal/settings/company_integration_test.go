@@ -92,7 +92,7 @@ func newCompany(t *testing.T, clk *testClock, templateCode string) company {
 			adminID, c.ID, adminID.String()+"@example.test"); err != nil {
 			return err
 		}
-		return settings.NewTemplateSeeder(clk).Seed(ctx, tx, c.ID, tpl)
+		return settings.NewTemplateSeeder(clk).Seed(ctx, tx, industrytemplate.SeedInput{TenantID: c.ID, Template: tpl, BaseCurrency: "ARS"})
 	})
 	if err != nil {
 		t.Fatalf("new company: %v", err)

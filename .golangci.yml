@@ -237,6 +237,38 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/platform/outbox/store
               desc: a module must not import the store of another module
+        no-foreign-store-in-cash:
+          files:
+            - "**/internal/cash/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: cash uses the operation module's transaction-scoped API
+            - pkg: github.com/fdelillo/crm/internal/identity/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/settings/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/tenant/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/project/store
+              desc: a module must not import the store of another module
+        no-foreign-store-in-operation:
+          files:
+            - "**/internal/operation/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/identity/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/settings/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/tenant/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/party/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/project/store
+              desc: a module must not import the store of another module
         no-store-in-platform:
           files:
             - "**/internal/platform/**"

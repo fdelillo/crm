@@ -104,6 +104,40 @@ func TestFourthContractDeclaresItsOperations(t *testing.T) {
 	}
 }
 
+// T-006-B103: the 21 routes of 006 are registered in the HTTP router.
+func TestSixthContractRoutesAreRegistered(t *testing.T) {
+	declared := map[string]bool{}
+	for _, op := range contract.Default(t).Operations() {
+		if op.Document == contract.Documents[4] {
+			declared[op.Method+" /api/v1"+op.Path] = true
+		}
+	}
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	seen := map[string]bool{}
+	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		key := method + " " + route
+		if strings.HasPrefix(route, "/api/v1/money-account") || strings.HasPrefix(route, "/api/v1/cash-") || strings.HasPrefix(route, "/api/v1/operations/") {
+			seen[key] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(declared) != 21 {
+		t.Fatalf("contract declares %d operations, want 21", len(declared))
+	}
+	for key := range declared {
+		if !seen[key] {
+			t.Errorf("006 contract route is not registered: %s", key)
+		}
+	}
+	for key := range seen {
+		if !declared[key] {
+			t.Errorf("006 route is outside contract: %s", key)
+		}
+	}
+}
+
 // T-004-B602 (004/plan §12.1, DD-13): every route of projects carries, as the label of its counters, the operationId the contract
 // gives to its method and path; a route of another module has none.
 func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {

@@ -144,8 +144,8 @@ func TestRegisterIsAtomicAndAuditsOnlyCatalogData(t *testing.T) {
 
 type failingSeeder struct{ tenantID uuid.UUID }
 
-func (s *failingSeeder) Seed(ctx context.Context, tx db.Tx, id uuid.UUID, _ industrytemplate.Template) error {
-	s.tenantID = id
+func (s *failingSeeder) Seed(ctx context.Context, tx db.Tx, input industrytemplate.SeedInput) error {
+	s.tenantID = input.TenantID
 	var timeout string
 	if err := tx.QueryRow(ctx, `SELECT current_setting('lock_timeout')`).Scan(&timeout); err != nil {
 		return err

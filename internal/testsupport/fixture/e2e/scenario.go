@@ -22,6 +22,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -73,6 +74,12 @@ type Scenario struct {
 // Invited cookies use CreateSession; disabled cookies use it after Deactivate. Each disabled
 // session is verified unrevoked, reproducing DD-41 so rejection exercises INV-11 status checks.
 func New(t testing.TB, pool *pgxpool.Pool) *Scenario {
+	return NewWithSeeder(t, pool, nil)
+}
+
+// NewWithSeeder builds the same real-service scenario with an optional composed registration seeder.
+// Passing the app seeder lets app-level integration tests exercise modules added after settings.
+func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.Seeder) *Scenario {
 	t.Helper()
 	c := clock.Real{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -82,7 +89,10 @@ func New(t testing.TB, pool *pgxpool.Pool) *Scenario {
 	storage := NewStorage()
 	users := identity.NewService(runner, outbox.NewEnqueuer(c), c, 24*time.Hour, 7*24*time.Hour,
 		identity.WithAuthentication(h, recorder, []byte("0123456789abcdef0123456789abcdef"), logger))
-	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), h, recorder, logger, tenant.WithObjectStorage(storage))
+	if seeder == nil {
+		seeder = settings.NewTemplateSeeder(c)
+	}
+	companies := tenant.NewService(runner, users, seeder, h, recorder, logger, tenant.WithObjectStorage(storage))
 	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, project.Usage{}, c, logger),
 		Parties: party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/party"
@@ -19,7 +20,7 @@ import (
 // BuildAPIRouter is the composition root for the API served by crm serve.
 // Isolation tests walk this exact router (ADR-002, T-B801): new routes belong here.
 // Rate limits, middleware order and registrations are preserved from serve.go.
-func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, c clock.Clock, logger *slog.Logger) chi.Router {
+func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, c clock.Clock, logger *slog.Logger, cashServices ...*cash.Service) chi.Router {
 	api := NewAPIRouter()
 	industrytemplate.RegisterRoutes(api)
 	// DD-49: besides the quota per IP, signups share a global one (30 + 1 per minute).
@@ -39,5 +40,12 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 	RegisterSettingsRoutes(api, users, configuration, logger)
 	RegisterPartyRoutes(api, users, parties, logger)
 	RegisterProjectRoutes(api, users, projects, logger)
+	var cashService *cash.Service
+	if len(cashServices) > 0 {
+		cashService = cashServices[0]
+	}
+	if len(cashServices) > 0 {
+		RegisterCashRoutes(api, users, cashService, logger)
+	}
 	return api
 }
