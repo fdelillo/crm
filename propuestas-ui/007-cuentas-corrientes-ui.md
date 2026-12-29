@@ -145,7 +145,7 @@ flowchart TD
     CASH -->|Efectos en cuenta corriente| OP
 ```
 
-Sin destino nuevo: las rutas nuevas cuelgan de `/parties/` (destino Agenda activo) salvo el cobro iniciado en un {proyecto}, que usa `/projects/:projectId/receipts/new` (destino {Proyectos} activo); es la misma pantalla con el {proyecto} fijo (DD-F1). Todas las acciones de dinero, el cobro incluido, muestran el resultado en el lugar, como 006/DD-F3: al 201 hacen `replace` de la misma URL con `state` (`registeredReceiptId` u `registeredOperationId`), para que una recarga muestre “Ya registraste {este cobro} · Ver”. Desde 006 S-37, una operación con `complete_effects=false` enlaza a S-51. Las filas {de proyecto} enlazan a la ficha {del proyecto} (sección Comercial), nunca a S-51.
+Sin destino nuevo: las rutas nuevas cuelgan de `/parties/` (destino Agenda activo) salvo el cobro iniciado en un {proyecto}, que usa `/projects/:projectId/receipts/new` (destino {Proyectos} activo); es la misma pantalla con el {proyecto} fijo (DD-F1). Todas las acciones de dinero, el cobro incluido, muestran el resultado en el lugar, como 006/DD-F3: al 201 hacen `replace` de la misma URL con `state` (`registeredReceiptId` u `registeredOperationId`), para que una recarga muestre “Ya registraste {este cobro} · Ver”. Desde 006 S-37, solo una operación con `owner = ledger` enlaza a S-51, y solo con `party_finances.manage`: S-37 lee `GET /ledger-operations/{operation_id}` para obtener el `party_id` que `Operation` de 006 no trae y construye `/parties/:partyId/operations/:operationId`. `complete_effects=false` no basta: también lo tienen los dueños `project` y `quote`, que S-51 rechaza con 404. Las filas {de proyecto} enlazan a la ficha {del proyecto} (sección Comercial), nunca a S-51.
 
 ## 6. Rutas, sesión y autorización
 
@@ -361,7 +361,7 @@ Contextos nuevos: `ledger`, `ledgerOpening`, `ledgerStatement`, `customerReceipt
 | 403 de rol (por URL) | “Sin permiso” tras releer `/me` | Sin revelar si existe |
 | 422 por campo | `settlements.N.*` a su medio, `allocations.N.*` (o `purchase.allocations.N`) a su fila, `application.items.N.amount` a su compra, vinculados al cuerpo **congelado** (sin reordenar durante el envío); resumen enlazado. 422 por fecha anterior a la apertura de una cuenta: “La fecha es anterior al saldo inicial de esa cuenta.” en su medio. Corregir y enviar es un comando nuevo (BR-F19) | Foco al resumen |
 | 422 saldo inicial de empleado/socio | No se ofrece; si llega: “Los empleados y socios empiezan en cero.” | — |
-| 409 cobro | Se relee `GET /projects/{id}/finance` (con {proyecto}) o `GET /parties/{id}/ledgers/customer` (a cuenta). Si el importe supera `max(saldo, 0)`: casilla “El saldo cambió. Si confirmás, el excedente queda como saldo a favor de {el cliente}.”. Si `source = none` o {el proyecto} se archivó: “{Este proyecto} todavía no tiene monto acordado o ya no está activo.” y se quita {el proyecto} de la selección. Si no, “No pudimos registrar el cobro. Revisá los datos y probá de nuevo.” · Actualizar | Formulario intacto; el próximo envío lleva otro `request_id` (BR-F19) |
+| 409 cobro | Se releen `GET /projects/{id}` **y** `GET /projects/{id}/finance` (con {proyecto}; `FinanceSummary` no trae `archived`) o `GET /parties/{id}/ledgers/customer` (a cuenta). En este orden: **primero**, si {el proyecto} está archivado o `source = none`: “{Este proyecto} todavía no tiene monto acordado o ya no está activo.”; si {el proyecto} estaba fijo (llegó desde su ficha), se oculta el envío a ese {proyecto} y se ofrece cambiar el destino (“A cuenta” u otro {proyecto} {del cliente}); si venía elegido, se quita de la selección. **Después**, si el importe supera `max(saldo, 0)`: casilla “El saldo cambió. Si confirmás, el excedente queda como saldo a favor de {el cliente}.”. Si no, “No pudimos registrar el cobro. Revisá los datos y probá de nuevo.” · Actualizar | Formulario intacto; el próximo envío lleva otro `request_id` (BR-F19) |
 | 409 compra / cargo | “No pudimos registrar {la compra/el cargo}. Revisá que el proveedor, la categoría y {los proyectos} sigan activos.” | Intacto |
 | 422 pago elegido | `application.items.N.amount` cuando una compra ya no tiene ese pendiente: se marca la fila y se relee la sugerencia | Selección intacta |
 | 409 pago | Solo tercero o rol archivado y conflicto de request: “No pudimos registrar el pago. Revisá que {el proveedor} siga activo.” | Intacto |
@@ -409,7 +409,7 @@ Movimientos | Compras                        (Compras solo en proveedor)
 [ Filtros: Desde · Hasta · Estado · {Proyecto} (solo {cliente}) ]
 El saldo de cada fila es el de toda la cuenta hasta ese movimiento, aunque los filtros oculten otros.
 [ 10/12/2026 · Compra · Perfiles de aluminio          ]
-[ USD 2.000,00 · A su cargo   Saldo: Le debés USD 3.000,00 ]
+[ USD 2.000,00 · A su favor   Saldo: Le debés USD 3.000,00 ]
 [ Ver operación                                        ]
 [ Ver más ]
 [ Estado de cuenta (PDF) ] [ Saldo inicial ]
@@ -471,7 +471,7 @@ FormDialog solo en {cliente} y proveedor, Administrador: Moneda, Importe, **Dire
 
 ### 14.6 S-44 Compra y compra de contado (Historia 2, P-3 A)
 
-Campos: Fecha, Importe total y moneda (ARS/USD), Categoría (egreso activa, no de sistema), Descripción, Número de comprobante (opcional), Vencimiento (opcional; ayuda “No cambia el orden en que se aplican los pagos.”), Imputar a {proyectos} (006/C-32). El comprobante no es un campo del dinero: se elige en el mismo formulario y se sube **después** del 201 por el slot de 006 (C-33) con su propio `request_id`; si falla, “Comprobante pendiente”, sin repetir la compra. Casilla **“La pagué en el momento”** (solo cambia antes de enviar; con resultado incierto, la casilla y el cuerpo quedan bloqueados): muestra medios C-56 y cambia el título a “Compra de contado” y el botón a “Guardar compra pagada”; ayuda “Se registran la compra y el pago juntos; la salida de caja lleva la categoría de la compra.” Resultado en el lugar con **Ver compra** y **Ver operación**.
+Campos: Fecha, Importe total y moneda (ARS/USD), Categoría (egreso activa, no de sistema), Descripción, Número de comprobante (opcional), Vencimiento (opcional; ayuda “No cambia el orden en que se aplican los pagos.”), Imputar a {proyectos} (006/C-32). El comprobante no es un campo del dinero y **llega en F5** (C-33 llega en 006 F4 y 007 F5): antes de F5, S-44 no ofrece el control. Desde F5 se elige en el mismo formulario y se sube **después** del 201 por el slot de 006 (C-33) con su propio `request_id`; si falla, “Comprobante pendiente”, sin repetir la compra. Casilla **“La pagué en el momento”** (solo cambia antes de enviar; con resultado incierto, la casilla y el cuerpo quedan bloqueados): muestra medios C-56 y cambia el título a “Compra de contado” y el botón a “Guardar compra pagada”; ayuda “Se registran la compra y el pago juntos; la salida de caja lleva la categoría de la compra.” Resultado en el lugar con **Ver compra** y **Ver operación**.
 
 ### 14.7 S-45 Pago a proveedor y C-58 plan de aplicación (P-4 A, I-1 A)
 
@@ -494,7 +494,7 @@ Descripción * · Fecha *
 - **Plan**: se consulta `suggestion-query` con la instrucción elegida, al asentarse importe/fecha/moneda/selección (`useDebouncedValue`, 300 ms, y al salir del campo). Muestra `applied` y `on_account` (totales de **todo** el plan, no de la página), `application_count`, la lista `items` con Ver más si `has_more` (consulta con `offset` en el cuerpo) y la categoría sugerida. Rotulado: “Es una vista previa: se vuelve a calcular al guardar.” La UI envía la instrucción consultada (`mode` + `items`), no el plan (INV-F8).
 - **Después del 201**: lo aplicado de verdad, desde `GET /ledger-operations/{operation_id}/applications`, con el título “Así quedó aplicado”; si difiere de la vista previa, “Cambió porque hubo otro movimiento mientras cargabas.”.
 - **Automático**: ayuda “Solo alcanza deudas con fecha igual o anterior al pago.”.
-- **Elegir compras**: lista de compras pendientes en la moneda (`pending_only=true`) con importe a aplicar por fila (≤ pendiente, default vacío). Saldo inicial acreedor, mientras no se decida H-F3: se ofrece si hay una fila `party_opening` vigente con importe negativo en el historial de esa moneda (su `source_id` es el `target_id`); el máximo visible es `|importe de la apertura|`, rotulado “Pendiente: se verifica al guardar”, y el exceso da 422 en la fila. Suma ≤ importe; el resto queda a cuenta, visible. Admite compras posteriores al pago. Una selección que ya no cabe da 422 en su fila (§13).
+- **Elegir compras**: lista de compras pendientes en la moneda (`pending_only=true`) con importe a aplicar por fila (≤ pendiente, default vacío). Saldo inicial acreedor con `opening_payables` de 0.2.0 (resumen privado del proveedor, por moneda): se ofrece como fila cuando trae un pendiente mayor que cero, con `opening_id` como `target_id` y `pending` como límite y etiqueta (“Saldo inicial · Pendiente USD 1.000,00”); el servidor sigue siendo la autoridad y un exceso da 422 en la fila. Suma ≤ importe; el resto queda a cuenta, visible. Admite compras posteriores al pago. Una selección que ya no cabe da 422 en su fila (§13).
 - **Todo a cuenta**: instrucción explícita vacía; ayuda “Queda como saldo a favor con el proveedor; lo podés aplicar después.”.
 - **Categoría**: por defecto la sugerida (`PaymentSuggestion.category`, con “Puede cambiar si cambia el plan”), resuelta al confirmar (se omite `category_id`); “Otra” lista egresos activos no reservados más la de sistema `supplier_payments`, desde `useCategories()` filtrando en el cliente.
 - 422 en una fila elegida → se marca y se relee la sugerencia; 409 → texto de §13.
@@ -512,7 +512,7 @@ Moneda; la consulta inicial muestra **“Saldo a favor disponible: X · Pendient
 
 ### 14.9 S-47 Compra
 
-Fecha, total, **pendiente**, categoría, descripción, comprobante, vencimiento, imputaciones (nombres según H-F2), anulada con motivo, y “Pagos y aplicaciones” (`/purchases/{id}/payments`): operación, origen (pago o saldo inicial), importe, “Vigente” / “Sin efecto”. Acciones: **Pagar esta compra** (S-45 con la compra preseleccionada en modo “Elegir compras”) y **Ver operación** (S-51). Si `Purchase.supplier_id` no coincide con `:partyId`: “No encontramos esta compra.”.
+Fecha, total, **pendiente**, categoría, descripción, comprobante, vencimiento, imputaciones (de `allocations[].project`: número, nombre y “archivado” si corresponde), anulada con motivo, y “Pagos y aplicaciones” (`/purchases/{id}/payments`): operación, origen (pago o saldo inicial), importe, “Vigente” / “Sin efecto”. Acciones: **Pagar esta compra** (S-45 con la compra preseleccionada en modo “Elegir compras”) y **Ver operación** (S-51). Si `Purchase.supplier_id` no coincide con `:partyId`: “No encontramos esta compra.”.
 
 ### 14.10 C-56 Medios (P-2 A, FR-004)
 
@@ -585,13 +585,19 @@ sequenceDiagram
     API-->>S: Plan con aplicado a cuenta y categoría sugerida
     A->>S: Guardar pago
     S->>API: POST supplier-payments con la misma instrucción
-    alt 409 por pendiente consumido
-        API-->>S: invalid_state
-        S->>API: Releer el plan
-        Note over S: Plan nuevo visible y nada se envía solo
-    else 201
-        API-->>S: Recibo
-        Note over S: Pago registrado y comprobante opcional
+    alt automático
+        Note over API: recalcula al confirmar y no rechaza por el plan
+        API-->>S: 201 Recibo
+        S->>API: GET ledger-operations id applications
+        API-->>S: Aplicaciones reales
+        Note over S: Así quedó aplicado y aviso si cambió
+    else elegido y una compra ya no tiene ese pendiente
+        API-->>S: 422 application.items.N.amount
+        S->>API: Releer la sugerencia
+        Note over S: Fila marcada y nada se envía solo
+    else conflicto real tercero o rol archivado
+        API-->>S: 409 invalid_state
+        Note over S: Texto de §13
     end
 ```
 
@@ -634,6 +640,8 @@ export interface SettlementsEditorProps {
   }[]
   remainderText: string // "Falta cancelar USD 0,00"
   accountOptions: MoneyAccountSelectProps['options'] // 006/C-30; cada fila pasa excludeIds con las cuentas de las otras filas
+  accountPages: PageActions // se pasan a cada C-30: "Ver más cuentas" con has_more, fallo con Reintentar
+  disabled: boolean // durante el envío y con resultado incierto
   maxRows: 20
   onAdd: (trigger: HTMLElement) => void
   onRemove: (key: string, trigger: HTMLElement) => void
@@ -661,7 +669,7 @@ export interface PdfShareActionsProps {
 }
 ```
 
-Funciones puras: `lib/settlements.ts` con `settlementRemainder(totalCents, rows, ledgerCurrency)` (BigInt; rechaza más de `MAX_AMOUNT_CENTS`) y `settlementBody(rows, ledgerCurrency)` (arma `settlement_amount` solo cuando la moneda difiere); `lib/ledgerLabels.ts` con `ledgerBalanceLabel(signed): 'Te debe' | 'Le debés' | 'Saldado'` y `entryEffectLabel(signed): 'A su cargo' | 'A su favor'`, probados en los tres casos y con una fila que cruza cero. Reusa `impliedRateText` (lib/) y `formatSignedMoney` de 006 y `formatMoney` («ARS 1.200.000,00»).
+Funciones puras: `lib/settlements.ts` con `settlementRemainder(totalCents, rows, ledgerCurrency)` (BigInt; rechaza más de `MAX_AMOUNT_CENTS`) y `settlementBody(rows, ledgerCurrency)` (arma `settlement_amount` solo cuando la moneda difiere); `lib/ledgerLabels.ts` con `ledgerBalanceLabel(signed): 'Te debe' | 'Le debés' | 'Saldado'` y `entryEffectLabel(signed): 'A su cargo' | 'A su favor'`, probados en los tres casos, con una fila que cruza cero y con una compra (entrada negativa → “A su favor”). Reusa `impliedRateText` (lib/) y `formatSignedMoney` de 006 y `formatMoney` («ARS 1.200.000,00»).
 
 **Dependencias de ubicación (ESLint prohíbe importar otra feature)**: C-32, C-33 y C-34 en `components/` (presentación, todo por props); `impliedRateText`, `previewPercentAllocations` y `settlementRemainder` en `lib/`; `useVoidOperation({ onVoided })` en `api/operations.ts`; lectura y subida de comprobantes en `api/operationAttachments.ts` y `lib/useOperationAttachmentUpload.ts`. Ya aplicado en la propuesta de 006 (§16.1, §20).
 
@@ -759,11 +767,11 @@ S-22 hace hasta 4 lecturas de resumen en paralelo; no carga historiales. La suge
 
 | Fase | Depende de | Objetivo | Casos Red principales |
 |---|---|---|---|
-| F1 | B1 + 006 frontend F1 (C-30, C-41, C-34) | C-54, S-41 {cliente}, S-42 a cuenta, S-43 sin PDF, C-56, C-57, C-62, S-51 lectura y anular | Operador en un tercero {cliente} + proveedor: un solo pedido de libro (`customer`) y ninguno a `/ledgers/supplier`, `/ledger-operations`, `/money-accounts` ni `/purchases` (MSW con `onUnhandledRequest: 'error'`); cobro a cuenta mixto ARS+USD con suma exacta y tasa no enviada; S-42 sobre el saldo muestra la casilla; 409 → releer → casilla → **segundo POST con otro `request_id`** y `confirm_credit: true`; incierto → mismo `request_id`; `source = none` sin botón; {proyecto} cerrado ofrecido y archivado no; S-43 con `customer_id` distinto → no encontrado; `ledgerBalanceLabel` en los tres casos y una fila que cruza cero con “A su favor”; 20 medios cerca de `MAX_SAFE` sin desborde; dos filas no eligen la misma cuenta; recarga tras el 201 → “Ya registraste este cobro”; saldo inicial solo {cliente}/proveedor, sin dirección por defecto, con casilla residual |
-| F2 | B2 + 006 F2 (C-32) | S-44 a S-47, C-58 | Compra con imputación por porcentaje; contado; pago automático aplica saldo inicial primero (US-2.11); selección explícita con compra posterior; todo a cuenta; categoría sugerida; 409 relee el plan; aplicación de saldo (US-2.9, US-2.10); anular compra deja pagos a favor (US-2.7); automático con plan cambiado muestra lo aplicado de verdad; elegido con 422 en `application.items.2.amount` marca la fila; saldo inicial acreedor según H-F3; S-46 con `amount = 0`; anular una compra de contado invalida compra, libro, caja y costos; S-51 de `supplier_credit_application` sin medios; comprobante de compra subido después del 201 |
+| F1 | B1 + 006 frontend F1 (C-30, C-41, C-34) | C-54, S-41 {cliente}, S-42 a cuenta, S-43 sin PDF, C-56, C-57, C-62, S-51 lectura y anular | Operador en un tercero {cliente} + proveedor: un solo pedido de libro (`customer`) y ninguno a `/ledgers/supplier`, `/ledger-operations`, `/money-accounts` ni `/purchases` (MSW con `onUnhandledRequest: 'error'`); cobro a cuenta mixto ARS+USD con suma exacta y tasa no enviada; S-42 sobre el saldo muestra la casilla; 409 → releer → casilla → **segundo POST con otro `request_id`** y `confirm_credit: true`; incierto → mismo `request_id`; `source = none` sin botón; {proyecto} cerrado ofrecido y archivado no; S-43 con `customer_id` distinto → no encontrado; `ledgerBalanceLabel` en los tres casos y una fila que cruza cero con “A su favor”; 20 medios cerca de `MAX_SAFE` sin desborde; dos filas no eligen la misma cuenta; recarga tras el 201 → “Ya registraste este cobro”; saldo inicial solo {cliente}/proveedor, sin dirección por defecto, con casilla residual; C-56 con 101 cuentas carga la segunda página de opciones y muestra el fallo con Reintentar; C-56 deshabilitado durante el envío |
+| F2 | B2 + 006 F2 (C-32) | S-44 a S-47, C-58 | Compra con imputación por porcentaje; contado; pago automático aplica saldo inicial primero (US-2.11); selección explícita con compra posterior; todo a cuenta; categoría sugerida; automático → 201 → `GET applications` → “Así quedó aplicado”; aplicación de saldo (US-2.9, US-2.10); anular compra deja pagos a favor (US-2.7); automático con plan cambiado muestra lo aplicado de verdad; elegido con 422 en `application.items.2.amount` marca la fila; saldo inicial acreedor desde `opening_payables` (`opening_id` y `pending`); S-46 con `amount = 0`; anular una compra de contado invalida compra, libro, caja y costos; S-51 de `supplier_credit_application` sin medios; antes de F5 S-44 no ofrece el comprobante; imputaciones con `allocations[].project` sin lecturas por id |
 | F3 | B3 | S-48 a S-50, C-60, C-63 | Dato de referencia solo precarga y no en otra moneda; pago mayor queda adelanto; pago directo; S-49 sin categoría; S-50 con el texto de dirección; aporte/retiro en otra moneda con ambos importes; totales de socio |
-| F4 | B4 + 004 F7 | S-42 con {proyecto}, botón en C-26 | Condiciones del botón de C-26; {proyecto} sin fuente bloquea; moneda fija; aviso de saldo a favor con `finance`; invalidación de cobros y cuotas de 004 sin el prefijo `['projects', id]`; enlace del cobro de 004 a S-43 o a S-41 filtrado, según H-F5 |
-| F5 | B5 + 006 F4 (C-33) | C-59, C-61, comprobantes en S-51 y resultados | PDF `no-store`; 422 por filas; Preparar → Compartir en dos clics; `canShare` falso solo Descargar; `AbortError` sin mensaje; revocación del Object URL; 401 descarta el Blob; comprobante de operación ledger por el slot de 006 |
+| F4 | B4 + 004 F7 | S-42 con {proyecto}, botón en C-26 | Condiciones del botón de C-26; {proyecto} sin fuente bloquea; moneda fija; aviso de saldo a favor con `finance`; invalidación de cobros y cuotas de 004 sin el prefijo `['projects', id]`; filas `active` y `voided` de C-26 enlazan a S-43 con `Receipt.id` y `compensating` conserva su tratamiento de 004; 409 del cobro con {proyecto} archivado desde otro dispositivo y saldo sin cambio → relee Project, oculta el envío al {proyecto} fijo y permite cambiar el destino antes de resolver el excedente |
+| F5 | B5 + 006 F4 (C-33) | C-59, C-61, comprobantes en S-51 y resultados | PDF `no-store`; 422 por filas; Preparar → Compartir en dos clics; `canShare` falso solo Descargar; `AbortError` sin mensaje; revocación del Object URL; 401 descarta el Blob; comprobante de operación ledger por el slot de 006; comprobante de compra elegido en S-44 y subido después del 201 (antes de F5 el control no se ofrece) |
 | F6 | F1–F5 | Verificación | axe, 320 px con 20 medios, SC-002 en celular real, canarios de privacidad del Operador, compartir en iOS Safari y Android Chrome reales |
 
 Checkpoint de cada fase: `npm run check`, `make check`, `npm run e2e` y `code-reviewer`. Red con MSW en el borde HTTP, sin sustituir hooks.
@@ -784,10 +792,10 @@ Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1 (sin destino nuev
 | ID | Evidencia y pregunta | Supuesto operativo | ¿Qué bloquea? |
 |---|---|---|---|
 | H-F1 | `409 invalid_state` único para un cobro sin `confirm_credit` que excede y un {proyecto} sin fuente | Se distinguen sin `detail` releyendo finanzas o libro (DD-F10, §13) | No bloquea |
-| H-F2 | `LedgerEntry.project_id`, `Allocation.project_id` y `Purchase.supplier_id` sin nombres (igual que 006/H-F2) | DD-F4 resuelve el historial {del cliente}; imputaciones de compras y cargos muestran “Imputado a {n} {proyectos}” con detalle en S-51 resolviendo hasta 10 | No bloquea; empobrece el detalle de costos |
-| H-F3 | Para elegir a mano el **saldo inicial acreedor** hace falta su pendiente, que ninguna lectura da (el ítem automático vale `min(pendiente, importe del pago)` y solo incluye deudas con fecha no posterior al pago). **Aprobado por Federico para 007 0.2.0 (29/12)**: `opening_payables` en `PrivateLedgerSummary` del proveedor | Se ofrece si hay una fila `party_opening` vigente con importe negativo; máximo visible `|importe de la apertura|` rotulado “Pendiente: se verifica al guardar”; el exceso da 422 en la fila | Bloquea solo la selección explícita del saldo inicial en F2 |
+| H-F2 | Imputaciones: **resuelto** con `allocations[].project` de 0.2.0 (número, nombre, `archived`), sin conteo ni lecturas por id. Quedan sin nombre `LedgerEntry.project_id` y `Purchase.supplier_id` | DD-F4 resuelve los {proyectos} del historial {del cliente}; el proveedor de una compra es el tercero de la ficha | No bloquea |
+| H-F3 | Para elegir a mano el **saldo inicial acreedor** hace falta su pendiente, que ninguna lectura da (el ítem automático vale `min(pendiente, importe del pago)` y solo incluye deudas con fecha no posterior al pago). **Aprobado por Federico para 007 0.2.0 (29/12)**: `opening_payables` en `PrivateLedgerSummary` del proveedor | **Resuelto**: la fila usa `opening_id` como `target_id` y `pending` como límite y etiqueta (§14.7) | — |
 | H-F4 | No hay un dato de “saldo inicial vigente” por rol y moneda | C-57 se ofrece siempre en {cliente}/proveedor; el servidor responde 409 | No bloquea |
-| H-F5 | Todo indica que el `id` de los cobros de 004 (`Receipt`) es el de 007, pero `Receipt.id` no lo dice. **Aprobado por Federico (29/12)**: aclararlo en la descripción de `Receipt.id`, contrato 004 0.2.2 (delta I-3) | Hasta que esa aclaración esté en el contrato, C-26 enlaza a S-41 filtrado por {proyecto}; después, a S-43 | Bloquea el enlace directo a S-43 hasta 004 0.2.2 |
+| H-F5 | Todo indica que el `id` de los cobros de 004 (`Receipt`) es el de 007, pero `Receipt.id` no lo dice. **Aprobado por Federico (29/12)**: aclararlo en la descripción de `Receipt.id`, contrato 004 0.2.2 (delta I-3) | **Resuelto**: las filas `active` y `voided` de C-26 enlazan a S-43 con `Receipt.id`; las `compensating` conservan su tratamiento propio de 004 | — |
 | H-F6 | El Operador no puede saber si una cuenta del selector puede recibir hechos en la fecha elegida (piso de apertura de cada cuenta) | 422 por medio con texto “La fecha es anterior al saldo inicial de esa cuenta.” | No bloquea |
 | H-F7 | **Se cae**: el contrato fija ARS/USD y exactamente 2 saldos; una moneda nueva sería un cambio de contrato que revisa esta UI | — | — |
 | H-F8 | La historia de un rol retirado queda inaccesible desde la ficha del tercero (S-41 con un rol que el tercero ya no tiene da 404) | Sin supuesto; pendiente de decisión | Bloquea consultar la cuenta corriente de un rol retirado |
