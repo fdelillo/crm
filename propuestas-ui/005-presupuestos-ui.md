@@ -800,7 +800,7 @@ Revisión de la sesión de la Mac (28/12): de acuerdo con P-F1, P-F2 y P-F3 en s
 | H-F4 | No hay capacidad para **crear** un {presupuesto} (no existe recurso antes) | “{Nuevo/Nueva:presupuesto}” con `quotes.manage`, `projects.manage` y {proyecto} activo; decide el servidor. **Aceptado sin cambiar el contrato** | No bloquea |
 | H-F5 | **No es un hueco**: desde el primer envío {el cliente} {del proyecto} queda fijo, así que el del documento es el mismo tercero | La ficha muestra {el cliente} {del proyecto} | — |
 | H-F6 | `GET /catalog-items` no tiene búsqueda ni paginación | Filtro local sobre una sola lectura. **Aceptado sin cambiar el contrato** | No bloquea mientras el catálogo sea chico |
-| H-F7 | `last_retirement.actor_user_id` y quien aprobó vienen como id, sin nombre. **Propuesta para 0.2.0** (aditiva, la escribe backend-architect): `Author {id, name}` en el autor del retiro y en quien aprobó | Hasta 0.2.0, “por un usuario de la empresa” | No bloquea |
+| H-F7 | `last_retirement.actor_user_id` y quien aprobó vienen como id, sin nombre. **Aprobado por Federico para 0.2.0 (29/12)** (aditivo, lo escribe backend-architect): `Author {id, name}` en el autor del retiro y en quien aprobó | Hasta 0.2.0, “por un usuario de la empresa” | No bloquea |
 | H-F8 | El editor de cuotas de 004 (S-29, F8) no está implementado; S-40 depende de un componente compartido que define este documento | C-52 definido aquí; 004 F8 lo adopta, con los ajustes de §14.11 y DD-F10 | Coordinación con 004 F8 |
 | H-F9 | Un borrador recodificado por DD-16 (cambio de moneda) no se distingue en `Quote` | El aviso de cambio de moneda de 004 enlaza a los borradores {del proyecto} (DD-F11), sin tocar el contrato | No bloquea |
 
