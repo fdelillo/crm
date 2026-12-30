@@ -56,7 +56,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 **Dependencias**: conjunto aprobado y delta de permisos de 001 autorizado. No requiere finanzas/PDF. B107/B108 se apoyan en DD-16 y ADR-048, aprobados el 2026-12-28 (delta aditivo al código de 004).
 **Objetivo**: crear, listar y leer un borrador con número propio, capabilities y contrato; y que un cambio de moneda del proyecto lo recodifique en la misma transacción de 004.
 **Prueba independiente**: crear PR-0001 en un tenant y comprobar que otro no lo ve; cambiar el proyecto de ARS a USD y comprobar que PR-0001 queda en USD.
-**Estado**: B101–B106 ejecutadas en el PR #155 (pendiente de merge: su revisión pide además renumerar la migración). Se recomienda implementar B107/B108 en ese mismo PR antes del merge; si se mergea antes, 005 no se despliega a una base con datos persistentes hasta que B108 esté en main (ver DD-16).
+**Estado**: B101–B108 ejecutadas y en main (PR #155, migración `00017_quotes.sql`).
 
 - [x] **T-005-B101 [T]** — Red de alta/lectura/persistencia. Trazabilidad: US-1.1/1.7/1.9, FR-001/010/013/017, BR-01/04/06, ADR-029/035/041, INV-1/2/9/10/18, INV-20 de 007. Ejecutada en el PR #155.
 
@@ -78,7 +78,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 - [x] **T-005-B104** — Implementar el delta coordinado aprobado de 001 y registrar contrato/rutas; no editar ADR Accepted ni generar UI/cliente en este rol (mismas referencias). Ejecutada en el PR #155.
 - [x] **T-005-B105 [T]** — Red de capacidades: approve/void registrados, pero 409 sin escritura mientras falten 006/007 reales o 004 fases 7/8; capabilities false, cero movimientos/cuotas. Proveedor instalado que falla produce 503. Permiso y pertenencia se comprueban antes del guard (FR-008/017, ADR-035, INV-10). Ejecutada en el PR #155.
 - [x] **T-005-B106** — Implementar guards explícitos y handlers contratados pendientes, sin mocks productivos ni montos ficticios (mismas referencias). Ejecutada en el PR #155.
-- [ ] **T-005-B107 [T]** — Red del proveedor de vínculos de presupuestos en el cambio de moneda y de cliente de 004, y de la cobertura de la guarda. Trazabilidad: US-4.8, FR-010/015, 004 P-3/DD-5, DD-2/16, ADR-043/048, INV-7/18/23/24, EXIST-4/10.
+- [x] **T-005-B107 [T]** — Red del proveedor de vínculos de presupuestos en el cambio de moneda y de cliente de 004, y de la cobertura de la guarda. Trazabilidad: US-4.8, FR-010/015, 004 P-3/DD-5, DD-2/16, ADR-043/048, INV-7/18/23/24, EXIST-4/10.
 
 | ID | Caso | Resultado esperado |
 |---|---|---|
@@ -98,7 +98,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | CL-14 | Proyecto archivado | 004 rechaza el PATCH (409) antes de llamar al proveedor; borradores intactos. |
 
 **Green**: PATCH real de 004 con el proveedor real de quote, sin dobles de project ni de quote; un helper de prueba compara la moneda de cada borrador con la de su proyecto al final de cada caso (INV-24). Se sustituyen solo el Clock y el Recorder de auditoría que falla en CL-08/CL-09. **Refactor**: un único lugar para la regla de qué estados se recodifican; nombres por funcionalidad, nada de fase ni de tarea en identificadores.
-- [ ] **T-005-B108** — Implementar el proveedor de vínculos de presupuestos, la cobertura declarada de ADR-048 y la composición (mismas referencias). Seguimiento concreto sobre el código del PR #155:
+- [x] **T-005-B108** — Implementar el proveedor de vínculos de presupuestos, la cobertura declarada de ADR-048 y la composición (mismas referencias). Seguimiento concreto sobre el código del PR #155:
   1. `internal/project/links.go`: agregar `LinkSource` (`LinkSourceQuotes`, `LinkSourceLedger`) y la interfaz `LinkCoverage`; reescribir el comentario de `NoCommercialLinks` («ningún módulo que cree vínculos está instalado»). `NoCommercialLinks` no implementa `LinkCoverage`.
   2. `internal/project/project.go`: `NewService` calcula la cobertura de `d.Links` y reemplaza el chequeo por tipo de la línea 111 por «Finance disponible ⇒ cubre ledger»; nuevo método `(*Service) CoversLinksOf(LinkSource) bool`; actualizar el comentario de `Deps.Links` (líneas 90–92).
   3. `internal/quote/commercial_links.go` (nuevo): tipo `ProjectLinks` con constructor `NewProjectLinks(audit.Recorder, clock.Clock)`, que implementa `project.CommercialLinks` y `CoveredLinkSources() = [quotes]`, con las reglas de plan DD-16. Consultas nuevas en el SQL de `internal/quote/store` (sqlc): bloquear los borradores del proyecto en orden de UUID, actualizarlos (currency, revision, updated_by, updated_at; los grants por columna de la migración ya los permiten) y comprobar la existencia de estados no soportados. No hace falta migración.

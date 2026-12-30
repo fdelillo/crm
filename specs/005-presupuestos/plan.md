@@ -452,7 +452,7 @@ sequenceDiagram
     end
 ```
 
-**Despliegue.** Lo recomendado es implementar B107/B108 dentro del PR #155, antes de su merge: así nunca existe una base con borradores desfasados y no hace falta reparar datos. Si #155 se mergea antes, rige transitoriamente el camino (a) de la revisión: 005 no se despliega a una base con datos persistentes hasta que B108 esté en main, y antes de habilitarlo se comprueba que ningún draft tenga una moneda distinta de la de su proyecto (runbook §12.2).
+**Despliegue.** Resuelto: B107/B108 entraron en main junto con la fase 1 (PR #155). Lo que sigue es el criterio previo a ese merge. Lo recomendado es implementar B107/B108 dentro del PR #155, antes de su merge: así nunca existe una base con borradores desfasados y no hace falta reparar datos. Si #155 se mergea antes, rige transitoriamente el camino (a) de la revisión: 005 no se despliega a una base con datos persistentes hasta que B108 esté en main, y antes de habilitarlo se comprueba que ningún draft tenga una moneda distinta de la de su proyecto (runbook §12.2).
 
 **Alternativas descartadas.**
 

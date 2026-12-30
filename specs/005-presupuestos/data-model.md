@@ -1,7 +1,7 @@
 # Modelo de datos: Presupuestos
 
 **Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: aprobado el 2026-12-28; incorpora respuestas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 006/007 quedaron aprobados el 2026-12-19; el conjunto 005 se aprobó el 2026-12-28. Las notas del 2026-12-28 sobre la implementación del PR #155 (§3.1, §3.2, §3.7, §8) registran lo que hizo el código; la recodificación de borradores (§6, §7) es parte de DD-16/ADR-048, aprobados el 2026-12-28.
-DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Desde el PR #155 (fase 1, migración `db/migrations/00017_quotes.sql`, que la revisión pide renumerar al siguiente número libre) existen app.quote_counters, app.quotes y app.quote_commands; el resto de las tablas llega con las migraciones de las fases que las escriben. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
+DDL conceptual, no migraciones ejecutables. Tipos HTTP canónicos en [contracts/openapi.yaml](contracts/openapi.yaml); reglas de cálculo en plan §6. Desde el PR #155 (fase 1, migración `db/migrations/00017_quotes.sql`) existen app.quote_counters, app.quotes y app.quote_commands; el resto de las tablas llega con las migraciones de las fases que las escriben. Esquema app, UTC para instantes; date y zona copiada para vigencia comercial.
 
 ## 1. Diagrama ER
 
