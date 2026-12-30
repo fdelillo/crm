@@ -202,7 +202,7 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
-		if op.Document == contract.Documents[4] {
+		if op.Document == contract.Documents[5] {
 			declared++
 		}
 	}

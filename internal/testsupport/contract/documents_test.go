@@ -75,7 +75,7 @@ func TestSixthContractDeclaresItsOperations(t *testing.T) {
 	var got []string
 	paths := map[string]string{}
 	for _, op := range Default(t).Operations() {
-		if op.Document == Documents[5] {
+		if op.Document == Documents[4] {
 			got = append(got, op.ID)
 			paths[op.ID] = op.Method + " " + op.Path
 		}
@@ -456,7 +456,7 @@ func TestFifthContractDeclaresItsOperations(t *testing.T) {
 	var got []string
 	paths := map[string]string{}
 	for _, op := range Default(t).Operations() {
-		if op.Document == Documents[4] {
+		if op.Document == Documents[5] {
 			got = append(got, op.ID)
 			paths[op.ID] = op.Method + " " + op.Path
 		}
@@ -482,7 +482,7 @@ func TestEveryOperationOfTheFifthContractDeclaresServerErrorAndUnavailable(t *te
 	v := Default(t)
 	checked := 0
 	for _, op := range v.Operations() {
-		if op.Document != Documents[4] {
+		if op.Document != Documents[5] {
 			continue
 		}
 		checked++
@@ -509,7 +509,7 @@ func TestEveryReferenceOfTheFifthContractResolves(t *testing.T) {
 	v := Default(t)
 	var own []Reference
 	for _, ref := range v.References() {
-		if ref.Document == Documents[4] {
+		if ref.Document == Documents[5] {
 			own = append(own, ref)
 		}
 	}
