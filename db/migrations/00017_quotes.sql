@@ -3,9 +3,6 @@
 -- number counter of each company, the quotes themselves and the receipts of their commands. Items, payment terms, documents,
 -- links and events arrive with the migrations of the phases that write them, like the tables of 004 did.
 --
--- The number 00016 is reserved for the cash accounts of 006, which are developed at the same time: this one may have to be
--- renumbered when both are integrated.
---
 -- Nothing is ever deleted physically: crm_tenant gets no DELETE, UPDATE only per column, and the receipts have no UPDATE at all.
 
 -- One row per company (data-model §3.1). It exists BEFORE any quote is created: this migration creates it for the companies
