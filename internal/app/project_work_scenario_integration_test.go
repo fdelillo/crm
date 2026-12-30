@@ -346,6 +346,11 @@ type recordingLedger struct{ snapshots, checks, changes atomic.Int32 }
 
 func (*recordingLedger) Available() bool { return true }
 
+// CoveredLinkSources declares quotes and the ledger, the installed modules it stands for (ADR-048).
+func (*recordingLedger) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes, project.LinkSourceLedger}
+}
+
 func (l *recordingLedger) SnapshotInTx(context.Context, db.Tx, authz.Principal, uuid.UUID) (project.FinanceSnapshot, error) {
 	l.snapshots.Add(1)
 	return project.FinanceSnapshot{Balance: project.SignedMoney{AmountCents: 50_000, Currency: "ARS"}}, nil

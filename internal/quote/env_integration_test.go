@@ -44,6 +44,12 @@ func (c *testClock) Now() time.Time {
 	return c.at
 }
 
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
+
 type fixedLocation struct{}
 
 func (fixedLocation) LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Location, error) {
@@ -121,8 +127,11 @@ type env struct {
 	co       company
 	meta     quote.RequestMeta
 	deps     quote.Deps
-	logs     *lockedBuffer
-	phoneSeq *atomic.Int32
+	// projectDeps are the dependencies of projects, to build another projects service over the same company with other
+	// collaborators (a runner that fails or stops, a recorder that fails).
+	projectDeps project.Deps
+	logs        *lockedBuffer
+	phoneSeq    *atomic.Int32
 }
 
 type lockedBuffer struct {
@@ -151,15 +160,17 @@ func newEnv(t *testing.T, opts ...func(*quote.Deps)) *env {
 	rec := audit.NewRecorder()
 	parties := party.NewService(runner, rec, party.NoLedgers{}, project.Usage{}, clk, logger)
 	configuration := settings.NewService(runner, rec, project.Usage{}, clk, logger)
-	projects := project.NewService(project.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Pipeline: configuration, Customers: parties,
-		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: noStorage{}})
+	projectDeps := project.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Pipeline: configuration, Customers: parties,
+		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(rec, clk), Storage: noStorage{}}
+	projects := project.NewService(projectDeps)
 	deps := quote.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Projects: projects, Defaults: configuration,
 		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
 	for _, o := range opts {
 		o(&deps)
 	}
 	return &env{t: t, clk: clk, svc: quote.NewService(deps), projects: projects, parties: parties, settings: configuration, co: newCompany(t, clk),
-		meta: quote.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "quote-test/1.0"}, deps: deps, logs: logs, phoneSeq: new(atomic.Int32)}
+		meta: quote.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "quote-test/1.0"}, deps: deps, projectDeps: projectDeps, logs: logs,
+		phoneSeq: new(atomic.Int32)}
 }
 
 // with is a service over the same company and the same project and settings services, with other collaborators.

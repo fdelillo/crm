@@ -47,6 +47,13 @@ func (noProjects) CommercialProjectInTx(context.Context, db.Tx, authz.Principal,
 	return project.CommercialReference{}, errors.New("not expected")
 }
 
+func (noProjects) CoversLinksOf(src project.LinkSource) bool { return src == project.LinkSourceQuotes }
+
+// uncoveredProjects are projects whose guard of links does not read quotes (NoCommercialLinks, or one of the ledger or cash only).
+type uncoveredProjects struct{ noProjects }
+
+func (uncoveredProjects) CoversLinksOf(project.LinkSource) bool { return false }
+
 type noDefaults struct{}
 
 func (noDefaults) QuoteDefaultsInTx(context.Context, db.Tx, uuid.UUID) (settings.QuoteDefaults, error) {
@@ -64,6 +71,8 @@ func TestNewServiceRefusesMissingDependencies(t *testing.T) {
 		"runner": func(d *Deps) { d.Runner = nil }, "audit": func(d *Deps) { d.Audit = nil }, "clock": func(d *Deps) { d.Clock = nil },
 		"logger": func(d *Deps) { d.Logger = nil }, "projects": func(d *Deps) { d.Projects = nil }, "defaults": func(d *Deps) { d.Defaults = nil },
 		"ledger": func(d *Deps) { d.Ledger = nil }, "project approvals": func(d *Deps) { d.ProjectApprovals = nil },
+		// T-005-B107 (005/CL-13, ADR-048, INV-23): projects whose guard of links does not read quotes.
+		"projects without the guard of quotes": func(d *Deps) { d.Projects = uncoveredProjects{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := unitDeps(t)

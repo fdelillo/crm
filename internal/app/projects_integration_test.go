@@ -273,6 +273,11 @@ func (installedProvider) Available() bool { return true }
 // installedLinks stands for a commercial-links guard of the installed modules: with a ledger present "no links" is not a fact.
 type installedLinks struct{ project.NoCommercialLinks }
 
+// CoveredLinkSources declares quotes and the ledger, the installed modules it stands for (ADR-048).
+func (installedLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes, project.LinkSourceLedger}
+}
+
 // T-004-B105 (004/FR-012, INV-8): a provider that is installed is not an unavailable one. Until its operations exist the
 // route fails closed with an operational error: never the 409 of "not installed", never a success with an amount of zero.
 func TestProjectsHTTPInstalledProviderIsNeverReportedUnavailableNorZero(t *testing.T) {

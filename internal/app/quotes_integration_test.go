@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -239,4 +240,39 @@ func TestQuotesHTTPApprovalIsUnavailable(t *testing.T) {
 		}
 	}
 	assertUnchanged(t, a.f, a.f.A.ID, before)
+}
+
+// T-005-B107 (005/CL-01, US-4.8, DD-16, ADR-048): through the router of production, the PATCH of 004 that moves the project to USD
+// answers with draft_quotes_currency_changed and the draft follows: currency USD, revision 2, totals zero in USD.
+func TestQuotesHTTPDraftFollowsTheCurrencyOfItsProject(t *testing.T) {
+	a := newProjectsAPI(t)
+	customer := createPartyAs(t, a.f, a.f.A, "Ana Gómez", "11 4567-8901")
+	p := createProjectAs(t, a.f, a.f.A, customer.ID, "Casa Pérez")
+	created := decodeQuoteResult(t, a.json("operator", "POST", "/api/v1/projects/"+p.ID.String()+"/quotes", quoteBody(uuid.NewString(), "Propuesta"), 201).Body.Bytes())
+	var changed struct {
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal(a.json("admin", "PATCH", "/api/v1/projects/"+p.ID.String(),
+		`{"expected_revision":1,"currency":"USD","currency_change_reason":"El cliente paga en dólares"}`, 200).Body.Bytes(), &changed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(changed.Warnings, "draft_quotes_currency_changed") {
+		t.Fatalf("warnings = %v, want draft_quotes_currency_changed", changed.Warnings)
+	}
+	var sheet struct {
+		Currency string `json:"currency"`
+		Revision int64  `json:"revision"`
+		Totals   struct {
+			Total struct {
+				AmountCents int64  `json:"amount_cents"`
+				Currency    string `json:"currency"`
+			} `json:"total"`
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(a.do("operator", "GET", "/api/v1/quotes/"+created.Quote.ID, "", "", 200).Body.Bytes(), &sheet); err != nil {
+		t.Fatal(err)
+	}
+	if sheet.Currency != "USD" || sheet.Revision != 2 || sheet.Totals.Total.AmountCents != 0 || sheet.Totals.Total.Currency != "USD" {
+		t.Fatalf("draft after the change = %+v", sheet)
+	}
 }

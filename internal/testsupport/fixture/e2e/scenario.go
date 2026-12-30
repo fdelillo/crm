@@ -97,8 +97,9 @@ func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.See
 	companies := tenant.NewService(runner, users, seeder, h, recorder, logger, tenant.WithObjectStorage(storage))
 	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, project.Usage{}, c, logger),
 		Parties: party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
+	// The quotes are installed, so the guard of links of the projects is theirs (005/DD-16, ADR-048).
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,
-		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
+		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(recorder, c), Storage: storage})
 	f.Quotes = quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: f.Projects, Defaults: f.Settings,
 		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")

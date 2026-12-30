@@ -324,6 +324,46 @@ func (q *Queries) ListQuotes(ctx context.Context, arg ListQuotesParams) ([]AppQu
 	return items, nil
 }
 
+const lockProjectDrafts = `-- name: LockProjectDrafts :many
+SELECT id, currency, revision
+FROM app.quotes
+WHERE tenant_id = $1 AND project_id = $2 AND stored_status = 'draft'
+ORDER BY id
+FOR NO KEY UPDATE
+`
+
+type LockProjectDraftsParams struct {
+	TenantID  uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type LockProjectDraftsRow struct {
+	ID       uuid.UUID
+	Currency string
+	Revision int64
+}
+
+// T-005-B108 (005/DD-16, ADR-043): the drafts of the project, locked in the order of their ids, after the project.
+func (q *Queries) LockProjectDrafts(ctx context.Context, arg LockProjectDraftsParams) ([]LockProjectDraftsRow, error) {
+	rows, err := q.db.Query(ctx, lockProjectDrafts, arg.TenantID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockProjectDraftsRow
+	for rows.Next() {
+		var i LockProjectDraftsRow
+		if err := rows.Scan(&i.ID, &i.Currency, &i.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockQuoteCounter = `-- name: LockQuoteCounter :one
 SELECT id, tenant_id, last_number, created_at, updated_at FROM app.quote_counters WHERE tenant_id = $1 FOR NO KEY UPDATE
 `
@@ -342,6 +382,26 @@ func (q *Queries) LockQuoteCounter(ctx context.Context, tenantID uuid.UUID) (App
 	return i, err
 }
 
+const projectHasUnsupportedQuotes = `-- name: ProjectHasUnsupportedQuotes :one
+SELECT EXISTS (
+    SELECT 1 FROM app.quotes WHERE tenant_id = $1 AND project_id = $2 AND stored_status <> 'draft'
+)
+`
+
+type ProjectHasUnsupportedQuotesParams struct {
+	TenantID  uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// T-005-B108 (005/DD-16): a quote of the project in a status the provider of links does not handle yet (everything but a draft
+// until phases 3, 5 and 7 extend it).
+func (q *Queries) ProjectHasUnsupportedQuotes(ctx context.Context, arg ProjectHasUnsupportedQuotesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, projectHasUnsupportedQuotes, arg.TenantID, arg.ProjectID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const quoteCounterExists = `-- name: QuoteCounterExists :one
 
 SELECT EXISTS (SELECT 1 FROM app.quote_counters WHERE tenant_id = $1)
@@ -355,4 +415,33 @@ func (q *Queries) QuoteCounterExists(ctx context.Context, tenantID uuid.UUID) (b
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const recodeDraft = `-- name: RecodeDraft :one
+UPDATE app.quotes
+SET currency = $1, revision = revision + 1, updated_by = $2, updated_at = $3
+WHERE tenant_id = $4 AND id = $5 AND stored_status = 'draft'
+RETURNING revision
+`
+
+type RecodeDraftParams struct {
+	Currency    string
+	ActorUserID uuid.UUID
+	Now         time.Time
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+}
+
+// T-005-B108 (005/DD-16): the draft follows the new currency of its project, without converting any amount.
+func (q *Queries) RecodeDraft(ctx context.Context, arg RecodeDraftParams) (int64, error) {
+	row := q.db.QueryRow(ctx, recodeDraft,
+		arg.Currency,
+		arg.ActorUserID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }

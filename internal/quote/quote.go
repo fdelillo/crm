@@ -193,6 +193,9 @@ type Page struct {
 type Projects interface {
 	LockCommercialProjectInTx(ctx context.Context, tx db.Tx, p authz.Principal, id uuid.UUID) (project.CommercialReference, error)
 	CommercialProjectInTx(ctx context.Context, tx db.Tx, p authz.Principal, id uuid.UUID) (project.CommercialReference, error)
+	// CoversLinksOf says whether the guard of links of the projects reads the links of a module: quotes do not start unless it
+	// reads theirs, so a change of currency can never leave a draft behind (ADR-048, INV-23).
+	CoversLinksOf(src project.LinkSource) bool
 }
 
 // Defaults is what a new quote copies from the configuration of 002, read in the caller's transaction with no lock.
@@ -269,6 +272,11 @@ func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Projects == nil || d.Defaults == nil ||
 		d.Ledger == nil || d.ProjectApprovals == nil {
 		panic("quote: invalid service dependencies")
+	}
+	// T-005-B108 (005/DD-16, ADR-048, INV-23): drafts exist from the first quote, so the projects have to recode them in every
+	// change of currency; a deployment whose guard of links does not read quotes does not start (fail closed).
+	if !d.Projects.CoversLinksOf(project.LinkSourceQuotes) {
+		panic("quote: the guard of links of the projects does not cover quotes")
 	}
 	return &Service{d: d}
 }

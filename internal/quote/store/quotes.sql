@@ -48,3 +48,25 @@ WHERE q.tenant_id = @tenant_id
        OR (@status::text IN ('draft', 'sent', 'approved', 'discarded', 'cancelled') AND q.stored_status = @status::text))
 ORDER BY q.number DESC, q.id DESC
 LIMIT @row_limit OFFSET @row_offset;
+
+-- name: ProjectHasUnsupportedQuotes :one
+-- T-005-B108 (005/DD-16): a quote of the project in a status the provider of links does not handle yet (everything but a draft
+-- until phases 3, 5 and 7 extend it).
+SELECT EXISTS (
+    SELECT 1 FROM app.quotes WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status <> 'draft'
+);
+
+-- name: LockProjectDrafts :many
+-- T-005-B108 (005/DD-16, ADR-043): the drafts of the project, locked in the order of their ids, after the project.
+SELECT id, currency, revision
+FROM app.quotes
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status = 'draft'
+ORDER BY id
+FOR NO KEY UPDATE;
+
+-- name: RecodeDraft :one
+-- T-005-B108 (005/DD-16): the draft follows the new currency of its project, without converting any amount.
+UPDATE app.quotes
+SET currency = @currency, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
+RETURNING revision;
