@@ -128,6 +128,43 @@ func (q *Queries) InsertPartyPhones(ctx context.Context, arg InsertPartyPhonesPa
 	return err
 }
 
+const listPartyLabels = `-- name: ListPartyLabels :many
+SELECT id, name, archived_at FROM app.parties
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id
+`
+
+type ListPartyLabelsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListPartyLabelsRow struct {
+	ID         uuid.UUID
+	Name       string
+	ArchivedAt *time.Time
+}
+
+func (q *Queries) ListPartyLabels(ctx context.Context, arg ListPartyLabelsParams) ([]ListPartyLabelsRow, error) {
+	rows, err := q.db.Query(ctx, listPartyLabels, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPartyLabelsRow
+	for rows.Next() {
+		var i ListPartyLabelsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.ArchivedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPartyPhones = `-- name: ListPartyPhones :many
 SELECT id, tenant_id, party_id, position, number, label, normalized_number, match_key, created_at FROM app.party_phones WHERE tenant_id = $1 AND party_id = $2 ORDER BY position
 `

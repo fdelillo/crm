@@ -458,6 +458,49 @@ func (q *Queries) ListProjectCurrencyChanges(ctx context.Context, arg ListProjec
 	return items, nil
 }
 
+const listProjectLabels = `-- name: ListProjectLabels :many
+SELECT id, number, name, archived_at FROM app.projects
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id
+`
+
+type ListProjectLabelsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListProjectLabelsRow struct {
+	ID         uuid.UUID
+	Number     int64
+	Name       string
+	ArchivedAt *time.Time
+}
+
+func (q *Queries) ListProjectLabels(ctx context.Context, arg ListProjectLabelsParams) ([]ListProjectLabelsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectLabels, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectLabelsRow
+	for rows.Next() {
+		var i ListProjectLabelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Name,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectStageChanges = `-- name: ListProjectStageChanges :many
 SELECT id, tenant_id, project_id, from_stage_id, to_stage_id, from_name, from_type, to_name, to_type, actor_user_id, created_at FROM app.project_stage_changes
 WHERE tenant_id = $1 AND project_id = $2

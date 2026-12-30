@@ -126,3 +126,36 @@ sql:
         out: internal/project/store
         sql_package: pgx/v5
         overrides: *overrides
+
+  - name: cash
+    engine: postgresql
+    schema: db/migrations
+    queries: internal/cash/store
+    gen:
+      go:
+        package: store
+        out: internal/cash/store
+        sql_package: pgx/v5
+        overrides: *overrides
+
+  - name: operation
+    engine: postgresql
+    schema: db/migrations
+    queries: internal/operation/store
+    gen:
+      go:
+        package: store
+        out: internal/operation/store
+        sql_package: pgx/v5
+        overrides: *overrides
+
+  - name: quote
+    engine: postgresql
+    schema: db/migrations
+    queries: internal/quote/store
+    gen:
+      go:
+        package: store
+        out: internal/quote/store
+        sql_package: pgx/v5
+        overrides: *overrides

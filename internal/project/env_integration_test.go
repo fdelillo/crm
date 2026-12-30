@@ -96,7 +96,7 @@ func newCompany(t *testing.T, clk *testClock) company {
 				return err
 			}
 		}
-		return settings.NewTemplateSeeder(clk).Seed(ctx, tx, c.ID, tpl)
+		return settings.NewTemplateSeeder(clk).Seed(ctx, tx, industrytemplate.SeedInput{TenantID: c.ID, Template: tpl, BaseCurrency: "ARS"})
 	})
 	if err != nil {
 		t.Fatalf("new company: %v", err)
@@ -241,6 +241,11 @@ type fakeLinks struct {
 	checks      int
 	changes     []project.CurrencyChangeInput
 	changeTxSet bool
+}
+
+// CoveredLinkSources declares quotes and the ledger, the modules it stands for (ADR-048).
+func (*fakeLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes, project.LinkSourceLedger}
 }
 
 func (f *fakeLinks) CheckIdentityChangeInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (project.IdentityChangeState, error) {

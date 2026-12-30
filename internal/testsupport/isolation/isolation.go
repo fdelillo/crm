@@ -92,6 +92,11 @@ func Sweep(t *testing.T, a, b fixture.Company, table string, rowA, rowB uuid.UUI
 		col = "id"
 	}
 	qualified := "app." + table
+	// cash_books has one row per company and uses tenant_id as its key.
+	key := "id"
+	if table == "cash_books" {
+		key = "tenant_id"
+	}
 	var ran []string
 	run := func(name string, fn func(t *testing.T)) {
 		ran = append(ran, name)
@@ -108,7 +113,7 @@ func Sweep(t *testing.T, a, b fixture.Company, table string, rowA, rowB uuid.UUI
 				t.Errorf("SELECT * without WHERE: %d rows, %d of another company; want at least A's own and none foreign", total, foreign)
 			}
 			var byID int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+qualified+` WHERE id = $1`, rowB).Scan(&byID); err != nil || byID != 0 {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+qualified+` WHERE `+key+` = $1`, rowB).Scan(&byID); err != nil || byID != 0 {
 				t.Errorf("SELECT ... WHERE id = <B's row> returned %d rows (err %v), want 0", byID, err)
 			}
 		})
@@ -121,11 +126,11 @@ func Sweep(t *testing.T, a, b fixture.Company, table string, rowA, rowB uuid.UUI
 		}
 		run("update", func(t *testing.T) {
 			asRole(t, a.Role, func(ctx context.Context, tx pgx.Tx) {
-				tag, err := tx.Exec(ctx, `UPDATE `+qualified+` SET `+updCol+` = `+updCol+` WHERE id = $1`, rowB)
+				tag, err := tx.Exec(ctx, `UPDATE `+qualified+` SET `+updCol+` = `+updCol+` WHERE `+key+` = $1`, rowB)
 				if err != nil || tag.RowsAffected() != 0 {
 					t.Errorf("UPDATE of B's row (column %s): affected %d, err %v; want 0 rows and no error", updCol, tag.RowsAffected(), err)
 				}
-				tag, err = tx.Exec(ctx, `UPDATE `+qualified+` SET `+updCol+` = `+updCol+` WHERE id = $1`, rowA)
+				tag, err = tx.Exec(ctx, `UPDATE `+qualified+` SET `+updCol+` = `+updCol+` WHERE `+key+` = $1`, rowA)
 				if err != nil || tag.RowsAffected() != 1 {
 					t.Errorf("control: UPDATE of A's own row: affected %d, err %v; want 1", tag.RowsAffected(), err)
 				}
@@ -134,7 +139,7 @@ func Sweep(t *testing.T, a, b fixture.Company, table string, rowA, rowB uuid.UUI
 		run("move own row to B", func(t *testing.T) {
 			asRole(t, a.Role, func(ctx context.Context, tx pgx.Tx) {
 				// Refused by WITH CHECK when the column can be updated, by privilege when it cannot: both 42501.
-				_, err := tx.Exec(ctx, `UPDATE `+qualified+` SET `+col+` = $2 WHERE id = $1`, rowA, b.ID)
+				_, err := tx.Exec(ctx, `UPDATE `+qualified+` SET `+col+` = $2 WHERE `+key+` = $1`, rowA, b.ID)
 				if sqlState(err) != "42501" {
 					t.Errorf("UPDATE of A's row setting %s = B: err = %v, want SQLSTATE 42501", col, err)
 				}
@@ -144,7 +149,7 @@ func Sweep(t *testing.T, a, b fixture.Company, table string, rowA, rowB uuid.UUI
 	if HasPrivilege(t, a.Role, table, "DELETE") {
 		run("delete", func(t *testing.T) {
 			asRole(t, a.Role, func(ctx context.Context, tx pgx.Tx) {
-				tag, err := tx.Exec(ctx, `DELETE FROM `+qualified+` WHERE id = $1`, rowB)
+				tag, err := tx.Exec(ctx, `DELETE FROM `+qualified+` WHERE `+key+` = $1`, rowB)
 				if err != nil || tag.RowsAffected() != 0 {
 					t.Errorf("DELETE of B's row: affected %d, err %v; want 0", tag.RowsAffected(), err)
 				}

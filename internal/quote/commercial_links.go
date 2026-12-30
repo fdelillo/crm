@@ -1,0 +1,102 @@
+package quote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/quote/store"
+	"github.com/google/uuid"
+)
+
+// ErrUnsupportedQuoteState is the answer of the provider of links for a project with a quote in a status it cannot handle yet: a
+// sent, expired, approved, discarded or cancelled quote before the phases that extend it. It is never "no links" (005/DD-16).
+var ErrUnsupportedQuoteState = errors.New("quote: the project has quotes whose links are not handled yet")
+
+// ProjectLinks is the provider of project.CommercialLinks for the quotes of 005 (005/DD-16, ADR-048). Both methods run in the
+// transaction of the caller, which already holds the lock of the project: they take only rows of app.quotes of that project,
+// in the order of their ids, never settings, the counter, parties or users, never call back into project and never open a
+// transaction of their own (ADR-043). They leave no receipt: the command belongs to 004 (DD-2).
+// T-005-B108 (005/DD-16, ADR-048, INV-7, INV-23, INV-24)
+type ProjectLinks struct {
+	audit audit.Recorder
+	clock clock.Clock
+}
+
+// NewProjectLinks panics on a missing dependency, like the services: a guard wired without one is a bug of the startup.
+func NewProjectLinks(rec audit.Recorder, clk clock.Clock) *ProjectLinks {
+	if rec == nil || clk == nil {
+		panic("quote: invalid project links dependencies")
+	}
+	return &ProjectLinks{audit: rec, clock: clk}
+}
+
+// CoveredLinkSources declares that this provider reads the links of quotes (ADR-048).
+func (*ProjectLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes}
+}
+
+// CheckIdentityChangeInTx says that drafts fix neither the customer nor the currency. A quote in any other status is an error
+// until the phases that know what it fixes (DD-16): the customer or the currency of the project never change past it unseen.
+// HasCommittedLinks is never this provider's: the monetary links are the ledger's.
+func (l *ProjectLinks) CheckIdentityChangeInTx(ctx context.Context, tx db.Tx, tenantID, projectID uuid.UUID) (project.IdentityChangeState, error) {
+	if err := requireOnlyDrafts(ctx, store.New(tx), tenantID, projectID); err != nil {
+		return project.IdentityChangeState{}, err
+	}
+	return project.IdentityChangeState{}, nil
+}
+
+// ChangeProjectCurrencyInTx recodes every draft of the project to the new currency without converting any amount: currency,
+// revision + 1, updated_by and updated_at, and one audit quote.currency_recoded per draft with ids and currencies only (no
+// reason, no amount). A draft that already has the new currency is left as it is.
+func (l *ProjectLinks) ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID, in project.CurrencyChangeInput) (project.CurrencyChangeResult, error) {
+	if !validCurrency(in.FromCurrency) || !validCurrency(in.ToCurrency) || in.FromCurrency == in.ToCurrency {
+		return project.CurrencyChangeResult{}, fmt.Errorf("quote: invalid change of currency %q to %q", in.FromCurrency, in.ToCurrency)
+	}
+	q := store.New(tx)
+	if err := requireOnlyDrafts(ctx, q, p.TenantID, projectID); err != nil {
+		return project.CurrencyChangeResult{}, err
+	}
+	drafts, err := q.LockProjectDrafts(ctx, store.LockProjectDraftsParams{TenantID: p.TenantID, ProjectID: projectID})
+	if err != nil {
+		return project.CurrencyChangeResult{}, fmt.Errorf("quote: lock drafts: %w", db.MapError(err))
+	}
+	now := storedInstant(l.clock.Now())
+	changed := false
+	for _, d := range drafts {
+		if d.Currency == in.ToCurrency {
+			continue
+		}
+		revision, err := q.RecodeDraft(ctx, store.RecodeDraftParams{Currency: in.ToCurrency, ActorUserID: p.UserID, Now: now, TenantID: p.TenantID, ID: d.ID})
+		if err != nil {
+			return project.CurrencyChangeResult{}, fmt.Errorf("quote: recode draft: %w", db.MapError(err))
+		}
+		id := d.ID
+		if err := l.audit.Record(ctx, tx, audit.Entry{TenantID: p.TenantID, ActorUserID: &p.UserID, Action: "quote.currency_recoded", TargetType: "quote",
+			TargetID: &id, Data: map[string]any{"project_id": projectID.String(), "from_currency": d.Currency, "to_currency": in.ToCurrency,
+				"revision": revision}}); err != nil {
+			return project.CurrencyChangeResult{}, fmt.Errorf("quote: audit currency recoded: %w", err)
+		}
+		changed = true
+	}
+	return project.CurrencyChangeResult{DraftsChanged: changed}, nil
+}
+
+// requireOnlyDrafts is the one place that says which quotes the provider handles in this phase: drafts only (005/DD-16).
+func requireOnlyDrafts(ctx context.Context, q *store.Queries, tenantID, projectID uuid.UUID) error {
+	unsupported, err := q.ProjectHasUnsupportedQuotes(ctx, store.ProjectHasUnsupportedQuotesParams{TenantID: tenantID, ProjectID: projectID})
+	if err != nil {
+		return fmt.Errorf("quote: look for unsupported quotes: %w", db.MapError(err))
+	}
+	if unsupported {
+		return ErrUnsupportedQuoteState
+	}
+	return nil
+}
+
+func validCurrency(c string) bool { return c == "ARS" || c == "USD" }

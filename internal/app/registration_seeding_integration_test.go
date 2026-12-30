@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/platform/audit"
@@ -40,6 +42,39 @@ type meteredTx struct {
 	db.Tx
 	statements *int
 	failAt     int
+}
+
+// T-006-B102 (A1, A9): company registration seeds exactly one empty default cash account in its validated base currency.
+func TestRegistrationSeedsDefaultCashAccountAtomically(t *testing.T) {
+	for _, currency := range []string{"ARS", "USD"} {
+		t.Run(currency, func(t *testing.T) {
+			seeder := app.NewTemplateSeeder(settings.NewTemplateSeeder(clock.Real{}), cash.Seeder{})
+			svc, runner := newSeededRegistration(t, seeder)
+			result, err := svc.Register(context.Background(), tenant.Signup{Name: "Ana", Email: uuid.NewString() + "@example.test",
+				Password: "a safe password 123", CompanyName: "Empresa", BaseCurrency: currency, IndustryTemplateCode: "generic"}, identity.RequestMeta{})
+			if err != nil {
+				t.Fatalf("register company: %v", err)
+			}
+			var books, accounts int
+			var name, accountType, accountCurrency string
+			var systemKey *string
+			err = runner.InTenantTx(context.Background(), result.Tenant.ID, func(ctx context.Context, tx db.Tx) error {
+				return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM app.cash_books WHERE tenant_id = $1),
+					(SELECT count(*) FROM app.money_accounts WHERE tenant_id = $1),
+					(SELECT name FROM app.money_accounts WHERE tenant_id = $1),
+					(SELECT type FROM app.money_accounts WHERE tenant_id = $1),
+					(SELECT currency FROM app.money_accounts WHERE tenant_id = $1),
+					(SELECT system_key FROM app.money_accounts WHERE tenant_id = $1)`, result.Tenant.ID).
+					Scan(&books, &accounts, &name, &accountType, &accountCurrency, &systemKey)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if books != 1 || accounts != 1 || name != "Caja efectivo" || accountType != "cash" || accountCurrency != currency || systemKey == nil || *systemKey != "default_cash" {
+				t.Fatalf("seeded cash: books=%d accounts=%d name=%q type=%q currency=%q system_key=%v", books, accounts, name, accountType, accountCurrency, systemKey)
+			}
+		})
+	}
 }
 
 func (m meteredTx) next() error {
@@ -78,19 +113,21 @@ func (r failedRow) Scan(...any) error { return r.err }
 // meteredSeeder runs the real TemplateSeeder through a meteredTx. With a non-nil replacement it seeds
 // that template instead of the one the registration looked up (Register only knows the catalog).
 type meteredSeeder struct {
-	inner       settings.TemplateSeeder
-	failAt      int
-	replacement *industrytemplate.Template
-	statements  int
-	tenantID    uuid.UUID
+	inner        settings.TemplateSeeder
+	failAt       int
+	replacement  *industrytemplate.Template
+	statements   int
+	tenantID     uuid.UUID
+	baseCurrency string
 }
 
-func (s *meteredSeeder) Seed(ctx context.Context, tx db.Tx, id uuid.UUID, t industrytemplate.Template) error {
-	s.tenantID = id
+func (s *meteredSeeder) Seed(ctx context.Context, tx db.Tx, input industrytemplate.SeedInput) error {
+	s.tenantID = input.TenantID
+	s.baseCurrency = input.BaseCurrency
 	if s.replacement != nil {
-		t = *s.replacement
+		input.Template = *s.replacement
 	}
-	return s.inner.Seed(ctx, meteredTx{Tx: tx, statements: &s.statements, failAt: s.failAt}, id, t)
+	return s.inner.Seed(ctx, meteredTx{Tx: tx, statements: &s.statements, failAt: s.failAt}, input)
 }
 
 var seedingMoment = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -327,6 +364,9 @@ func TestSeedSendsExactlyFourStatements(t *testing.T) {
 			got := registerWithTemplate(t, svc, tc.code)
 			if seeder.statements != 4 {
 				t.Fatalf("Seed sent %d statements, want exactly 4", seeder.statements)
+			}
+			if seeder.tenantID != got.Tenant.ID || seeder.baseCurrency != "ARS" {
+				t.Fatalf("SeedInput tenant/currency = %s/%q, want %s/ARS", seeder.tenantID, seeder.baseCurrency, got.Tenant.ID)
 			}
 			if cfg := readConfiguration(t, runner, got.Tenant.ID); len(cfg.stages) != tc.wantStages {
 				t.Fatalf("stages = %d, want %d", len(cfg.stages), tc.wantStages)

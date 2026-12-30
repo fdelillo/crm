@@ -10,6 +10,11 @@ VALUES (@id, @tenant_id, @name, @search_name, @kind, sqlc.narg(tax_id), sqlc.nar
 -- Other company or no row: pgx.ErrNoRows, which the use case turns into ErrNotFound. Archived parties are returned.
 SELECT * FROM app.parties WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: ListPartyLabels :many
+SELECT id, name, archived_at FROM app.parties
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY id;
+
 -- name: LockParty :one
 -- First statement of every write on an existing party (003/INV-7). It is an FK target: only FOR NO KEY UPDATE.
 SELECT * FROM app.parties WHERE tenant_id = @tenant_id AND id = @id FOR NO KEY UPDATE;

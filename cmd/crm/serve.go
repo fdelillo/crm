@@ -10,6 +10,7 @@ import (
 
 	"github.com/fdelillo/crm/db/migrations"
 	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/identity/emails"
 	"github.com/fdelillo/crm/internal/party"
@@ -22,6 +23,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/outbox"
 	"github.com/fdelillo/crm/internal/platform/password"
 	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/quote"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/fdelillo/crm/web"
@@ -74,7 +76,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	if err != nil {
 		return err
 	}
-	companies := tenant.NewService(runner, users, settings.NewTemplateSeeder(c), hasher, recorder, logger, tenant.WithObjectStorage(storage))
+	companies := tenant.NewService(runner, users, app.NewTemplateSeeder(settings.NewTemplateSeeder(c), cash.Seeder{}), hasher, recorder, logger, tenant.WithObjectStorage(storage))
 	smtp, err := mailer.NewSMTP(mailer.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort,
 		Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom})
 	if err != nil {
@@ -89,11 +91,20 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// exists before the services that ask it (004/DD-3, DD-5).
 	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
+	// The guard of links of the projects is the one of the quotes of 005: a change of currency recodes their drafts in the same
+	// transaction, and quote does not start with a guard that does not read them (005/DD-16, ADR-048). It is built before the
+	// projects because it runs inside their transactions; it never calls them back.
+	quoteLinks := quote.NewProjectLinks(recorder, c)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
-		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
+		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quoteLinks, Storage: storage})
+	// The quotes of 005 read the projects and the defaults of the company in their own transaction. Approving needs the ledger of 007
+	// and phases 7 and 8 of 004: until they exist their providers are the unavailable ones, and the routes answer 409 (005/DD-1).
+	quotes := quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: projects, Defaults: configuration,
+		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
-	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger)
+	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, quotes, c, logger,
+		cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects}))
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

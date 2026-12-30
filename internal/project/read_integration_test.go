@@ -10,10 +10,108 @@ import (
 
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
+	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
+
+type projectLabelQuerySpyTx struct {
+	db.Tx
+	queries int
+}
+
+type projectLabelCountingTx struct {
+	db.Tx
+	queries int
+}
+
+func (tx *projectLabelCountingTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	tx.queries++
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
+func (tx *projectLabelQuerySpyTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	tx.queries++
+	return nil, errors.New("unexpected query")
+}
+
+// T-006-B107 (A21–A22): project labels preserve current identity and archive state without exposing unrelated fields.
+func TestProjectLabelsInTx(t *testing.T) {
+	w := newListWorld(t)
+	e := w.e
+	other := e.sibling()
+	// Ongoing-origin projects are created by the future financial route, so seed that legal state directly for this read test.
+	if _, err := pgtest.SuperuserPool(t).Exec(context.Background(),
+		`UPDATE app.projects SET origin='ongoing' WHERE tenant_id=$1 AND id=$2`, w.e.co.ID, w.casa.ID); err != nil {
+		t.Fatal(err)
+	}
+	ongoing, err := w.e.svc.Get(context.Background(), w.e.co.Admin, w.casa.ID)
+	if err != nil || ongoing.Origin != "ongoing" {
+		t.Fatalf("ongoing project fixture = %+v, %v; want origin ongoing", ongoing, err)
+	}
+	foreign := other.create(other.input(other.customer("Ajena").ID, "Proyecto ajeno"))
+	ids := []uuid.UUID{w.casa.ID, w.closed.ID, w.arch.ID, foreign.ID, uuid.New(), w.closed.ID}
+	for len(ids) < 1000 {
+		ids = append(ids, uuid.New())
+	}
+	var labels []references.ProjectLabel
+	var queryCount int
+	if err := testRunner(t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
+		var err error
+		spy := &projectLabelCountingTx{Tx: tx}
+		labels, err = e.svc.ProjectLabelsInTx(ctx, spy, e.co.ID, ids)
+		queryCount = spy.queries
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(labels) != 3 {
+		t.Fatalf("labels = %+v; want the three local projects only", labels)
+	}
+	if queryCount != 1 {
+		t.Fatalf("1000 project labels ran %d queries; want one batch query", queryCount)
+	}
+	zeroSpy := &projectLabelQuerySpyTx{}
+	if empty, err := e.svc.ProjectLabelsInTx(context.Background(), zeroSpy, e.co.ID, nil); err != nil || len(empty) != 0 || zeroSpy.queries != 0 {
+		t.Fatalf("zero project labels = %v, %v after %d queries; want empty without query", empty, err, zeroSpy.queries)
+	}
+	if err := testRunner(t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
+		spy := &projectLabelCountingTx{Tx: tx}
+		single, err := e.svc.ProjectLabelsInTx(ctx, spy, e.co.ID, []uuid.UUID{w.casa.ID})
+		if err == nil && (len(single) != 1 || single[0].ID != w.casa.ID || spy.queries != 1) {
+			err = errors.New("single project label did not use exactly one batch query")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uuid.UUID]references.ProjectLabel{}
+	for _, label := range labels {
+		byID[label.ID] = label
+	}
+	if !byID[w.arch.ID].Archived || byID[w.closed.ID].Archived || byID[w.arch.ID].Number == "" || byID[w.arch.ID].Name != "Obra archivada" || byID[w.casa.ID].Name != "Casa Pérez" {
+		t.Fatalf("project labels = %+v", labels)
+	}
+}
+
+// T-006-B107 (A22): oversized label batches are rejected before touching the supplied transaction.
+func TestProjectLabelsOverLimitDoesNotQuery(t *testing.T) {
+	e := newEnv(t)
+	ids := make([]uuid.UUID, 1001)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	spy := &projectLabelQuerySpyTx{}
+	if _, err := e.svc.ProjectLabelsInTx(context.Background(), spy, e.co.ID, ids); !errors.Is(err, references.ErrTooManyLabelIDs) {
+		t.Fatalf("ProjectLabelsInTx(1001) = %v; want ErrTooManyLabelIDs", err)
+	}
+	if spy.queries != 0 {
+		t.Fatalf("oversized project labels executed %d queries; want 0", spy.queries)
+	}
+}
 
 // T-004-B101 (FR-007, INV-4): a project is read inside its company only; the three kinds of "not there" look the same.
 func TestGetIsScopedToTheCompany(t *testing.T) {

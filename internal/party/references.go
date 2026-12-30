@@ -7,8 +7,29 @@ import (
 
 	"github.com/fdelillo/crm/internal/party/store"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/google/uuid"
 )
+
+// PartyLabelsInTx returns current name/archive labels for any party role, including archived parties.
+func (s *Service) PartyLabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]references.PartyLabel, error) {
+	unique, err := references.UniqueIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(unique) == 0 {
+		return []references.PartyLabel{}, nil
+	}
+	rows, err := store.New(tx).ListPartyLabels(ctx, store.ListPartyLabelsParams{TenantID: tenantID, Ids: unique})
+	if err != nil {
+		return nil, fmt.Errorf("party: list labels: %w", db.MapError(err))
+	}
+	labels := make([]references.PartyLabel, len(rows))
+	for i, row := range rows {
+		labels[i] = references.PartyLabel{ID: row.ID, Name: row.Name, Archived: row.ArchivedAt != nil}
+	}
+	return labels, nil
+}
 
 // CustomerReference is the customer of a project as the project shows it: who it is and whether it can still be given
 // to new work. It has no contact data, no other role and nothing financial (004/spec, CustomerReference).

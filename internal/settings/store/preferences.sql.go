@@ -13,6 +13,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getCategoriesByIDs = `-- name: GetCategoriesByIDs :many
+SELECT id, name, type, archived_at FROM app.categories
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type GetCategoriesByIDsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type GetCategoriesByIDsRow struct {
+	ID         uuid.UUID
+	Name       string
+	Type       string
+	ArchivedAt *time.Time
+}
+
+func (q *Queries) GetCategoriesByIDs(ctx context.Context, arg GetCategoriesByIDsParams) ([]GetCategoriesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getCategoriesByIDs, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetCategoriesByIDsRow
+	for rows.Next() {
+		var i GetCategoriesByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Type,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTenantSettings = `-- name: GetTenantSettings :one
 
 SELECT id, tenant_id, project_label_singular, project_label_plural, project_label_gender, customer_label_singular, customer_label_plural, customer_label_gender, quote_label_singular, quote_label_plural, quote_label_gender, quote_validity_days, quote_terms, created_at, updated_at FROM app.tenant_settings WHERE tenant_id = $1

@@ -83,3 +83,14 @@ func (s *Service) InitialStageInTx(ctx context.Context, tx db.Tx, tenantID uuid.
 	first := stages[0]
 	return StageReference{ID: first.ID, Name: first.Name, Type: first.Type, Color: first.Color, Position: first.Position, Active: true}, nil
 }
+
+// QuoteDefaultsInTx reads the default validity and terms of a quote in the caller's transaction, with no lock: a new quote copies
+// them before it takes the locks of the counter and of the project, and the copy never changes when the defaults do (005/INV-4).
+// T-005-B102 (005/plan §4.2, §7, DD-9)
+func (s *Service) QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (QuoteDefaults, error) {
+	row, err := readTenantSettings(ctx, store.New(tx), tenantID)
+	if err != nil {
+		return QuoteDefaults{}, err
+	}
+	return quoteDefaultsFromRow(row), nil
+}

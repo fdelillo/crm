@@ -755,9 +755,11 @@ type Categories interface {
 }
 type Projects interface {
     LockCostProjectsInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID) ([]CostProjectReference, error)
+    ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error)
 }
 type PartyReferences interface {
     LockPartyReferenceInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (PartyReference, error)
+    PartyLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]PartyLabel, error)
 }
 type Operations interface {
     FindCommandInTx(context.Context, db.Tx, CommandIdentity) (CommandLookup, error)
@@ -945,6 +947,8 @@ por identity mediante composición app, resuelve ids/nombres de usuarios de la e
 incluidos desactivados, sin email/credenciales. La autoridad del nombre es su módulo;
 no JOIN con users/categories desde cash/store ni snapshots de contacto inventados.
 
+Contrato 0.2.0: PartyLabelsInTx (party) y ProjectLabelsInTx (project) resuelven por lote ≤1.000, sin lock e incluidos archivados, id/nombre/archived del tercero e id/número/nombre/archived del proyecto para CashMovement.party y Allocation.project; satisfechos por composición app, sin JOIN desde cash/store; 007 reutiliza ProjectLabelsInTx. MoneyAccount.current_opening se deriva por lote de cash_openings de las cuentas de la respuesta más ValidityInTx, sin columna ni lock adicional; dos aperturas vigentes en una cuenta son ErrIntegrity (500). Fallo de cualquier lote: 503 íntegro.
+
 Panel/historial/operación agregan en cash Service con mutex CashBook; costos bajo
 Project lock consultan cash y vigencia por esos lotes sin tomar CashBook ni locks
 superiores. Los escritores/void de efectos de caja y costos deben respetar el mismo
@@ -1015,6 +1019,7 @@ No ampliar ErrorCode 001; errores al cliente seguros, sin err.Error del proveedo
 | JSON tipo/fracción/desconocido/partes multipart |400 malformed_request|Sin efecto; corregir formato.|
 | Semántica moneda/rango/importe 0/categoría/porcentaje/fecha |422 validation_failed|Sin efecto; FieldError por path sin valor.|
 | Revisión vieja, archivo, request incompatible, dependencia o apertura existente |409 invalid_state|Rechazo de ese comando sin estado terminal; releer/corregir.|
+| Nombre ocupado por otra cuenta activa (alta, renombre de activa, restauración) |409 name_taken|ErrorCode de 001 desde 0.6.0, no lo amplía. Sin efecto; renombrar una de las dos (una archivada se puede renombrar) y reintentar. La anulación que restauraría una cuenta con nombre ocupado responde 409 invalid_state.|
 | Anular o adjuntar por la ruta común una operación de dueño project/quote |409 invalid_state|Definitivo para esta ruta, sin comando ni auditoría; usar la acción propia del proyecto o presupuesto.|
 | Anulación que excedería rango, dependencia posterior de cheque/comercial |409 invalid_state|Toda operación sigue vigente; resolver causa en dueño.|
 | Body/MIME |413 payload_too_large/415 unsupported_media_type|Sin referencia publicada.|

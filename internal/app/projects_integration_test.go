@@ -36,7 +36,7 @@ type projectsAPI struct{ *stagesAPI }
 func newProjectsAPI(t *testing.T) *projectsAPI {
 	t.Helper()
 	f := e2e.New(t, pgtest.AppPool(t))
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
 	return &projectsAPI{&stagesAPI{t: t, f: f, h: root}}
@@ -273,13 +273,18 @@ func (installedProvider) Available() bool { return true }
 // installedLinks stands for a commercial-links guard of the installed modules: with a ledger present "no links" is not a fact.
 type installedLinks struct{ project.NoCommercialLinks }
 
+// CoveredLinkSources declares quotes and the ledger, the installed modules it stands for (ADR-048).
+func (installedLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes, project.LinkSourceLedger}
+}
+
 // T-004-B105 (004/FR-012, INV-8): a provider that is installed is not an unavailable one. Until its operations exist the
 // route fails closed with an operational error: never the 409 of "not installed", never a success with an amount of zero.
 func TestProjectsHTTPInstalledProviderIsNeverReportedUnavailableNorZero(t *testing.T) {
 	f := e2e.New(t, pgtest.AppPool(t))
 	svc := project.NewService(project.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Pipeline: f.Settings,
 		Customers: f.Parties, Locations: f.Companies, Finance: installedProvider{}, Costs: installedProvider{}, Links: installedLinks{}, Storage: f.Storage})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, f.Clock, f.Logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, nil, f.Clock, f.Logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
 	a := &projectsAPI{&stagesAPI{t: t, f: f, h: root}}

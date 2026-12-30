@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"sort"
 	"testing"
 
@@ -54,6 +55,72 @@ var CompanyInserters = map[string]Inserter{
 		var id uuid.UUID
 		err := tx.QueryRow(ctx, `INSERT INTO app.audit_log (tenant_id, actor_user_id, action, target_type, target_id)
 			VALUES ($1, $2, 'tenant.registered', 'tenant', $1) RETURNING id`, tenantID, userID).Scan(&id)
+		return id, err
+	},
+	"cash_books": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		_, err := tx.Exec(ctx, `INSERT INTO app.cash_books (tenant_id) VALUES ($1)`, tenantID)
+		return tenantID, err
+	},
+	"money_accounts": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.money_accounts (tenant_id, name, type, currency, opening_date, created_by)
+			VALUES ($1, 'Fixture bank', 'bank', 'ARS', current_date, $2) RETURNING id`, tenantID, userID).Scan(&id)
+		return id, err
+	},
+	"operations": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'cash', 'opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&id)
+		return id, err
+	},
+	"operation_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.operation_commands
+			(tenant_id, request_id, actor_user_id, command_kind, target_type, target_id, fingerprint_version, fingerprint, receipt)
+			VALUES ($1, $2, $3, 'money_account.create', 'money_account', $4, 1, decode(repeat('a', 64), 'hex'), '{}') RETURNING id`,
+			tenantID, uuid.New(), userID, uuid.New()).Scan(&id)
+		return id, err
+	},
+	"operation_voids": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'cash', 'opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.operation_voids (tenant_id, operation_id, actor_user_id, reason)
+			VALUES ($1, $2, $3, 'Fixture void') RETURNING id`, tenantID, operationID, userID).Scan(&id)
+		return id, err
+	},
+	"cash_openings": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var accountID, operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.money_accounts (tenant_id, name, type, currency, opening_date, created_by)
+			VALUES ($1, 'Fixture opening account', 'bank', 'ARS', current_date, $2) RETURNING id`, tenantID, userID).Scan(&accountID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'cash', 'opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.cash_openings (tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on)
+			VALUES ($1, $2, $3, 100, 'ARS', current_date) RETURNING id`, tenantID, operationID, accountID).Scan(&id)
+		return id, err
+	},
+	"cash_movements": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var accountID, operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.money_accounts (tenant_id, name, type, currency, opening_date, created_by)
+			VALUES ($1, 'Fixture movement account', 'bank', 'ARS', current_date, $2) RETURNING id`, tenantID, userID).Scan(&accountID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'cash', 'opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.cash_movements
+			(tenant_id, operation_id, account_id, line_number, direction, amount_cents, amount_currency, effective_on, classification, description)
+			VALUES ($1, $2, $3, 1, 'in', 100, 'ARS', current_date, 'opening', 'Fixture opening') RETURNING id`, tenantID, operationID, accountID).Scan(&id)
 		return id, err
 	},
 	"tenant_settings": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
@@ -163,6 +230,38 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, $3, 'Fixture project stage', 'open', $4) RETURNING id`, tenantID, project, stage, userID).Scan(&id)
 		return id, err
 	},
+	"quote_counters": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.quote_counters (tenant_id, last_number)
+			VALUES ($1, 1) RETURNING id`, tenantID).Scan(&id)
+		return id, err
+	},
+	"quotes": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		_, id, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		return id, err
+	},
+	"quote_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.quote_commands (tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id,
+				fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status)
+			VALUES ($1, gen_random_uuid(), $2, 'create', $3, $4, 1, $5, 1, 1, 'draft') RETURNING id`, tenantID, userID, quote, project, randomHash()).Scan(&id)
+		return id, err
+	},
+}
+
+// insertQuoteRow adds a project and an empty draft of it with the next number of the company.
+func insertQuoteRow(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (project, quote uuid.UUID, err error) {
+	if project, _, err = insertProjectRow(ctx, tx, tenantID, userID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by)
+		VALUES ($1, $2, (SELECT coalesce(max(number), 0) + 1 FROM app.quotes WHERE tenant_id = $1), 'Fixture quote', 'ARS', 15, $3, $3)
+		RETURNING id`, tenantID, project, userID).Scan(&quote)
+	return project, quote, err
 }
 
 func randomHash() []byte {
@@ -199,7 +298,7 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		t.Fatal(err)
 	}
 
-	// tenants first, then users (others reference them), then the rest in a stable order.
+	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
 		if name != "tenants" && name != "users" {
@@ -207,7 +306,17 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		}
 	}
 	sort.Strings(rest)
-	for _, name := range append([]string{"tenants", "users"}, rest...) {
+	order := append([]string{"tenants", "users"}, rest...)
+	// The cash schema has a small dependency chain that alphabetic order cannot express.
+	order = moveBefore(order, "cash_books", "money_accounts")
+	order = moveBefore(order, "money_accounts", "cash_movements")
+	order = moveBefore(order, "money_accounts", "cash_openings")
+	order = moveBefore(order, "operations", "cash_movements")
+	order = moveBefore(order, "operations", "cash_openings")
+	order = moveBefore(order, "operation_commands", "operation_voids")
+	order = moveBefore(order, "operations", "operation_commands")
+	order = moveBefore(order, "operations", "operation_voids")
+	for _, name := range order {
 		id, err := CompanyInserters[name](ctx, tx, c.ID, c.UserID)
 		if err != nil {
 			t.Fatalf("fixture: inserting into %s as %s: %v", name, c.Role, err)
@@ -221,6 +330,19 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func moveBefore(order []string, first, next string) []string {
+	firstIndex, nextIndex := slices.Index(order, first), slices.Index(order, next)
+	if firstIndex < 0 || nextIndex < 0 || firstIndex < nextIndex {
+		return order
+	}
+	order = append(order[:firstIndex], order[firstIndex+1:]...)
+	nextIndex = slices.Index(order, next)
+	order = append(order, "")
+	copy(order[nextIndex+1:], order[nextIndex:])
+	order[nextIndex] = first
+	return order
 }
 
 // Insert runs the inserter of table in tx (already switched to some role) for tenantID.

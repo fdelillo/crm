@@ -148,7 +148,8 @@ func (s *Service) Register(ctx context.Context, in Signup, meta identity.Request
 		if err != nil {
 			return err
 		}
-		if err := s.seeder.Seed(ctx, tx, tenantID, template); err != nil {
+		if err := s.seeder.Seed(ctx, tx, industrytemplate.SeedInput{TenantID: tenantID, Template: template,
+			BaseCurrency: in.BaseCurrency}); err != nil {
 			return fmt.Errorf("tenant: seed template: %w", err)
 		}
 		if err := s.admins.IssueEmailVerification(ctx, tx, tenantID, userID); err != nil {
