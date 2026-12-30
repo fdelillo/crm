@@ -243,6 +243,11 @@ type fakeLinks struct {
 	changeTxSet bool
 }
 
+// CoveredLinkSources declares quotes and the ledger, the modules it stands for (ADR-048).
+func (*fakeLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes, project.LinkSourceLedger}
+}
+
 func (f *fakeLinks) CheckIdentityChangeInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (project.IdentityChangeState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

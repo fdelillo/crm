@@ -92,6 +92,8 @@ func TestNewServiceRefusesAnIncompleteComposition(t *testing.T) {
 		"links":     func(d *project.Deps) { d.Links = nil },
 		"storage":   func(d *project.Deps) { d.Storage = nil },
 		"an installed ledger with no commercial links guard": func(d *project.Deps) { d.Finance = installedFinance{} },
+		// T-005-B107 (005/CL-13, ADR-048, INV-23): a guard that reads only quotes does not cover an installed ledger.
+		"an installed ledger with a guard of quotes only": func(d *project.Deps) { d.Finance, d.Links = installedFinance{}, quotesOnlyLinks{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -112,4 +114,36 @@ func TestNewServiceRefusesAnIncompleteComposition(t *testing.T) {
 	}
 }
 
+// T-005-B107 (005/CL-13, ADR-048, INV-23): the service says which modules its guard of links reads, from what the provider
+// declares; NoCommercialLinks covers nothing.
+func TestCoversLinksOfIsWhatTheGuardDeclares(t *testing.T) {
+	for name, tc := range map[string]struct {
+		links          project.CommercialLinks
+		quotes, ledger bool
+	}{
+		"no links":    {project.NoCommercialLinks{}, false, false},
+		"quotes only": {quotesOnlyLinks{}, true, false},
+		"ledger only": {noopLinks{}, false, true},
+	} {
+		d := validDeps()
+		d.Links = tc.links
+		s := project.NewService(d)
+		if s.CoversLinksOf(project.LinkSourceQuotes) != tc.quotes || s.CoversLinksOf(project.LinkSourceLedger) != tc.ledger {
+			t.Errorf("%s: quotes=%v ledger=%v, want %v %v", name, s.CoversLinksOf(project.LinkSourceQuotes), s.CoversLinksOf(project.LinkSourceLedger), tc.quotes, tc.ledger)
+		}
+	}
+}
+
 type noopLinks struct{ project.NoCommercialLinks }
+
+// CoveredLinkSources declares the ledger: it stands for the guard of an installed ledger (ADR-048).
+func (noopLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceLedger}
+}
+
+// quotesOnlyLinks reads the links of quotes and not those of the ledger.
+type quotesOnlyLinks struct{ project.NoCommercialLinks }
+
+func (quotesOnlyLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceQuotes}
+}

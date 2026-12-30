@@ -1260,7 +1260,7 @@ components:
         Permisos de la matriz FR-007 (una fila de la tabla = un permiso). Fuente: `internal/authz`.
         - customers.manage: clientes (alta, edición, consulta)
         - projects.manage: proyectos, notas, adjuntos, cambio de etapa
-        - quotes.manage: presupuestos (crear, PDF, enviar, aprobar)
+        - quotes.manage: presupuestos (crear, editar, duplicar, descartar, PDF, enviar, consultar)
         - customer_receipts.create: registrar cobros de clientes (incluso con cheques)
         - balances.view: ver saldo de un cliente o proyecto
         - project_costs.view: ver costos y margen de un proyecto
@@ -1274,6 +1274,9 @@ components:
         - reports.view: reportes
         - settings.manage: configuración y usuarios
         - movements.void: anular movimientos
+        - quotes.approve: presupuestos, aprobar (spec 005, ADR-041)
+        - quotes.cancel: presupuestos, cancelar (spec 005, ADR-041)
+        - quotes.links.revoke: presupuestos, revocar el enlace público (spec 005, ADR-041)
       enum:
         - customers.manage
         - projects.manage
@@ -1291,6 +1294,9 @@ components:
         - reports.view
         - settings.manage
         - movements.void
+        - quotes.approve
+        - quotes.cancel
+        - quotes.links.revoke
 
     Email:
       type: string

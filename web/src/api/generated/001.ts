@@ -612,7 +612,7 @@ export interface components {
          * @description Permisos de la matriz FR-007 (una fila de la tabla = un permiso). Fuente: `internal/authz`.
          *     - customers.manage: clientes (alta, edición, consulta)
          *     - projects.manage: proyectos, notas, adjuntos, cambio de etapa
-         *     - quotes.manage: presupuestos (crear, PDF, enviar, aprobar)
+         *     - quotes.manage: presupuestos (crear, editar, duplicar, descartar, PDF, enviar, consultar)
          *     - customer_receipts.create: registrar cobros de clientes (incluso con cheques)
          *     - balances.view: ver saldo de un cliente o proyecto
          *     - project_costs.view: ver costos y margen de un proyecto
@@ -626,9 +626,12 @@ export interface components {
          *     - reports.view: reportes
          *     - settings.manage: configuración y usuarios
          *     - movements.void: anular movimientos
+         *     - quotes.approve: presupuestos, aprobar (spec 005, ADR-041)
+         *     - quotes.cancel: presupuestos, cancelar (spec 005, ADR-041)
+         *     - quotes.links.revoke: presupuestos, revocar el enlace público (spec 005, ADR-041)
          * @enum {string}
          */
-        Permission: "customers.manage" | "projects.manage" | "quotes.manage" | "customer_receipts.create" | "balances.view" | "project_costs.view" | "suppliers.view_contact" | "suppliers.manage_contact" | "party_finances.manage" | "money_accounts.manage" | "financial_operations.manage" | "checks.manage" | "bank_statements.import" | "reports.view" | "settings.manage" | "movements.void";
+        Permission: "customers.manage" | "projects.manage" | "quotes.manage" | "customer_receipts.create" | "balances.view" | "project_costs.view" | "suppliers.view_contact" | "suppliers.manage_contact" | "party_finances.manage" | "money_accounts.manage" | "financial_operations.manage" | "checks.manage" | "bank_statements.import" | "reports.view" | "settings.manage" | "movements.void" | "quotes.approve" | "quotes.cancel" | "quotes.links.revoke";
         /**
          * Format: email
          * @description Se normaliza a minúsculas y sin espacios en los extremos.

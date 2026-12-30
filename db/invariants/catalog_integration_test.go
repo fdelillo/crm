@@ -17,8 +17,10 @@ import (
 // expectedTables is the list of tables of schema app. Every spec that adds a table adds it here (and
 // to fixture.CompanyInserters): a table nobody declared makes this test fail (data-model.md §6).
 var expectedTables = []string{
-	"audit_log", "cash_books", "cash_movements", "cash_openings", "catalog_items", "categories", "login_throttles", "money_accounts", "operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_phones",
-	"party_roles", "project_attachments", "project_counters", "project_currency_changes", "project_notes", "project_stage_changes", "projects", "sessions", "stages", "tenant_settings", "tenants",
+	"audit_log", "cash_books", "cash_movements", "cash_openings", "catalog_items", "categories", "login_throttles", "money_accounts",
+	"operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_phones", "party_roles", "project_attachments",
+	"project_counters", "project_currency_changes", "project_notes", "project_stage_changes", "projects", "quote_commands", "quote_counters",
+	"quotes", "sessions", "stages", "tenant_settings", "tenants",
 	"user_tokens", "users",
 }
 

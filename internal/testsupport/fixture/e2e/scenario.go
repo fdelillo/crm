@@ -31,6 +31,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/outbox"
 	"github.com/fdelillo/crm/internal/platform/password"
 	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/quote"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/google/uuid"
@@ -64,6 +65,7 @@ type Scenario struct {
 	Settings  *settings.Service
 	Parties   *party.Service
 	Projects  *project.Service
+	Quotes    *quote.Service
 	Runner    db.TxRunner
 	Clock     clock.Clock
 	Logger    *slog.Logger
@@ -95,8 +97,11 @@ func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.See
 	companies := tenant.NewService(runner, users, seeder, h, recorder, logger, tenant.WithObjectStorage(storage))
 	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, project.Usage{}, c, logger),
 		Parties: party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
+	// The quotes are installed, so the guard of links of the projects is theirs (005/DD-16, ADR-048).
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,
-		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
+		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(recorder, c), Storage: storage})
+	f.Quotes = quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: f.Projects, Defaults: f.Settings,
+		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")
 	f.B = f.company(t, "B", color.NRGBA{B: 239, A: 255}, "20123456786", "America/Montevideo")
 	return f
@@ -293,7 +298,7 @@ func (f *Scenario) Snapshot(t testing.TB, id uuid.UUID) map[string]string {
 	t.Helper()
 	result := map[string]string{}
 	require(t, f.Runner.InTenantTx(context.Background(), id, func(ctx context.Context, tx db.Tx) error {
-		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments"} {
+		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands"} {
 			col := "tenant_id"
 			if table == "tenants" {
 				col = "id"

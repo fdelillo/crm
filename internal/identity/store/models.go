@@ -289,6 +289,63 @@ type AppProjectStageChange struct {
 	CreatedAt   time.Time
 }
 
+type AppQuote struct {
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	ProjectID           uuid.UUID
+	Number              int64
+	Title               string
+	Currency            string
+	StoredStatus        string
+	Revision            int64
+	DuplicatedFromID    uuid.NullUUID
+	ValidityDays        int32
+	Terms               pgtype.Text
+	Observations        pgtype.Text
+	DiscountKind        string
+	DiscountBasisPoints pgtype.Int4
+	DiscountInputCents  pgtype.Int8
+	VatKind             string
+	VatBasisPoints      pgtype.Int4
+	SubtotalCents       int64
+	DiscountCents       int64
+	NetCents            int64
+	VatCents            int64
+	TotalCents          int64
+	InvalidatedAt       *time.Time
+	InvalidationCode    pgtype.Text
+	InvalidatedBy       uuid.NullUUID
+	CreatedBy           uuid.UUID
+	UpdatedBy           uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+type AppQuoteCommand struct {
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	RequestID             uuid.UUID
+	ActorUserID           uuid.UUID
+	CommandKind           string
+	QuoteID               uuid.UUID
+	ProjectID             uuid.UUID
+	FingerprintVersion    int32
+	Fingerprint           []byte
+	ResultQuoteRevision   int64
+	ResultProjectRevision int64
+	ResultStatus          string
+	ResultWarningCode     pgtype.Text
+	CreatedAt             time.Time
+}
+
+type AppQuoteCounter struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	LastNumber int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type AppSession struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID
