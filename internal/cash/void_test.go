@@ -37,6 +37,25 @@ func TestVoidReasonRejectsNUL(t *testing.T) {
 	}
 }
 
+// T-006-B202 (B201): cash dispatch may tombstone openings and direct income/expense, preserving their immutable facts.
+func TestCashOperationVoidDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		kind operation.Kind
+		want bool
+	}{
+		{operation.KindOpening, true},
+		{operation.KindDirectIncome, true},
+		{operation.KindDirectExpense, true},
+		{operation.KindTransfer, false},
+		{operation.KindCashCount, false},
+		{operation.KindPartyOpening, false},
+	} {
+		if got := isCashVoidableKind(tc.kind); got != tc.want {
+			t.Errorf("isCashVoidableKind(%q) = %v, want %v", tc.kind, got, tc.want)
+		}
+	}
+}
+
 // T-006-B102 (DD-8, DD-12): a prepared cash void plan is tied to one transaction, tenant, and actor.
 func TestCashVoidPlanRejectsForeignAndReusedContext(t *testing.T) {
 	tx := &voidPlanTx{marker: 1}

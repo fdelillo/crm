@@ -38,6 +38,34 @@ VALUES (@tenant_id, @operation_id, @account_id, 1, @direction, @amount_cents, @a
         @effective_on, 'opening')
 RETURNING *;
 
+-- name: InsertCashMovement :one
+INSERT INTO app.cash_movements (id, tenant_id, operation_id, account_id, line_number, direction, amount_cents,
+                                amount_currency, effective_on, classification, category_id, party_id, project_id, description, created_at)
+VALUES (@id, @tenant_id, @operation_id, @account_id, @line_number, @direction, @amount_cents,
+        @amount_currency, @effective_on, @classification, sqlc.narg(category_id), sqlc.narg(party_id), sqlc.narg(project_id), @description, @created_at)
+RETURNING *;
+
+-- name: InsertCashCostAllocation :one
+INSERT INTO app.cash_cost_allocations (tenant_id, movement_id, operation_id, project_id, amount_cents,
+                                       amount_currency, mode, basis_points, effective_on)
+VALUES (@tenant_id, @movement_id, @operation_id, @project_id, @amount_cents, @amount_currency,
+        @mode, sqlc.narg(basis_points), @effective_on)
+RETURNING *;
+
+-- name: ListCashCostAllocationsForMovementIDs :many
+SELECT id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency,
+       mode, basis_points, effective_on, created_at
+FROM app.cash_cost_allocations
+WHERE tenant_id = @tenant_id AND movement_id = ANY(@movement_ids::uuid[])
+ORDER BY movement_id, project_id, id;
+
+-- name: ListCashCostAllocationsForOperation :many
+SELECT id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency,
+       mode, basis_points, effective_on, created_at
+FROM app.cash_cost_allocations
+WHERE tenant_id = @tenant_id AND operation_id = @operation_id
+ORDER BY project_id, id;
+
 -- name: IncrementAccountActivity :one
 UPDATE app.money_accounts SET activity_revision = activity_revision + 1, updated_at = now()
 WHERE tenant_id = @tenant_id AND id = @id
@@ -78,4 +106,4 @@ SELECT id, tenant_id, operation_id, account_id, line_number, direction, amount_c
        description, created_at
 FROM app.cash_movements
 WHERE tenant_id = @tenant_id AND operation_id = @operation_id
-ORDER BY account_id, line_number, id;
+ORDER BY line_number, id;

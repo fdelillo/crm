@@ -20,6 +20,10 @@ import (
 var ErrVoidInvalidState = errors.New("cash: operation cannot be voided by this route")
 var ErrVoidBalanceRange = errors.New("cash: void would make balance unsafe")
 
+func isCashVoidableKind(kind operation.Kind) bool {
+	return kind == operation.KindOpening || kind == operation.KindDirectIncome || kind == operation.KindDirectExpense
+}
+
 type VoidOwner interface {
 	PrepareVoidInTx(context.Context, db.Tx, authz.Principal, operation.OperationReference) (*CashVoidPlan, error)
 	ValidateVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan) error
@@ -45,7 +49,14 @@ type CashVoidPlan struct {
 	kind          operation.Kind
 	currency      Currency
 	signedBalance int64
+	effects       []voidEffect
 	state         *voidPlanState
+}
+
+type voidEffect struct {
+	accountID uuid.UUID
+	currency  Currency
+	signed    int64
 }
 
 type VoidCommand struct {
@@ -53,7 +64,7 @@ type VoidCommand struct {
 	Reason    string    `json:"reason"`
 }
 
-// VoidOperation reverses an opening by appending a tombstone; the opening facts remain immutable.
+// VoidOperation reverses supported cash operations by appending a tombstone; original facts remain immutable.
 func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operationID uuid.UUID, input VoidCommand, meta audit.Entry) (CommandReceipt, error) {
 	if !authz.Can(p.Role, authz.MovementsVoid) {
 		return CommandReceipt{}, authz.ErrForbidden
@@ -86,7 +97,7 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		if err != nil {
 			return fmt.Errorf("cash: preflight operation for void: %w", db.MapError(err))
 		}
-		if preflight.Owner != operation.OwnerCash || preflight.Kind != operation.KindOpening {
+		if preflight.Owner != operation.OwnerCash || !isCashVoidableKind(preflight.Kind) {
 			return ErrVoidInvalidState
 		}
 		policy, err := operation.DefaultOwnerCatalog().Policy(preflight.Owner)
@@ -122,7 +133,7 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		if err != nil {
 			return fmt.Errorf("cash: get operation for void: %w", db.MapError(err))
 		}
-		if op.Owner != operation.OwnerCash || op.Kind != operation.KindOpening || preflight.ID != op.ID {
+		if op.Owner != operation.OwnerCash || !isCashVoidableKind(op.Kind) || preflight.ID != op.ID {
 			return ErrVoidInvalidState
 		}
 		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: &operationID, AccountRevisions: []CommandRevision{}, Warnings: []string{}}
@@ -174,17 +185,51 @@ func prepareVoidBeforeCashBook(ctx context.Context, tx db.Tx, p authz.Principal,
 }
 
 func (s *Service) PrepareVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, op operation.OperationReference) (*CashVoidPlan, error) {
-	if tx == nil || op.Owner != operation.OwnerCash || op.Kind != operation.KindOpening || op.ID == uuid.Nil || op.Void != nil {
+	if tx == nil || op.Owner != operation.OwnerCash || op.ID == uuid.Nil || op.Void != nil ||
+		(op.Kind != operation.KindOpening && op.Kind != operation.KindDirectIncome && op.Kind != operation.KindDirectExpense) {
 		return nil, ErrVoidInvalidState
 	}
-	opening, err := store.New(tx).GetCashOpeningByOperation(ctx, store.GetCashOpeningByOperationParams{TenantID: p.TenantID, OperationID: op.ID})
-	if err != nil {
-		return nil, fmt.Errorf("cash: prepare opening void: %w", db.MapError(err))
+	var effects []voidEffect
+	if op.Kind == operation.KindOpening {
+		opening, err := store.New(tx).GetCashOpeningByOperation(ctx, store.GetCashOpeningByOperationParams{TenantID: p.TenantID, OperationID: op.ID})
+		if err != nil {
+			return nil, fmt.Errorf("cash: prepare opening void: %w", db.MapError(err))
+		}
+		effects = []voidEffect{{accountID: opening.AccountID, currency: Currency(opening.Currency), signed: opening.SignedBalanceCents}}
+	} else {
+		movements, err := store.New(tx).ListCashMovementsForOperation(ctx, store.ListCashMovementsForOperationParams{TenantID: p.TenantID, OperationID: op.ID})
+		if err != nil {
+			return nil, fmt.Errorf("cash: prepare direct void: %w", db.MapError(err))
+		}
+		wantClassification := map[operation.Kind]string{
+			operation.KindDirectIncome:  "direct_income",
+			operation.KindDirectExpense: "direct_expense",
+		}[op.Kind]
+		if len(movements) != 1 || movements[0].Classification != wantClassification {
+			return nil, ErrVoidInvalidState
+		}
+		movement := movements[0]
+		signed := movement.AmountCents
+		if movement.Direction == string(DirectionOut) {
+			signed = -signed
+		}
+		effects = []voidEffect{{accountID: movement.AccountID, currency: Currency(movement.AmountCurrency), signed: signed}}
+		allocations, err := store.New(tx).ListCashCostAllocationsForOperation(ctx, store.ListCashCostAllocationsForOperationParams{TenantID: p.TenantID, OperationID: op.ID})
+		if err != nil {
+			return nil, fmt.Errorf("cash: prepare direct cost void: %w", db.MapError(err))
+		}
+		projectIDs := make([]uuid.UUID, 0, len(allocations))
+		for _, allocation := range allocations {
+			projectIDs = append(projectIDs, allocation.ProjectID)
+		}
+		if _, err := s.labels.Projects.LockCostProjectsInTx(ctx, tx, p, projectIDs); err != nil {
+			return nil, fmt.Errorf("cash: lock direct cost projects for void: %w", err)
+		}
 	}
 	state := voidPlanPrepared
 	return &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: op.ID,
-		accountID: opening.AccountID, kind: op.Kind, currency: Currency(opening.Currency),
-		signedBalance: opening.SignedBalanceCents, state: &state}, nil
+		accountID: effects[0].accountID, kind: op.Kind, currency: effects[0].currency,
+		signedBalance: effects[0].signed, effects: effects, state: &state}, nil
 }
 
 func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, plan *CashVoidPlan) error {
@@ -201,15 +246,39 @@ func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Princi
 			ids = append(ids, account.ID)
 		}
 	}
-	balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: ids})
+	rows, err := store.New(tx).ListCashMovementsForAccounts(ctx, store.ListCashMovementsForAccountsParams{TenantID: p.TenantID, AccountIds: ids})
 	if err != nil {
-		return fmt.Errorf("cash: validate void balance: %w", err)
+		return fmt.Errorf("cash: read movements for void balance: %w", db.MapError(err))
 	}
-	amounts := make([]int64, 0, len(ids)+1)
-	for _, id := range ids {
-		amounts = append(amounts, balances.Accounts[id].Current.AmountCents)
+	operationIDs := make([]uuid.UUID, 0, len(rows))
+	movementsByAccount := make(map[uuid.UUID][]Movement, len(ids))
+	for _, row := range rows {
+		operationIDs = append(operationIDs, row.OperationID)
+		movementsByAccount[row.AccountID] = append(movementsByAccount[row.AccountID], Movement{
+			ID: row.ID, OperationID: row.OperationID, AccountID: row.AccountID, Direction: Direction(row.Direction),
+			Amount: Money{AmountCents: row.AmountCents, Currency: row.AmountCurrency}, EffectiveOn: row.EffectiveOn.Time, CreatedAt: row.CreatedAt,
+		})
 	}
-	amounts = append(amounts, -plan.signedBalance)
+	validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, p.TenantID, operationIDs)
+	if err != nil {
+		return fmt.Errorf("cash: read operation validity for void balance: %w", err)
+	}
+	voided := make(map[uuid.UUID]bool, len(validity)+1)
+	for _, item := range validity {
+		voided[item.OperationID] = item.Voided
+	}
+	voided[plan.operationID] = true
+	amounts := make([]int64, 0, len(ids))
+	for _, account := range accounts {
+		if account.Currency != plan.currency {
+			continue
+		}
+		balance, err := CalculateBalance(account.ID, string(account.Currency), movementsByAccount[account.ID], voided, nil)
+		if err != nil {
+			return ErrVoidBalanceRange
+		}
+		amounts = append(amounts, balance.Current.AmountCents)
+	}
 	if _, err := SumSignedAmounts(amounts); err != nil {
 		return ErrVoidBalanceRange
 	}

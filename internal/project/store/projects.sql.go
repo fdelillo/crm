@@ -657,6 +657,49 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]A
 	return items, nil
 }
 
+const lockCostProjects = `-- name: LockCostProjects :many
+SELECT id, number, currency, archived_at FROM app.projects
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type LockCostProjectsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type LockCostProjectsRow struct {
+	ID         uuid.UUID
+	Number     int64
+	Currency   string
+	ArchivedAt *time.Time
+}
+
+func (q *Queries) LockCostProjects(ctx context.Context, arg LockCostProjectsParams) ([]LockCostProjectsRow, error) {
+	rows, err := q.db.Query(ctx, lockCostProjects, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockCostProjectsRow
+	for rows.Next() {
+		var i LockCostProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Currency,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProject = `-- name: LockProject :one
 SELECT id, tenant_id, number, name, search_name, customer_id, customer_role, stage_id, currency, address, search_address, estimated_delivery_date, description, origin, revision, request_id, request_actor_id, request_hash, archived_at, created_at, updated_at FROM app.projects WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE
 `

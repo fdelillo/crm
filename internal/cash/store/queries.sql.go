@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -181,6 +182,120 @@ func (q *Queries) IncrementAccountActivity(ctx context.Context, arg IncrementAcc
 	return i, err
 }
 
+const insertCashCostAllocation = `-- name: InsertCashCostAllocation :one
+INSERT INTO app.cash_cost_allocations (tenant_id, movement_id, operation_id, project_id, amount_cents,
+                                       amount_currency, mode, basis_points, effective_on)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9)
+RETURNING id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency, mode, basis_points, effective_on, created_at
+`
+
+type InsertCashCostAllocationParams struct {
+	TenantID       uuid.UUID
+	MovementID     uuid.UUID
+	OperationID    uuid.UUID
+	ProjectID      uuid.UUID
+	AmountCents    int64
+	AmountCurrency string
+	Mode           string
+	BasisPoints    pgtype.Int4
+	EffectiveOn    pgtype.Date
+}
+
+func (q *Queries) InsertCashCostAllocation(ctx context.Context, arg InsertCashCostAllocationParams) (AppCashCostAllocation, error) {
+	row := q.db.QueryRow(ctx, insertCashCostAllocation,
+		arg.TenantID,
+		arg.MovementID,
+		arg.OperationID,
+		arg.ProjectID,
+		arg.AmountCents,
+		arg.AmountCurrency,
+		arg.Mode,
+		arg.BasisPoints,
+		arg.EffectiveOn,
+	)
+	var i AppCashCostAllocation
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.MovementID,
+		&i.OperationID,
+		&i.ProjectID,
+		&i.AmountCents,
+		&i.AmountCurrency,
+		&i.Mode,
+		&i.BasisPoints,
+		&i.EffectiveOn,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertCashMovement = `-- name: InsertCashMovement :one
+INSERT INTO app.cash_movements (id, tenant_id, operation_id, account_id, line_number, direction, amount_cents,
+                                amount_currency, effective_on, classification, category_id, party_id, project_id, description, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, tenant_id, operation_id, account_id, line_number, direction, amount_cents, amount_currency, effective_on, classification, category_id, party_id, project_id, description, created_at
+`
+
+type InsertCashMovementParams struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	OperationID    uuid.UUID
+	AccountID      uuid.UUID
+	LineNumber     int32
+	Direction      string
+	AmountCents    int64
+	AmountCurrency string
+	EffectiveOn    pgtype.Date
+	Classification string
+	CategoryID     uuid.NullUUID
+	PartyID        uuid.NullUUID
+	ProjectID      uuid.NullUUID
+	Description    pgtype.Text
+	CreatedAt      time.Time
+}
+
+func (q *Queries) InsertCashMovement(ctx context.Context, arg InsertCashMovementParams) (AppCashMovement, error) {
+	row := q.db.QueryRow(ctx, insertCashMovement,
+		arg.ID,
+		arg.TenantID,
+		arg.OperationID,
+		arg.AccountID,
+		arg.LineNumber,
+		arg.Direction,
+		arg.AmountCents,
+		arg.AmountCurrency,
+		arg.EffectiveOn,
+		arg.Classification,
+		arg.CategoryID,
+		arg.PartyID,
+		arg.ProjectID,
+		arg.Description,
+		arg.CreatedAt,
+	)
+	var i AppCashMovement
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.AccountID,
+		&i.LineNumber,
+		&i.Direction,
+		&i.AmountCents,
+		&i.AmountCurrency,
+		&i.EffectiveOn,
+		&i.Classification,
+		&i.CategoryID,
+		&i.PartyID,
+		&i.ProjectID,
+		&i.Description,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertCashOpening = `-- name: InsertCashOpening :one
 INSERT INTO app.cash_openings (tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -267,6 +382,96 @@ func (q *Queries) InsertCashOpeningMovement(ctx context.Context, arg InsertCashO
 	return i, err
 }
 
+const listCashCostAllocationsForMovementIDs = `-- name: ListCashCostAllocationsForMovementIDs :many
+SELECT id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency,
+       mode, basis_points, effective_on, created_at
+FROM app.cash_cost_allocations
+WHERE tenant_id = $1 AND movement_id = ANY($2::uuid[])
+ORDER BY movement_id, project_id, id
+`
+
+type ListCashCostAllocationsForMovementIDsParams struct {
+	TenantID    uuid.UUID
+	MovementIds []uuid.UUID
+}
+
+func (q *Queries) ListCashCostAllocationsForMovementIDs(ctx context.Context, arg ListCashCostAllocationsForMovementIDsParams) ([]AppCashCostAllocation, error) {
+	rows, err := q.db.Query(ctx, listCashCostAllocationsForMovementIDs, arg.TenantID, arg.MovementIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCashCostAllocation
+	for rows.Next() {
+		var i AppCashCostAllocation
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.MovementID,
+			&i.OperationID,
+			&i.ProjectID,
+			&i.AmountCents,
+			&i.AmountCurrency,
+			&i.Mode,
+			&i.BasisPoints,
+			&i.EffectiveOn,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCashCostAllocationsForOperation = `-- name: ListCashCostAllocationsForOperation :many
+SELECT id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency,
+       mode, basis_points, effective_on, created_at
+FROM app.cash_cost_allocations
+WHERE tenant_id = $1 AND operation_id = $2
+ORDER BY project_id, id
+`
+
+type ListCashCostAllocationsForOperationParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+func (q *Queries) ListCashCostAllocationsForOperation(ctx context.Context, arg ListCashCostAllocationsForOperationParams) ([]AppCashCostAllocation, error) {
+	rows, err := q.db.Query(ctx, listCashCostAllocationsForOperation, arg.TenantID, arg.OperationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCashCostAllocation
+	for rows.Next() {
+		var i AppCashCostAllocation
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.MovementID,
+			&i.OperationID,
+			&i.ProjectID,
+			&i.AmountCents,
+			&i.AmountCurrency,
+			&i.Mode,
+			&i.BasisPoints,
+			&i.EffectiveOn,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCashMovementsForAccounts = `-- name: ListCashMovementsForAccounts :many
 SELECT id, tenant_id, operation_id, account_id, line_number, direction, amount_cents,
        amount_currency, effective_on, classification, category_id, party_id, project_id,
@@ -323,7 +528,7 @@ SELECT id, tenant_id, operation_id, account_id, line_number, direction, amount_c
        description, created_at
 FROM app.cash_movements
 WHERE tenant_id = $1 AND operation_id = $2
-ORDER BY account_id, line_number, id
+ORDER BY line_number, id
 `
 
 type ListCashMovementsForOperationParams struct {

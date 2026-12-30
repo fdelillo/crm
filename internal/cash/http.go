@@ -232,7 +232,52 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			_ = json.NewEncoder(w).Encode(receipt)
 		})
 	})
+	r.Group(func(r chi.Router) {
+		r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
+		r.Use(authz.RequirePermission(authz.FinancialOperationsManage))
+		r.Post("/api/v1/cash-incomes", directMovementHandler(service, logger, true))
+		r.Post("/api/v1/cash-expenses", directMovementHandler(service, logger, false))
+	})
 	registerUnavailableRoutes(r, service, logger)
+}
+
+// T-006-B202 (C1–C11): direct endpoints authorize, validate, and publish one atomic operation.
+func directMovementHandler(service *Service, logger *slog.Logger, income bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input DirectMovementCommand
+		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		meta := audit.Entry{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()}
+		var receipt CommandReceipt
+		var err error
+		if income {
+			receipt, err = service.CreateIncome(req.Context(), principal, input, meta)
+		} else {
+			receipt, err = service.CreateExpense(req.Context(), principal, input, meta)
+		}
+		if err != nil {
+			var fields AccountFields
+			switch {
+			case errors.As(err, &fields):
+				httpx.ValidationError(w, req, fields)
+			case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrMovementInvalidState):
+				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+			default:
+				writeCashError(w, req, err, logger)
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(receipt)
+	}
 }
 
 func writeCashError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) {
@@ -335,7 +380,7 @@ func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logg
 		r.Delete("/api/v1/operations/{operationId}/attachments/{attachmentId}", operationUnavailable)
 		r.Get("/api/v1/operations/{operationId}/attachments/{attachmentId}/content", operationUnavailable)
 	})
-	for _, path := range []string{"/api/v1/cash-expenses", "/api/v1/cash-incomes", "/api/v1/cash-transfers"} {
+	for _, path := range []string{"/api/v1/cash-transfers"} {
 		r.Group(func(r chi.Router) {
 			r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
 			r.Use(authz.RequirePermission(authz.FinancialOperationsManage))

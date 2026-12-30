@@ -120,8 +120,8 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/operations/{operationId}/attachments":                       {401, 403, 409},
 	"DELETE /api/v1/operations/{operationId}/attachments/{attachmentId}":      {401, 403, 409},
 	"GET /api/v1/operations/{operationId}/attachments/{attachmentId}/content": {401, 403, 409},
-	"POST /api/v1/cash-expenses":                                              {401, 403, 409},
-	"POST /api/v1/cash-incomes":                                               {401, 403, 409},
+	"POST /api/v1/cash-expenses":                                              {401, 403, 422},
+	"POST /api/v1/cash-incomes":                                               {401, 403, 422},
 	"POST /api/v1/cash-transfers":                                             {401, 403, 409},
 }
 
@@ -308,7 +308,7 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				f := newCashScenario(t)
 				var cashService *cash.Service
 				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
-					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 				}
 				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 				h := isolationRoot(t, f, api)

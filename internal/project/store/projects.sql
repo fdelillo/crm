@@ -28,6 +28,11 @@ VALUES (@tenant_id, @project_id, @from_stage_id, @to_stage_id, @from_name, @from
 -- name: GetProject :one
 SELECT * FROM app.projects WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: LockCostProjects :many
+SELECT id, number, currency, archived_at FROM app.projects
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY id FOR NO KEY UPDATE;
+
 -- name: ListProjectLabels :many
 SELECT id, number, name, archived_at FROM app.projects
 WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])

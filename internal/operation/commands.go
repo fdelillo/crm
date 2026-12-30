@@ -12,9 +12,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type OperationDraft struct{ id uuid.UUID }
+// OperationDraft is a transaction-bound capability for publishing effects on a newly
+// created operation. Its identity cannot be reconstructed from a UUID.
+type OperationDraft struct {
+	id       uuid.UUID
+	tx       db.Tx
+	tenantID uuid.UUID
+	actorID  uuid.UUID
+	owner    Owner
+	kind     Kind
+}
 
 func (d OperationDraft) ID() uuid.UUID { return d.id }
+
+var ErrInvalidOperationDraft = errors.New("operation: invalid operation draft")
+
+// ValidateFor checks that a draft belongs to the current transaction and operation
+// identity requested by its publisher.
+func (d OperationDraft) ValidateFor(tx db.Tx, tenantID, actorID uuid.UUID, owner Owner, kind Kind) error {
+	if d.id == uuid.Nil || !sameTransaction(d.tx, tx) || d.tenantID != tenantID || d.actorID != actorID || d.owner != owner || d.kind != kind {
+		return ErrInvalidOperationDraft
+	}
+	return nil
+}
 
 var ErrInvalidVoidToken = errors.New("operation: invalid or consumed void token")
 
@@ -69,7 +89,7 @@ func (Operations) CreateInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return OperationDraft{}, db.MapError(err)
 	}
-	return OperationDraft{id: row.ID}, nil
+	return OperationDraft{id: row.ID, tx: tx, tenantID: tenantID, actorID: actorID, owner: owner, kind: kind}, nil
 }
 
 func (Operations) GetInTx(ctx context.Context, tx db.Tx, tenantID, id uuid.UUID) (OperationReference, error) {

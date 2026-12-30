@@ -90,12 +90,14 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// exists before the services that ask it (004/DD-3, DD-5).
 	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
+	projectLinks := app.NewDirectProjectLinks(project.NoCommercialLinks{})
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
-		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: storage})
+		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: projectLinks, Storage: storage})
+	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})
+	projectLinks.BindCashCosts(cashService)
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
-	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger,
-		cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects}))
+	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger, cashService)
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

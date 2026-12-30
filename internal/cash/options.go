@@ -64,18 +64,21 @@ type AuthorReader interface {
 
 type CategoryReader interface {
 	CategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
+	LockCategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
 }
 
 type PartyLabel = references.PartyLabel
 
 type PartyReferences interface {
 	PartyLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]PartyLabel, error)
+	LockPartyReferenceInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (PartyLabel, error)
 }
 
 type ProjectLabel = references.ProjectLabel
 
 type Projects interface {
 	ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error)
+	LockCostProjectsInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID) ([]references.CostProject, error)
 }
 
 type LabelProviders struct {
@@ -89,18 +92,14 @@ func UniqueLabelIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
 	return references.UniqueIDs(ids)
 }
 
-func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationReader, authors AuthorReader, categories CategoryReader, c clock.Clock, labels ...LabelProviders) *Service {
+func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationReader, authors AuthorReader, categories CategoryReader, c clock.Clock, labels LabelProviders) *Service {
 	if runner == nil || recorder == nil || locations == nil || authors == nil || categories == nil || c == nil {
 		panic("cash: invalid service dependencies")
 	}
-	if len(labels) > 1 || (len(labels) == 1 && (labels[0].Parties == nil || labels[0].Projects == nil)) {
+	if labels.Parties == nil || labels.Projects == nil {
 		panic("cash: invalid label providers")
 	}
-	service := &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c}
-	if len(labels) == 1 {
-		service.labels = labels[0]
-	}
-	return service
+	return &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c, labels: labels}
 }
 
 func (s *Service) AccountOptions(ctx context.Context, p authz.Principal, filter OptionFilter) (OptionsPage, error) {

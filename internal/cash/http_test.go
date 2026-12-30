@@ -85,6 +85,41 @@ func TestCashErrorMapsForbiddenTo403(t *testing.T) {
 	}
 }
 
+// T-006-B202 (C1, C2): direct commands require both capabilities before decoding request content.
+func TestDirectMovementRoutesRequireBothPermissionsBeforeBody(t *testing.T) {
+	r := chi.NewRouter()
+	RegisterRoutes(r, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, tc := range []struct {
+		name       string
+		principal  *authz.Principal
+		wantStatus int
+		wantCode   httpx.Code
+	}{
+		{name: "unauthenticated", wantStatus: http.StatusUnauthorized, wantCode: httpx.CodeUnauthenticated},
+		{name: "operator lacks money management", principal: &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleOperator}, wantStatus: http.StatusForbidden, wantCode: httpx.CodeForbidden},
+		{name: "admin reaches malformed body", principal: &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}, wantStatus: http.StatusBadRequest, wantCode: httpx.CodeMalformedRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/cash-expenses", strings.NewReader("{"))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.principal != nil {
+				req = req.WithContext(authz.WithPrincipal(req.Context(), *tc.principal))
+			}
+			res := httptest.NewRecorder()
+			r.ServeHTTP(res, req)
+			if res.Code != tc.wantStatus {
+				t.Fatalf("status=%d body=%s want=%d", res.Code, res.Body.String(), tc.wantStatus)
+			}
+			var problem struct {
+				Code httpx.Code `json:"code"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &problem); err != nil || problem.Code != tc.wantCode {
+				t.Fatalf("problem code=%q err=%v want=%q", problem.Code, err, tc.wantCode)
+			}
+		})
+	}
+}
+
 func TestPanelErrorMapsOnlyAsOfSubtotalTo422(t *testing.T) {
 	for _, tc := range []struct {
 		name string

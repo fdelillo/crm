@@ -14,7 +14,7 @@ import (
 )
 
 const getCategoriesByIDs = `-- name: GetCategoriesByIDs :many
-SELECT id, name, type, archived_at FROM app.categories
+SELECT id, name, type, system_key, archived_at FROM app.categories
 WHERE tenant_id = $1 AND id = ANY($2::uuid[])
 `
 
@@ -27,6 +27,7 @@ type GetCategoriesByIDsRow struct {
 	ID         uuid.UUID
 	Name       string
 	Type       string
+	SystemKey  pgtype.Text
 	ArchivedAt *time.Time
 }
 
@@ -43,6 +44,7 @@ func (q *Queries) GetCategoriesByIDs(ctx context.Context, arg GetCategoriesByIDs
 			&i.ID,
 			&i.Name,
 			&i.Type,
+			&i.SystemKey,
 			&i.ArchivedAt,
 		); err != nil {
 			return nil, err

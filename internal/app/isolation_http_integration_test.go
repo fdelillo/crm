@@ -522,7 +522,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
 			f := newCashScenario(t)
-			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
@@ -594,7 +594,11 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					assertUnchanged(t, f, f.A.ID, aBefore, counts)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
 				case "cash_financial_guard":
-					call(path, "application/json", []byte(`{}`), "", 409)
+					want := 409
+					if path == "/api/v1/cash-expenses" || path == "/api/v1/cash-incomes" {
+						want = 422
+					}
+					call(path, "application/json", []byte(`{}`), "", want)
 					assertUnchanged(t, f, f.A.ID, aBefore, counts)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
 				}
@@ -1102,7 +1106,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	for _, key := range operatorReads {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := newCashScenario(t)
-			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]

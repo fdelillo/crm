@@ -31,6 +31,15 @@ func (s *Service) PartyLabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.U
 	return labels, nil
 }
 
+// LockPartyReferenceInTx locks the descriptive party identity before cash serialization.
+func (s *Service) LockPartyReferenceInTx(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID) (references.PartyLabel, error) {
+	row, err := store.New(tx).LockParty(ctx, store.LockPartyParams{TenantID: tenantID, ID: partyID})
+	if err != nil {
+		return references.PartyLabel{}, fmt.Errorf("party: lock cash reference: %w", db.MapError(err))
+	}
+	return references.PartyLabel{ID: row.ID, Name: row.Name, Archived: row.ArchivedAt != nil}, nil
+}
+
 // CustomerReference is the customer of a project as the project shows it: who it is and whether it can still be given
 // to new work. It has no contact data, no other role and nothing financial (004/spec, CustomerReference).
 type CustomerReference struct {

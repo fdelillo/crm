@@ -77,7 +77,7 @@ func TestMoneyAccountDTOEmitsCurrentOpening(t *testing.T) {
 }
 
 func TestCashMovementDTOEmitsNullPartyAndEmptyAllocations(t *testing.T) {
-	movement := CashMovement{ID: uuid.New(), OperationID: uuid.New(), Party: nil, Allocations: []any{},
+	movement := CashMovement{ID: uuid.New(), OperationID: uuid.New(), Party: nil, Allocations: []Allocation{},
 		Amount: Money{AmountCents: 10, Currency: "ARS"}, RunningBalance: Money{AmountCents: 10, Currency: "ARS"}}
 	encoded, err := json.Marshal(movement)
 	if err != nil {

@@ -32,6 +32,20 @@ type AppCashBook struct {
 	CreatedAt  time.Time
 }
 
+type AppCashCostAllocation struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	MovementID     uuid.UUID
+	OperationID    uuid.UUID
+	ProjectID      uuid.UUID
+	AmountCents    int64
+	AmountCurrency string
+	Mode           string
+	BasisPoints    pgtype.Int4
+	EffectiveOn    pgtype.Date
+	CreatedAt      time.Time
+}
+
 type AppCashMovement struct {
 	ID             uuid.UUID
 	TenantID       uuid.UUID
