@@ -96,9 +96,11 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 			_, err := s.List(ctx, p, uuid.New(), ListFilter{})
 			return err
 		},
-		"require project": func(p authz.Principal) error { return s.RequireProject(ctx, p, uuid.New()) },
-		"approve":         func(p authz.Principal) error { return s.Approve(ctx, p, uuid.New()) },
-		"void approval":   func(p authz.Principal) error { return s.VoidApproval(ctx, p, uuid.New()) },
+		"reject an invalid creation": func(p authz.Principal) error {
+			return s.RejectInvalidCreate(ctx, p, uuid.New(), uuid.New(), FieldErrors{"title": "required"})
+		},
+		"approve":       func(p authz.Principal) error { return s.Approve(ctx, p, uuid.New()) },
+		"void approval": func(p authz.Principal) error { return s.VoidApproval(ctx, p, uuid.New()) },
 	}
 	for name, call := range calls {
 		if err := call(nobody); !errors.Is(err, authz.ErrForbidden) {

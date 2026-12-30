@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -111,6 +112,15 @@ func TestCreateQuote_ReplayAndConflict(t *testing.T) {
 	if late, err := e.svc.Create(context.Background(), e.co.Operator, in, e.meta); err != nil || late.Quote.ID != first.Quote.ID {
 		t.Fatalf("replay after the archive = %+v, %v", late, err)
 	}
+	// A confirmed request id with a body that is not valid is the conflict, not the fields: the request already happened.
+	for _, title := range []string{"", "   ", strings.Repeat("x", 121)} {
+		bad := in
+		bad.Title = title
+		if _, err := e.svc.Create(context.Background(), e.co.Operator, bad, e.meta); !errors.Is(err, quote.ErrRequestConflict) {
+			t.Errorf("replay with title %q = %v, want ErrRequestConflict", title, err)
+		}
+	}
+
 }
 
 // T-005-B101 (005/DD-5, INV-2): concurrent creations in one company get distinct numbers with no gap, and a second company starts

@@ -61,10 +61,10 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 		if err != nil {
 			return projectError(err)
 		}
-		if fields != nil {
-			return fields
-		}
 		q := store.New(tx)
+		if fields != nil {
+			return s.invalidCreate(ctx, q, p, in.RequestID, fields)
+		}
 		res, found, err := s.replay(ctx, q, p, norm.RequestID, fp)
 		if err != nil || found {
 			out, replayed = res, found
@@ -263,14 +263,35 @@ func (s *Service) List(ctx context.Context, p authz.Principal, projectID uuid.UU
 	return page, nil
 }
 
-// RequireProject reports ErrNotFound unless the project belongs to the company of the caller: a body that cannot even be read as
-// a command is answered with the 404 of another company's project first, like the routes of 004 (005/plan §8.1).
-func (s *Service) RequireProject(ctx context.Context, p authz.Principal, projectID uuid.UUID) error {
+// RejectInvalidCreate answers a creation whose body is not a valid command: ErrNotFound unless the project belongs to the company
+// of the caller (the 404 of another company's project comes first, like the routes of 004, 005/plan §8.1), then
+// ErrRequestConflict if requestID (uuid.Nil when the body has none that can be read) already has its receipt, and otherwise
+// fields. Nothing is written.
+// T-005-B102 (005/DD-2, plan §8.1)
+func (s *Service) RejectInvalidCreate(ctx context.Context, p authz.Principal, projectID, requestID uuid.UUID, fields FieldErrors) error {
 	if !canManage(p) {
 		return authz.ErrForbidden
 	}
 	return s.d.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
-		_, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, projectID)
-		return projectError(err)
+		if _, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, projectID); err != nil {
+			return projectError(err)
+		}
+		return s.invalidCreate(ctx, store.New(tx), p, requestID, fields)
 	})
+}
+
+// invalidCreate decides between the fields and the conflict for a body that is not valid. A request id that already has its
+// receipt is a request that already happened, whatever this body says: its answer is the 409 of the conflict, never a 422 that
+// would invite the client to fix the body and send the same request again (Codex review of PR 155).
+func (s *Service) invalidCreate(ctx context.Context, q *store.Queries, p authz.Principal, requestID uuid.UUID, fields FieldErrors) error {
+	if requestID == uuid.Nil {
+		return fields
+	}
+	if _, err := q.FindQuoteCommand(ctx, store.FindQuoteCommandParams{TenantID: p.TenantID, RequestID: requestID}); err != nil {
+		if isNotFound(err) {
+			return fields
+		}
+		return fmt.Errorf("quote: find request: %w", db.MapError(err))
+	}
+	return ErrRequestConflict
 }

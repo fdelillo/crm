@@ -91,6 +91,23 @@ func TestQuotesHTTPCreateReadListAndReplay(t *testing.T) {
 	if replay.Quote.ID != q.ID || replay.Receipt != created.Receipt {
 		t.Fatalf("replay = %+v", replay)
 	}
+	// A request id that already has its receipt is a conflict whatever the new body says, even one that is not valid: the 422 is
+	// for a request that has not happened yet (Codex review of PR 155).
+	beforeInvalid := a.f.Snapshot(t, a.f.A.ID)
+	for name, body := range map[string]string{
+		"no title":    `{"request_id":"` + rid + `"}`,
+		"blank title": quoteBody(rid, "   "),
+		"long title":  quoteBody(rid, strings.Repeat("x", 121)),
+	} {
+		if got := problemCode(t, a.json("operator", "POST", base, body, 409)); got != "invalid_state" {
+			t.Errorf("replay with %s: code = %s, want invalid_state", name, got)
+		}
+	}
+	assertUnchanged(t, a.f, a.f.A.ID, beforeInvalid)
+	foreignProject := createProjectAs(t, a.f, a.f.B, createPartyAs(t, a.f, a.f.B, "Ajeno", "11 4567-8901").ID, "Ajena")
+	if got := problemCode(t, a.json("operator", "POST", "/api/v1/projects/"+foreignProject.ID.String()+"/quotes", `{"request_id":"`+rid+`"}`, 404)); got != "not_found" {
+		t.Errorf("replay under another company's project: code = %s, want not_found", got)
+	}
 	before := a.f.Snapshot(t, a.f.A.ID)
 	if got := problemCode(t, a.json("operator", "POST", base, quoteBody(rid, "Otra"), 409)); got != "invalid_state" {
 		t.Fatalf("conflict code = %s", got)

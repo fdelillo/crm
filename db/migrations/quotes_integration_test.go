@@ -117,6 +117,17 @@ func TestQuoteConstraints(t *testing.T) {
 	if _, err := tx.Exec(ctx, insertQuote, c.ID, refs.projectID, 9007199254740991, strings.Repeat("ñ", 120), "USD", 365, user); err != nil {
 		t.Fatalf("the largest valid quote: %v", err)
 	}
+	for _, shape := range []string{
+		`discount_kind, discount_basis_points) VALUES ($1, $2, $4, 'x', 'ARS', 15, $3, $3, 'percent', 1000)`,
+		`discount_kind, discount_input_cents) VALUES ($1, $2, $4, 'x', 'ARS', 15, $3, $3, 'amount', 0)`,
+		`vat_kind, vat_basis_points) VALUES ($1, $2, $4, 'x', 'ARS', 15, $3, $3, 'rate', 0)`,
+	} {
+		number := 3000 + len(shape)
+		if _, err := tx.Exec(ctx, `INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, `+shape,
+			c.ID, refs.projectID, user, number); err != nil {
+			t.Fatalf("a valid discount or VAT (%s): %v", shape, err)
+		}
+	}
 	var defaults string
 	if err := tx.QueryRow(ctx, `SELECT stored_status || '|' || revision || '|' || vat_kind || '|' || total_cents FROM app.quotes WHERE id = $1`, refs.quoteID).Scan(&defaults); err != nil {
 		t.Fatal(err)
@@ -144,6 +155,25 @@ func TestQuoteConstraints(t *testing.T) {
 		{"totals that do not add up", "quotes_totals_chk", "23514",
 			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, subtotal_cents, net_cents, total_cents)
 			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 100, 100, 99)`, []any{c.ID, refs.projectID, user}},
+		// A CHECK whose expression is NULL passes: a kind without its value has to be refused all the same (Codex review of PR 155).
+		{"percent discount without its rate", "quotes_discount_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, discount_kind)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 'percent')`, []any{c.ID, refs.projectID, user}},
+		{"amount discount without its amount", "quotes_discount_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, discount_kind)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 'amount')`, []any{c.ID, refs.projectID, user}},
+		{"unknown discount kind", "quotes_discount_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, discount_kind)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 'other')`, []any{c.ID, refs.projectID, user}},
+		{"VAT rate without its rate", "quotes_vat_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, vat_kind)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 'rate')`, []any{c.ID, refs.projectID, user}},
+		{"VAT rate that is not offered", "quotes_vat_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, vat_kind, vat_basis_points)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 'rate', 500)`, []any{c.ID, refs.projectID, user}},
+		{"no VAT with a rate", "quotes_vat_chk", "23514",
+			`INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by, vat_basis_points)
+			 VALUES ($1, $2, 2000, 'x', 'ARS', 15, $3, $3, 2100)`, []any{c.ID, refs.projectID, user}},
 		{"second counter of the company", "quote_counters_tenant_id_key", "23505", `INSERT INTO app.quote_counters (tenant_id) VALUES ($1)`, []any{c.ID}},
 		{"negative counter", "quote_counters_last_number_chk", "23514", `UPDATE app.quote_counters SET last_number = -1 WHERE tenant_id = $1`, []any{c.ID}},
 		{"unknown command", "quote_commands_kind_chk", "23514", insertQuoteCommand, []any{c.ID, uuid.New(), user, "publish", refs.quoteID, refs.projectID, 1, fp, "draft", nil}},

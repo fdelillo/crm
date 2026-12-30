@@ -65,9 +65,6 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			p, _ := authz.PrincipalFrom(req.Context())
 			in, fields := body.toNewQuote(projectID)
 			if fields != nil {
-				if writeError(w, req, service.RequireProject(req.Context(), p, projectID), logger) {
-					return
-				}
 				// The rest of the fields are reported with the ones that are absent, so the form marks them all at once.
 				if _, more := normalizeNewQuote(in); more != nil {
 					for k, v := range more {
@@ -76,7 +73,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 						}
 					}
 				}
-				httpx.ValidationError(w, req, fields)
+				writeError(w, req, service.RejectInvalidCreate(req.Context(), p, projectID, in.RequestID, fields), logger)
 				return
 			}
 			res, err := service.Create(req.Context(), p, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})

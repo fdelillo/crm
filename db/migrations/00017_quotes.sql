@@ -79,15 +79,18 @@ CREATE TABLE app.quotes (
     CONSTRAINT quotes_validity_days_chk CHECK (validity_days BETWEEN 1 AND 365),
     CONSTRAINT quotes_terms_chk CHECK (char_length(terms) <= 2000),
     CONSTRAINT quotes_observations_chk CHECK (char_length(observations) <= 2000),
-    -- The two kinds of discount exclude each other; none has no value at all (plan DD-4).
+    -- The two kinds of discount exclude each other; none has no value at all (plan DD-4). Every value is required with IS NOT
+    -- NULL: a CHECK whose expression is NULL passes, so a kind without its value would be accepted otherwise.
     CONSTRAINT quotes_discount_chk CHECK (
         (discount_kind = 'none' AND discount_basis_points IS NULL AND discount_input_cents IS NULL)
-        OR (discount_kind = 'percent' AND discount_basis_points BETWEEN 0 AND 10000 AND discount_input_cents IS NULL)
-        OR (discount_kind = 'amount' AND discount_basis_points IS NULL AND discount_input_cents BETWEEN 0 AND 9007199254740991)),
-    -- No VAT is not a rate of 0 %: it shows only the total (plan DD-4).
+        OR (discount_kind = 'percent' AND discount_basis_points IS NOT NULL AND discount_basis_points BETWEEN 0 AND 10000
+            AND discount_input_cents IS NULL)
+        OR (discount_kind = 'amount' AND discount_basis_points IS NULL AND discount_input_cents IS NOT NULL
+            AND discount_input_cents BETWEEN 0 AND 9007199254740991)),
+    -- No VAT is not a rate of 0 %: it shows only the total (plan DD-4). The rate is required with IS NOT NULL for the same reason.
     CONSTRAINT quotes_vat_chk CHECK (
         (vat_kind = 'none' AND vat_basis_points IS NULL AND vat_cents = 0)
-        OR (vat_kind = 'rate' AND vat_basis_points IN (0, 1050, 2100))),
+        OR (vat_kind = 'rate' AND vat_basis_points IS NOT NULL AND vat_basis_points IN (0, 1050, 2100))),
     CONSTRAINT quotes_amounts_chk CHECK (
         subtotal_cents BETWEEN 0 AND 9007199254740991 AND discount_cents BETWEEN 0 AND 9007199254740991
         AND net_cents BETWEEN 0 AND 9007199254740991 AND vat_cents BETWEEN 0 AND 9007199254740991
