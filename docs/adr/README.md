@@ -81,6 +81,7 @@ Reglas:
 | [045](045-libro-por-rol-y-coordinacion-financiera.md) | Libro por rol y coordinación financiera sin segunda autoridad | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [046](046-aplicaciones-de-pago-y-costos-al-origen.md) | Aplicaciones estables de pago y costos en el hecho de origen | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
 | [047](047-documentos-financieros-privados-y-pdf-local.md) | Evidencia privada posterior y PDF financiero autenticado local | Accepted (aprobado por el usuario, 2026-12-19) | 007 |
+| [048](048-guarda-de-vinculos-comerciales-con-cobertura-declarada.md) | Guarda de vínculos comerciales del proyecto con cobertura declarada por módulo | Accepted | 005 (revisión del PR #155); delta de 004 |
 
 Las respuestas de 005 del 2026-12-17 (P-1 B, P-2 A, P-3 B, P-4 A y P-5 A; Operador no aprueba confirmado) no aceptan ADR-038–041. P-1 B exigía diseñar/aprobar primero 006/007 (aprobados el 2026-12-19) y volver luego a revisar/aprobar todo 005 y sus ADR. La revisión del 2026-12-27 alineó 005 con ADR-042…047 sin editarlos: la aprobación es una única `Operation` de 006 con dueño quote y tipo quote_approval, creada por 007 con fuente approved_quote en la misma db.Tx que las cuotas de 004 (ADR-042/045); se anula entera por su tombstone, solo desde la ruta propia de 005 y tras `ApprovalGuard` bajo Project lock; toda reconciliación de 005 espera el Project existente (INV-20 de 007); quote toma sus filas después de projects y antes de CashBook (ADR-043); ADR-040 y ADR-047 comparten el adaptador gopdf candidato. Siguen propuestos ADR-038–041, el resto de la matriz de ADR-041 y los deltas de 004 F 7/F 8 (incluido el retiro del plan al anular).
 
@@ -171,3 +172,11 @@ estables/costo al origen, evidencia/PDF privados. Producto registrado: P-1 B
 deltas de 004/005/009/003/001 se enumeran en plan 007 y siguen propuestos hasta que los
 apruebe cada spec; el de 006 ya está incorporado en su diseño. La revisión de 005 del
 2026-12-27 incorpora el delta que le corresponde en su propio diseño, todavía Proposed.
+
+ADR-048 (2026-12-28, `Accepted`) nace de la revisión del PR #155 (005 fase 1): instalar presupuestos dejando
+`NoCommercialLinks` en la composición hacía que un cambio de moneda del proyecto dejara los borradores en la moneda
+anterior. Decide que la guarda `project.CommercialLinks` declara qué módulos cubre (`LinkSource`), que cada módulo
+instalado capaz de crear vínculos exige su cobertura al arrancar (quote, el libro de 007 y, cuando exista, cash de 006),
+que varios proveedores se combinan en app con un adaptador compuesto y que cada módulo instala su proveedor en la fase en
+que puede crear su primer vínculo (para 005, la fase 1: plan 005 DD-16). Agrega un delta aditivo al código de 004 y
+precisa el delta «CommercialLinks compuesto» de 004 F 7; no edita ADR-034/035/043 ni los documentos de 006/007.
