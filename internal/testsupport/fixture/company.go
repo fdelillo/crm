@@ -356,6 +356,10 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	}
 	// quote_commands and quotes are inserted independently by the generic fixture. Keep the counter past every seeded number so
 	// the first quote created through quote.Service cannot reuse an existing number.
+	if _, err := tx.Exec(ctx, `UPDATE app.project_counters SET last_number = COALESCE((SELECT max(number) FROM app.projects WHERE tenant_id = $1), 0)
+		WHERE tenant_id = $1`, c.ID); err != nil {
+		t.Fatalf("fixture: aligning project counter: %v", err)
+	}
 	if _, err := tx.Exec(ctx, `UPDATE app.quote_counters SET last_number = COALESCE((SELECT max(number) FROM app.quotes WHERE tenant_id = $1), 0)
 		WHERE tenant_id = $1`, c.ID); err != nil {
 		t.Fatalf("fixture: aligning quote counter: %v", err)

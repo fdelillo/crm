@@ -282,6 +282,9 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 		posted, err := s.PostInTx(ctx, tx, p, Posting{Operation: draft, Owner: operation.OwnerCash, Kind: kind, EffectiveOn: date,
 			Classification: classification, Movements: []PostingMovement{{AccountID: input.AccountID, Direction: direction, Amount: input.Amount,
 				CategoryID: &input.CategoryID, PartyID: input.PartyID, Description: input.Description}}})
+		if errors.Is(err, ErrAmountOutOfRange) {
+			return AccountFields{"amount": "out_of_range"}
+		}
 		if err != nil {
 			return err
 		}

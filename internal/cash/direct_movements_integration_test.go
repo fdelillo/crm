@@ -342,7 +342,7 @@ func TestDirectExpenseHistoryProjectLabelProviderFailures(t *testing.T) {
 		provider Projects
 		want     int
 	}{
-		{name: "provider unavailable", provider: failingDirectProjectLabels{err: errors.New("provider down")}, want: 503},
+		{name: "provider unavailable", provider: failingDirectProjectLabels{err: fmt.Errorf("provider down: %w", db.ErrUnavailable)}, want: 503},
 		{name: "label id absent", provider: failingDirectProjectLabels{}, want: 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -376,6 +376,7 @@ func TestDirectExpenseVoidHTTPThenProjectIdentityChangesRejected(t *testing.T) {
 	RegisterRoutes(router, service, nil)
 	body := `{"request_id":"` + uuid.NewString() + `","reason":"corrección"}`
 	req := httptest.NewRequest("POST", "/api/v1/operations/"+created.OperationID.String()+"/void", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(authz.WithPrincipal(req.Context(), p))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
