@@ -205,15 +205,12 @@ func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Princi
 	if err != nil {
 		return fmt.Errorf("cash: validate void balance: %w", err)
 	}
-	var total int64
+	amounts := make([]int64, 0, len(ids)+1)
 	for _, id := range ids {
-		var addErr error
-		total, addErr = AddSigned(total, balances.Accounts[id].Current.AmountCents)
-		if addErr != nil {
-			return ErrVoidBalanceRange
-		}
+		amounts = append(amounts, balances.Accounts[id].Current.AmountCents)
 	}
-	if _, err := AddSigned(total, -plan.signedBalance); err != nil {
+	amounts = append(amounts, -plan.signedBalance)
+	if _, err := SumSignedAmounts(amounts); err != nil {
 		return ErrVoidBalanceRange
 	}
 	*plan.state = voidPlanValidated

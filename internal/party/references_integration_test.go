@@ -11,8 +11,106 @@ import (
 
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
+
+type partyLabelQuerySpyTx struct {
+	db.Tx
+	queries int
+}
+
+type partyLabelCountingTx struct {
+	db.Tx
+	queries int
+}
+
+func (tx *partyLabelCountingTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	tx.queries++
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
+func (tx *partyLabelQuerySpyTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	tx.queries++
+	return nil, errors.New("unexpected query")
+}
+
+// T-006-B107 (A20, A22): party labels include any role and archive state, while RLS hides another tenant.
+func TestPartyLabelsInTx(t *testing.T) {
+	e := newEnv(t)
+	other := newEnv(t)
+	active := e.create("Proveedor activo", []string{"11 4567-8901"}, "", party.RoleSupplier)
+	archived := e.create("Tercero archivado", []string{"11 4567-8902"}, "", party.RoleCustomer)
+	roleless := e.create("Sin rol", []string{"11 4567-8906"}, "")
+	roleRemoved := e.create("Rol quitado", []string{"11 4567-8907"}, "", party.RoleCustomer, party.RoleSupplier)
+	foreign := other.create("Tercero ajeno", []string{"11 4567-8903"}, "", party.RoleSupplier)
+	if _, err := e.svc.Archive(context.Background(), e.co.Admin, archived.ID, e.meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RemoveRole(context.Background(), e.co.Admin, roleRemoved.ID, party.RoleCustomer, e.meta); err != nil {
+		t.Fatal(err)
+	}
+	ids := []uuid.UUID{active.ID, archived.ID, roleless.ID, roleRemoved.ID, foreign.ID, uuid.New(), active.ID}
+	for len(ids) < 1000 {
+		ids = append(ids, uuid.New())
+	}
+	var labels []references.PartyLabel
+	var queryCount int
+	if err := testRunner(t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
+		var err error
+		spy := &partyLabelCountingTx{Tx: tx}
+		labels, err = e.svc.PartyLabelsInTx(ctx, spy, e.co.ID, ids)
+		queryCount = spy.queries
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(labels) != 4 {
+		t.Fatalf("labels = %+v; want the four local parties, including a party with no roles", labels)
+	}
+	if queryCount != 1 {
+		t.Fatalf("1000 party labels ran %d queries; want one batch query", queryCount)
+	}
+	zeroSpy := &partyLabelQuerySpyTx{}
+	if empty, err := e.svc.PartyLabelsInTx(context.Background(), zeroSpy, e.co.ID, nil); err != nil || len(empty) != 0 || zeroSpy.queries != 0 {
+		t.Fatalf("zero party labels = %v, %v after %d queries; want empty without query", empty, err, zeroSpy.queries)
+	}
+	if err := testRunner(t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
+		spy := &partyLabelCountingTx{Tx: tx}
+		single, err := e.svc.PartyLabelsInTx(ctx, spy, e.co.ID, []uuid.UUID{active.ID})
+		if err == nil && (len(single) != 1 || single[0].ID != active.ID || spy.queries != 1) {
+			err = errors.New("single party label did not use exactly one batch query")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uuid.UUID]references.PartyLabel{}
+	for _, label := range labels {
+		byID[label.ID] = label
+	}
+	if byID[active.ID].Name != "Proveedor activo" || byID[active.ID].Archived || !byID[archived.ID].Archived ||
+		byID[roleless.ID].Name != "Sin rol" || byID[roleRemoved.ID].Name != "Rol quitado" {
+		t.Fatalf("party labels = %+v", labels)
+	}
+}
+
+// T-006-B107 (A22): oversized label batches are rejected before touching the supplied transaction.
+func TestPartyLabelsOverLimitDoesNotQuery(t *testing.T) {
+	e := newEnv(t)
+	ids := make([]uuid.UUID, 1001)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	spy := &partyLabelQuerySpyTx{}
+	if _, err := e.svc.PartyLabelsInTx(context.Background(), spy, e.co.ID, ids); !errors.Is(err, references.ErrTooManyLabelIDs) {
+		t.Fatalf("PartyLabelsInTx(1001) = %v; want ErrTooManyLabelIDs", err)
+	}
+	if spy.queries != 0 {
+		t.Fatalf("oversized party labels executed %d queries; want 0", spy.queries)
+	}
+}
 
 func (e *env) requireActiveCustomer(id uuid.UUID) error {
 	e.t.Helper()

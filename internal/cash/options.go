@@ -11,6 +11,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 )
@@ -49,6 +50,7 @@ type Service struct {
 	locations     LocationReader
 	authors       AuthorReader
 	categories    CategoryReader
+	labels        LabelProviders
 	clock         clock.Clock
 }
 
@@ -64,11 +66,41 @@ type CategoryReader interface {
 	CategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
 }
 
-func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationReader, authors AuthorReader, categories CategoryReader, c clock.Clock) *Service {
+type PartyLabel = references.PartyLabel
+
+type PartyReferences interface {
+	PartyLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]PartyLabel, error)
+}
+
+type ProjectLabel = references.ProjectLabel
+
+type Projects interface {
+	ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error)
+}
+
+type LabelProviders struct {
+	Parties  PartyReferences
+	Projects Projects
+}
+
+var ErrTooManyLabelIDs = references.ErrTooManyLabelIDs
+
+func UniqueLabelIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
+	return references.UniqueIDs(ids)
+}
+
+func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationReader, authors AuthorReader, categories CategoryReader, c clock.Clock, labels ...LabelProviders) *Service {
 	if runner == nil || recorder == nil || locations == nil || authors == nil || categories == nil || c == nil {
 		panic("cash: invalid service dependencies")
 	}
-	return &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c}
+	if len(labels) > 1 || (len(labels) == 1 && (labels[0].Parties == nil || labels[0].Projects == nil)) {
+		panic("cash: invalid label providers")
+	}
+	service := &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c}
+	if len(labels) == 1 {
+		service.labels = labels[0]
+	}
+	return service
 }
 
 func (s *Service) AccountOptions(ctx context.Context, p authz.Principal, filter OptionFilter) (OptionsPage, error) {

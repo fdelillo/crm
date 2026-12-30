@@ -25,6 +25,12 @@ RETURNING *;
 -- name: GetCashOpeningByOperation :one
 SELECT * FROM app.cash_openings WHERE tenant_id = @tenant_id AND operation_id = @operation_id;
 
+-- name: ListCashOpeningsForAccounts :many
+SELECT id, tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on
+FROM app.cash_openings
+WHERE tenant_id = @tenant_id AND account_id = ANY(@account_ids::uuid[])
+ORDER BY account_id, effective_on, operation_id;
+
 -- name: InsertCashOpeningMovement :one
 INSERT INTO app.cash_movements (tenant_id, operation_id, account_id, line_number, direction, amount_cents,
                                 amount_currency, effective_on, classification)

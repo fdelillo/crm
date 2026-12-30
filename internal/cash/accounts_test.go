@@ -42,7 +42,35 @@ func TestParseLocalDateKeepsCalendarDayInNegativeTimezone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Year() != 2026 || got.Month() != time.December || got.Day() != 28 || got.Location() != location {
-		t.Fatalf("parsed date = %v; want 2026-12-28 in company timezone", got)
+	if got.Year() != 2026 || got.Month() != time.December || got.Day() != 28 || got.Location() != time.UTC {
+		t.Fatalf("parsed date = %v; want 2026-12-28 UTC", got)
+	}
+}
+
+func TestNormalizeNewAccountPreservesCalendarDateAcrossDST(t *testing.T) {
+	cases := []struct {
+		name, zone, opening string
+		now                 time.Time
+	}{
+		{"Santiago midnight jump", "America/Santiago", "2026-09-06", time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)},
+		{"Buenos Aires midnight jump", "America/Argentina/Buenos_Aires", "2008-10-19", time.Date(2008, 10, 18, 12, 0, 0, 0, time.UTC)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			location, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opening, err := parseLocalDate(tc.opening, location)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := NewAccountInput{Name: "Banco", Type: AccountBank, Currency: CurrencyARS,
+				OpeningBalance: Money{Currency: "ARS"}, OpeningDate: opening}
+			got, fields := NormalizeNewAccount(input, tc.now.In(location))
+			if len(fields) != 0 || got.OpeningDate.Format("2006-01-02") != tc.opening || got.OpeningDate.Location() != time.UTC {
+				t.Fatalf("normalized opening date = %v fields=%v; want %s UTC", got.OpeningDate, fields, tc.opening)
+			}
+		})
 	}
 }

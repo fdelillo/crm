@@ -95,7 +95,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, c, logger,
-		cash.NewService(runner, recorder, companies, users, configuration, c))
+		cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects}))
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

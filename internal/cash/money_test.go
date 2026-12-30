@@ -1,6 +1,7 @@
 package cash
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -44,6 +45,34 @@ func TestOpeningBalanceAcceptsSignedRangeOnly(t *testing.T) {
 	}{{0, "ARS", false}, {MaxSafeAmount, "USD", false}, {-MaxSafeAmount, "ARS", false}, {MaxSafeAmount + 1, "ARS", true}, {-MaxSafeAmount - 1, "ARS", true}, {1, "EUR", true}} {
 		if err := ValidateOpening(Money{AmountCents: tc.amount, Currency: tc.currency}); (err != nil) != tc.wantErr {
 			t.Errorf("ValidateOpening(%+v) = %v, wantErr=%v", tc, err, tc.wantErr)
+		}
+	}
+}
+
+// T-006-B105 (A6, Q8): aggregate totals validate only the final safe result.
+func TestSumSignedAmountsChecksFinalTotal(t *testing.T) {
+	got, err := SumSignedAmounts([]int64{MaxSafeAmount, 1, -1})
+	if err != nil || got != MaxSafeAmount {
+		t.Fatalf("SumSignedAmounts() = %d, %v; want %d, nil", got, err, MaxSafeAmount)
+	}
+	if _, err := SumSignedAmounts([]int64{MaxSafeAmount, 1}); !errors.Is(err, ErrAmountOutOfRange) {
+		t.Fatalf("unsafe final sum error = %v; want ErrAmountOutOfRange", err)
+	}
+	for _, values := range [][]int64{{MaxSafeAmount, 1, -1}, {1, -1, MaxSafeAmount}, {-1, MaxSafeAmount, 1}} {
+		if got, err := SumSignedAmounts(values); err != nil || got != MaxSafeAmount {
+			t.Errorf("SumSignedAmounts(%v) = %d, %v; want %d, nil", values, got, err, MaxSafeAmount)
+		}
+	}
+}
+
+func TestMoneyJSONRejectsDuplicateKeysAndNullCurrency(t *testing.T) {
+	for _, raw := range []string{
+		`{"amount_cents":1,"amount_cents":2,"currency":"ARS"}`,
+		`{"amount_cents":1,"currency":null}`,
+	} {
+		var got Money
+		if err := json.Unmarshal([]byte(raw), &got); err == nil {
+			t.Errorf("Unmarshal(%s) = %+v, nil; want strict JSON error", raw, got)
 		}
 	}
 }

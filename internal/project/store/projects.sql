@@ -28,6 +28,11 @@ VALUES (@tenant_id, @project_id, @from_stage_id, @to_stage_id, @from_name, @from
 -- name: GetProject :one
 SELECT * FROM app.projects WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: ListProjectLabels :many
+SELECT id, number, name, archived_at FROM app.projects
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY id;
+
 -- name: ListProjects :many
 -- Intersection of every filter; a term matches the folded name or address, or the number exactly. The pattern and the
 -- number come from the service (textsearch.Fold and EscapeLike, 004/DD-7). The stage ids by type come from the one reading of

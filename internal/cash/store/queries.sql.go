@@ -367,6 +367,46 @@ func (q *Queries) ListCashMovementsForOperation(ctx context.Context, arg ListCas
 	return items, nil
 }
 
+const listCashOpeningsForAccounts = `-- name: ListCashOpeningsForAccounts :many
+SELECT id, tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on
+FROM app.cash_openings
+WHERE tenant_id = $1 AND account_id = ANY($2::uuid[])
+ORDER BY account_id, effective_on, operation_id
+`
+
+type ListCashOpeningsForAccountsParams struct {
+	TenantID   uuid.UUID
+	AccountIds []uuid.UUID
+}
+
+func (q *Queries) ListCashOpeningsForAccounts(ctx context.Context, arg ListCashOpeningsForAccountsParams) ([]AppCashOpening, error) {
+	rows, err := q.db.Query(ctx, listCashOpeningsForAccounts, arg.TenantID, arg.AccountIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCashOpening
+	for rows.Next() {
+		var i AppCashOpening
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OperationID,
+			&i.AccountID,
+			&i.SignedBalanceCents,
+			&i.Currency,
+			&i.EffectiveOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMoneyAccountOptions = `-- name: ListMoneyAccountOptions :many
 SELECT id, name, type, currency
 FROM app.money_accounts

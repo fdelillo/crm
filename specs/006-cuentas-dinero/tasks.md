@@ -138,7 +138,7 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
   materializado; party null emitido sin consultar party mientras ninguna fila tenga
   party_id. **Refactor**: una sola definición de «apertura vigente», que en Fase 3 reutiliza la
   guarda de createCashOpening (M6) para no tener dos criterios.
-- [ ] **T-006-B106** — Implementar sobre el código de B102/B104, sin rehacerlo: lectura por
+- [x] **T-006-B106** — Implementar sobre el código de B102/B104, sin rehacerlo: lectura por
   lote de cash_openings de las cuentas pedidas más ValidityInTx; DTO MoneyAccount.current_opening
   y CashMovement.party; actualizar las listas exactas de claves de las pruebas de bytes
   existentes y registrar el contrato 0.2.0. Sin migración: cash_openings existe desde B102.
@@ -154,7 +154,7 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
   **Green**: cada módulo satisface su puerto; cash declara las interfaces del consumidor y no
   hace JOIN con parties ni projects. **Refactor**: no reutilizar CustomerSummariesInTx de 004,
   que solo cubre clientes y expone role_active: es otra frontera.
-- [ ] **T-006-B108** — Implementar party.PartyLabelsInTx y project.ProjectLabelsInTx con sus
+- [x] **T-006-B108** — Implementar party.PartyLabelsInTx y project.ProjectLabelsInTx con sus
   consultas sqlc y la composición app hacia cash. Quedan conectadas al historial y a
   GET /operations en B202, cuando existen filas con party_id e imputaciones.
 

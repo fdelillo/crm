@@ -122,6 +122,10 @@ func (s *Service) operationDTO(ctx context.Context, tx db.Tx, tenantID uuid.UUID
 	runningByMovement := make(map[uuid.UUID]int64, len(allRows))
 	for _, row := range allRows {
 		if !voided[row.OperationID] {
+			account, found := accountByID[row.AccountID]
+			if !found || row.AmountCurrency != string(account.Currency) {
+				return CashOperation{}, ErrInvalidMoney
+			}
 			running[row.AccountID], err = AddMovement(running[row.AccountID], Money{AmountCents: row.AmountCents, Currency: row.AmountCurrency}, Direction(row.Direction))
 			if err != nil {
 				return CashOperation{}, fmt.Errorf("cash: operation running balance: %w", err)

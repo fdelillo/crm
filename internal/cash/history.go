@@ -51,6 +51,12 @@ type AccountReference struct {
 	Archived bool        `json:"archived"`
 }
 
+type PartyReference struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Archived bool      `json:"archived"`
+}
+
 type VoidInfo struct {
 	ID        uuid.UUID `json:"id"`
 	Reason    string    `json:"reason"`
@@ -69,6 +75,7 @@ type CashMovement struct {
 	Classification string             `json:"classification"`
 	Category       *CategoryReference `json:"category"`
 	PartyID        *uuid.UUID         `json:"party_id"`
+	Party          *PartyReference    `json:"party"`
 	ProjectID      *uuid.UUID         `json:"project_id"`
 	Description    *string            `json:"description"`
 	Allocations    []any              `json:"allocations"`
@@ -142,6 +149,9 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 				return operation.ErrIntegrity
 			}
 			if ref.Void == nil {
+				if row.AmountCurrency != string(account.Currency) {
+					return ErrInvalidMoney
+				}
 				current, err = AddMovement(current, Money{AmountCents: row.AmountCents, Currency: row.AmountCurrency}, Direction(row.Direction))
 				if err != nil {
 					return fmt.Errorf("cash: history running balance: %w", err)

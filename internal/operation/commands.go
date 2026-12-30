@@ -12,7 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type OperationDraft struct{ ID uuid.UUID }
+type OperationDraft struct{ id uuid.UUID }
+
+func (d OperationDraft) ID() uuid.UUID { return d.id }
 
 var ErrInvalidVoidToken = errors.New("operation: invalid or consumed void token")
 
@@ -67,7 +69,7 @@ func (Operations) CreateInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return OperationDraft{}, db.MapError(err)
 	}
-	return OperationDraft{ID: row.ID}, nil
+	return OperationDraft{id: row.ID}, nil
 }
 
 func (Operations) GetInTx(ctx context.Context, tx db.Tx, tenantID, id uuid.UUID) (OperationReference, error) {

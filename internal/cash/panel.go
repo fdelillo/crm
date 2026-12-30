@@ -13,6 +13,7 @@ import (
 )
 
 var ErrInvalidPanel = errors.New("cash: invalid account panel filter")
+var ErrAsOfSubtotalOutOfRange = errors.New("cash: as_of subtotal out of range")
 
 type PanelFilter struct {
 	Limit           int
@@ -69,11 +70,25 @@ func (s *Service) AccountPanel(ctx context.Context, p authz.Principal, filter Pa
 		if err != nil {
 			return fmt.Errorf("cash: panel balances: %w", err)
 		}
+		var pageIDs []uuid.UUID
+		if filter.Offset < len(ids) {
+			end := min(filter.Offset+filter.Limit, len(ids))
+			pageIDs = ids[filter.Offset:end]
+		}
+		openings, err := s.currentOpeningsInTx(ctx, tx, p.TenantID, pageIDs)
+		if err != nil {
+			return fmt.Errorf("cash: panel current openings: %w", err)
+		}
 		byID := make(map[uuid.UUID]Money, len(filtered))
 		for _, account := range filtered {
 			byID[account.ID] = balances.Accounts[account.ID].Current
 		}
 		panel, err = buildPanel(filtered, byID, filter)
+		if err == nil {
+			for i := range panel.Items {
+				panel.Items[i].CurrentOpening = openings[panel.Items[i].ID]
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -91,7 +106,7 @@ func buildPanel(accounts []AccountSnapshot, balances map[uuid.UUID]Money, filter
 		}
 	}
 	selected := make([]AccountSnapshot, 0, len(accounts))
-	totals := make(map[string]int64)
+	totals := make(map[string][]int64)
 	for _, account := range accounts {
 		if (filter.Archived == "exclude" && account.ArchivedAt != nil) || (filter.Archived == "only" && account.ArchivedAt == nil) {
 			continue
@@ -103,11 +118,7 @@ func buildPanel(accounts []AccountSnapshot, balances map[uuid.UUID]Money, filter
 		if !ok || balance.Currency != string(account.Currency) {
 			return AccountPanel{}, ErrInvalidMoney
 		}
-		value, err := AddSigned(totals[string(account.Currency)], balance.AmountCents)
-		if err != nil {
-			return AccountPanel{}, err
-		}
-		totals[string(account.Currency)] = value
+		totals[string(account.Currency)] = append(totals[string(account.Currency)], balance.AmountCents)
 		selected = append(selected, account)
 	}
 	currencies := make([]string, 0, len(totals))
@@ -117,7 +128,14 @@ func buildPanel(accounts []AccountSnapshot, balances map[uuid.UUID]Money, filter
 	sort.Strings(currencies)
 	result := AccountPanel{Items: []MoneyAccount{}, Totals: make([]Money, 0, len(currencies))}
 	for _, currency := range currencies {
-		result.Totals = append(result.Totals, Money{AmountCents: totals[currency], Currency: currency})
+		total, err := SumSignedAmounts(totals[currency])
+		if err != nil {
+			if filter.AsOf != nil && errors.Is(err, ErrAmountOutOfRange) {
+				return AccountPanel{}, fmt.Errorf("cash: panel as_of subtotal: %w", ErrAsOfSubtotalOutOfRange)
+			}
+			return AccountPanel{}, err
+		}
+		result.Totals = append(result.Totals, Money{AmountCents: total, Currency: currency})
 	}
 	if filter.AsOf != nil {
 		date := filter.AsOf.Format("2006-01-02")

@@ -121,7 +121,7 @@ func (s *Service) CreateAccount(ctx context.Context, p authz.Principal, input Cr
 			if err != nil {
 				return fmt.Errorf("cash: create opening operation: %w", db.MapError(err))
 			}
-			operationID = opRow.ID
+			operationID = opRow.ID()
 			receipt.OperationID = &operationID
 			if _, err := accounts.InsertCashOpening(ctx, store.InsertCashOpeningParams{TenantID: p.TenantID,
 				OperationID: operationID, AccountID: account.ID, SignedBalanceCents: normalized.OpeningBalance.AmountCents,
@@ -204,23 +204,23 @@ func (s *Service) validateCurrencyTotalInTx(ctx context.Context, tx db.Tx, tenan
 	if err != nil {
 		return err
 	}
-	var total int64
+	amounts := make([]int64, 0, len(ids))
 	for _, accountID := range ids {
-		var addErr error
-		total, addErr = AddSigned(total, balances.Accounts[accountID].Current.AmountCents)
-		if addErr != nil {
-			return addErr
-		}
+		amounts = append(amounts, balances.Accounts[accountID].Current.AmountCents)
+	}
+	_, err = SumSignedAmounts(amounts)
+	if err != nil {
+		return err
 	}
 	return nil
 }
 
-func parseLocalDate(value string, location *time.Location) (time.Time, error) {
+func parseLocalDate(value string, _ *time.Location) (time.Time, error) {
 	parsed, err := time.Parse("2006-01-02", value)
 	if err != nil {
 		return time.Time{}, err
 	}
-	return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, location), nil
+	return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC), nil
 }
 
 type normalizedCreateFingerprint struct {

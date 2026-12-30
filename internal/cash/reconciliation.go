@@ -47,7 +47,8 @@ func (s *Service) reconcileCommand(ctx context.Context, tenantID, actorID, reque
 		return CommandReceipt{}, false, ErrCommandConflict
 	}
 	if err != nil {
-		return CommandReceipt{}, false, fmt.Errorf("cash: reconcile command: %w", db.ErrUnavailable)
+		mapped := db.MapError(err)
+		return CommandReceipt{}, false, fmt.Errorf("cash: reconcile command: %w", mapped)
 	}
 	return receipt, true, nil
 }

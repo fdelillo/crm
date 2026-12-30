@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -35,7 +36,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 					httpx.ValidationError(w, req, map[string]string{"currency": "invalid_value"})
 					return
 				}
-				httpx.WriteDBError(w, req, err, logger)
+				writeCashError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -59,7 +60,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			principal, _ := authz.PrincipalFrom(req.Context())
 			operation, err := service.GetOperation(req.Context(), principal, operationID)
 			if err != nil {
-				httpx.WriteDBError(w, req, err, logger)
+				writeCashError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -91,7 +92,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
 					return
 				}
-				httpx.WriteDBError(w, req, err, logger)
+				writeCashError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -124,7 +125,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 					httpx.WriteProblem(w, req, httpx.CodeNameTaken)
 					return
 				}
-				httpx.WriteDBError(w, req, err, logger)
+				writeCashError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -148,7 +149,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
 					return
 				}
-				httpx.WriteDBError(w, req, err, logger)
+				writePanelError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -186,7 +187,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			principal, _ := authz.PrincipalFrom(req.Context())
 			account, err := service.GetAccount(req.Context(), principal, accountID, asOf)
 			if err != nil {
-				httpx.WriteDBError(w, req, err, logger)
+				writeCashError(w, req, err, logger)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -222,7 +223,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				case errors.Is(err, ErrVoidInvalidState), errors.Is(err, ErrVoidBalanceRange), errors.Is(err, ErrCommandConflict):
 					httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 				default:
-					httpx.WriteDBError(w, req, err, logger)
+					writeCashError(w, req, err, logger)
 				}
 				return
 			}
@@ -232,6 +233,45 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		})
 	})
 	registerUnavailableRoutes(r, service, logger)
+}
+
+func writeCashError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) {
+	if errors.Is(err, ErrOpeningIntegrity) && logger != nil {
+		logger.ErrorContext(req.Context(), "cash opening integrity failure", "event", "cash_opening_integrity_failure")
+	}
+	if errors.Is(err, authz.ErrForbidden) {
+		httpx.WriteProblem(w, req, httpx.CodeForbidden)
+		return
+	}
+	httpx.WriteDBError(w, req, err, logger)
+}
+
+func writePanelError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) {
+	if errors.Is(err, ErrAsOfSubtotalOutOfRange) {
+		httpx.ValidationError(w, req, map[string]string{"as_of": "out_of_range"})
+		return
+	}
+	writeCashError(w, req, err, logger)
+}
+
+var ErrInvalidPagination = errors.New("cash: invalid pagination")
+
+func parsePagination(query url.Values) (limit, offset int, err error) {
+	if len(query["limit"]) > 1 || len(query["offset"]) > 1 {
+		return 0, 0, ErrInvalidPagination
+	}
+	for key, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		raw := query.Get(key)
+		if raw == "" {
+			continue
+		}
+		value, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || (key == "limit" && (value < 1 || value > maxOptionLimit)) || (key == "offset" && (value < 0 || value > maxOptionOffset)) {
+			return 0, 0, ErrInvalidPagination
+		}
+		*target = value
+	}
+	return limit, offset, nil
 }
 
 func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logger) {
@@ -247,7 +287,7 @@ func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logg
 		}
 		principal, _ := authz.PrincipalFrom(req.Context())
 		if _, err := service.GetAccount(req.Context(), principal, accountID, nil); err != nil {
-			httpx.WriteDBError(w, req, err, logger)
+			writeCashError(w, req, err, logger)
 			return false
 		}
 		return true
@@ -264,7 +304,7 @@ func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logg
 		}
 		principal, _ := authz.PrincipalFrom(req.Context())
 		if _, err := service.GetOperation(req.Context(), principal, operationID); err != nil {
-			httpx.WriteDBError(w, req, err, logger)
+			writeCashError(w, req, err, logger)
 			return false
 		}
 		return true
@@ -317,15 +357,11 @@ func historyFilterFrom(w http.ResponseWriter, req *http.Request) (HistoryFilter,
 		}
 	}
 	filter := HistoryFilter{Status: query.Get("status")}
-	for key, target := range map[string]*int{"limit": &filter.Limit, "offset": &filter.Offset} {
-		if raw := query.Get(key); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil {
-				httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
-				return HistoryFilter{}, false
-			}
-			*target = value
-		}
+	var paginationErr error
+	filter.Limit, filter.Offset, paginationErr = parsePagination(query)
+	if paginationErr != nil {
+		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+		return HistoryFilter{}, false
 	}
 	for key, target := range map[string]**time.Time{"from": &filter.From, "to": &filter.To} {
 		if raw := query.Get(key); raw != "" {
@@ -377,15 +413,11 @@ func panelFilterFrom(w http.ResponseWriter, req *http.Request) (PanelFilter, boo
 		}
 		filter.Currency = Currency(raw)
 	}
-	for key, target := range map[string]*int{"limit": &filter.Limit, "offset": &filter.Offset} {
-		if raw := query.Get(key); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil {
-				httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
-				return PanelFilter{}, false
-			}
-			*target = value
-		}
+	var paginationErr error
+	filter.Limit, filter.Offset, paginationErr = parsePagination(query)
+	if paginationErr != nil {
+		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+		return PanelFilter{}, false
 	}
 	if raw := query.Get("as_of"); raw != "" {
 		date, err := time.Parse("2006-01-02", raw)
@@ -404,7 +436,7 @@ func panelFilterFrom(w http.ResponseWriter, req *http.Request) (PanelFilter, boo
 
 func optionFilterFrom(w http.ResponseWriter, req *http.Request) (OptionFilter, bool) {
 	query := req.URL.Query()
-	if len(query["currency"]) > 1 || len(query["limit"]) > 1 || len(query["offset"]) > 1 {
+	if len(query["currency"]) > 1 {
 		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
 		return OptionFilter{}, false
 	}
@@ -416,17 +448,11 @@ func optionFilterFrom(w http.ResponseWriter, req *http.Request) (OptionFilter, b
 			return OptionFilter{}, false
 		}
 	}
-	for key, dst := range map[string]*int{"limit": &filter.Limit, "offset": &filter.Offset} {
-		raw := query.Get(key)
-		if raw == "" {
-			continue
-		}
-		value, err := strconv.Atoi(raw)
-		if err != nil {
-			httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
-			return OptionFilter{}, false
-		}
-		*dst = value
+	var paginationErr error
+	filter.Limit, filter.Offset, paginationErr = parsePagination(query)
+	if paginationErr != nil {
+		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+		return OptionFilter{}, false
 	}
 	if (filter.Limit != 0 && (filter.Limit < 1 || filter.Limit > maxOptionLimit)) || filter.Offset < 0 || filter.Offset > maxOptionOffset {
 		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)

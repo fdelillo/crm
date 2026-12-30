@@ -7,19 +7,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/settings"
+	"github.com/fdelillo/crm/internal/testsupport/contract"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 type failingOpeningAudit struct{}
@@ -37,6 +42,44 @@ type uncertainOpeningRunner struct {
 type preCallbackErrorRunner struct {
 	db.TxRunner
 	calls int
+}
+
+type openingQuerySpyTx struct {
+	db.Tx
+	openingQueries  int
+	validityQueries int
+}
+
+func (tx *openingQuerySpyTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "FROM app.cash_openings") {
+		tx.openingQueries++
+	}
+	if strings.Contains(sql, "FROM app.operations o") {
+		tx.validityQueries++
+	}
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
+type openingQuerySpyRunner struct {
+	db.TxRunner
+	openingQueries  int
+	validityQueries int
+}
+
+func (r *openingQuerySpyRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		spy := &openingQuerySpyTx{Tx: tx}
+		if err := fn(ctx, spy); err != nil {
+			return err
+		}
+		r.openingQueries += spy.openingQueries
+		r.validityQueries += spy.validityQueries
+		return nil
+	})
+}
+
+func (r *openingQuerySpyRunner) InSystemTx(ctx context.Context, role db.SystemRole, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InSystemTx(ctx, role, fn)
 }
 
 func (r *preCallbackErrorRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
@@ -86,6 +129,290 @@ func openingService(f *e2e.Scenario, runner db.TxRunner, recorder audit.Recorder
 func openingCommand(requestID uuid.UUID, name string) CreateAccountCommand {
 	return CreateAccountCommand{RequestID: requestID, Name: name, Type: "bank", Currency: "USD",
 		OpeningBalance: Money{AmountCents: 12345, Currency: "USD"}, OpeningDate: time.Now().UTC().Format("2006-01-02")}
+}
+
+// T-006-B105 (A14–A17): current_opening follows opening tombstone validity in account and panel responses.
+func TestCurrentOpeningTracksCreationAndVoid(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	p := f.A.Users["admin"].Principal
+	input := openingCommand(uuid.New(), "Banco apertura vigente")
+	input.OpeningBalance.AmountCents = -250
+	created, err := service.CreateAccount(ctx, p, input, audit.Entry{})
+	if err != nil || created.AccountID == nil || created.OperationID == nil {
+		t.Fatalf("CreateAccount = %+v, %v", created, err)
+	}
+	account, err := service.GetAccount(ctx, p, *created.AccountID, nil)
+	if err != nil || account.CurrentOpening == nil || account.CurrentOpening.OperationID != *created.OperationID || account.CurrentOpening.Balance.AmountCents != -250 {
+		t.Fatalf("GetAccount current_opening = %+v, %v", account.CurrentOpening, err)
+	}
+	page, err := service.AccountPanel(ctx, p, PanelFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range page.Items {
+		if item.ID == *created.AccountID {
+			found = item.CurrentOpening != nil && item.CurrentOpening.OperationID == *created.OperationID
+		}
+	}
+	if !found {
+		t.Fatal("panel did not return the current opening")
+	}
+	if _, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "corrección"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	account, err = service.GetAccount(ctx, p, *created.AccountID, nil)
+	if err != nil || account.CurrentOpening != nil {
+		t.Fatalf("GetAccount after void current_opening = %+v, %v; want null", account.CurrentOpening, err)
+	}
+}
+
+// T-006-B105 (A15): the seeded/backfilled default cash account has no explicit current opening.
+func TestSeededDefaultCashHasNoCurrentOpening(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	var accountID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	account, err := service.GetAccount(ctx, p, accountID, nil)
+	if err != nil || account.CurrentOpening != nil || account.OpeningDate != nil {
+		t.Fatalf("seeded default cash = %+v, %v; want no opening date or current opening", account, err)
+	}
+	page, err := service.AccountPanel(ctx, p, PanelFilter{Limit: 100, Archived: "include"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page.Items {
+		if item.ID == accountID && item.CurrentOpening != nil {
+			t.Fatalf("seeded default cash panel current_opening = %+v; want null", item.CurrentOpening)
+		}
+	}
+}
+
+// T-006-B105 (A14–A19): signed openings, zero, historical reads and void replay share one current-opening contract.
+func TestCurrentOpeningContractAcrossCurrencyZeroAndVoidReplay(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	p := f.A.Users["admin"].Principal
+	for _, tc := range []struct {
+		name, currency string
+		amount         int64
+	}{
+		{"positivo ARS", "ARS", 250},
+		{"negativo USD", "USD", -375},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := openingCommand(uuid.New(), "Cuenta "+tc.name)
+			input.Currency = tc.currency
+			input.OpeningBalance = Money{AmountCents: tc.amount, Currency: tc.currency}
+			created, err := service.CreateAccount(ctx, p, input, audit.Entry{})
+			if err != nil || created.AccountID == nil || created.OperationID == nil {
+				t.Fatalf("create = %+v, %v", created, err)
+			}
+			past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+			account, err := service.GetAccount(ctx, p, *created.AccountID, &past)
+			if err != nil || account.CurrentOpening == nil || account.CurrentOpening.OperationID != *created.OperationID ||
+				account.CurrentOpening.Balance != input.OpeningBalance || account.CurrentOpening.EffectiveOn != input.OpeningDate {
+				t.Fatalf("historical account current_opening = %+v, %v", account.CurrentOpening, err)
+			}
+			page, err := service.MovementHistory(ctx, p, *created.AccountID, HistoryFilter{Limit: 20})
+			if err != nil || len(page.Items) != 1 || page.Items[0].OperationID != *created.OperationID || page.Items[0].Party != nil {
+				t.Fatalf("opening history = %+v, %v; want opening with null party", page.Items, err)
+			}
+			operationView, err := service.GetOperation(ctx, p, *created.OperationID)
+			if err != nil || len(operationView.CashEffects) != 1 || operationView.CashEffects[0].Party != nil {
+				t.Fatalf("opening operation = %+v, %v; want one effect with null party", operationView.CashEffects, err)
+			}
+			void := VoidCommand{RequestID: uuid.New(), Reason: "corrección"}
+			if _, err := service.VoidOperation(ctx, p, *created.OperationID, void, audit.Entry{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.VoidOperation(ctx, p, *created.OperationID, void, audit.Entry{}); err != nil {
+				t.Fatalf("same void replay = %v", err)
+			}
+			if _, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "otra"}, audit.Entry{}); !errors.Is(err, ErrVoidInvalidState) {
+				t.Fatalf("new void request after tombstone = %v; want invalid state", err)
+			}
+			account, err = service.GetAccount(ctx, p, *created.AccountID, nil)
+			if err != nil || account.CurrentOpening != nil {
+				t.Fatalf("voided current_opening = %+v, %v; want null", account.CurrentOpening, err)
+			}
+			account, err = service.GetAccount(ctx, p, *created.AccountID, &past)
+			if err != nil || account.CurrentOpening != nil {
+				t.Fatalf("voided historical current_opening = %+v, %v; want null regardless of as_of", account.CurrentOpening, err)
+			}
+			panel, err := service.AccountPanel(ctx, p, PanelFilter{Limit: 100, Archived: "include"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range panel.Items {
+				if item.ID == *created.AccountID && item.CurrentOpening != nil {
+					t.Fatalf("panel after void current_opening = %+v; want null", item.CurrentOpening)
+				}
+			}
+		})
+	}
+	zero := openingCommand(uuid.New(), "Cuenta cero")
+	zero.OpeningBalance = Money{Currency: zero.Currency}
+	created, err := service.CreateAccount(ctx, p, zero, audit.Entry{})
+	if err != nil || created.OperationID != nil {
+		t.Fatalf("zero opening = %+v, %v; want account without opening operation", created, err)
+	}
+	account, err := service.GetAccount(ctx, p, *created.AccountID, nil)
+	if err != nil || account.CurrentOpening != nil {
+		t.Fatalf("zero current_opening = %+v, %v; want null", account.CurrentOpening, err)
+	}
+}
+
+// T-006-B105 (A19): real HTTP bytes for account, panel, history and operation follow the canonical contract.
+func TestCurrentOpeningHTTPResponsesMatchContract(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	p := f.A.Users["admin"].Principal
+	input := openingCommand(uuid.New(), "Banco bytes")
+	created, err := service.CreateAccount(ctx, p, input, audit.Entry{})
+	if err != nil || created.AccountID == nil || created.OperationID == nil {
+		t.Fatalf("create = %+v, %v", created, err)
+	}
+	router := chi.NewRouter()
+	RegisterRoutes(router, service, nil)
+	validator := contract.Default(t)
+	paths := []string{
+		"/api/v1/money-accounts/" + created.AccountID.String(),
+		"/api/v1/money-accounts?limit=100&archived=include",
+		"/api/v1/money-accounts/" + created.AccountID.String() + "/movements?limit=20",
+		"/api/v1/operations/" + created.OperationID.String(),
+	}
+	for _, path := range paths {
+		req := httptest.NewRequest("GET", "http://example.test"+path, nil)
+		req = req.WithContext(authz.WithPrincipal(req.Context(), p))
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, req)
+		if recorder.Code != 200 {
+			t.Fatalf("GET %s = %d: %s", path, recorder.Code, recorder.Body.String())
+		}
+		contractRequest := req.Clone(req.Context())
+		contractRequest.URL.Path = strings.TrimPrefix(contractRequest.URL.Path, "/api/v1")
+		if err := validator.CheckResponse(contractRequest, recorder.Result()); err != nil {
+			t.Fatalf("GET %s response violates OpenAPI: %v; bytes=%s", path, err, recorder.Body.String())
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatalf("GET %s returned invalid JSON: %v", path, err)
+		}
+		if path == paths[0] {
+			if _, ok := body["current_opening"]; !ok {
+				t.Fatalf("account bytes lack current_opening: %s", recorder.Body.String())
+			}
+		}
+	}
+}
+
+// T-006-B105 (A18): two live opening rows for one account fail closed as an integrity error.
+func TestCurrentOpeningDuplicateLiveRowsFailClosed(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	p := f.A.Users["admin"].Principal
+	first, err := service.CreateAccount(ctx, p, openingCommand(uuid.New(), "Cuenta destino"), audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.CreateAccount(ctx, p, openingCommand(uuid.New(), "Cuenta origen"), audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO app.cash_openings (tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on)
+			SELECT tenant_id, operation_id, $2, signed_balance_cents, currency, effective_on FROM app.cash_openings
+			WHERE tenant_id = $1 AND account_id = $3`, p.TenantID, *first.AccountID, *second.AccountID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.GetAccount(ctx, p, *first.AccountID, nil); !errors.Is(err, ErrOpeningIntegrity) {
+		t.Fatalf("corrupt current opening read = %v; want ErrOpeningIntegrity", err)
+	}
+}
+
+// T-006-B105 (A17): a 100-account page uses one opening query and one validity batch, including voided openings.
+func TestCurrentOpeningPanelBatchUsesOnePageAndValidityQuery(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	base := openingCommand(uuid.New(), "Cuenta apertura 000")
+	first, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, admin, base, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	voided, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, admin, openingCommand(uuid.New(), "Cuenta apertura 001"), audit.Entry{})
+	if err != nil || voided.OperationID == nil {
+		t.Fatalf("second opening create = %+v, %v", voided, err)
+	}
+	if _, err := openingService(f, f.Runner, audit.NewRecorder()).VoidOperation(ctx, admin, *voided.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "prueba"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i < 100; i++ {
+		input := openingCommand(uuid.New(), fmt.Sprintf("Cuenta apertura %03d", i))
+		input.OpeningBalance = Money{Currency: input.Currency}
+		if _, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, admin, input, audit.Entry{}); err != nil {
+			t.Fatalf("zero account %d: %v", i, err)
+		}
+	}
+	spy := &openingQuerySpyRunner{TxRunner: f.Runner}
+	page, err := openingService(f, spy, audit.NewRecorder()).AccountPanel(ctx, admin, PanelFilter{Limit: 100, Archived: "include"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 100 || spy.openingQueries != 1 || spy.validityQueries != 1 {
+		t.Fatalf("page items=%d opening queries=%d validity queries=%d; want 100/1/1", len(page.Items), spy.openingQueries, spy.validityQueries)
+	}
+	for _, item := range page.Items {
+		if item.ID == *first.AccountID && item.CurrentOpening == nil {
+			t.Fatal("live opening missing from 100-account page")
+		}
+		if item.ID == *voided.AccountID && item.CurrentOpening != nil {
+			t.Fatalf("voided opening = %+v; want null", item.CurrentOpening)
+		}
+	}
+}
+
+// T-006-B105 (Q8): create validates final per-currency total independent of account-name query order.
+func TestCreateOpeningAllowsRepresentableTotalWithOutOfRangeIntermediate(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		first, middle, last int64
+	}{
+		{"positive intermediate", MaxSafeAmount, 1, -MaxSafeAmount},
+		{"negative intermediate", -MaxSafeAmount, -1, MaxSafeAmount},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCashScenario(t)
+			ctx := context.Background()
+			p := f.A.Users["admin"].Principal
+			service := openingService(f, f.Runner, audit.NewRecorder())
+			create := func(name string, amount int64) {
+				t.Helper()
+				input := openingCommand(uuid.New(), name)
+				input.OpeningBalance.AmountCents = amount
+				if _, err := service.CreateAccount(ctx, p, input, audit.Entry{}); err != nil {
+					t.Fatalf("create %s (%d): %v", name, amount, err)
+				}
+			}
+			create("A primera", tc.first)
+			create("C última", tc.last)
+			create("B intermedia", tc.middle)
+		})
+	}
 }
 
 // T-006-B101 (A4): invalid dates/currencies and duplicate names leave no write effects.

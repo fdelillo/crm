@@ -253,6 +253,20 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
+        no-domain-imports-in-cash-store:
+          files:
+            - "**/internal/cash/store/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/identity
+              desc: SQL stores cannot depend on identity services
+            - pkg: github.com/fdelillo/crm/internal/tenant
+              desc: SQL stores cannot depend on tenant services
+            - pkg: github.com/fdelillo/crm/internal/settings
+              desc: SQL stores cannot depend on settings services
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: SQL stores cannot depend on party services
+            - pkg: github.com/fdelillo/crm/internal/project
+              desc: SQL stores cannot depend on project services
         no-foreign-store-in-operation:
           files:
             - "**/internal/operation/**"
@@ -269,6 +283,20 @@ linters:
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/project/store
               desc: a module must not import the store of another module
+        no-domain-imports-in-operation-store:
+          files:
+            - "**/internal/operation/store/**"
+          deny:
+            - pkg: github.com/fdelillo/crm/internal/identity
+              desc: SQL stores cannot depend on identity services
+            - pkg: github.com/fdelillo/crm/internal/tenant
+              desc: SQL stores cannot depend on tenant services
+            - pkg: github.com/fdelillo/crm/internal/settings
+              desc: SQL stores cannot depend on settings services
+            - pkg: github.com/fdelillo/crm/internal/party
+              desc: SQL stores cannot depend on party services
+            - pkg: github.com/fdelillo/crm/internal/project
+              desc: SQL stores cannot depend on project services
         no-store-in-platform:
           files:
             - "**/internal/platform/**"

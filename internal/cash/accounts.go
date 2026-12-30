@@ -55,9 +55,8 @@ func NormalizeNewAccount(input NewAccountInput, now time.Time) (NewAccountInput,
 		fields["opening_date"] = "required"
 	} else {
 		local := now.In(now.Location())
-		latest := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, local.Location())
-		opening := input.OpeningDate.In(local.Location())
-		date := time.Date(opening.Year(), opening.Month(), opening.Day(), 0, 0, 0, 0, local.Location())
+		latest := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
+		date := time.Date(input.OpeningDate.Year(), input.OpeningDate.Month(), input.OpeningDate.Day(), 0, 0, 0, 0, time.UTC)
 		if date.After(latest) {
 			fields["opening_date"] = "after_tomorrow"
 		} else {
