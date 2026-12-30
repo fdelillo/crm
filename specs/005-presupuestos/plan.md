@@ -452,7 +452,7 @@ sequenceDiagram
     end
 ```
 
-**Despliegue.** Resuelto: B107/B108 entraron en main junto con la fase 1 (PR #155). Lo que sigue es el criterio previo a ese merge. Lo recomendado es implementar B107/B108 dentro del PR #155, antes de su merge: así nunca existe una base con borradores desfasados y no hace falta reparar datos. Si #155 se mergea antes, rige transitoriamente el camino (a) de la revisión: 005 no se despliega a una base con datos persistentes hasta que B108 esté en main, y antes de habilitarlo se comprueba que ningún draft tenga una moneda distinta de la de su proyecto (runbook §12.2).
+**Despliegue.** B107/B108 entraron en main junto con la fase 1 (PR #155): no hubo una versión desplegada con borradores desfasados y no hace falta reparar datos.
 
 **Alternativas descartadas.**
 
@@ -703,7 +703,7 @@ Respuestas canónicas en [spec.md, sesión 2026-12-17](spec.md#sesión-2026-12-1
 
 Aprobación técnica **AP-T1**, decidida por el usuario el 2026-12-28 en la opción (a) (DD-15; el conjunto 005 sigue pendiente de aprobación): aceptar que, en la anulación de una aprobación, el `PrepareVoidInTx` de caja corra dentro de `VoidQuoteApprovalInTx`, ya bajo los locks de 005, porque sus referencias son vacías por construcción y las referencias propias que fijan los niveles superiores se preparan antes de los locks; e incorporar a 007 la guarda defensiva (ErrIntegrity antes de `ValidateVoidInTx` si no fueran vacías). **Default propuesto**: aceptar (opción a de DD-15). Alternativa: que 007 publique una frontera de preparación separada, lo que cambia una firma aprobada de 007 §6. 006/007 no se editan en este cambio.
 
-Aprobados por el usuario el 2026-12-28: **DD-16 y ADR-048** (proveedor de vínculos de quote desde la fase 1 y cobertura declarada de la guarda, con su delta aditivo a 004). B107/B108 quedan autorizadas. Se recomienda implementarlas dentro del PR #155 antes de su merge; si se mergea antes, 005 no se despliega a una base con datos persistentes hasta que B108 esté en main (DD-16).
+Aprobados por el usuario el 2026-12-28: **DD-16 y ADR-048** (proveedor de vínculos de quote desde la fase 1 y cobertura declarada de la guarda, con su delta aditivo a 004). B107/B108 están en main (PR #155).
 
 Supuestos técnicos de esta revisión: el contador de presupuestos se crea fuera del comando de alta (DD-5); el motivo de anulación vive en el tombstone y en el evento comercial (DD-11); una nueva solicitud de anulación sobre una aprobación ya anulada es 409 en la ruta de 005, no no-op (§4.7); un PUT de borrador no-op con request nuevo registra su recibo sin auditoría ni revisión nueva (DD-2); la auditoría de la recodificación no lleva IP ni user agent porque el puerto de 004 no los recibe y no se cambia su firma (DD-16).
 
