@@ -10,6 +10,13 @@ Todos los casilleros abiertos. Primero se implementan las fases de 006 y 007; de
 004 fase 7→fase 8→aprobación 005. 004 fase 9 consume costos entregados por 006/007.
 No se edita ui.md ni se agrega sección Frontend.
 
+**Contrato 0.2.0 (aprobado por el usuario el 2026-12-28, tras la revisión de la interfaz)**:
+cambio aditivo de respuesta, sin tocar spec.md. `PrivateLedgerSummary.opening_payables`
+expone el pendiente de la apertura acreedora del proveedor (R17 en fase 1, S23 en fase 2);
+`Allocation.project`, heredado del contrato 0.2.0 de 006, se resuelve también en compras y
+cargos (S24); el delta I-3 deja escrito que el id de cada cobro que lista 004 es el de
+`CustomerReceipt` (P12). Sin ADR: no cambia ninguna decisión.
+
 Una fase por invocación de backend-developer, modo completo del proyecto; cada
 checkpoint requiere code-reviewer. Huecos de diseño vuelven al arquitecto/usuario,
 nunca se deciden en código. Rama por fase desde main con PR; merge del usuario.
@@ -80,7 +87,7 @@ fila del historial y anular por operación.
 
 - [ ] **T-007-B101 [T]** — Red: US-1/5/6, FR-001/003/004/008…013,
   SC-003/004, P-1/2/6/9, ADR-029/031/042/043/045, INV-1…5/9/12…15/17/19,
-  Q1–Q8 y tabla R. Unitarias signo/moneda/huella/rango/elegibilidad de
+  Q1–Q8 y tabla R (R1–R17). Unitarias signo/moneda/huella/rango/elegibilidad de
   apertura; integración con 006 real.
 
 | Caso R | Entrada/condición | Esperado |
@@ -101,6 +108,7 @@ fila del historial y anular por operación.
 | R14 | Mismo rechazo de apertura con Operador o tercero/rol ajeno/inexistente | 403 tras permiso o 404 por pertenencia/inexistencia, antes de revelar datos; no sustituir por el 422 del recurso autorizado. |
 | R15 | N-2, con el rol de empresa: cobro a cuenta con barrera después de todas sus escrituras y antes de COMMIT, reteniendo rol y CashBook; reconciliación concurrente del mismo request. Variantes COMMIT, ROLLBACK y lock no obtenido en 5 s. Control: la misma lectura del comando sin esperar el rol | La reconciliación espera el lock del rol: tras COMMIT devuelve el recibo; tras ROLLBACK informa ausencia probada; sin lock 503 outcome unknown con el request conservado. La lectura de control sin espera ve «ausente» mientras el original está en vuelo, lo que documenta por qué está prohibida. Ninguna query de ledger bloquea `cash_books` ni `operations`. |
 | R16 | I-2: Operador abre el historial de un cliente con un cobro a cuenta de ayer y una apertura | Cada fila trae source_id según su kind; con el de la fila del cobro, `GET /customer-receipts/{id}` y su documento responden 200 (documento en fase 5); `GET /ledger-operations/{id}` sigue 403. |
+| R17 | Contrato 0.2.0: GET del libro supplier con apertura acreedora −500 ARS vigente; con apertura deudora +300 USD; sin apertura; con la acreedora anulada; libro employee; as_of anterior a la fecha de la apertura; libro customer | Acreedora: opening_payables con una fila ARS {opening_id = source_id de la fila de apertura del historial, operation_id, effective_on, amount 500, pending 500}; en esta fase no hay aplicaciones y pending = amount. Deudora, sin apertura, anulada, employee y as_of anterior: lista vacía. El DTO customer no tiene la propiedad. Una apertura vigente por moneda, nunca más de dos filas. |
 
 **Green**: una OperationDraft/tx/cabecera, identidad/autor/fecha compartidas, hechos
 inmutables y recibo seguro, todas filas RLS. **Refactor**: no extraer plataforma
@@ -110,6 +118,8 @@ monetaria sin necesidad ni duplicar saldo en Party/cash/project.
   con source_id y anulación propia completa con el protocolo de 006, reconciliación
   bajo el rol, guard de apertura solo customer/supplier y mapeo 422
   validation_failed/role invalid_value, Commands/HTTP/Document registration (mismas refs).
+  PrivateLedgerSummary.opening_payables (R17) se deriva de party_openings y la misma
+  vigencia que el saldo, sin columna ni pendiente guardado (data-model §3.3/§3.7).
 - [ ] **T-007-B103 [T]** — Red: RoleBalances real con±ARS/USD, saldo neto de monedas
   que parece cero, retirar y reactivar mismo rol, anular con rol retirado/tercero
   archivado, carrera RemoveRole/cobro/void; RoleUsage no se reemplaza. Operador
@@ -162,16 +172,20 @@ históricos de 006, sin activar finanzas 004.
 | S20 | INV-18 en todos los casos anteriores | Crédito disponible − pendiente = saldo del libro proveedor por moneda. |
 | S21 | M-5: archivar la categoría de la única compra en paralelo a un pago automático, con barreras en ambos órdenes | Sin 409 ni lock tardío: si el archivo confirmó antes de la lectura, supplier_payments; si no, la categoría de la compra. Ambos resultados válidos; ningún deadlock. |
 | S22 | Sugerencia de aplicación de saldo con crédito 100 y dos compras pendientes de 50: (a) explícito con una sola compra por 50, sin `amount`; (b) igual con `amount` 50; (c) igual con `amount` 100; (d) automático sin `amount`; (e) explícito con lista vacía, destino sobre su pendiente o suma mayor que el crédito; (f) automático sin nada que aplicar; (g) explícito con 100 destinos y `limit` 20 | (a) y (b) devuelven `amount` 50; (c) y (e) 422; (d) 100; (f) `amount` 0 sin filas; (g) `amount` es la suma de los 100, no la de la página. En (a), (b), (d) y (g), enviar al comando el `amount` devuelto y la misma `application` da 201 sin modificar nada; la consulta no escribe filas. |
+| S23 | Contrato 0.2.0: apertura acreedora −500 ARS; pago automático de 200 (va primero a la apertura); aplicación de saldo explícita de 100 con destino la apertura; anular el pago; consulta con as_of anterior a la aplicación de saldo; pagar el resto hasta 0 | opening_payables[ARS].pending pasa 500 → 300 → 200; tras anular el pago, 400; con as_of anterior a la aplicación de saldo, 300 (cuentan las aplicaciones cuya operación creadora tiene effective_on ≤ as_of, con vigencia actual); con pendiente 0 la fila sigue listada. En cada paso pending coincide con el pendiente de la apertura que usan el planificador (S15/S22) y SupplierPayables, y entra en INV-18 (S20). |
+| S24 | Contrato 0.2.0 de 006 en esta spec: compra y cargo con imputaciones a un proyecto que después se renombra y se archiva; proveedor de etiquetas caído | Purchase.allocations[].project y PrivateOperation.allocations[].project = {id, number, name, archived} actuales, resueltos por lote con ProjectLabelsInTx de 006 (T-006-B107/B108), sin consulta por imputación; proveedor caído 503 de la respuesta entera. |
 
 **Green**: pendiente/aplicaciones/categoría bajo rol y costos bajo Project, una
 autoridad por hecho; la sugerencia y el comando dan el mismo importe. **Refactor**:
 funciones puras sin FIFO duplicado en query/HTTP, un único planificador de aplicaciones
 para pago, aplicación de saldo y sus sugerencias, no UPDATE de aplicaciones ni costo al
-pagar.
+pagar. El pendiente de opening_payables sale del mismo cálculo de pendiente por destino.
 - [ ] **T-007-B202** — Implementar compras/costos/aplicaciones generalizadas/pagos/
   atajo/aplicación de saldo a favor, endpoints de consulta/sugerencia, listado de
   aplicaciones por operación y anulaciones completas desde esta fase, manteniendo
   contratos/límites/RLS y categoría explícita bloqueada antes del rol (mismas refs).
+  Incluye opening_payables con aplicaciones (S23) y Allocation.project en compras y
+  cargos (S24).
 - [ ] **T-007-B203 [T]** — Red: dos pagos compiten por pendiente, pago automático y
   aplicación de saldo compiten por la misma compra, compra retroactiva, compra/void vs
   pago, dos costos con proyectos en orden inverso, archivo/cambio identidad
@@ -252,6 +266,7 @@ El coordinador de prueba no acredita rutas ni fase 7/8 de 004 ni aprobación 005
 | P11 | Ajuste, aprobación y sus anulaciones sobre un proyecto existente: falla fuente/segunda entrada/project audit/comando root y COMMIT incierto | Rollback de tx raíz o request probado por el coordinador tras esperar ese Project; fuente no duplica ni revisión de Project incrementada por 007. |
 | P11a | Alta en curso con el rol de empresa: barrera después de todas las escrituras (Project, fuente, entradas, audit, comando) y antes de COMMIT; reconciliación concurrente del mismo request. Variantes: COMMIT; ROLLBACK; barrera retenida más de 5 s; primer proyecto de la empresa (contador creado en la misma tx); cliente archivado entre el COMMIT y la reconciliación. Control: `LockProject` del id nuevo durante la barrera | La reconciliación queda esperando el rol customer del pedido, no responde antes. Tras COMMIT devuelve el proyecto y la operación originales, también con el cliente archivado; tras ROLLBACK prueba la ausencia, no queda proyecto/número/fuente y el reenvío del mismo request crea uno solo; solo con la espera agotada da 503 outcome unknown y conserva el request. El primer proyecto se comporta igual. El control devuelve «sin filas» sin esperar, lo que documenta por qué el Project nuevo no sirve. |
 | P11b | Falla el alta en curso antes y después de tomar el rol, sin llegar a COMMIT | Nada escrito; la reconciliación prueba ausencia y no confunde rechazo de referencia con resultado incierto. |
+| P12 | I-3, identidad del cobro: ReceiptsInTx sobre un proyecto con un cobro vigente mixto y otro anulado | Cada fila de cobro lleva id = customer_receipts.id, el mismo `receiptId` de GET /customer-receipts/{receiptId} y el `id` de CustomerReceipt, y operation_id = su operación; con ese id getCustomerReceipt responde 200 para ambos (el anulado con void). Las filas compensating de 010 no son cobros de 007 y quedan fuera hasta 010. |
 
 **Green**: proveedor cumple ADR-035 y 006 OperationDraft, aún sin activar 004/005; cada
 reconciliación espera una fila anterior a su comando (INV-20).
@@ -262,7 +277,7 @@ PostgreSQL, party y Project reales. 004 F 7 repite P11a con su servicio y su rut
 caso no acredita esa fase.
 - [ ] **T-007-B402** — Implementar modelos/puertos/correlación de origen, snapshots,
   OpeningState, OpeningVoidGuard, guardas/links históricos, cobro de proyecto,
-  ReceiptsInTx con medios y dueño ledger registrado. No FK activa a tablas 005
+  ReceiptsInTx con medios e id del cobro de 007 (P12) y dueño ledger registrado. No FK activa a tablas 005
   inexistentes ni aprobación habilitada con ids sin validar; migración de 005 añade FK
   antes de activar approved_quote (mismas refs; data-model §3.10/plan §6/10).
 - [ ] **T-007-B403 [T]** — Red contrato consumidor ApprovalLedger provisional:
@@ -384,6 +399,7 @@ del entorno y futuras integraciones siguen pendientes si no hay evidencia real.
 | US-6 anulación/reenvío | 003/010…012/014/015; SC-003 | 035/042/043/045/046 | B101/201/203/301/401/403/601 |
 | Fuentes 004/005/costos/cuotas | 002/005/010/012; SC-003 | 035/045/046; DD-3/6/7, INV-20 | B401…404; integración real en 004 F 7/F 8/F 9 y 005 aprobación |
 | Exactitud/seguridad/performance | Todos NFR y SC | 013/029/043/045/047 | B103/203/303/503/601…604 |
+| Contrato 0.2.0: pendiente de apertura acreedora, etiquetas de proyecto, id del cobro en I-3 (revisión UI 2026-12-28) | 002/006/008/013; SC-003 | 046; DD-5, INV-7/18 | B101/B102 (R17), B201/B202 (S23/S24), B401/B402 (P12) |
 
 005 deberá probar aprobación+alternativas+deuda+plan+auditorías y anulación con
 retiro de plan, fallos por escritura, replay con plan cambiado, revisiones/carreras

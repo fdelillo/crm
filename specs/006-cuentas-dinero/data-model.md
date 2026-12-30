@@ -2,8 +2,9 @@
 
 **Estado**: Aprobado por el usuario (2026-12-19) con spec, plan y ADR-042…044.
 P-1…P-6 A están registradas en la sesión 2026-12-18 de spec.md.
-**Fecha**: 2026-12-18; deltas de 007 y revisión 2 incorporados el 2026-12-19. DDL
-conceptual; no migración ejecutable ni tablas actuales.
+**Fecha**: 2026-12-18; deltas de 007 y revisión 2 incorporados el 2026-12-19. Lecturas del
+contrato 0.2.0 (apertura vigente, etiquetas de tercero/proyecto, name_taken) incorporadas el
+2026-12-28 sin cambiar tablas. DDL conceptual; no migración ejecutable ni tablas actuales.
 [OpenAPI](contracts/openapi.yaml) es canónico para HTTP; este archivo define persistencia.
 
 ## 1. Diagrama ER
@@ -187,6 +188,13 @@ historia. Nueva entrada en cuenta archivada es 409; anular correctivamente sí p
 restaurarla entero. Si restauración requerida choca con un nombre activo, 409 de toda la
 anulación hasta resolver el nombre; no se inventa otro nombre ni se elimina la restricción.
 
+Errores del índice de nombre (contrato 0.2.0): el alta, el renombre de una cuenta activa y
+la restauración explícita que chocan con él responden 409 name_taken, código de ErrorCode
+de 001 desde su 0.6.0. Una cuenta archivada queda fuera del índice parcial, así que su
+renombre nunca choca: es la salida para restaurarla. La anulación que debería restaurar
+una cuenta con el nombre ocupado responde 409 invalid_state, porque se rechaza la
+anulación y no un comando sobre la cuenta.
+
 006 no ofrece crear/editar/mover por API regular tipos especiales. 010 deberá ampliar
 las restricciones para una cartera por moneda y una cuenta pendiente por banco; no se
 almacena bank_account_id provisional ni se crean esas cuentas al instalar 006.
@@ -209,6 +217,18 @@ otra, fecha no posterior al primer movimiento ordinario vigente. Anular permite 
 de apertura; el piso alternativo de cuenta manual sigue siendo opening_date original.
 En caja sembrada no hay piso cuando no existe apertura vigente. Todos los hechos
 pasados se conservan, incluso si su fecha no cumple una apertura corregida posterior.
+
+**Apertura vigente expuesta (contrato 0.2.0, MoneyAccount.current_opening)**. Es la fila de
+cash_openings de la cuenta cuya operación no tiene OperationVoid, y se deriva al leer; no
+hay columna ni estado materializado. Incluye la apertura del alta con importe distinto de
+cero (effective_on = opening_date) y las de POST /opening, también las de valor cero.
+Devuelve {operation_id, effective_on, balance = signed_balance_cents + currency}. Es null
+cuando no hay fila vigente: alta a cero, caja sembrada sin apertura y después de anularla.
+Es estado actual, como archived: no depende de as_of. Fecha mínima de la cuenta:
+current_opening.effective_on, si no opening_date, si no ninguna. Se lee por lote para las
+cuentas de la página: una consulta de cash_openings por account_id y vigencia con
+ValidityInTx, sin JOIN ni Get por cuenta. Más de una fila vigente es integridad 500, nunca
+se elige una. La guarda de POST /opening usa la misma derivación.
 
 ### 4.4 app.cash_movements
 
@@ -384,6 +404,38 @@ crudos por otro camino de operation/store para recomputación independiente, no 
 el booleano del lector normal. El lock relevante serializa escritores y void, no se
 promete snapshot de renombres de categorías/autores ajenos; sí exactitud de dinero.
 
+Etiquetas de tercero y proyecto (contrato 0.2.0, CashMovement.party y Allocation.project).
+Dos puertos de lectura por lote más, con las mismas reglas que CategoriesInTx/AuthorsInTx:
+sin lock, en la tx del llamador, lotes de hasta 1.000 ids distintos, sin JOIN desde
+cash/store. Cash los declara como consumidor; cada módulo dueño los satisface:
+
+```go
+// Declarado por cash en PartyReferences; lo satisface party (003).
+PartyLabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]PartyLabel, error)
+// Declarado por cash en Projects; lo satisface project (004).
+ProjectLabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]ProjectLabel, error)
+
+type PartyLabel struct {
+    ID       uuid.UUID
+    Name     string // nombre actual, 1…120
+    Archived bool
+}
+type ProjectLabel struct {
+    ID       uuid.UUID
+    Number   string // número visible actual, 1…32
+    Name     string // nombre actual, 1…120
+    Archived bool
+}
+```
+
+Devuelven el estado actual de terceros de cualquier rol (o sin rol) y de proyectos
+archivados o cerrados; nunca contacto, datos fiscales, roles, cliente, moneda ni importes.
+Un id ajeno o inexistente no aparece en el resultado; si cash tenía la FK, esa ausencia
+es integridad 500. Un fallo del proveedor aborta la respuesta entera (503), nunca un nombre
+vacío. 007 reutiliza ProjectLabelsInTx para las imputaciones de sus compras y cargos, que
+publican el mismo esquema Allocation. No son CustomerSummariesInTx de 004, que solo lee
+clientes y expone el estado del rol.
+
 Lectura as_of limita fecha efectiva con estado de anulación actual. Acumulados se calculan
 sobre toda la cuenta, no sobre filtros ni página; saldo actual es independiente. Panel
 devuelve totales del conjunto filtrado completo por moneda, aunque items esté paginado.
@@ -408,3 +460,6 @@ Cambiar columnas/índices/privilegios exige actualizar este ER, plan DD-2…12, 
 expone datos y casos de migración/concurrencia en tasks. Nuevo participante 007/008/010
 actualiza su propio diseño y ADR-042/043 mediante aprobación; no se habilita por un enum.
 No se modifica el esquema conceptual de 007 ni los ADR Accepted existentes en esta propuesta.
+Cambiar la definición de apertura vigente (§4.3) o los puertos de etiquetas (§6) exige
+actualizar MoneyAccount.current_opening, CashMovement.party y Allocation.project del
+OpenAPI, plan §7/§7.1 y los casos A14–A22 y C10/C11 de tasks en el mismo cambio.

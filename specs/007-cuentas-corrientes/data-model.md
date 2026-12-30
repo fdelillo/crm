@@ -2,6 +2,10 @@
 
 **Fecha**: 2026-12-19 · **Estado**: Aprobado por el usuario (2026-12-19) con spec, plan y
 ADR-045…047; producto P-1 B/P-2…P-9 A/I-1 A.
+**Actualización 2026-12-28 (contrato 0.2.0, aditivo, aprobada por el usuario)**: lectura
+derivada del pendiente de la apertura acreedora (§3.3), identidad del cobro en la
+proyección de 004 (§3.5) y nombres de proyecto en las imputaciones (§5). Sin columnas,
+tablas ni índices nuevos.
 DDL conceptual, no migración ejecutable ni esquema actual. [OpenAPI](contracts/openapi.yaml)
 manda sobre HTTP; [plan](plan.md) sobre protocolos y propietarios.
 
@@ -144,6 +148,18 @@ En un libro supplier, una apertura negativa (acreedora) es una deuda aplicable y
 positiva (deudora, anticipo migrado) es un crédito aplicable (§3.7). En customer no
 participa de aplicaciones.
 
+**Pendiente expuesto de la apertura acreedora (contrato 0.2.0)**: el resumen privado del
+libro supplier (`PrivateLedgerSummary.opening_payables`) lista, por moneda, la apertura
+acreedora vigente con `amount = |signed_balance_cents|` y `pending` = el pendiente
+derivado de §3.7 para esa deuda (importe − Σ aplicaciones vigentes con
+`target_opening_id` = esta apertura). Con el corte `as_of` cuentan la apertura si su
+effective_on ≤ as_of y cada aplicación si la operación que la creó tiene effective_on ≤
+as_of; la vigencia es la actual, igual que el saldo del mismo resumen. Una apertura
+deudora, una anulada o un libro employee no producen fila; con pendiente 0 la fila sigue.
+Es cálculo de lectura: no agrega columna, no guarda pendiente y usa la misma función de
+pendiente por destino que el planificador de aplicaciones y SupplierPayables, de modo que
+la cifra mostrada y la usada al pagar no pueden diferir.
+
 ### 3.4 app.customer_receipts
 
 id/tenant/operation/ledger UUID, project_id nullable, total_cents positivo/currency,
@@ -173,6 +189,12 @@ confirmada. Leer parte no toma lock de cuenta; cash expone referencias mínimas 
 lote sin saldo, nunca su store desde ledger. La proyección de 004
 `GET /projects/{id}/receipts` lista el `cash_amount` de cada parte en orden de
 posición, sin la cuenta (delta I-3).
+
+En esa proyección, el `id` de cada fila de cobro (status active/voided) es
+`customer_receipts.id`: el mismo `receiptId` de `GET /customer-receipts/{receiptId}`, el
+`id` de CustomerReceipt y el source_id de la fila customer_receipt del historial; su
+`operation_id` es la operación del cobro. No se genera otro id para 004. Las filas
+`compensating` son hechos de 010 (rechazo de cheque) y no son cobros de 007.
 
 Cheques 010 necesitarán discriminador y referencia a su propio hecho/medio sin
 forzar account_id de cuenta regular. Esta tabla no define todavía número, banco,
@@ -250,7 +272,9 @@ Reglas, todas bajo el lock del rol proveedor:
 Pendiente derivado de una deuda = importe − Σ aplicaciones vigentes destino. Crédito
 disponible de un origen = importe − Σ aplicaciones vigentes que lo consumen. En cada
 libro supplier y moneda: Σ crédito disponible − Σ pendiente = saldo del libro
-(INV-18), comprobado por la recomputación.
+(INV-18), comprobado por la recomputación. El pendiente de la apertura acreedora se
+expone en el resumen privado del proveedor (§3.3, contrato 0.2.0); el de cada compra ya
+se exponía en sus consultas.
 
 ### 3.8 app.employee_charges y app.employee_payments
 
@@ -402,6 +426,10 @@ PartyLedger.
 Validity/References/AuditFacts de operation y referencias históricas de
 terceros/categorías/autores por lote≤1.000, sin JOIN de negocio ajeno. Error de lote
 falla respuesta completa, nunca total parcial.
+Desde el contrato 0.2.0 de 006, `Allocation.project {id, number, name, archived}` en
+compras y cargos se resuelve con el mismo puerto `ProjectLabelsInTx` de 006 (su
+data-model §6, T-006-B107/B108), un lote por respuesta y sin lock; 007 no define un
+lector de nombres de proyecto propio.
 
 Rango seguro en todos los prefijos del libro y snapshots de proyectos; operaciones
 compuestas validan prefijos como grupo indivisible con orden de entradas estable,
@@ -418,3 +446,6 @@ Cambiar tipo/columna/índice/grant actualiza ER, plan/DD/invariantes, OpenAPI si
 datos, tareas de DB/contrato/concurrencia y ADR estructural. Nuevo medio/dueño exige
 diseño propio y pruebas reales; no extender enum para aceptar payload incompleto.
 Rutas/datos de 004/005/006 permanecen en sus dueños, con delta aprobado antes de código.
+Cambiar la regla de pendiente o de vigencia de aplicaciones (§3.7) actualiza también
+`opening_payables` del contrato y los casos R17/S23; cambiar `Allocation` en 006 revisa
+S24 de esta spec.

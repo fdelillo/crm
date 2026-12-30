@@ -1,9 +1,9 @@
 "openapi": "3.1.0"
 "info":
   "title": "CRM - API 006 Cuentas de dinero"
-  "version": "0.1.0"
+  "version": "0.2.0"
   "summary": "Caja, operaciones, costos directos y arqueo."
-  "description": "Contrato canónico aprobado de 006 (2026-12-19) con ADR-042…044. P-1…P-6 A son decisiones registradas en la sesión 2026-12-18 de spec.md. Describe destino acumulado; x-delivery-phase no acredita implementación. Base /api/v1; cookie __Host-crm_session y CSRF de 001. JSON snake_case estricto, máximo 65536 bytes, campos desconocidos/tipos o fracciones 400; valores/rangos 422 con FieldError sin valor. ID ruta malformado/ajeno 404; query inválida 400. Dinero int64 en centavos y moneda ISO, MAX_SAFE; ambos importes originales entre monedas sin exchange_rate. Money de 001; SignedMoney local. Ninguna mutación de movimientos, solo anular operación completa. Cada comando financiero confirma hechos/audit/recibo en una db.Tx. request_id + actor + huella identifican reenvío; mismo devuelve status/recibo originales, diferente 409 incluso tras archivo/anulación. COMMIT no comprobable 503 recuperable, conservar solicitud y cuerpo, nunca inferir rollback ni crear otra identidad. Sin saldo en recibos compartibles. Admin exige permisos de matriz 001 antes de lookup/body; Operador solo opciones sin saldo. No-store salvo bytes autenticados private, no-cache; ninguna URL/key/digest/cuerpo/descripción/importe/motivo en logs/trazas. No se agregan permisos ni ErrorCode. Proveedores no instalados 409 e instalados fallando 503; todos los endpoints declaran 503. Rutas de 007/008/010 y frontend no se implementan aquí. Los enums de dueño, tipo y clasificación publican el catálogo acordado con 007; 006 solo produce los de caja y la base rechaza los demás hasta la migración de su consumidor. Las 21 rutas se registran desde primer slice; fases propias todavía no entregadas rechazan 409 tras permiso/pertenencia, nunca 200 vacío. Subtotal histórico de cuentas filtradas fuera de rango seguro devuelve 422 en as_of sin parcial y sin declarar corrupción de sus hechos válidos."
+  "description": "Contrato canónico aprobado de 006 (2026-12-19) con ADR-042…044. P-1…P-6 A son decisiones registradas en la sesión 2026-12-18 de spec.md. Describe destino acumulado; x-delivery-phase no acredita implementación. Base /api/v1; cookie __Host-crm_session y CSRF de 001. JSON snake_case estricto, máximo 65536 bytes, campos desconocidos/tipos o fracciones 400; valores/rangos 422 con FieldError sin valor. ID ruta malformado/ajeno 404; query inválida 400. Dinero int64 en centavos y moneda ISO, MAX_SAFE; ambos importes originales entre monedas sin exchange_rate. Money de 001; SignedMoney local. Ninguna mutación de movimientos, solo anular operación completa. Cada comando financiero confirma hechos/audit/recibo en una db.Tx. request_id + actor + huella identifican reenvío; mismo devuelve status/recibo originales, diferente 409 incluso tras archivo/anulación. COMMIT no comprobable 503 recuperable, conservar solicitud y cuerpo, nunca inferir rollback ni crear otra identidad. Sin saldo en recibos compartibles. Admin exige permisos de matriz 001 antes de lookup/body; Operador solo opciones sin saldo. No-store salvo bytes autenticados private, no-cache; ninguna URL/key/digest/cuerpo/descripción/importe/motivo en logs/trazas. No se agregan permisos ni ErrorCode. Proveedores no instalados 409 e instalados fallando 503; todos los endpoints declaran 503. Rutas de 007/008/010 y frontend no se implementan aquí. Los enums de dueño, tipo y clasificación publican el catálogo acordado con 007; 006 solo produce los de caja y la base rechaza los demás hasta la migración de su consumidor. Las 21 rutas se registran desde primer slice; fases propias todavía no entregadas rechazan 409 tras permiso/pertenencia, nunca 200 vacío. Subtotal histórico de cuentas filtradas fuera de rango seguro devuelve 422 en as_of sin parcial y sin declarar corrupción de sus hechos válidos. Historial: 0.1.0 es la versión aprobada el 2026-12-19. 0.2.0 (2026-12-28, aprobada por el usuario tras la revisión de la interfaz de 006): cambios aditivos de respuesta, sin campos de entrada nuevos ni rutas nuevas. (1) MoneyAccount.current_opening, la apertura vigente de la cuenta o null. (2) Referencias históricas resueltas por lote, como category y author: party en CashMovement y project en Allocation; party_id y project_id se conservan. (3) 409 name_taken declarado en alta, renombre y restauración de cuenta; ese código existe en ErrorCode de 001 desde su 0.6.0, así que no amplía el enum. La anulación bloqueada por un nombre ocupado sigue con 409 invalid_state. Es minor porque agrega propiedades requeridas a respuestas; 007 hereda project en Allocation porque referencia este esquema."
 "servers":
   -
     "url": "/api/v1"
@@ -41,6 +41,9 @@
   "attachment_publication":
     "owners": "Un slot por operación de dueño cash (money_accounts.manage) o ledger (party_finances.manage). Operaciones project/quote no admitidas: 409 invalid_state. 007 no declara rutas propias de comprobantes."
     "mutex": "app.cash_books de la empresa, FOR NO KEY UPDATE en publicación/retiro/reconciliación, para cualquiera de los dos dueños. operations conserva SELECT/INSERT y nunca se bloquea. Buscar request solo después de esperar la tx en vuelo; sin IO S3 bajo el lock."
+  "historical_references":
+    "providers": "settings (categorías), identity (autores), party (terceros) y project (proyectos), por puertos InTx de lectura por lote sin lock, en la misma tx del lector (plan §7.1, data-model §6)."
+    "rule": "Una referencia histórica muestra el nombre actual y el archivo actual del recurso referenciado, aunque esté archivado o desactivado. Se resuelve un lote por página u operación, nunca una consulta por fila. Una referencia faltante frente a una FK válida es integridad 500; un proveedor caído es 503 de la respuesta entera, nunca un nombre vacío ni una fila parcial."
 "paths":
   "/money-accounts":
     "get":
@@ -119,7 +122,7 @@
         - "money_accounts.manage"
       "x-conditional-permissions":
         "financial_operations.manage": "Requerido además cuando opening_balance.amount_cents es distinto de cero."
-      "description": "Middleware exige money_accounts.manage antes de lookup/body. Si opening_balance.amount_cents es distinto de cero, el servicio exige también financial_operations.manage antes de cualquier escritura, igual que una apertura explícita. No-store; tenant de sesión."
+      "description": "Middleware exige money_accounts.manage antes de lookup/body. Si opening_balance.amount_cents es distinto de cero, el servicio exige también financial_operations.manage antes de cualquier escritura, igual que una apertura explícita. No-store; tenant de sesión. Nombre igual (lower(name), tras trim) al de otra cuenta activa de la empresa: 409 name_taken, sin cuenta, apertura, comando ni auditoría. Una cuenta archivada no ocupa el nombre."
       "requestBody":
         "required": true
         "content":
@@ -215,7 +218,7 @@
       "x-delivery-phase": 3
       "x-permissions":
         - "money_accounts.manage"
-      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "description": "Permisos: money_accounts.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body. El nombre se puede corregir en cuentas activas y archivadas; renombrar una archivada es la salida cuando su nombre está ocupado y hay que restaurarla o anular una operación que la restaura. Nuevo nombre de una cuenta activa igual al de otra cuenta activa: 409 name_taken. Una archivada no ocupa el nombre, así que renombrarla nunca choca con una activa. Tipo o moneda con historia (movimiento o apertura, aun anulados) y revisión vieja: 409 invalid_state."
       "requestBody":
         "required": true
         "content":
@@ -267,7 +270,7 @@
       "x-permissions":
         - "money_accounts.manage"
         - "financial_operations.manage"
-      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body."
+      "description": "Permisos: money_accounts.manage + financial_operations.manage. Consulta/validación de pertenencia luego de autorización. No-store y tenant de sesión, nunca body. Con una apertura vigente (MoneyAccount.current_opening no null, incluida la del alta) responde 409 invalid_state: primero se anula esa por POST /operations/{operationId}/void con current_opening.operation_id."
       "requestBody":
         "required": true
         "content":
@@ -369,7 +372,7 @@
       "x-delivery-phase": 3
       "x-permissions":
         - "money_accounts.manage"
-      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre. Acción ya alcanzada es no-op con recibo; revisión vieja conflict para comando que cambiaría estado. Replay idéntico conserva recibo."
+      "description": "Permiso money_accounts.manage. expected_revision bajo CashBook; archivo solo saldo cero, restauración exige nombre activo libre: si otra cuenta activa tiene el mismo nombre (lower(name)) responde 409 name_taken sin cambiar nada; se resuelve renombrando esta cuenta (PATCH sobre la archivada) o la activa. Acción ya alcanzada es no-op con recibo; revisión vieja 409 invalid_state para comando que cambiaría estado. Replay idéntico conserva recibo."
       "requestBody":
         "required": true
         "content":
@@ -749,7 +752,7 @@
       "x-delivery-phase": 1
       "x-permissions":
         - "movements.void"
-      "description": "Middleware exige solo movements.void antes del dispatch. Despacha dueños cash y ledger; el dueño completo valida sus demás permisos y guardas, y dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Operación de dueño project o quote: 409 invalid_state tras permiso y pertenencia, aun si ya estaba anulada, sin comando, tombstone ni auditoría; se anula por la ruta propia de 004/005. Solo Admin por matriz 001. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente 409; instalada fallando 503; si una guarda falla no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; nombre ocupado 409 entero. Cada tipo propio llega con void completo en su fase: apertura en la 1, directos y costos en la 2, transferencias en la 3 y arqueos en la 6. La fase 4 consolida participantes; no difiere la corrección de directos."
+      "description": "Middleware exige solo movements.void antes del dispatch. Despacha dueños cash y ledger; el dueño completo valida sus demás permisos y guardas, y dueño cash exige money_accounts.manage. Un dueño sin caja no exige permiso de cuentas. Operación de dueño project o quote: 409 invalid_state tras permiso y pertenencia, aun si ya estaba anulada, sin comando, tombstone ni auditoría; se anula por la ruta propia de 004/005. Solo Admin por matriz 001. Siempre dueño completo, nunca una pata. Operación ya anulada con request nuevo devuelve no-op preservando primer motivo/autor. Mismo request con otro motivo/actor 409. Dependencia deliberadamente ausente 409; instalada fallando 503; si una guarda falla no se confirma ningún tombstone. Si anulación restaura cuenta archivada, advierte account_restored; si la cuenta a restaurar tiene su nombre ocupado por otra activa, 409 invalid_state (no name_taken: el comando rechazado es la anulación, no la cuenta) de toda la anulación, hasta renombrar una de las dos. Cada tipo propio llega con void completo en su fase: apertura en la 1, directos y costos en la 2, transferencias en la 3 y arqueos en la 6. La fase 4 consolida participantes; no difiere la corrección de directos."
       "requestBody":
         "required": true
         "content":
@@ -1365,6 +1368,52 @@
           "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
         "archived":
           "type": "boolean"
+    "PartyReference":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "name"
+        - "archived"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+          "description": "Nombre actual del tercero (PartyName de 003)."
+        "archived":
+          "type": "boolean"
+          "description": "Archivo actual del tercero."
+      "description": "Desde 0.2.0. Referencia histórica a un tercero de la empresa, de cualquier rol, resuelta por lote con su nombre actual aunque esté archivado. Sin contacto, datos fiscales, roles ni saldos."
+    "ProjectReference":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "id"
+        - "number"
+        - "name"
+        - "archived"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "number":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 32
+          "description": "Número visible del proyecto, igual a Project.number de 004."
+        "name":
+          "type": "string"
+          "minLength": 1
+          "maxLength": 120
+          "description": "Nombre actual del proyecto."
+        "archived":
+          "type": "boolean"
+          "description": "Archivo actual del proyecto."
+      "description": "Desde 0.2.0. Referencia histórica a un proyecto de la empresa, resuelta por lote con número y nombre actuales aunque esté archivado o cerrado. Sin cliente, moneda, etapa, importes ni costos del proyecto."
     "MoneyAccountOption":
       "type": "object"
       "additionalProperties": false
@@ -1399,6 +1448,25 @@
             "$ref": "#/components/schemas/MoneyAccountOption"
         "has_more":
           "type": "boolean"
+    "CurrentOpening":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "operation_id"
+        - "effective_on"
+        - "balance"
+      "properties":
+        "operation_id":
+          "type": "string"
+          "format": "uuid"
+          "description": "Operación opening (dueño cash) de la apertura; se lee con GET /operations/{operationId} y se anula con POST /operations/{operationId}/void."
+        "effective_on":
+          "type": "string"
+          "format": "date"
+          "description": "Fecha de la apertura: fecha mínima vigente para nuevas operaciones de la cuenta."
+        "balance":
+          "$ref": "#/components/schemas/SignedMoney"
+      "description": "Desde 0.2.0. Apertura vigente de una cuenta: la fila de cash_openings de esa cuenta cuya operación no tiene tombstone. Hay como máximo una (guarda bajo CashBook). balance es el saldo inicial firmado en la moneda de la cuenta y puede ser cero."
     "MoneyAccount":
       "type": "object"
       "additionalProperties": false
@@ -1409,6 +1477,7 @@
         - "currency"
         - "system_key"
         - "opening_date"
+        - "current_opening"
         - "revision"
         - "activity_revision"
         - "archived"
@@ -1442,6 +1511,13 @@
             -
               "type": "null"
           "description": "Fecha del alta de una cuenta manual, su piso alternativo sin apertura explícita vigente; null solo en Caja efectivo sembrada, sin piso mientras no haya apertura explícita vigente."
+        "current_opening":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/CurrentOpening"
+            -
+              "type": "null"
+          "description": "Desde 0.2.0. Apertura vigente o null. Cuenta: (a) la apertura del alta con opening_balance distinto de cero, que es una fila de cash_openings con effective_on = opening_date; (b) una apertura de POST /money-accounts/{accountId}/opening, también de valor cero, que no deja movimiento ni fila en el historial. Es null en un alta manual a cero sin apertura posterior, en la Caja efectivo sembrada sin apertura y después de anular la vigente sin registrar otra. Fecha mínima de la cuenta: current_opening.effective_on si no es null; si no, opening_date; si ambos son null (Caja sembrada), no hay mínimo. Estado actual de la cuenta, como name y archived: no depende de as_of. Mientras no sea null, POST /opening responde 409."
         "revision":
           "type": "integer"
           "format": "int64"
@@ -1490,7 +1566,7 @@
               "format": "date"
             -
               "type": "null"
-      "description": "Totales por moneda de todas las cuentas que cumplen filtros de archivo/moneda, no solo esta página. Balance actual incluye movimientos admitidos de mañana; as_of limita fecha efectiva, con estado de anulación actual. No consolida monedas. Un subtotal histórico filtrado fuera de rango devuelve 422 en as_of sin respuesta parcial."
+      "description": "Totales por moneda de todas las cuentas que cumplen filtros de archivo/moneda, no solo esta página. Balance actual incluye movimientos admitidos de mañana; as_of limita fecha efectiva, con estado de anulación actual. No consolida monedas. Un subtotal histórico filtrado fuera de rango devuelve 422 en as_of sin respuesta parcial. current_opening de cada cuenta se resuelve por lote para la página, sin una consulta por cuenta."
     "AccountCreate":
       "type": "object"
       "additionalProperties": false
@@ -1543,7 +1619,7 @@
         "currency":
           "$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Currency"
       "minProperties": 3
-      "description": "Al menos un campo de cambio; PATCH vacío 400. Type/currency solo sin historia, aun anulada; ningún saldo mutable."
+      "description": "Al menos un campo de cambio; PATCH vacío 400. Type/currency solo sin historia, aun anulada; ningún saldo mutable. name admitido también en cuenta archivada."
     "RevisionCommand":
       "type": "object"
       "additionalProperties": false
@@ -1898,6 +1974,7 @@
       "required":
         - "id"
         - "project_id"
+        - "project"
         - "amount"
         - "mode"
         - "basis_points"
@@ -1908,6 +1985,9 @@
         "project_id":
           "type": "string"
           "format": "uuid"
+        "project":
+          "$ref": "#/components/schemas/ProjectReference"
+          "description": "Desde 0.2.0. Proyecto imputado resuelto por lote; project.id = project_id."
         "amount":
           "$ref": "#/components/schemas/PositiveMoney"
         "mode":
@@ -1923,6 +2003,7 @@
               "maximum": 10000
             -
               "type": "null"
+      "description": "Imputación de costo original. 007 reutiliza este esquema en compras y cargos y resuelve project igual."
     "CashMovement":
       "type": "object"
       "additionalProperties": false
@@ -1937,6 +2018,7 @@
         - "classification"
         - "category"
         - "party_id"
+        - "party"
         - "project_id"
         - "description"
         - "allocations"
@@ -1980,6 +2062,13 @@
               "format": "uuid"
             -
               "type": "null"
+        "party":
+          "anyOf":
+            -
+              "$ref": "#/components/schemas/PartyReference"
+            -
+              "type": "null"
+          "description": "Desde 0.2.0. Tercero resuelto por lote; null exactamente cuando party_id es null, y party.id = party_id."
         "project_id":
           "anyOf":
             -
@@ -2010,7 +2099,7 @@
               "type": "null"
         "running_balance":
           "$ref": "#/components/schemas/SignedMoney"
-      "description": "Solo Admin. Running_balance usa toda la cuenta hasta esta fila por fecha/created_at/id, incluidas filas ocultas por filtros; anulado aporta cero. Tipos futuros solo desde adaptador aprobado. Referencias históricas se conservan."
+      "description": "Solo Admin. Running_balance usa toda la cuenta hasta esta fila por fecha/created_at/id, incluidas filas ocultas por filtros; anulado aporta cero. Tipos futuros solo desde adaptador aprobado. Referencias históricas se conservan. account, category, party, author y cada allocations[].project se resuelven por lote para toda la página u operación (x-integration-contracts.historical_references)."
     "MovementPage":
       "type": "object"
       "additionalProperties": false
