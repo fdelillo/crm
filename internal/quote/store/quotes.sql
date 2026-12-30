@@ -70,3 +70,18 @@ UPDATE app.quotes
 SET currency = @currency, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
 WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
 RETURNING revision;
+
+-- name: LockQuote :one
+-- T-005-B204 (005/plan §4.2, ADR-043): the quote a replacement changes, locked after its project and never before.
+SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: ReplaceQuoteContent :one
+-- T-005-B204 (005/plan §4.2, DD-2): the whole content and the totals of a draft, with the next revision. Only a draft: the service
+-- checked it under the lock, and the WHERE makes a quote in another status change nothing.
+UPDATE app.quotes
+SET title = @title, validity_days = @validity_days, terms = @terms, observations = @observations, discount_kind = @discount_kind,
+    discount_basis_points = @discount_basis_points, discount_input_cents = @discount_input_cents, vat_kind = @vat_kind,
+    vat_basis_points = @vat_basis_points, subtotal_cents = @subtotal_cents, discount_cents = @discount_cents, net_cents = @net_cents,
+    vat_cents = @vat_cents, total_cents = @total_cents, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
+RETURNING *;

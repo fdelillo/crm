@@ -92,7 +92,8 @@ func TestApprovalActions_UnavailableWritesNothing(t *testing.T) {
 				}
 			}
 			got, err := e.svc.Get(context.Background(), e.co.Admin, q.ID)
-			if err != nil || got.Status != quote.StatusDraft || got.Capabilities != (quote.Capabilities{}) {
+			// Only the edition of the draft is on (T-005-B204); approving and voiding stay off.
+			if err != nil || got.Status != quote.StatusDraft || got.Capabilities != (quote.Capabilities{Edit: true}) {
 				t.Fatalf("the quote after %s = %+v, %v", a.name, got, err)
 			}
 		})

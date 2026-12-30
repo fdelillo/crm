@@ -1,14 +1,17 @@
 package quote
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/quote/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -94,11 +97,13 @@ func FormatNumber(n int64) string {
 func observableStatus(stored string) Status { return Status(stored) }
 
 // capabilities is what the caller can do with a quote. Each action is on only when its operation is delivered, the role allows
-// it and the status admits it: the edition, the copy, the retirements, the PDF, the emission and the link arrive with their
-// phases, so in this one every action is off. Approving and voiding stay off while their providers are not real, and even
-// then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10).
-func (s *Service) capabilities(authz.Principal, store.AppQuote) Capabilities {
-	return Capabilities{}
+// it and the status admits it: the edition of a draft is delivered, both roles may do it (quotes.manage and projects.manage); the
+// copy, the retirements, the PDF, the emission and the link arrive with their phases. Approving and voiding stay off while their
+// providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10). An archived project still
+// refuses the edition with 409: the quote alone does not tell it.
+// T-005-B204 (005/FR-012, FR-017, DD-8)
+func (s *Service) capabilities(p authz.Principal, row store.AppQuote) Capabilities {
+	return Capabilities{Edit: canManage(p) && row.StoredStatus == string(StatusDraft)}
 }
 
 func textFrom(t pgtype.Text) *string {
@@ -115,6 +120,27 @@ func textColumn(s *string) pgtype.Text {
 	return pgtype.Text{String: *s, Valid: true}
 }
 
+func int4Column(v *int) pgtype.Int4 {
+	if v == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*v), Valid: true}
+}
+
+func int8Column(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func nullUUID(id *uuid.UUID) uuid.NullUUID {
+	if id == nil {
+		return uuid.NullUUID{}
+	}
+	return uuid.NullUUID{UUID: *id, Valid: true}
+}
+
 func intFrom(v pgtype.Int4) *int {
 	if !v.Valid {
 		return nil
@@ -123,8 +149,8 @@ func intFrom(v pgtype.Int4) *int {
 	return &n
 }
 
-// quoteOf builds the aggregate of a row. The money is in the currency of the quote.
-func (s *Service) quoteOf(p authz.Principal, row store.AppQuote) Quote {
+// quoteOf builds the aggregate of a row with its lines and payment terms, in their order. The money is in the currency of the quote.
+func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm) Quote {
 	money := func(cents int64) Money { return Money{AmountCents: cents, Currency: row.Currency} }
 	q := Quote{ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Title: row.Title, Currency: row.Currency,
 		Status: observableStatus(row.StoredStatus), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
@@ -144,7 +170,116 @@ func (s *Service) quoteOf(p authz.Principal, row store.AppQuote) Quote {
 		amount := money(row.DiscountInputCents.Int64)
 		q.Discount = &Discount{Kind: "amount", Amount: &amount}
 	}
+	q.Items = make([]Item, len(items))
+	for i, r := range items {
+		q.Items[i] = itemOf(r)
+	}
+	q.PaymentTerms = make([]PaymentTerm, len(terms))
+	for i, r := range terms {
+		q.PaymentTerms[i] = paymentTermOf(r)
+	}
 	return q
+}
+
+func decimalFrom(v pgtype.Int8) *Decimal {
+	if !v.Valid {
+		return nil
+	}
+	d := Decimal(v.Int64)
+	return &d
+}
+
+func itemOf(r store.AppQuoteItem) Item {
+	item := Item{ID: r.ID, Position: int(r.Position), Description: r.Description, Unit: Unit(r.Unit), UnitLabel: textFrom(r.UnitLabel),
+		Quantity: Decimal(r.QuantityScaled), Width: decimalFrom(r.WidthScaled), Height: decimalFrom(r.HeightScaled), Length: decimalFrom(r.LengthScaled),
+		UnitPrice: Money{AmountCents: r.UnitPriceCents, Currency: r.UnitPriceCurrency}, Subtotal: Money{AmountCents: r.SubtotalCents, Currency: r.SubtotalCurrency}}
+	if r.CatalogItemID.Valid {
+		id := r.CatalogItemID.UUID
+		item.CatalogItemID = &id
+	}
+	return item
+}
+
+func paymentTermOf(r store.AppQuotePaymentTerm) PaymentTerm {
+	term := PaymentTerm{Description: textFrom(r.Description), BasisPoints: int(r.BasisPoints), DueKind: DueKind(r.DueKind), OffsetDays: intFrom(r.OffsetDays)}
+	if r.DueDate.Valid {
+		day := r.DueDate.Time.Format(dateLayout)
+		term.DueDate = &day
+	}
+	return term
+}
+
+// contentOf is the stored content of a draft as a replacement would normalize it, each line with its own id: a replacement equal to
+// it is a no-op (005/DD-2).
+func contentOf(row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm) draftContent {
+	c := draftContent{Title: row.Title, ValidityDays: int(row.ValidityDays), Terms: textFrom(row.Terms), Observations: textFrom(row.Observations),
+		VAT: vatContent{Kind: row.VatKind, BasisPoints: intFrom(row.VatBasisPoints)}, Items: make([]itemContent, len(items)),
+		PaymentTerms: make([]termContent, len(terms))}
+	switch row.DiscountKind {
+	case "percent":
+		c.Discount = &discountContent{Kind: "percent", BasisPoints: intFrom(row.DiscountBasisPoints)}
+	case "amount":
+		cents, currency := row.DiscountInputCents.Int64, row.Currency
+		c.Discount = &discountContent{Kind: "amount", AmountCents: &cents, Currency: &currency}
+	}
+	for i, r := range items {
+		item := itemOf(r)
+		id := r.ID
+		c.Items[i] = itemContent{InputID: &id, CatalogItemID: item.CatalogItemID, Description: item.Description, Unit: item.Unit, UnitLabel: item.UnitLabel,
+			Quantity: r.QuantityScaled, Width: int8From(r.WidthScaled), Height: int8From(r.HeightScaled), Length: int8From(r.LengthScaled),
+			PriceCents: r.UnitPriceCents, Currency: r.UnitPriceCurrency}
+	}
+	for i, r := range terms {
+		term := paymentTermOf(r)
+		c.PaymentTerms[i] = termContent(term)
+	}
+	return c
+}
+
+func int8From(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+// readQuotes builds the aggregates of some rows of the company, reading their lines and payment terms in two queries for all of them.
+func (s *Service) readQuotes(ctx context.Context, q *store.Queries, p authz.Principal, rows []store.AppQuote) ([]Quote, error) {
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	items, err := q.ListQuoteItems(ctx, store.ListQuoteItemsParams{TenantID: p.TenantID, QuoteIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("quote: list items: %w", db.MapError(err))
+	}
+	terms, err := q.ListQuotePaymentTerms(ctx, store.ListQuotePaymentTermsParams{TenantID: p.TenantID, QuoteIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("quote: list payment terms: %w", db.MapError(err))
+	}
+	itemsOf := map[uuid.UUID][]store.AppQuoteItem{}
+	for _, it := range items {
+		itemsOf[it.QuoteID] = append(itemsOf[it.QuoteID], it)
+	}
+	termsOf := map[uuid.UUID][]store.AppQuotePaymentTerm{}
+	for _, t := range terms {
+		termsOf[t.QuoteID] = append(termsOf[t.QuoteID], t)
+	}
+	out := make([]Quote, len(rows))
+	for i, r := range rows {
+		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID])
+	}
+	return out, nil
+}
+
+// readQuote is readQuotes for one row.
+func (s *Service) readQuote(ctx context.Context, q *store.Queries, p authz.Principal, row store.AppQuote) (Quote, error) {
+	out, err := s.readQuotes(ctx, q, p, []store.AppQuote{row})
+	if err != nil {
+		return Quote{}, err
+	}
+	return out[0], nil
 }
 
 // receiptOf is the receipt a confirmed command left.

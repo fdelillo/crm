@@ -63,7 +63,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 		}
 		q := store.New(tx)
 		if fields != nil {
-			return s.invalidCreate(ctx, q, p, in.RequestID, fields)
+			return s.invalidRequest(ctx, q, p, in.RequestID, fields)
 		}
 		res, found, err := s.replay(ctx, q, p, norm.RequestID, fp)
 		if err != nil || found {
@@ -151,7 +151,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 			IP: meta.IP, UserAgent: meta.UserAgent}); err != nil {
 			return fmt.Errorf("quote: audit created: %w", err)
 		}
-		out = Result{Quote: s.quoteOf(p, row), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
+		out = Result{Quote: s.quoteOf(p, row, nil, nil), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
 		return nil
 	})
@@ -197,7 +197,11 @@ func (s *Service) replay(ctx context.Context, q *store.Queries, p authz.Principa
 	if err != nil {
 		return Result{}, false, fmt.Errorf("quote: quote of the receipt: %w", db.MapError(err))
 	}
-	return Result{Quote: s.quoteOf(p, row), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}, true, nil
+	current, err := s.readQuote(ctx, q, p, row)
+	if err != nil {
+		return Result{}, false, err
+	}
+	return Result{Quote: current, Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}, true, nil
 }
 
 // Get returns a quote of the company, whatever its status and whether its project is archived or not. One that does not exist
@@ -209,15 +213,16 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Quo
 	}
 	var out Quote
 	err := s.d.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
-		row, err := store.New(tx).GetQuote(ctx, store.GetQuoteParams{TenantID: p.TenantID, ID: id})
+		q := store.New(tx)
+		row, err := q.GetQuote(ctx, store.GetQuoteParams{TenantID: p.TenantID, ID: id})
 		if err != nil {
 			if isNotFound(err) {
 				return ErrNotFound
 			}
 			return fmt.Errorf("quote: get quote: %w", db.MapError(err))
 		}
-		out = s.quoteOf(p, row)
-		return nil
+		out, err = s.readQuote(ctx, q, p, row)
+		return err
 	})
 	if err != nil {
 		return Quote{}, err
@@ -244,18 +249,16 @@ func (s *Service) List(ctx context.Context, p authz.Principal, projectID uuid.UU
 		if f.Status != nil {
 			args.HasStatus, args.Status = true, string(*f.Status)
 		}
-		rows, err := store.New(tx).ListQuotes(ctx, args)
+		q := store.New(tx)
+		rows, err := q.ListQuotes(ctx, args)
 		if err != nil {
 			return fmt.Errorf("quote: list quotes: %w", db.MapError(err))
 		}
 		if len(rows) > f.Limit {
 			page.HasMore, rows = true, rows[:f.Limit]
 		}
-		page.Items = make([]Quote, len(rows))
-		for i, r := range rows {
-			page.Items[i] = s.quoteOf(p, r)
-		}
-		return nil
+		page.Items, err = s.readQuotes(ctx, q, p, rows)
+		return err
 	})
 	if err != nil {
 		return Page{}, err
@@ -276,14 +279,14 @@ func (s *Service) RejectInvalidCreate(ctx context.Context, p authz.Principal, pr
 		if _, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, projectID); err != nil {
 			return projectError(err)
 		}
-		return s.invalidCreate(ctx, store.New(tx), p, requestID, fields)
+		return s.invalidRequest(ctx, store.New(tx), p, requestID, fields)
 	})
 }
 
-// invalidCreate decides between the fields and the conflict for a body that is not valid. A request id that already has its
-// receipt is a request that already happened, whatever this body says: its answer is the 409 of the conflict, never a 422 that
-// would invite the client to fix the body and send the same request again (Codex review of PR 155).
-func (s *Service) invalidCreate(ctx context.Context, q *store.Queries, p authz.Principal, requestID uuid.UUID, fields FieldErrors) error {
+// invalidRequest decides between the fields and the conflict for a body that is not valid, for every command with a receipt. A
+// request id that already has its receipt is a request that already happened, whatever this body says: its answer is the 409 of
+// the conflict, never a 422 that would invite the client to fix the body and send the same request again (Codex review of PR 155).
+func (s *Service) invalidRequest(ctx context.Context, q *store.Queries, p authz.Principal, requestID uuid.UUID, fields FieldErrors) error {
 	if requestID == uuid.Nil {
 		return fields
 	}

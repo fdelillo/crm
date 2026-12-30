@@ -31,3 +31,8 @@ WHERE tenant_id = @tenant_id AND id = @id;
 -- A NULL archived_at restores the item.
 UPDATE app.catalog_items SET archived_at = sqlc.narg(archived_at)::timestamptz, updated_at = @now::timestamptz
 WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: ListCatalogItemsByIDs :many
+-- T-005-B204 (005/DD-3, EXIST-5): the catalog items a quote names as the origin of its lines, archived or not, read with no lock
+-- before the project is locked. An id that is not a catalog item of the company is not in the result.
+SELECT * FROM app.catalog_items WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]) ORDER BY id;

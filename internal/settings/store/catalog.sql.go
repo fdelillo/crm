@@ -120,6 +120,49 @@ func (q *Queries) ListCatalogItems(ctx context.Context, arg ListCatalogItemsPara
 	return items, nil
 }
 
+const listCatalogItemsByIDs = `-- name: ListCatalogItemsByIDs :many
+SELECT id, tenant_id, name, description, unit, unit_label, reference_price_cents, reference_price_currency, archived_at, created_at, updated_at FROM app.catalog_items WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY id
+`
+
+type ListCatalogItemsByIDsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+// T-005-B204 (005/DD-3, EXIST-5): the catalog items a quote names as the origin of its lines, archived or not, read with no lock
+// before the project is locked. An id that is not a catalog item of the company is not in the result.
+func (q *Queries) ListCatalogItemsByIDs(ctx context.Context, arg ListCatalogItemsByIDsParams) ([]AppCatalogItem, error) {
+	rows, err := q.db.Query(ctx, listCatalogItemsByIDs, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCatalogItem
+	for rows.Next() {
+		var i AppCatalogItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.Description,
+			&i.Unit,
+			&i.UnitLabel,
+			&i.ReferencePriceCents,
+			&i.ReferencePriceCurrency,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setCatalogItemArchived = `-- name: SetCatalogItemArchived :exec
 UPDATE app.catalog_items SET archived_at = $1::timestamptz, updated_at = $2::timestamptz
 WHERE tenant_id = $3 AND id = $4

@@ -18,8 +18,8 @@ import (
 // pendingOperations are the operations of the 005 contract whose phase has not been delivered: the router does not register them
 // yet, and each one leaves this list in the change that delivers it (with its phase of 005/tasks.md).
 // T-005-B103 (005/DD-12): the approval and its void are registered with their guard; the rest arrive with their phases.
+// T-005-B204: the replacement of a draft (phase 2) is registered.
 var pendingOperations = map[string]string{
-	"PUT /api/v1/quotes/{quoteId}":                                  "2",
 	"POST /api/v1/quotes/{quoteId}/duplicate":                       "3",
 	"POST /api/v1/quotes/{quoteId}/discard":                         "3",
 	"POST /api/v1/quotes/{quoteId}/cancel":                          "3",
@@ -197,8 +197,9 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 	}
 }
 
-// T-005-B103 (005/DD-12): the contract of 005 declares 15 operations; the router registers the five of this phase (list, creation,
-// sheet, approval and its void) and pendingOperations names the other ten with their phase.
+// T-005-B103 (005/DD-12): the contract of 005 declares 15 operations; the router registers the five of phase 1 (list, creation,
+// sheet, approval and its void) and the replacement of a draft of phase 2 (T-005-B204), and pendingOperations names the other nine
+// with their phase.
 func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
@@ -206,7 +207,7 @@ func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			declared++
 		}
 	}
-	if declared != 15 || len(pendingOperations) != 10 {
-		t.Errorf("005 declares %d operations with %d pending, want 15 with 10", declared, len(pendingOperations))
+	if declared != 15 || len(pendingOperations) != 9 {
+		t.Errorf("005 declares %d operations with %d pending, want 15 with 9", declared, len(pendingOperations))
 	}
 }

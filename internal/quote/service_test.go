@@ -60,6 +60,10 @@ func (noDefaults) QuoteDefaultsInTx(context.Context, db.Tx, uuid.UUID) (settings
 	return settings.QuoteDefaults{}, errors.New("not expected")
 }
 
+func (noDefaults) CatalogItemsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]settings.CatalogItem, error) {
+	return nil, errors.New("not expected")
+}
+
 func unitDeps(t *testing.T) Deps {
 	return Deps{Runner: noRunner{t}, Audit: audit.NewRecorder(), Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: noProjects{}, Defaults: noDefaults{}, Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}
@@ -108,6 +112,14 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 		"reject an invalid creation": func(p authz.Principal) error {
 			return s.RejectInvalidCreate(ctx, p, uuid.New(), uuid.New(), FieldErrors{"title": "required"})
 		},
+		"replace": func(p authz.Principal) error {
+			_, err := s.Replace(ctx, p, uuid.New(), Replacement{RequestID: uuid.New(), ExpectedRevision: 1, Title: "Propuesta", ValidityDays: 15,
+				VAT: VAT{Kind: "none"}}, RequestMeta{})
+			return err
+		},
+		"reject an invalid replacement": func(p authz.Principal) error {
+			return s.RejectInvalidReplace(ctx, p, uuid.New(), uuid.New(), FieldErrors{"title": "required"})
+		},
 		"approve":       func(p authz.Principal) error { return s.Approve(ctx, p, uuid.New()) },
 		"void approval": func(p authz.Principal) error { return s.VoidApproval(ctx, p, uuid.New()) },
 	}
@@ -128,7 +140,7 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 func TestQuoteOfRow(t *testing.T) {
 	s := NewService(unitDeps(t))
 	row := testRow()
-	q := s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row)
+	q := s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row, nil, nil)
 	if q.Discount != nil || q.VAT.Kind != "none" || q.VAT.BasisPoints != nil || q.Totals.Total != (Money{0, "USD"}) || q.Status != StatusDraft ||
 		q.DuplicatedFromID != nil || q.Terms != nil {
 		t.Fatalf("new draft = %+v", q)
@@ -136,13 +148,13 @@ func TestQuoteOfRow(t *testing.T) {
 	row.DiscountKind, row.DiscountBasisPoints = "percent", pgtype.Int4{Int32: 1000, Valid: true}
 	row.VatKind, row.VatBasisPoints = "rate", pgtype.Int4{Int32: 2100, Valid: true}
 	row.SubtotalCents, row.DiscountCents, row.NetCents, row.VatCents, row.TotalCents = 10000, 1000, 9000, 1890, 10890
-	q = s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row)
+	q = s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row, nil, nil)
 	if q.Discount == nil || q.Discount.Kind != "percent" || *q.Discount.BasisPoints != 1000 || q.Discount.Amount != nil || *q.VAT.BasisPoints != 2100 ||
 		q.Totals.Net != (Money{9000, "USD"}) || q.Totals.VAT != (Money{1890, "USD"}) || q.Totals.Total != (Money{10890, "USD"}) {
 		t.Fatalf("percent and rate = %+v", q)
 	}
 	row.DiscountKind, row.DiscountBasisPoints, row.DiscountInputCents = "amount", pgtype.Int4{}, pgtype.Int8{Int64: 500, Valid: true}
-	q = s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row)
+	q = s.quoteOf(authz.Principal{Role: authz.RoleAdmin}, row, nil, nil)
 	if q.Discount == nil || q.Discount.Kind != "amount" || q.Discount.BasisPoints != nil || *q.Discount.Amount != (Money{500, "USD"}) {
 		t.Fatalf("amount = %+v", q.Discount)
 	}

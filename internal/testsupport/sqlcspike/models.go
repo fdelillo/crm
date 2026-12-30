@@ -360,6 +360,37 @@ type AppQuoteCounter struct {
 	UpdatedAt  time.Time
 }
 
+type AppQuoteItem struct {
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	QuoteID           uuid.UUID
+	Position          int32
+	CatalogItemID     uuid.NullUUID
+	Description       string
+	Unit              string
+	UnitLabel         pgtype.Text
+	QuantityScaled    int64
+	WidthScaled       pgtype.Int8
+	HeightScaled      pgtype.Int8
+	LengthScaled      pgtype.Int8
+	UnitPriceCents    int64
+	UnitPriceCurrency string
+	SubtotalCents     int64
+	SubtotalCurrency  string
+}
+
+type AppQuotePaymentTerm struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	QuoteID     uuid.UUID
+	Position    int32
+	Description pgtype.Text
+	BasisPoints int32
+	DueKind     string
+	DueDate     pgtype.Date
+	OffsetDays  pgtype.Int4
+}
+
 type AppSession struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID

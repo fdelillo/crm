@@ -40,13 +40,15 @@ func (e *env) changeCurrency(ps *project.Service, projectID uuid.UUID, to string
 		CurrencyChangeReason: &reason}, project.RequestMeta{})
 }
 
-// draftsFollowTheirProjects is INV-24: every draft of the company has the current currency of its project.
+// draftsFollowTheirProjects is INV-24: every draft of the company has the current currency of its project, and so has every line of
+// it (T-005-B203).
 func (e *env) draftsFollowTheirProjects() {
 	e.t.Helper()
 	var off int
 	err := testRunner(e.t).InTenantTx(context.Background(), e.co.ID, func(ctx context.Context, tx db.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM app.quotes q JOIN app.projects p ON p.tenant_id = q.tenant_id AND p.id = q.project_id
-			WHERE q.stored_status = 'draft' AND q.currency <> p.currency`).Scan(&off)
+			WHERE q.stored_status = 'draft' AND (q.currency <> p.currency OR EXISTS (SELECT 1 FROM app.quote_items i
+				WHERE i.tenant_id = q.tenant_id AND i.quote_id = q.id AND (i.unit_price_currency <> p.currency OR i.subtotal_currency <> p.currency)))`).Scan(&off)
 	})
 	if err != nil {
 		e.t.Fatal(err)

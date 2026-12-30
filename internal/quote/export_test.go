@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/google/uuid"
 )
 
 // ErrCommitAnswerLost stands for the error of a COMMIT whose answer never arrived, for the reconciliation tests.
@@ -22,3 +23,12 @@ func (s *Service) ReconcileCreate(ctx context.Context, p authz.Principal, in New
 
 // ErrApprovalNotDelivered is the wiring error of a deployment with every approval provider installed and no approval flow.
 var ErrApprovalNotDelivered = errApprovalNotDelivered
+
+// ReconcileReplace runs the reconciliation of a replacement as the service does after a COMMIT whose answer was lost.
+func (s *Service) ReconcileReplace(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in Replacement) (Result, error) {
+	norm, fields := normalizeReplacement(in)
+	if fields != nil {
+		return Result{}, fields
+	}
+	return s.reconcile(ctx, p, projectID, norm.RequestID, replaceFingerprint(p, quoteID, norm), ErrCommitAnswerLost)
+}

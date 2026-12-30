@@ -52,8 +52,11 @@ func (l *ProjectLinks) CheckIdentityChangeInTx(ctx context.Context, tx db.Tx, te
 }
 
 // ChangeProjectCurrencyInTx recodes every draft of the project to the new currency without converting any amount: currency,
-// revision + 1, updated_by and updated_at, and one audit quote.currency_recoded per draft with ids and currencies only (no
-// reason, no amount). A draft that already has the new currency is left as it is.
+// revision + 1, updated_by and updated_at, the currency of every line (its unit price and its subtotal; the discount by amount has
+// the currency of the quote), and one audit quote.currency_recoded per draft with ids and currencies only (no reason, no amount).
+// The cents stay as they are, so the totals keep their cents in the new currency. A draft that already has the new currency is left
+// as it is. Any failure is returned, and the runner of 004 rolls back the change of the project too.
+// T-005-B204 (005/DD-16, INV-7, INV-24): the lines follow their draft from phase 2 on.
 func (l *ProjectLinks) ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID, in project.CurrencyChangeInput) (project.CurrencyChangeResult, error) {
 	if !validCurrency(in.FromCurrency) || !validCurrency(in.ToCurrency) || in.FromCurrency == in.ToCurrency {
 		return project.CurrencyChangeResult{}, fmt.Errorf("quote: invalid change of currency %q to %q", in.FromCurrency, in.ToCurrency)
@@ -75,6 +78,9 @@ func (l *ProjectLinks) ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, 
 		revision, err := q.RecodeDraft(ctx, store.RecodeDraftParams{Currency: in.ToCurrency, ActorUserID: p.UserID, Now: now, TenantID: p.TenantID, ID: d.ID})
 		if err != nil {
 			return project.CurrencyChangeResult{}, fmt.Errorf("quote: recode draft: %w", db.MapError(err))
+		}
+		if err := q.RecodeDraftItems(ctx, store.RecodeDraftItemsParams{Currency: in.ToCurrency, TenantID: p.TenantID, QuoteID: d.ID}); err != nil {
+			return project.CurrencyChangeResult{}, fmt.Errorf("quote: recode draft items: %w", db.MapError(err))
 		}
 		id := d.ID
 		if err := l.audit.Record(ctx, tx, audit.Entry{TenantID: p.TenantID, ActorUserID: &p.UserID, Action: "quote.currency_recoded", TargetType: "quote",
