@@ -1,0 +1,130 @@
+package cash
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
+	"github.com/fdelillo/crm/internal/settings"
+	"github.com/google/uuid"
+)
+
+const (
+	defaultOptionLimit = 20
+	maxOptionLimit     = 100
+	maxOptionOffset    = 1_000_000
+)
+
+var ErrInvalidOptions = errors.New("cash: invalid account options filter")
+
+type OptionFilter struct {
+	Limit    int
+	Offset   int
+	Currency Currency
+}
+
+type AccountOption struct {
+	ID       uuid.UUID   `json:"id"`
+	Name     string      `json:"name"`
+	Type     AccountType `json:"type"`
+	Currency Currency    `json:"currency"`
+}
+
+type OptionsPage struct {
+	Items   []AccountOption `json:"items"`
+	HasMore bool            `json:"has_more"`
+}
+
+type Service struct {
+	runner        db.TxRunner
+	reader        Reader
+	balanceReader BalanceReader
+	audit         audit.Recorder
+	locations     LocationReader
+	authors       AuthorReader
+	categories    CategoryReader
+	labels        LabelProviders
+	clock         clock.Clock
+}
+
+type LocationReader interface {
+	LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Location, error)
+}
+
+type AuthorReader interface {
+	AuthorsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]identity.AuthorReference, error)
+}
+
+type CategoryReader interface {
+	CategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
+}
+
+type PartyLabel = references.PartyLabel
+
+type PartyReferences interface {
+	PartyLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]PartyLabel, error)
+}
+
+type ProjectLabel = references.ProjectLabel
+
+type Projects interface {
+	ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error)
+}
+
+type LabelProviders struct {
+	Parties  PartyReferences
+	Projects Projects
+}
+
+var ErrTooManyLabelIDs = references.ErrTooManyLabelIDs
+
+func UniqueLabelIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
+	return references.UniqueIDs(ids)
+}
+
+func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationReader, authors AuthorReader, categories CategoryReader, c clock.Clock, labels ...LabelProviders) *Service {
+	if runner == nil || recorder == nil || locations == nil || authors == nil || categories == nil || c == nil {
+		panic("cash: invalid service dependencies")
+	}
+	if len(labels) > 1 || (len(labels) == 1 && (labels[0].Parties == nil || labels[0].Projects == nil)) {
+		panic("cash: invalid label providers")
+	}
+	service := &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c}
+	if len(labels) == 1 {
+		service.labels = labels[0]
+	}
+	return service
+}
+
+func (s *Service) AccountOptions(ctx context.Context, p authz.Principal, filter OptionFilter) (OptionsPage, error) {
+	if !authz.Can(p.Role, authz.CustomerReceiptsCreate) {
+		return OptionsPage{}, authz.ErrForbidden
+	}
+	if filter.Limit == 0 {
+		filter.Limit = defaultOptionLimit
+	}
+	if filter.Limit < 1 || filter.Limit > maxOptionLimit || filter.Offset < 0 || filter.Offset > maxOptionOffset ||
+		(filter.Currency != "" && !validCurrency(string(filter.Currency))) {
+		return OptionsPage{}, ErrInvalidOptions
+	}
+	var page OptionsPage
+	err := s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		var err error
+		page, err = s.reader.AccountOptionsInTx(ctx, tx, p.TenantID, filter)
+		if err != nil {
+			return fmt.Errorf("cash: account options: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return OptionsPage{}, err
+	}
+	return page, nil
+}

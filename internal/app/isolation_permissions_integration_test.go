@@ -8,98 +8,121 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
-	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 )
 
 // T-B802: anonymous/operator/admin outcomes are literal, never inferred from chi/authz.
 // This table must cover the same complete set as T-B801 and the OpenAPI document.
 var isolationPermissions = map[string][3]int{
-	"GET /api/v1/industry-templates":                                      {200, 200, 200},
-	"POST /api/v1/auth/signup":                                            {201, 201, 201},
-	"POST /api/v1/auth/login":                                             {200, 200, 200},
-	"POST /api/v1/auth/logout":                                            {204, 204, 204},
-	"POST /api/v1/auth/password-reset":                                    {202, 202, 202},
-	"POST /api/v1/auth/password-reset/confirm":                            {204, 204, 204},
-	"POST /api/v1/auth/email-verification/confirm":                        {204, 204, 204},
-	"POST /api/v1/auth/email-verification/resend":                         {401, 202, 202},
-	"POST /api/v1/auth/invitations/preview":                               {200, 200, 200},
-	"POST /api/v1/auth/invitations/accept":                                {201, 201, 201},
-	"GET /api/v1/me":                                                      {401, 200, 200},
-	"GET /api/v1/tenant":                                                  {401, 200, 200},
-	"PATCH /api/v1/tenant":                                                {401, 403, 200},
-	"GET /api/v1/tenant/logo":                                             {401, 200, 200},
-	"PUT /api/v1/tenant/logo":                                             {401, 403, 200},
-	"DELETE /api/v1/tenant/logo":                                          {401, 403, 204},
-	"GET /api/v1/users":                                                   {401, 403, 200},
-	"POST /api/v1/users/invitations":                                      {401, 403, 201},
-	"PUT /api/v1/users/{userId}/role":                                     {401, 403, 200},
-	"POST /api/v1/users/{userId}/deactivate":                              {401, 403, 200},
-	"POST /api/v1/users/{userId}/reactivate":                              {401, 403, 200},
-	"GET /api/v1/stages":                                                  {401, 200, 200},
-	"POST /api/v1/stages":                                                 {401, 403, 201},
-	"PATCH /api/v1/stages/{stageId}":                                      {401, 403, 200},
-	"DELETE /api/v1/stages/{stageId}":                                     {401, 403, 204},
-	"POST /api/v1/stages/{stageId}/move":                                  {401, 403, 200},
-	"GET /api/v1/categories":                                              {401, 200, 200},
-	"POST /api/v1/categories":                                             {401, 403, 201},
-	"PATCH /api/v1/categories/{categoryId}":                               {401, 403, 200},
-	"POST /api/v1/categories/{categoryId}/archive":                        {401, 403, 200},
-	"POST /api/v1/categories/{categoryId}/restore":                        {401, 403, 200},
-	"GET /api/v1/catalog-items":                                           {401, 200, 200},
-	"POST /api/v1/catalog-items":                                          {401, 403, 201},
-	"GET /api/v1/catalog-items/{catalogItemId}":                           {401, 200, 200},
-	"PATCH /api/v1/catalog-items/{catalogItemId}":                         {401, 403, 200},
-	"POST /api/v1/catalog-items/{catalogItemId}/archive":                  {401, 403, 200},
-	"POST /api/v1/catalog-items/{catalogItemId}/restore":                  {401, 403, 200},
-	"GET /api/v1/settings/labels":                                         {401, 200, 200},
-	"PUT /api/v1/settings/labels":                                         {401, 403, 200},
-	"GET /api/v1/settings/quote-defaults":                                 {401, 200, 200},
-	"PUT /api/v1/settings/quote-defaults":                                 {401, 403, 200},
-	"GET /api/v1/projects":                                                {401, 200, 200},
-	"POST /api/v1/projects":                                               {401, 201, 201},
-	"POST /api/v1/projects/ongoing":                                       {401, 403, 409},
-	"GET /api/v1/projects/{projectId}":                                    {401, 200, 200},
-	"PATCH /api/v1/projects/{projectId}":                                  {401, 200, 200},
-	"PUT /api/v1/projects/{projectId}/stage":                              {401, 200, 200},
-	"PUT /api/v1/projects/{projectId}/archive":                            {401, 200, 200},
-	"DELETE /api/v1/projects/{projectId}/archive":                         {401, 200, 200},
-	"GET /api/v1/projects/{projectId}/stage-history":                      {401, 200, 200},
-	"GET /api/v1/projects/{projectId}/currency-history":                   {401, 200, 200},
-	"GET /api/v1/projects/{projectId}/notes":                              {401, 200, 200},
-	"POST /api/v1/projects/{projectId}/notes":                             {401, 201, 201},
-	"GET /api/v1/projects/{projectId}/attachments":                        {401, 200, 200},
-	"POST /api/v1/projects/{projectId}/attachments":                       {401, 201, 201},
-	"DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}":      {401, 204, 204},
-	"GET /api/v1/projects/{projectId}/attachments/{attachmentId}/content": {401, 200, 200},
-	"GET /api/v1/projects/{projectId}/finance":                            {401, 409, 409},
-	"GET /api/v1/projects/{projectId}/receipts":                           {401, 409, 409},
-	"GET /api/v1/projects/{projectId}/adjustments":                        {401, 409, 409},
-	"POST /api/v1/projects/{projectId}/adjustments":                       {401, 403, 409},
-	"POST /api/v1/projects/{projectId}/adjustments/{adjustmentId}/void":   {401, 403, 409},
-	"GET /api/v1/projects/{projectId}/payment-schedule/history":           {401, 409, 409},
-	"GET /api/v1/projects/{projectId}/payment-schedule":                   {401, 409, 409},
-	"PUT /api/v1/projects/{projectId}/payment-schedule":                   {401, 409, 409},
-	"DELETE /api/v1/projects/{projectId}/payment-schedule":                {401, 409, 409},
-	"POST /api/v1/projects/{projectId}/opening/void":                      {401, 403, 409},
-	"GET /api/v1/projects/{projectId}/costs":                              {401, 403, 409},
-	"POST /api/v1/projects/{projectId}/margin-query":                      {401, 403, 409},
-	"GET /api/v1/parties":                                                 {401, 200, 200},
-	"POST /api/v1/parties":                                                {401, 201, 201},
-	"POST /api/v1/parties/possible-duplicates":                            {401, 200, 200},
-	"GET /api/v1/parties/{partyId}":                                       {401, 200, 200},
-	"PATCH /api/v1/parties/{partyId}":                                     {401, 200, 200},
-	"POST /api/v1/parties/{partyId}/archive":                              {401, 403, 200},
-	"POST /api/v1/parties/{partyId}/restore":                              {401, 403, 200},
-	"PUT /api/v1/parties/{partyId}/roles/{role}":                          {401, 200, 200},
-	"DELETE /api/v1/parties/{partyId}/roles/{role}":                       {401, 204, 204},
+	"GET /api/v1/industry-templates":                                          {200, 200, 200},
+	"POST /api/v1/auth/signup":                                                {201, 201, 201},
+	"POST /api/v1/auth/login":                                                 {200, 200, 200},
+	"POST /api/v1/auth/logout":                                                {204, 204, 204},
+	"POST /api/v1/auth/password-reset":                                        {202, 202, 202},
+	"POST /api/v1/auth/password-reset/confirm":                                {204, 204, 204},
+	"POST /api/v1/auth/email-verification/confirm":                            {204, 204, 204},
+	"POST /api/v1/auth/email-verification/resend":                             {401, 202, 202},
+	"POST /api/v1/auth/invitations/preview":                                   {200, 200, 200},
+	"POST /api/v1/auth/invitations/accept":                                    {201, 201, 201},
+	"GET /api/v1/me":                                                          {401, 200, 200},
+	"GET /api/v1/tenant":                                                      {401, 200, 200},
+	"PATCH /api/v1/tenant":                                                    {401, 403, 200},
+	"GET /api/v1/tenant/logo":                                                 {401, 200, 200},
+	"PUT /api/v1/tenant/logo":                                                 {401, 403, 200},
+	"DELETE /api/v1/tenant/logo":                                              {401, 403, 204},
+	"GET /api/v1/users":                                                       {401, 403, 200},
+	"POST /api/v1/users/invitations":                                          {401, 403, 201},
+	"PUT /api/v1/users/{userId}/role":                                         {401, 403, 200},
+	"POST /api/v1/users/{userId}/deactivate":                                  {401, 403, 200},
+	"POST /api/v1/users/{userId}/reactivate":                                  {401, 403, 200},
+	"GET /api/v1/stages":                                                      {401, 200, 200},
+	"POST /api/v1/stages":                                                     {401, 403, 201},
+	"PATCH /api/v1/stages/{stageId}":                                          {401, 403, 200},
+	"DELETE /api/v1/stages/{stageId}":                                         {401, 403, 204},
+	"POST /api/v1/stages/{stageId}/move":                                      {401, 403, 200},
+	"GET /api/v1/categories":                                                  {401, 200, 200},
+	"POST /api/v1/categories":                                                 {401, 403, 201},
+	"PATCH /api/v1/categories/{categoryId}":                                   {401, 403, 200},
+	"POST /api/v1/categories/{categoryId}/archive":                            {401, 403, 200},
+	"POST /api/v1/categories/{categoryId}/restore":                            {401, 403, 200},
+	"GET /api/v1/catalog-items":                                               {401, 200, 200},
+	"POST /api/v1/catalog-items":                                              {401, 403, 201},
+	"GET /api/v1/catalog-items/{catalogItemId}":                               {401, 200, 200},
+	"PATCH /api/v1/catalog-items/{catalogItemId}":                             {401, 403, 200},
+	"POST /api/v1/catalog-items/{catalogItemId}/archive":                      {401, 403, 200},
+	"POST /api/v1/catalog-items/{catalogItemId}/restore":                      {401, 403, 200},
+	"GET /api/v1/settings/labels":                                             {401, 200, 200},
+	"PUT /api/v1/settings/labels":                                             {401, 403, 200},
+	"GET /api/v1/settings/quote-defaults":                                     {401, 200, 200},
+	"PUT /api/v1/settings/quote-defaults":                                     {401, 403, 200},
+	"GET /api/v1/projects":                                                    {401, 200, 200},
+	"POST /api/v1/projects":                                                   {401, 201, 201},
+	"POST /api/v1/projects/ongoing":                                           {401, 403, 409},
+	"GET /api/v1/projects/{projectId}":                                        {401, 200, 200},
+	"PATCH /api/v1/projects/{projectId}":                                      {401, 200, 200},
+	"PUT /api/v1/projects/{projectId}/stage":                                  {401, 200, 200},
+	"PUT /api/v1/projects/{projectId}/archive":                                {401, 200, 200},
+	"DELETE /api/v1/projects/{projectId}/archive":                             {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/stage-history":                          {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/currency-history":                       {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/notes":                                  {401, 200, 200},
+	"POST /api/v1/projects/{projectId}/notes":                                 {401, 201, 201},
+	"GET /api/v1/projects/{projectId}/attachments":                            {401, 200, 200},
+	"POST /api/v1/projects/{projectId}/attachments":                           {401, 201, 201},
+	"DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}":          {401, 204, 204},
+	"GET /api/v1/projects/{projectId}/attachments/{attachmentId}/content":     {401, 200, 200},
+	"GET /api/v1/projects/{projectId}/finance":                                {401, 409, 409},
+	"GET /api/v1/projects/{projectId}/receipts":                               {401, 409, 409},
+	"GET /api/v1/projects/{projectId}/adjustments":                            {401, 409, 409},
+	"POST /api/v1/projects/{projectId}/adjustments":                           {401, 403, 409},
+	"POST /api/v1/projects/{projectId}/adjustments/{adjustmentId}/void":       {401, 403, 409},
+	"GET /api/v1/projects/{projectId}/payment-schedule/history":               {401, 409, 409},
+	"GET /api/v1/projects/{projectId}/payment-schedule":                       {401, 409, 409},
+	"PUT /api/v1/projects/{projectId}/payment-schedule":                       {401, 409, 409},
+	"DELETE /api/v1/projects/{projectId}/payment-schedule":                    {401, 409, 409},
+	"POST /api/v1/projects/{projectId}/opening/void":                          {401, 403, 409},
+	"GET /api/v1/projects/{projectId}/costs":                                  {401, 403, 409},
+	"POST /api/v1/projects/{projectId}/margin-query":                          {401, 403, 409},
+	"GET /api/v1/parties":                                                     {401, 200, 200},
+	"POST /api/v1/parties":                                                    {401, 201, 201},
+	"POST /api/v1/parties/possible-duplicates":                                {401, 200, 200},
+	"GET /api/v1/parties/{partyId}":                                           {401, 200, 200},
+	"PATCH /api/v1/parties/{partyId}":                                         {401, 200, 200},
+	"POST /api/v1/parties/{partyId}/archive":                                  {401, 403, 200},
+	"POST /api/v1/parties/{partyId}/restore":                                  {401, 403, 200},
+	"PUT /api/v1/parties/{partyId}/roles/{role}":                              {401, 200, 200},
+	"DELETE /api/v1/parties/{partyId}/roles/{role}":                           {401, 204, 204},
+	"GET /api/v1/money-account-options":                                       {401, 200, 200},
+	"GET /api/v1/operations/{operationId}":                                    {401, 403, 200},
+	"GET /api/v1/money-accounts/{accountId}/movements":                        {401, 403, 200},
+	"POST /api/v1/money-accounts":                                             {401, 403, 201},
+	"GET /api/v1/money-accounts":                                              {401, 403, 200},
+	"GET /api/v1/money-accounts/{accountId}":                                  {401, 403, 200},
+	"POST /api/v1/operations/{operationId}/void":                              {401, 403, 200},
+	"PATCH /api/v1/money-accounts/{accountId}":                                {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/opening":                         {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/archive":                         {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/restore":                         {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/cash-count-preview":              {401, 403, 409},
+	"GET /api/v1/money-accounts/{accountId}/cash-counts":                      {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/cash-counts":                     {401, 403, 409},
+	"GET /api/v1/operations/{operationId}/attachments":                        {401, 403, 409},
+	"POST /api/v1/operations/{operationId}/attachments":                       {401, 403, 409},
+	"DELETE /api/v1/operations/{operationId}/attachments/{attachmentId}":      {401, 403, 409},
+	"GET /api/v1/operations/{operationId}/attachments/{attachmentId}/content": {401, 403, 409},
+	"POST /api/v1/cash-expenses":                                              {401, 403, 409},
+	"POST /api/v1/cash-incomes":                                               {401, 403, 409},
+	"POST /api/v1/cash-transfers":                                             {401, 403, 409},
 }
 
 func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct string, body []byte) {
@@ -242,6 +265,13 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		if strings.HasSuffix(path, "/role") {
 			body = []byte(`{"role":"admin"}`)
 		}
+	case "cash_account_create":
+		body = jsonBody(cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Permission matrix account", Type: "bank", Currency: "ARS",
+			OpeningBalance: cash.Money{AmountCents: 0, Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02")})
+	case "cash_void":
+		body = jsonBody(cash.VoidCommand{RequestID: uuid.New(), Reason: "Permission matrix void"})
+	case "cash_account_guard":
+		body = []byte(`{}`)
 	}
 	if len(body) == 0 {
 		ct = ""
@@ -251,7 +281,7 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 
 // T-B802 (FR-007): anonymous, operator and administrator outcomes for every endpoint are the literal declared ones.
 func TestIsolationPermissionMatrix(t *testing.T) {
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, discardLogger())
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, discardLogger(), (*cash.Service)(nil))
 	routeCoverage(t, api)
 	for key := range isolationCases {
 		if _, ok := isolationPermissions[key]; !ok {
@@ -275,13 +305,23 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 		wants := isolationPermissions[key]
 		for i, actor := range []string{"anonymous", "operator", "admin"} {
 			t.Run(key+"/"+actor, func(t *testing.T) {
-				f := e2e.New(t, pgtest.AppPool(t))
-				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger)
+				f := newCashScenario(t)
+				var cashService *cash.Service
+				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
+					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+				}
+				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 				h := isolationRoot(t, f, api)
 				if key == "POST /api/v1/users/invitations" {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites
 				}
 				path, ct, body := permissionRequest(t, f, key)
+				if cashService != nil && (strings.Contains(path, "{accountId}") || strings.Contains(path, "{operationId}")) {
+					own := createIsolationCashAccount(t, f, cashService, f.A, "Permission matrix account")
+					path = strings.ReplaceAll(path, "{accountId}", own.AccountID.String())
+					path = strings.ReplaceAll(path, "{operationId}", own.OperationID.String())
+					path = strings.ReplaceAll(path, "{attachmentId}", uuid.NewString())
+				}
 				method := strings.SplitN(key, " ", 2)[0]
 				var cookie *http.Cookie
 				if actor != "anonymous" {
@@ -330,6 +370,15 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 						for _, id := range []string{uuid.NewString(), "no-uuid"} {
 							foreign := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.SplitN(key, " ", 2)[1], "{projectId}", id), "{adjustmentId}", uuid.NewString()), "{attachmentId}", uuid.NewString())
 							isolationRequest(t, h, context.Background(), cookie, method, foreign, ct, body, "", 403)
+						}
+					}
+					if strings.Contains(key, "{operationId}") {
+						// An operator is denied before parsing or resolving the operation owner.
+						foreign := createIsolationCashAccount(t, f, cashService, f.B, "Foreign permission account")
+						for _, id := range []string{uuid.NewString(), "no-uuid", foreign.OperationID.String()} {
+							requestPath := strings.ReplaceAll(strings.SplitN(key, " ", 2)[1], "{operationId}", id)
+							requestPath = strings.ReplaceAll(requestPath, "{attachmentId}", uuid.NewString())
+							isolationRequest(t, h, context.Background(), cookie, method, requestPath, ct, body, "", 403)
 						}
 					}
 					if strings.Contains(key, "{catalogItemId}") {

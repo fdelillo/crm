@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/internal/app"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/httpx"
@@ -66,89 +68,110 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 
 // T-B801: every route of the API router has a declared isolation case and matches the OpenAPI paths.
 func TestIsolationRouteCoverage(t *testing.T) {
-	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
 }
 
 // Expectations are declared independently of both the router and the contract.
 var isolationCases = map[string]string{
-	"GET /api/v1/industry-templates":                                      "catalog",
-	"POST /api/v1/auth/signup":                                            "duplicate_signup",
-	"POST /api/v1/auth/login":                                             "login",
-	"POST /api/v1/auth/logout":                                            "logout",
-	"POST /api/v1/auth/password-reset":                                    "reset_request",
-	"POST /api/v1/auth/password-reset/confirm":                            "reset_confirm",
-	"POST /api/v1/auth/email-verification/confirm":                        "verification_confirm",
-	"POST /api/v1/auth/email-verification/resend":                         "verification_resend",
-	"POST /api/v1/auth/invitations/preview":                               "invitation_preview",
-	"POST /api/v1/auth/invitations/accept":                                "invitation_accept",
-	"GET /api/v1/me":                                                      "read",
-	"GET /api/v1/tenant":                                                  "read",
-	"PATCH /api/v1/tenant":                                                "patch",
-	"GET /api/v1/tenant/logo":                                             "logo_read",
-	"PUT /api/v1/tenant/logo":                                             "logo_put",
-	"DELETE /api/v1/tenant/logo":                                          "logo_delete",
-	"GET /api/v1/users":                                                   "read",
-	"POST /api/v1/users/invitations":                                      "invite",
-	"PUT /api/v1/users/{userId}/role":                                     "foreign_id",
-	"POST /api/v1/users/{userId}/deactivate":                              "foreign_id",
-	"POST /api/v1/users/{userId}/reactivate":                              "foreign_id",
-	"GET /api/v1/stages":                                                  "read",
-	"POST /api/v1/stages":                                                 "stage_create",
-	"PATCH /api/v1/stages/{stageId}":                                      "foreign_stage_id",
-	"DELETE /api/v1/stages/{stageId}":                                     "foreign_stage_id",
-	"POST /api/v1/stages/{stageId}/move":                                  "foreign_stage_id",
-	"GET /api/v1/categories":                                              "read",
-	"POST /api/v1/categories":                                             "category_create",
-	"PATCH /api/v1/categories/{categoryId}":                               "foreign_category_id",
-	"POST /api/v1/categories/{categoryId}/archive":                        "foreign_category_id",
-	"POST /api/v1/categories/{categoryId}/restore":                        "foreign_category_id",
-	"GET /api/v1/catalog-items":                                           "catalog_item_list",
-	"POST /api/v1/catalog-items":                                          "catalog_item_create",
-	"GET /api/v1/catalog-items/{catalogItemId}":                           "foreign_catalog_item_id",
-	"PATCH /api/v1/catalog-items/{catalogItemId}":                         "foreign_catalog_item_id",
-	"POST /api/v1/catalog-items/{catalogItemId}/archive":                  "foreign_catalog_item_id",
-	"POST /api/v1/catalog-items/{catalogItemId}/restore":                  "foreign_catalog_item_id",
-	"GET /api/v1/settings/labels":                                         "labels_read",
-	"PUT /api/v1/settings/labels":                                         "labels_replace",
-	"GET /api/v1/settings/quote-defaults":                                 "quote_defaults_read",
-	"PUT /api/v1/settings/quote-defaults":                                 "quote_defaults_replace",
-	"GET /api/v1/projects":                                                "project_list",
-	"POST /api/v1/projects":                                               "project_create",
-	"POST /api/v1/projects/ongoing":                                       "project_unavailable",
-	"GET /api/v1/projects/{projectId}":                                    "foreign_project_id",
-	"PATCH /api/v1/projects/{projectId}":                                  "foreign_project_id",
-	"PUT /api/v1/projects/{projectId}/stage":                              "foreign_project_id",
-	"PUT /api/v1/projects/{projectId}/archive":                            "foreign_project_id",
-	"DELETE /api/v1/projects/{projectId}/archive":                         "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/stage-history":                      "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/currency-history":                   "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/notes":                              "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/notes":                             "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/attachments":                        "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/attachments":                       "foreign_project_id",
-	"DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}":      "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/attachments/{attachmentId}/content": "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/finance":                            "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/receipts":                           "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/adjustments":                        "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/adjustments":                       "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/adjustments/{adjustmentId}/void":   "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/payment-schedule/history":           "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/payment-schedule":                   "foreign_project_id",
-	"PUT /api/v1/projects/{projectId}/payment-schedule":                   "foreign_project_id",
-	"DELETE /api/v1/projects/{projectId}/payment-schedule":                "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/opening/void":                      "foreign_project_id",
-	"GET /api/v1/projects/{projectId}/costs":                              "foreign_project_id",
-	"POST /api/v1/projects/{projectId}/margin-query":                      "foreign_project_id",
-	"GET /api/v1/parties":                                                 "party_list",
-	"POST /api/v1/parties":                                                "party_create",
-	"POST /api/v1/parties/possible-duplicates":                            "party_duplicates",
-	"GET /api/v1/parties/{partyId}":                                       "foreign_party_id",
-	"PATCH /api/v1/parties/{partyId}":                                     "foreign_party_id",
-	"POST /api/v1/parties/{partyId}/archive":                              "foreign_party_id",
-	"POST /api/v1/parties/{partyId}/restore":                              "foreign_party_id",
-	"PUT /api/v1/parties/{partyId}/roles/{role}":                          "foreign_party_id",
-	"DELETE /api/v1/parties/{partyId}/roles/{role}":                       "foreign_party_id",
+	"GET /api/v1/industry-templates":                                          "catalog",
+	"POST /api/v1/auth/signup":                                                "duplicate_signup",
+	"POST /api/v1/auth/login":                                                 "login",
+	"POST /api/v1/auth/logout":                                                "logout",
+	"POST /api/v1/auth/password-reset":                                        "reset_request",
+	"POST /api/v1/auth/password-reset/confirm":                                "reset_confirm",
+	"POST /api/v1/auth/email-verification/confirm":                            "verification_confirm",
+	"POST /api/v1/auth/email-verification/resend":                             "verification_resend",
+	"POST /api/v1/auth/invitations/preview":                                   "invitation_preview",
+	"POST /api/v1/auth/invitations/accept":                                    "invitation_accept",
+	"GET /api/v1/me":                                                          "read",
+	"GET /api/v1/tenant":                                                      "read",
+	"PATCH /api/v1/tenant":                                                    "patch",
+	"GET /api/v1/tenant/logo":                                                 "logo_read",
+	"PUT /api/v1/tenant/logo":                                                 "logo_put",
+	"DELETE /api/v1/tenant/logo":                                              "logo_delete",
+	"GET /api/v1/users":                                                       "read",
+	"POST /api/v1/users/invitations":                                          "invite",
+	"PUT /api/v1/users/{userId}/role":                                         "foreign_id",
+	"POST /api/v1/users/{userId}/deactivate":                                  "foreign_id",
+	"POST /api/v1/users/{userId}/reactivate":                                  "foreign_id",
+	"GET /api/v1/stages":                                                      "read",
+	"POST /api/v1/stages":                                                     "stage_create",
+	"PATCH /api/v1/stages/{stageId}":                                          "foreign_stage_id",
+	"DELETE /api/v1/stages/{stageId}":                                         "foreign_stage_id",
+	"POST /api/v1/stages/{stageId}/move":                                      "foreign_stage_id",
+	"GET /api/v1/categories":                                                  "read",
+	"POST /api/v1/categories":                                                 "category_create",
+	"PATCH /api/v1/categories/{categoryId}":                                   "foreign_category_id",
+	"POST /api/v1/categories/{categoryId}/archive":                            "foreign_category_id",
+	"POST /api/v1/categories/{categoryId}/restore":                            "foreign_category_id",
+	"GET /api/v1/catalog-items":                                               "catalog_item_list",
+	"POST /api/v1/catalog-items":                                              "catalog_item_create",
+	"GET /api/v1/catalog-items/{catalogItemId}":                               "foreign_catalog_item_id",
+	"PATCH /api/v1/catalog-items/{catalogItemId}":                             "foreign_catalog_item_id",
+	"POST /api/v1/catalog-items/{catalogItemId}/archive":                      "foreign_catalog_item_id",
+	"POST /api/v1/catalog-items/{catalogItemId}/restore":                      "foreign_catalog_item_id",
+	"GET /api/v1/settings/labels":                                             "labels_read",
+	"PUT /api/v1/settings/labels":                                             "labels_replace",
+	"GET /api/v1/settings/quote-defaults":                                     "quote_defaults_read",
+	"PUT /api/v1/settings/quote-defaults":                                     "quote_defaults_replace",
+	"GET /api/v1/projects":                                                    "project_list",
+	"POST /api/v1/projects":                                                   "project_create",
+	"POST /api/v1/projects/ongoing":                                           "project_unavailable",
+	"GET /api/v1/projects/{projectId}":                                        "foreign_project_id",
+	"PATCH /api/v1/projects/{projectId}":                                      "foreign_project_id",
+	"PUT /api/v1/projects/{projectId}/stage":                                  "foreign_project_id",
+	"PUT /api/v1/projects/{projectId}/archive":                                "foreign_project_id",
+	"DELETE /api/v1/projects/{projectId}/archive":                             "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/stage-history":                          "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/currency-history":                       "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/notes":                                  "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/notes":                                 "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/attachments":                            "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/attachments":                           "foreign_project_id",
+	"DELETE /api/v1/projects/{projectId}/attachments/{attachmentId}":          "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/attachments/{attachmentId}/content":     "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/finance":                                "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/receipts":                               "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/adjustments":                            "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/adjustments":                           "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/adjustments/{adjustmentId}/void":       "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/payment-schedule/history":               "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/payment-schedule":                       "foreign_project_id",
+	"PUT /api/v1/projects/{projectId}/payment-schedule":                       "foreign_project_id",
+	"DELETE /api/v1/projects/{projectId}/payment-schedule":                    "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/opening/void":                          "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/costs":                                  "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/margin-query":                          "foreign_project_id",
+	"GET /api/v1/parties":                                                     "party_list",
+	"POST /api/v1/parties":                                                    "party_create",
+	"POST /api/v1/parties/possible-duplicates":                                "party_duplicates",
+	"GET /api/v1/parties/{partyId}":                                           "foreign_party_id",
+	"PATCH /api/v1/parties/{partyId}":                                         "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/archive":                                  "foreign_party_id",
+	"POST /api/v1/parties/{partyId}/restore":                                  "foreign_party_id",
+	"PUT /api/v1/parties/{partyId}/roles/{role}":                              "foreign_party_id",
+	"DELETE /api/v1/parties/{partyId}/roles/{role}":                           "foreign_party_id",
+	"GET /api/v1/money-account-options":                                       "cash_options",
+	"GET /api/v1/operations/{operationId}":                                    "cash_operation_read",
+	"GET /api/v1/money-accounts/{accountId}/movements":                        "cash_movements",
+	"POST /api/v1/money-accounts":                                             "cash_account_create",
+	"GET /api/v1/money-accounts":                                              "cash_accounts_read",
+	"GET /api/v1/money-accounts/{accountId}":                                  "cash_account_read",
+	"POST /api/v1/operations/{operationId}/void":                              "cash_void",
+	"PATCH /api/v1/money-accounts/{accountId}":                                "cash_account_guard",
+	"POST /api/v1/money-accounts/{accountId}/opening":                         "cash_account_guard",
+	"POST /api/v1/money-accounts/{accountId}/archive":                         "cash_account_guard",
+	"POST /api/v1/money-accounts/{accountId}/restore":                         "cash_account_guard",
+	"POST /api/v1/money-accounts/{accountId}/cash-count-preview":              "cash_account_guard",
+	"GET /api/v1/money-accounts/{accountId}/cash-counts":                      "cash_account_guard",
+	"POST /api/v1/money-accounts/{accountId}/cash-counts":                     "cash_account_guard",
+	"GET /api/v1/operations/{operationId}/attachments":                        "cash_operation_guard",
+	"POST /api/v1/operations/{operationId}/attachments":                       "cash_operation_guard",
+	"DELETE /api/v1/operations/{operationId}/attachments/{attachmentId}":      "cash_operation_guard",
+	"GET /api/v1/operations/{operationId}/attachments/{attachmentId}/content": "cash_operation_guard",
+	"POST /api/v1/cash-expenses":                                              "cash_financial_guard",
+	"POST /api/v1/cash-incomes":                                               "cash_financial_guard",
+	"POST /api/v1/cash-transfers":                                             "cash_financial_guard",
 }
 
 func isolationRoot(t *testing.T, f *e2e.Scenario, api chi.Router) *apitest.Server {
@@ -216,6 +239,19 @@ func jsonBody(v any) []byte {
 		panic(err)
 	}
 	return b
+}
+
+func createIsolationCashAccount(t *testing.T, f *e2e.Scenario, service *cash.Service, company e2e.Company, name string) cash.CommandReceipt {
+	t.Helper()
+	// The company's own base currency keeps a legitimate response from carrying the other company's currency sentinel.
+	currency := company.Details.BaseCurrency
+	command := cash.CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: currency,
+		OpeningBalance: cash.Money{AmountCents: 100, Currency: currency}, OpeningDate: time.Now().UTC().Format("2006-01-02")}
+	receipt, err := service.CreateAccount(context.Background(), company.Users["admin"].Principal, command, audit.Entry{})
+	if err != nil || receipt.AccountID == nil || receipt.OperationID == nil {
+		t.Fatalf("create isolation cash account for %s: receipt=%+v err=%v", company.ID, receipt, err)
+	}
+	return receipt
 }
 
 // Only T-B801 supplies a counter. Other tests reuse the same assertions without
@@ -477,7 +513,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			t.Error("sentinel_checks and state_checks must both be positive")
 		}
 	})
-	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
 	keys := make([]string, 0, len(isolationCases))
 	for k := range isolationCases {
 		keys = append(keys, k)
@@ -485,8 +521,9 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
-			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger)
+			f := newCashScenario(t)
+			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
 			method, path := parts[0], parts[1]
@@ -508,6 +545,59 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				})
 			}
 			switch isolationCases[key] {
+			case "cash_options", "cash_operation_read", "cash_movements", "cash_account_create", "cash_accounts_read", "cash_account_read", "cash_void", "cash_account_guard", "cash_operation_guard", "cash_financial_guard":
+				own := createIsolationCashAccount(t, f, cashService, f.A, "Isolation A")
+				foreign := createIsolationCashAccount(t, f, cashService, f.B, "Isolation B")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				switch isolationCases[key] {
+				case "cash_options", "cash_accounts_read":
+					rec := call(path, "", nil, "", 200)
+					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte(foreign.AccountID.String())), "foreign cash account in %s response", key)
+				case "cash_operation_read":
+					ownPath := strings.ReplaceAll(path, "{operationId}", own.OperationID.String())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, ownPath, "", nil, "", 200, checkResponse)
+					foreignPath := strings.ReplaceAll(path, "{operationId}", foreign.OperationID.String())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "", nil, "", 404, checkResponse)
+				case "cash_movements", "cash_account_read":
+					ownPath := strings.ReplaceAll(path, "{accountId}", own.AccountID.String())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, ownPath, "", nil, "", 200, checkResponse)
+					foreignPath := strings.ReplaceAll(path, "{accountId}", foreign.AccountID.String())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "", nil, "", 404, checkResponse)
+				case "cash_account_create":
+					payload := cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Isolation API account", Type: "bank", Currency: "ARS",
+						OpeningBalance: cash.Money{AmountCents: 0, Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02")}
+					call(path, "application/json", jsonBody(payload), "", 201)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				case "cash_void":
+					foreignVoidPath := strings.ReplaceAll(path, "{operationId}", foreign.OperationID.String())
+					foreignPayload := cash.VoidCommand{RequestID: uuid.New(), Reason: "cross-company isolation test"}
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignVoidPath, "application/json", jsonBody(foreignPayload), "", 404, checkResponse)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					voidPath := strings.ReplaceAll(path, "{operationId}", own.OperationID.String())
+					payload := cash.VoidCommand{RequestID: uuid.New(), Reason: "isolation test"}
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, voidPath, "application/json", jsonBody(payload), "", 200, checkResponse)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				case "cash_account_guard":
+					ownPath := strings.ReplaceAll(path, "{accountId}", own.AccountID.String())
+					foreignPath := strings.ReplaceAll(path, "{accountId}", foreign.AccountID.String())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, ownPath, "application/json", []byte(`{}`), "", 409, checkResponse)
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "application/json", []byte(`{}`), "", 404, checkResponse)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				case "cash_operation_guard":
+					ownPath := strings.ReplaceAll(path, "{operationId}", own.OperationID.String())
+					ownPath = strings.ReplaceAll(ownPath, "{attachmentId}", uuid.NewString())
+					foreignPath := strings.ReplaceAll(path, "{operationId}", foreign.OperationID.String())
+					foreignPath = strings.ReplaceAll(foreignPath, "{attachmentId}", uuid.NewString())
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, ownPath, "application/json", []byte(`{}`), "", 409, checkResponse)
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "application/json", []byte(`{}`), "", 404, checkResponse)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				case "cash_financial_guard":
+					call(path, "application/json", []byte(`{}`), "", 409)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+				}
 			case "foreign_id":
 				if !strings.Contains(path, "{userId}") {
 					t.Fatalf("%s: user-id isolation case requires {userId}; other resources need their own case", key)
@@ -1011,8 +1101,9 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 	}
 	for _, key := range operatorReads {
 		t.Run("operator/"+key, func(t *testing.T) {
-			f := e2e.New(t, pgtest.AppPool(t))
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger)
+			f := newCashScenario(t)
+			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]
 			if strings.Contains(path, "{catalogItemId}") {

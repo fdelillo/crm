@@ -135,9 +135,17 @@ func Lookup(code string) (Template, bool) {
 // Seeder adds the template's initial domain data inside the registration transaction.
 // Spec 001 has no initial domain data; spec 002 will replace the no-op implementation.
 type Seeder interface {
-	Seed(ctx context.Context, tx db.Tx, tenantID uuid.UUID, template Template) error
+	Seed(ctx context.Context, tx db.Tx, input SeedInput) error
+}
+
+// SeedInput carries the registration values already validated by tenant.Register.
+// Seeders receive the existing transaction and may not start another one.
+type SeedInput struct {
+	TenantID     uuid.UUID
+	Template     Template
+	BaseCurrency string
 }
 
 type NoopSeeder struct{}
 
-func (NoopSeeder) Seed(context.Context, db.Tx, uuid.UUID, Template) error { return nil }
+func (NoopSeeder) Seed(context.Context, db.Tx, SeedInput) error { return nil }

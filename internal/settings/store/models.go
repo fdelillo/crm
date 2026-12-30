@@ -26,6 +26,40 @@ type AppAuditLog struct {
 	RequestID   pgtype.Text
 }
 
+type AppCashBook struct {
+	TenantID   uuid.UUID
+	LockAnchor bool
+	CreatedAt  time.Time
+}
+
+type AppCashMovement struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	OperationID    uuid.UUID
+	AccountID      uuid.UUID
+	LineNumber     int32
+	Direction      string
+	AmountCents    int64
+	AmountCurrency string
+	EffectiveOn    pgtype.Date
+	Classification string
+	CategoryID     uuid.NullUUID
+	PartyID        uuid.NullUUID
+	ProjectID      uuid.NullUUID
+	Description    pgtype.Text
+	CreatedAt      time.Time
+}
+
+type AppCashOpening struct {
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	OperationID        uuid.UUID
+	AccountID          uuid.UUID
+	SignedBalanceCents int64
+	Currency           string
+	EffectiveOn        pgtype.Date
+}
+
 type AppCatalogItem struct {
 	ID                     uuid.UUID
 	TenantID               uuid.UUID
@@ -57,6 +91,56 @@ type AppLoginThrottle struct {
 	FirstFailedAt time.Time
 	LastFailedAt  time.Time
 	LockedUntil   *time.Time
+}
+
+type AppMoneyAccount struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	Name             string
+	Type             string
+	Currency         string
+	SystemKey        pgtype.Text
+	OpeningDate      pgtype.Date
+	Revision         int64
+	ActivityRevision int64
+	ArchivedAt       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	CreatedBy        uuid.NullUUID
+}
+
+type AppOperation struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Owner       string
+	Kind        string
+	EffectiveOn pgtype.Date
+	ActorUserID uuid.UUID
+	CreatedAt   time.Time
+}
+
+type AppOperationCommand struct {
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	RequestID          uuid.UUID
+	ActorUserID        uuid.UUID
+	CommandKind        string
+	TargetType         string
+	TargetID           uuid.UUID
+	OperationID        uuid.NullUUID
+	FingerprintVersion int16
+	Fingerprint        []byte
+	Receipt            []byte
+	CreatedAt          time.Time
+}
+
+type AppOperationVoid struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+	ActorUserID uuid.UUID
+	Reason      string
+	CreatedAt   time.Time
 }
 
 type AppOutboxMessage struct {

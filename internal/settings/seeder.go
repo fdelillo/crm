@@ -8,7 +8,6 @@ import (
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/settings/store"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -26,7 +25,8 @@ var _ industrytemplate.Seeder = TemplateSeeder{}
 // the template: the settings row, the stages, the categories (the system ones first, then the template's) and the
 // sample catalog items. It does not validate t: the catalog is build-time data checked by a test (002/INV-9).
 // Any statement error is returned wrapped, so the registration rolls back whole.
-func (s TemplateSeeder) Seed(ctx context.Context, tx db.Tx, tenantID uuid.UUID, t industrytemplate.Template) error {
+func (s TemplateSeeder) Seed(ctx context.Context, tx db.Tx, input industrytemplate.SeedInput) error {
+	tenantID, t := input.TenantID, input.Template
 	q := store.New(tx)
 	now := s.clock.Now()
 

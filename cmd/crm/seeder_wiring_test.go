@@ -36,8 +36,8 @@ func seederArgument(t *testing.T, file string) string {
 // T-002-B306 (DD-3 of 002): the server seeds the configuration of a template at registration with the real
 // seeder; the reprovisioning command never registers, so it keeps the no-op one.
 func TestSeederWiring(t *testing.T) {
-	if got := seederArgument(t, "serve.go"); !strings.HasPrefix(got, "settings.NewTemplateSeeder(") {
-		t.Errorf("serve.go registers companies with %s, want settings.NewTemplateSeeder(...)", got)
+	if got := seederArgument(t, "serve.go"); !strings.HasPrefix(got, "app.NewTemplateSeeder(") || !strings.Contains(got, "cash.Seeder{}") {
+		t.Errorf("serve.go registers companies with %s, want app.NewTemplateSeeder(settings, cash)", got)
 	}
 	if got := seederArgument(t, "tenants.go"); got != "industrytemplate.NoopSeeder{}" {
 		t.Errorf("tenants.go builds the company service with %s, want industrytemplate.NoopSeeder{}", got)

@@ -14,6 +14,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getAuthors = `-- name: GetAuthors :many
+SELECT id, name FROM app.users WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type GetAuthorsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type GetAuthorsRow struct {
+	ID   uuid.UUID
+	Name pgtype.Text
+}
+
+func (q *Queries) GetAuthors(ctx context.Context, arg GetAuthorsParams) ([]GetAuthorsRow, error) {
+	rows, err := q.db.Query(ctx, getAuthors, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAuthorsRow
+	for rows.Next() {
+		var i GetAuthorsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLoginUser = `-- name: GetLoginUser :one
 SELECT password_hash, status, role FROM app.users
 WHERE tenant_id = $1 AND id = $2

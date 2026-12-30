@@ -59,6 +59,7 @@ var Documents = []string{
 	"specs/002-configuracion/contracts/openapi.yaml",
 	"specs/003-terceros/contracts/openapi.yaml",
 	"specs/004-proyectos/contracts/openapi.yaml",
+	"specs/006-cuentas-dinero/contracts/openapi.yaml",
 }
 
 // Reference is one $ref found in a contract and whether it resolved to a node.
