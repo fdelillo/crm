@@ -145,6 +145,7 @@ var isolationCases = map[string]string{
 	"GET /api/v1/projects/{projectId}/quotes":                                 "foreign_project_id",
 	"POST /api/v1/projects/{projectId}/quotes":                                "foreign_project_id",
 	"GET /api/v1/quotes/{quoteId}":                                            "foreign_quote_id",
+	"PUT /api/v1/quotes/{quoteId}":                                            "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/approve":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             "foreign_quote_id",
 	"GET /api/v1/parties":                                                     "party_list",
@@ -876,7 +877,8 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				}
 				var payload []byte
 				ct := ""
-				if method == "POST" {
+				if method == "POST" || method == "PUT" {
+					// T-005-B204: a body that is not valid still gets the 404 of the quote first (005/plan §8.1).
 					payload, ct = []byte(`{}`), "application/json"
 				}
 				withIP := httpx.ClientIP(nil, f.Logger)(api)

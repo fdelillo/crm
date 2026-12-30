@@ -265,6 +265,29 @@ var CompanyInserters = map[string]Inserter{
 		_, id, err := insertQuoteRow(ctx, tx, tenantID, userID)
 		return id, err
 	},
+	// T-005-B202 (005/data-model §3.3): an item of an empty draft, priced in the currency of the quote.
+	"quote_items": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		_, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.quote_items (tenant_id, quote_id, position, description, unit, quantity_scaled, unit_price_cents,
+				unit_price_currency, subtotal_cents, subtotal_currency)
+			VALUES ($1, $2, 1, 'Fixture item', 'unit', 100, 1000, 'ARS', 1000, 'ARS') RETURNING id`, tenantID, quote).Scan(&id)
+		return id, err
+	},
+	// T-005-B206 (005/data-model §3.4): the only payment term of a draft, the whole amount at the approval.
+	"quote_payment_terms": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		_, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.quote_payment_terms (tenant_id, quote_id, position, basis_points, due_kind, offset_days)
+			VALUES ($1, $2, 1, 10000, 'approval_offset', 0) RETURNING id`, tenantID, quote).Scan(&id)
+		return id, err
+	},
 	"quote_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
 		project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
 		if err != nil {

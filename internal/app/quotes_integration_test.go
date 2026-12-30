@@ -81,8 +81,8 @@ func TestQuotesHTTPCreateReadListAndReplay(t *testing.T) {
 		t.Fatalf("created quote = %+v", q)
 	}
 	for name, on := range q.Capabilities {
-		if on {
-			t.Errorf("capability %s is on in phase 1", name)
+		if on != (name == "edit") {
+			t.Errorf("capability %s = %v; only the edition of a draft is delivered", name, on)
 		}
 	}
 	if created.Receipt.RequestID != rid || created.Receipt.Kind != "create" || created.Receipt.QuoteID != q.ID || created.Receipt.QuoteRevision != 1 {

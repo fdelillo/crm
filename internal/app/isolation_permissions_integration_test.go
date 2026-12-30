@@ -96,6 +96,7 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/projects/{projectId}/quotes":                                 {401, 200, 200},
 	"POST /api/v1/projects/{projectId}/quotes":                                {401, 201, 201},
 	"GET /api/v1/quotes/{quoteId}":                                            {401, 200, 200},
+	"PUT /api/v1/quotes/{quoteId}":                                            {401, 200, 200},
 	"POST /api/v1/quotes/{quoteId}/approve":                                   {401, 403, 409},
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             {401, 403, 409},
 	"GET /api/v1/parties":                                                     {401, 200, 200},
@@ -268,8 +269,14 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		// and 403 (005/INV-9, INV-10).
 		own := createQuoteAs(t, f, f.A, "Propuesta propia")
 		path = strings.ReplaceAll(path, "{quoteId}", own.ID.String())
-		if strings.HasPrefix(key, "POST ") {
+		switch {
+		case strings.HasPrefix(key, "POST "):
 			body = []byte(`{}`)
+		case strings.HasPrefix(key, "PUT "):
+			// T-005-B204 (005/DD-8): both roles replace a draft of the company (quotes.manage and projects.manage).
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1,"title":"Propuesta propia","validity_days":15,"terms":null,` +
+				`"observations":null,"discount":null,"vat":{"kind":"none"},"payment_terms":[],` +
+				`"items":[{"description":"Portón","unit":"unit","quantity":"1","unit_price":{"amount_cents":100,"currency":"ARS"}}]}`)
 		}
 	case "foreign_id":
 		target := f.A.Users["operator"].ID

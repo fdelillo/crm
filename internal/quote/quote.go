@@ -19,7 +19,8 @@ import (
 var (
 	// ErrNotFound maps to 404: the quote or the project does not exist, is another company's or its id is not a UUID.
 	ErrNotFound = errors.New("quote: not found")
-	// ErrInvalidState maps to 409 invalid_state: the project is archived or the counter of numbers is exhausted.
+	// ErrInvalidState maps to 409 invalid_state: the project is archived, the counter of numbers is exhausted, the quote is not a
+	// draft any more, its revision is not the expected one or a line selects a catalog item that was archived.
 	ErrInvalidState = errors.New("quote: invalid state")
 	// ErrRequestConflict maps to 409 invalid_state: the request_id was used by another actor, for another command or with
 	// another content (005/DD-2).
@@ -123,8 +124,7 @@ type Capabilities struct {
 }
 
 // Quote is the commercial aggregate as both roles see it: its own prices and nothing of costs, margins, cash or balances.
-// The items, payment terms, document, link, approval and retirements arrive with the phases that write them; until then a
-// quote has none.
+// The document, link, approval and retirements arrive with the phases that write them; until then a quote has none.
 type Quote struct {
 	ID               uuid.UUID
 	ProjectID        uuid.UUID
@@ -139,6 +139,8 @@ type Quote struct {
 	Observations     *string
 	Discount         *Discount
 	VAT              VAT
+	Items            []Item
+	PaymentTerms     []PaymentTerm
 	Totals           Totals
 	InvalidatedAt    *time.Time
 	InvalidationCode *string
@@ -198,9 +200,13 @@ type Projects interface {
 	CoversLinksOf(src project.LinkSource) bool
 }
 
-// Defaults is what a new quote copies from the configuration of 002, read in the caller's transaction with no lock.
-type Defaults interface {
+// CatalogReferences is what quotes read from the configuration of 002, in the caller's transaction, with no lock and before the
+// project is locked: the defaults a new quote copies, and the catalog items a replacement names as the origin of its lines, archived
+// or not (an id that is not the company's is not in the result). Neither is read again later: the copies never change when the
+// configuration does (005/DD-3, INV-4, EXIST-5).
+type CatalogReferences interface {
 	QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.QuoteDefaults, error)
+	CatalogItemsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]settings.CatalogItem, error)
 }
 
 // SourceKind is the financial source of a project as the ledger of 007 knows it.
@@ -257,7 +263,7 @@ type Deps struct {
 	Clock            clock.Clock
 	Logger           *slog.Logger
 	Projects         Projects
-	Defaults         Defaults
+	Defaults         CatalogReferences
 	Ledger           ApprovalLedger
 	ProjectApprovals ProjectApprovals
 }

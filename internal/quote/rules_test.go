@@ -88,13 +88,27 @@ func TestCreateFingerprint(t *testing.T) {
 	}
 }
 
-// T-005-B105 (005/DD-1, INV-10): in this phase no action of a quote is on, for any role: the operations that would use them arrive
-// with their phases, and approving and voiding wait for their providers. false is not an amount of zero.
-func TestCapabilitiesAreOffUntilTheirPhase(t *testing.T) {
+// T-005-B105 (005/DD-1, INV-10), T-005-B204 (005/FR-012, FR-017, DD-8): both roles may edit a draft, the only action delivered so far;
+// every other action is off until its phase, and approving and voiding wait for their providers. A quote that is not a draft cannot be
+// edited. false is not an amount of zero.
+func TestCapabilitiesFollowTheDeliveredPhases(t *testing.T) {
 	s := &Service{d: Deps{Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}}
 	for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleOperator} {
-		if got := s.capabilities(authz.Principal{Role: role}, testRow()); got != (Capabilities{}) {
-			t.Errorf("%s: capabilities %+v, want every one off", role, got)
+		if got := s.capabilities(authz.Principal{Role: role}, testRow(), false); got != (Capabilities{Edit: true}) {
+			t.Errorf("%s: capabilities of a draft %+v, want only the edition on", role, got)
 		}
+		for _, status := range []Status{StatusSent, StatusApproved, StatusDiscarded, StatusCancelled} {
+			row := testRow()
+			row.StoredStatus = string(status)
+			if got := s.capabilities(authz.Principal{Role: role}, row, false); got != (Capabilities{}) {
+				t.Errorf("%s: capabilities of a %s quote %+v, want every one off", role, status, got)
+			}
+		}
+	}
+	if got := s.capabilities(authz.Principal{Role: authz.RoleAdmin}, testRow(), true); got != (Capabilities{}) {
+		t.Errorf("a draft of an archived project: %+v, want every one off", got)
+	}
+	if got := s.capabilities(authz.Principal{Role: authz.Role("otro")}, testRow(), false); got != (Capabilities{}) {
+		t.Errorf("a role without quotes.manage: %+v, want every one off", got)
 	}
 }

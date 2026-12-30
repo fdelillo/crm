@@ -324,6 +324,66 @@ func (q *Queries) ListQuotes(ctx context.Context, arg ListQuotesParams) ([]AppQu
 	return items, nil
 }
 
+const listQuotesByID = `-- name: ListQuotesByID :many
+SELECT id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at FROM app.quotes WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListQuotesByIDParams struct {
+	TenantID uuid.UUID
+	QuoteIds []uuid.UUID
+}
+
+// The current rows of some quotes of the company: a read compares their revisions after reading their lines and terms.
+func (q *Queries) ListQuotesByID(ctx context.Context, arg ListQuotesByIDParams) ([]AppQuote, error) {
+	rows, err := q.db.Query(ctx, listQuotesByID, arg.TenantID, arg.QuoteIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppQuote
+	for rows.Next() {
+		var i AppQuote
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.Number,
+			&i.Title,
+			&i.Currency,
+			&i.StoredStatus,
+			&i.Revision,
+			&i.DuplicatedFromID,
+			&i.ValidityDays,
+			&i.Terms,
+			&i.Observations,
+			&i.DiscountKind,
+			&i.DiscountBasisPoints,
+			&i.DiscountInputCents,
+			&i.VatKind,
+			&i.VatBasisPoints,
+			&i.SubtotalCents,
+			&i.DiscountCents,
+			&i.NetCents,
+			&i.VatCents,
+			&i.TotalCents,
+			&i.InvalidatedAt,
+			&i.InvalidationCode,
+			&i.InvalidatedBy,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProjectDrafts = `-- name: LockProjectDrafts :many
 SELECT id, currency, revision
 FROM app.quotes
@@ -362,6 +422,53 @@ func (q *Queries) LockProjectDrafts(ctx context.Context, arg LockProjectDraftsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockQuote = `-- name: LockQuote :one
+SELECT id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at FROM app.quotes WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE
+`
+
+type LockQuoteParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// T-005-B204 (005/plan §4.2, ADR-043): the quote a replacement changes, locked after its project and never before.
+func (q *Queries) LockQuote(ctx context.Context, arg LockQuoteParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, lockQuote, arg.TenantID, arg.ID)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const lockQuoteCounter = `-- name: LockQuoteCounter :one
@@ -444,4 +551,93 @@ func (q *Queries) RecodeDraft(ctx context.Context, arg RecodeDraftParams) (int64
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const replaceQuoteContent = `-- name: ReplaceQuoteContent :one
+UPDATE app.quotes
+SET title = $1, validity_days = $2, terms = $3, observations = $4, discount_kind = $5,
+    discount_basis_points = $6, discount_input_cents = $7, vat_kind = $8,
+    vat_basis_points = $9, subtotal_cents = $10, discount_cents = $11, net_cents = $12,
+    vat_cents = $13, total_cents = $14, revision = revision + 1, updated_by = $15, updated_at = $16
+WHERE tenant_id = $17 AND id = $18 AND stored_status = 'draft'
+RETURNING id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at
+`
+
+type ReplaceQuoteContentParams struct {
+	Title               string
+	ValidityDays        int32
+	Terms               pgtype.Text
+	Observations        pgtype.Text
+	DiscountKind        string
+	DiscountBasisPoints pgtype.Int4
+	DiscountInputCents  pgtype.Int8
+	VatKind             string
+	VatBasisPoints      pgtype.Int4
+	SubtotalCents       int64
+	DiscountCents       int64
+	NetCents            int64
+	VatCents            int64
+	TotalCents          int64
+	ActorUserID         uuid.UUID
+	Now                 time.Time
+	TenantID            uuid.UUID
+	ID                  uuid.UUID
+}
+
+// T-005-B204 (005/plan §4.2, DD-2): the whole content and the totals of a draft, with the next revision. Only a draft: the service
+// checked it under the lock, and the WHERE makes a quote in another status change nothing.
+func (q *Queries) ReplaceQuoteContent(ctx context.Context, arg ReplaceQuoteContentParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, replaceQuoteContent,
+		arg.Title,
+		arg.ValidityDays,
+		arg.Terms,
+		arg.Observations,
+		arg.DiscountKind,
+		arg.DiscountBasisPoints,
+		arg.DiscountInputCents,
+		arg.VatKind,
+		arg.VatBasisPoints,
+		arg.SubtotalCents,
+		arg.DiscountCents,
+		arg.NetCents,
+		arg.VatCents,
+		arg.TotalCents,
+		arg.ActorUserID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

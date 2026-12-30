@@ -94,3 +94,23 @@ func (s *Service) QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid
 	}
 	return quoteDefaultsFromRow(row), nil
 }
+
+// CatalogItemsInTx reads the catalog items with the given ids, archived or not, in the caller's transaction and with no lock: a
+// quote reads the origins of its lines before it locks its project, and never again after it (005/DD-3, EXIST-5). An id that is not
+// a catalog item of the company is not in the result: the caller decides what that means. Nothing is copied from them: the lines
+// carry their own description, unit and final price (005/INV-4).
+// T-005-B204 (005/DD-3, INV-4, EXIST-5)
+func (s *Service) CatalogItemsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]CatalogItem, error) {
+	if len(ids) == 0 {
+		return []CatalogItem{}, nil
+	}
+	rows, err := store.New(tx).ListCatalogItemsByIDs(ctx, store.ListCatalogItemsByIDsParams{TenantID: tenantID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("settings: list catalog items by id: %w", db.MapError(err))
+	}
+	out := make([]CatalogItem, len(rows))
+	for i, r := range rows {
+		out[i] = catalogItemFromRow(r)
+	}
+	return out, nil
+}

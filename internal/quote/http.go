@@ -26,10 +26,10 @@ const (
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permissions are decided before the body is read or the quote is looked up (001/INV-12, 005/DD-8).
 //
-// This phase delivers the list, the creation and the sheet, and the approval and its void with their guards (409 while their
-// providers are not real). The other operations of the contract (edition, copy, retirements, PDF, emission, links and the public
-// download) arrive with their phases and are not registered yet.
-// T-005-B104, T-005-B106 (005/FR-001, FR-008, FR-017, DD-1, DD-8, DD-12, ADR-041, INV-9, INV-10)
+// Delivered so far: the list, the creation, the sheet and the replacement of a draft, and the approval and its void with their guards
+// (409 while their providers are not real). The other operations of the contract (copy, retirements, PDF, emission, links and the
+// public download) arrive with their phases and are not registered yet.
+// T-005-B104, T-005-B106 (005/FR-001, FR-008, FR-017, DD-1, DD-8, DD-12, ADR-041, INV-9, INV-10), T-005-B204 (005/FR-012, DD-2)
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.QuotesManage), authz.RequirePermission(authz.ProjectsManage))
@@ -93,6 +93,35 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				return
 			}
 			writeJSON(w, http.StatusOK, quoteJSONOf(q))
+		})
+		r.Put("/api/v1/quotes/{quoteId}", func(w http.ResponseWriter, req *http.Request) {
+			id, ok := idParam(w, req, "quoteId")
+			if !ok {
+				return
+			}
+			var body replaceRequest
+			if err := httpx.DecodeJSON(w, req, &body); err != nil {
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			in, fields := body.toReplacement()
+			if fields != nil {
+				// The rest of the fields are reported with the ones that are absent, so the form marks them all at once.
+				if _, more := normalizeReplacement(in); more != nil {
+					for k, v := range more {
+						if _, taken := fields[k]; !taken {
+							fields[k] = v
+						}
+					}
+				}
+				writeError(w, req, service.RejectInvalidReplace(req.Context(), p, id, in.RequestID, fields), logger)
+				return
+			}
+			res, err := service.Replace(req.Context(), p, id, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+			if writeError(w, req, err, logger) {
+				return
+			}
+			writeJSON(w, http.StatusOK, resultJSONOf(res))
 		})
 		// The approval and its void answer what their guard says: 403 by permission before anything is looked up, 404 for a
 		// quote that is not the company's and 409 because the capability is not there. The body is not read: no command of
@@ -267,34 +296,34 @@ type capabilitiesJSON struct {
 	VoidApproval bool `json:"void_approval"`
 }
 
-// quoteJSON is the Quote of the contract. The items, the payment terms, the document, the link, the approval and the last
-// retirement are written by later phases; until then they are empty or null, never omitted.
+// quoteJSON is the Quote of the contract. The document, the link, the approval and the last retirement are written by later phases;
+// until then they are null, never omitted.
 type quoteJSON struct {
-	ID               uuid.UUID        `json:"id"`
-	ProjectID        uuid.UUID        `json:"project_id"`
-	Number           string           `json:"number"`
-	Title            string           `json:"title"`
-	Currency         string           `json:"currency"`
-	Status           Status           `json:"status"`
-	Revision         int64            `json:"revision"`
-	DuplicatedFromID *uuid.UUID       `json:"duplicated_from_id"`
-	ValidityDays     int              `json:"validity_days"`
-	Terms            *string          `json:"terms"`
-	Observations     *string          `json:"observations"`
-	Discount         *discountJSON    `json:"discount"`
-	VAT              vatJSON          `json:"vat"`
-	Items            []struct{}       `json:"items"`
-	PaymentTerms     []struct{}       `json:"payment_terms"`
-	Totals           totalsJSON       `json:"totals"`
-	InvalidatedAt    *time.Time       `json:"invalidated_at"`
-	InvalidationCode *string          `json:"invalidation_code"`
-	Document         *struct{}        `json:"document"`
-	Link             *struct{}        `json:"link"`
-	Approval         *struct{}        `json:"approval"`
-	LastRetirement   *struct{}        `json:"last_retirement"`
-	Capabilities     capabilitiesJSON `json:"capabilities"`
-	CreatedAt        time.Time        `json:"created_at"`
-	UpdatedAt        time.Time        `json:"updated_at"`
+	ID               uuid.UUID         `json:"id"`
+	ProjectID        uuid.UUID         `json:"project_id"`
+	Number           string            `json:"number"`
+	Title            string            `json:"title"`
+	Currency         string            `json:"currency"`
+	Status           Status            `json:"status"`
+	Revision         int64             `json:"revision"`
+	DuplicatedFromID *uuid.UUID        `json:"duplicated_from_id"`
+	ValidityDays     int               `json:"validity_days"`
+	Terms            *string           `json:"terms"`
+	Observations     *string           `json:"observations"`
+	Discount         *discountJSON     `json:"discount"`
+	VAT              vatJSON           `json:"vat"`
+	Items            []itemJSON        `json:"items"`
+	PaymentTerms     []paymentTermJSON `json:"payment_terms"`
+	Totals           totalsJSON        `json:"totals"`
+	InvalidatedAt    *time.Time        `json:"invalidated_at"`
+	InvalidationCode *string           `json:"invalidation_code"`
+	Document         *struct{}         `json:"document"`
+	Link             *struct{}         `json:"link"`
+	Approval         *struct{}         `json:"approval"`
+	LastRetirement   *struct{}         `json:"last_retirement"`
+	Capabilities     capabilitiesJSON  `json:"capabilities"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
 }
 
 type receiptJSON struct {
@@ -326,7 +355,7 @@ func moneyJSONOf(m Money) moneyJSON { return moneyJSON(m) }
 func quoteJSONOf(q Quote) quoteJSON {
 	out := quoteJSON{ID: q.ID, ProjectID: q.ProjectID, Number: FormatNumber(q.Number), Title: q.Title, Currency: q.Currency, Status: q.Status,
 		Revision: q.Revision, DuplicatedFromID: q.DuplicatedFromID, ValidityDays: q.ValidityDays, Terms: q.Terms, Observations: q.Observations,
-		VAT: vatJSON(q.VAT), Items: []struct{}{}, PaymentTerms: []struct{}{},
+		VAT: vatJSON(q.VAT), Items: itemsJSONOf(q.Items), PaymentTerms: paymentTermsJSONOf(q.PaymentTerms),
 		Totals: totalsJSON{Subtotal: moneyJSONOf(q.Totals.Subtotal), Discount: moneyJSONOf(q.Totals.Discount), Net: moneyJSONOf(q.Totals.Net),
 			VAT: moneyJSONOf(q.Totals.VAT), Total: moneyJSONOf(q.Totals.Total)},
 		InvalidationCode: q.InvalidationCode, Capabilities: capabilitiesJSON(q.Capabilities), CreatedAt: q.CreatedAt.UTC(), UpdatedAt: q.UpdatedAt.UTC()}

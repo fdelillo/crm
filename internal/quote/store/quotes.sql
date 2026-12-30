@@ -37,6 +37,10 @@ SELECT * FROM app.quote_commands WHERE tenant_id = @tenant_id AND request_id = @
 -- name: GetQuote :one
 SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: ListQuotesByID :many
+-- The current rows of some quotes of the company: a read compares their revisions after reading their lines and terms.
+SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = ANY(@quote_ids::uuid[]);
+
 -- name: ListQuotes :many
 -- The quotes of one project, newest number first, with one row more than the page asks for to tell whether there is another
 -- page (005/DD-5). The status is the observable one: until the documents of the emission exist no quote can be sent, so
@@ -70,3 +74,18 @@ UPDATE app.quotes
 SET currency = @currency, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
 WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
 RETURNING revision;
+
+-- name: LockQuote :one
+-- T-005-B204 (005/plan §4.2, ADR-043): the quote a replacement changes, locked after its project and never before.
+SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: ReplaceQuoteContent :one
+-- T-005-B204 (005/plan §4.2, DD-2): the whole content and the totals of a draft, with the next revision. Only a draft: the service
+-- checked it under the lock, and the WHERE makes a quote in another status change nothing.
+UPDATE app.quotes
+SET title = @title, validity_days = @validity_days, terms = @terms, observations = @observations, discount_kind = @discount_kind,
+    discount_basis_points = @discount_basis_points, discount_input_cents = @discount_input_cents, vat_kind = @vat_kind,
+    vat_basis_points = @vat_basis_points, subtotal_cents = @subtotal_cents, discount_cents = @discount_cents, net_cents = @net_cents,
+    vat_cents = @vat_cents, total_cents = @total_cents, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
+RETURNING *;

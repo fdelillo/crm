@@ -22,17 +22,29 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
-// T-005-B101: the generic tenant fixture aligns its quote counter with all seeded quotes before service creation.
+// T-005-B101: the generic tenant fixture aligns its quote counter with all seeded quotes before service creation. The fixture
+// seeds one quote for each table that hangs from a quote (T-005-B202, T-005-B206 add items and payment terms), so the test reads
+// how many there are instead of fixing the number.
 func TestCreateQuoteAfterGenericCompanyFixtureUsesNextNumber(t *testing.T) {
 	e := newEnv(t)
 	seeded := fixture.NewCompany(t, pgtest.AppPool(t))
 	admin := authz.Principal{TenantID: seeded.ID, UserID: seeded.UserID, SessionID: uuid.New(), Role: authz.RoleAdmin}
 	e.co = company{ID: seeded.ID, Admin: admin, Operator: admin}
+	var count, highest int64
+	err := testRunner(t).InTenantTx(context.Background(), seeded.ID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*), coalesce(max(number), 0) FROM app.quotes`).Scan(&count, &highest)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count < 2 || highest != count {
+		t.Fatalf("seeded quotes: %d numbered up to %d, want at least two numbered 1..n", count, highest)
+	}
 
 	p := e.project("After generic fixture", "ARS")
 	created := e.create(e.input(p.ID, "Next quote"))
-	if created.Quote.Number != 3 {
-		t.Fatalf("first service quote number = %d, want 3 after two seeded quotes", created.Quote.Number)
+	if int64(created.Quote.Number) != highest+1 {
+		t.Fatalf("first service quote number = %d, want %d after %d seeded quotes", created.Quote.Number, highest+1, count)
 	}
 }
 

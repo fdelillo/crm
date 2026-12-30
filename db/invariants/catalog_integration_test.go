@@ -20,8 +20,7 @@ var expectedTables = []string{
 	"audit_log", "cash_books", "cash_cost_allocations", "cash_movements", "cash_openings", "catalog_items", "categories", "login_throttles", "money_accounts",
 	"operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_phones", "party_roles", "project_attachments",
 	"project_counters", "project_currency_changes", "project_notes", "project_stage_changes", "projects", "quote_commands", "quote_counters",
-	"quotes", "sessions", "stages", "tenant_settings", "tenants",
-
+	"quote_items", "quote_payment_terms", "quotes", "sessions", "stages", "tenant_settings", "tenants",
 	"user_tokens", "users",
 }
 

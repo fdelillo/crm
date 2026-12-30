@@ -108,3 +108,47 @@ func TestLockPipelineInTxTakesTheSettingsLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// T-005-B204 (005/DD-3, INV-4, EXIST-5): the catalog items a quote names as origins are read in the caller's transaction, archived
+// or not, with their reference price as it is now; an id of another company or of nothing is not in the result, and no id is nothing.
+func TestCatalogItemsInTxForQuotes(t *testing.T) {
+	e := newStagesEnv(t)
+	other := newStagesEnv(t)
+	ctx := context.Background()
+	active, err := e.svc.CreateCatalogItem(ctx, e.co.Admin, settings.NewCatalogItem{Name: "Perfil", Unit: "unit",
+		ReferencePrice: &settings.Money{AmountCents: 300, Currency: "USD"}}, e.meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived, err := e.svc.CreateCatalogItem(ctx, e.co.Admin, settings.NewCatalogItem{Name: "Discontinuado", Unit: "unit"}, e.meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.ArchiveCatalogItem(ctx, e.co.Admin, archived.ID, e.meta); err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := other.svc.CreateCatalogItem(ctx, other.co.Admin, settings.NewCatalogItem{Name: "Ajeno", Unit: "unit"}, other.meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, none []settings.CatalogItem
+	if err := e.inTx(func(ctx context.Context, tx db.Tx) (err error) {
+		if got, err = e.svc.CatalogItemsInTx(ctx, tx, e.co.ID, []uuid.UUID{archived.ID, foreign.ID, active.ID, uuid.New()}); err != nil {
+			return err
+		}
+		none, err = e.svc.CatalogItemsInTx(ctx, tx, e.co.ID, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(none) != 0 {
+		t.Fatalf("CatalogItemsInTx = %+v and %+v, want the two items of the company and nothing", got, none)
+	}
+	byID := map[uuid.UUID]settings.CatalogItem{got[0].ID: got[0], got[1].ID: got[1]}
+	if a, ok := byID[active.ID]; !ok || a.Archived || *a.ReferencePrice != (settings.Money{AmountCents: 300, Currency: "USD"}) {
+		t.Fatalf("active item = %+v", a)
+	}
+	if b, ok := byID[archived.ID]; !ok || !b.Archived {
+		t.Fatalf("archived item = %+v", b)
+	}
+}
