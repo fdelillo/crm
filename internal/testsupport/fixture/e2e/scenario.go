@@ -97,14 +97,34 @@ func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.See
 	companies := tenant.NewService(runner, users, seeder, h, recorder, logger, tenant.WithObjectStorage(storage))
 	f := &Scenario{Users: users, Companies: companies, Settings: settings.NewService(runner, recorder, project.Usage{}, c, logger),
 		Parties: party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger), Runner: runner, Clock: c, Logger: logger, Storage: storage}
-	// The quotes are installed, so the guard of links of the projects is theirs (005/DD-16, ADR-048).
+	// Quotes and cash are installed, so the project guard covers both link sources.
+	links := project.NewCompositeLinks(quote.NewProjectLinks(recorder, c), fixtureCashLinks{})
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,
-		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(recorder, c), Storage: storage})
+		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: links, Storage: storage})
 	f.Quotes = quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: f.Projects, Defaults: f.Settings,
 		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")
 	f.B = f.company(t, "B", color.NRGBA{B: 239, A: 255}, "20123456786", "America/Montevideo")
 	return f
+}
+
+// fixtureCashLinks mirrors cash's leaf provider without importing cash, which would cycle through package integration tests.
+type fixtureCashLinks struct{}
+
+func (fixtureCashLinks) CoveredLinkSources() []project.LinkSource {
+	return []project.LinkSource{project.LinkSourceCash}
+}
+
+func (fixtureCashLinks) CheckIdentityChangeInTx(ctx context.Context, tx db.Tx, tenantID, projectID uuid.UUID) (project.IdentityChangeState, error) {
+	var hasCosts bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app.cash_cost_allocations WHERE tenant_id=$1 AND project_id=$2)`, tenantID, projectID).Scan(&hasCosts); err != nil {
+		return project.IdentityChangeState{}, err
+	}
+	return project.IdentityChangeState{HasCommittedLinks: hasCosts}, nil
+}
+
+func (fixtureCashLinks) ChangeProjectCurrencyInTx(context.Context, db.Tx, authz.Principal, uuid.UUID, project.CurrencyChangeInput) (project.CurrencyChangeResult, error) {
+	return project.CurrencyChangeResult{}, nil
 }
 
 func require(t testing.TB, err error) {

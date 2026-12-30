@@ -85,6 +85,41 @@ func TestCashErrorMapsForbiddenTo403(t *testing.T) {
 	}
 }
 
+// T-006-B202 (C1, C2): direct commands require both capabilities before decoding request content.
+func TestDirectMovementRoutesRequireBothPermissionsBeforeBody(t *testing.T) {
+	r := chi.NewRouter()
+	RegisterRoutes(r, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, tc := range []struct {
+		name       string
+		principal  *authz.Principal
+		wantStatus int
+		wantCode   httpx.Code
+	}{
+		{name: "unauthenticated", wantStatus: http.StatusUnauthorized, wantCode: httpx.CodeUnauthenticated},
+		{name: "operator lacks money management", principal: &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleOperator}, wantStatus: http.StatusForbidden, wantCode: httpx.CodeForbidden},
+		{name: "admin reaches malformed body", principal: &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}, wantStatus: http.StatusBadRequest, wantCode: httpx.CodeMalformedRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/cash-expenses", strings.NewReader("{"))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.principal != nil {
+				req = req.WithContext(authz.WithPrincipal(req.Context(), *tc.principal))
+			}
+			res := httptest.NewRecorder()
+			r.ServeHTTP(res, req)
+			if res.Code != tc.wantStatus {
+				t.Fatalf("status=%d body=%s want=%d", res.Code, res.Body.String(), tc.wantStatus)
+			}
+			var problem struct {
+				Code httpx.Code `json:"code"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &problem); err != nil || problem.Code != tc.wantCode {
+				t.Fatalf("problem code=%q err=%v want=%q", problem.Code, err, tc.wantCode)
+			}
+		})
+	}
+}
+
 func TestPanelErrorMapsOnlyAsOfSubtotalTo422(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -112,6 +147,44 @@ func TestOpeningIntegrityEmitsAlertAndKeepsServerError(t *testing.T) {
 	writeCashError(response, request, ErrOpeningIntegrity, slog.New(slog.NewTextHandler(&logs, nil)))
 	if response.Code != http.StatusInternalServerError || !strings.Contains(logs.String(), "cash_opening_integrity_failure") {
 		t.Fatalf("response = %d %s; log=%s; want 500 and integrity alert", response.Code, response.Body.String(), logs.String())
+	}
+}
+
+// T-006-B201 (M2/M3): income DTO rejects allocations and expense row errors carry their exact path.
+func TestDirectMovementRequestShapes(t *testing.T) {
+	base := `"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","account_id":"` + uuid.NewString() + `","amount":{"amount_cents":100,"currency":"ARS"},"category_id":"` + uuid.NewString() + `","description":"test"`
+	zeroAmountBase := strings.Replace(base, `"amount_cents":100`, `"amount_cents":0`, 1)
+	duplicateProjectID := uuid.NewString()
+	for _, tc := range []struct {
+		name   string
+		income bool
+		body   string
+		status int
+		field  string
+	}{
+		{name: "income allocations are unknown", income: true, body: "{" + base + `,"allocations":[]}`, status: http.StatusBadRequest},
+		{name: "expense allocations null is malformed", body: "{" + base + `,"allocations":null}`, status: http.StatusBadRequest},
+		{name: "invalid expense amount takes precedence over empty allocations", body: "{" + zeroAmountBase + `,"allocations":[]}`, status: http.StatusUnprocessableEntity, field: "amount"},
+		{name: "expense zero percentage reports row field", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","basis_points":0}]}`, status: http.StatusUnprocessableEntity, field: "allocations.0.basis_points"},
+		{name: "expense amount and basis points reports row field", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":10,"currency":"ARS"},"basis_points":0}]}`, status: http.StatusUnprocessableEntity, field: "allocations.0.basis_points"},
+		{name: "duplicate project reports second row", body: "{" + base + `,"allocations":[{"project_id":"` + duplicateProjectID + `","amount":{"amount_cents":10,"currency":"ARS"}},{"project_id":"` + duplicateProjectID + `","amount":{"amount_cents":10,"currency":"ARS"}}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.project_id"},
+		{name: "mixed allocation modes report second row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":10,"currency":"ARS"}},{"project_id":"` + uuid.NewString() + `","basis_points":5000}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.basis_points"},
+		{name: "amount sum above expense reports row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":60,"currency":"ARS"}},{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":50,"currency":"ARS"}}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.amount"},
+		{name: "101 allocations exceed the limit", body: "{" + base + `,"allocations":[` + strings.Repeat(`{"project_id":"`+uuid.NewString()+`","basis_points":1},`, 100) + `{"project_id":"` + uuid.NewString() + `","basis_points":1}]}`, status: http.StatusUnprocessableEntity, field: "allocations"},
+		{name: "percentage sum above 100 percent reports row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","basis_points":6000},{"project_id":"` + uuid.NewString() + `","basis_points":5000}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.basis_points"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/cash-expenses", strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			directMovementHandler(nil, slog.Default(), tc.income).ServeHTTP(response, request)
+			if response.Code != tc.status {
+				t.Fatalf("status=%d body=%s; want %d", response.Code, response.Body.String(), tc.status)
+			}
+			if tc.field != "" && !strings.Contains(response.Body.String(), tc.field) {
+				t.Fatalf("response=%s; want field %s", response.Body.String(), tc.field)
+			}
+		})
 	}
 }
 

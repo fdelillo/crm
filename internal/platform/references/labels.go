@@ -23,6 +23,13 @@ type ProjectLabel struct {
 	Archived bool
 }
 
+type CostProject struct {
+	ID       uuid.UUID
+	Number   string
+	Currency string
+	Archived bool
+}
+
 func UniqueIDs(ids []uuid.UUID) ([]uuid.UUID, error) {
 	if len(ids) > 1000 {
 		return nil, ErrTooManyLabelIDs

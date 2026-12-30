@@ -11,13 +11,30 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/quote"
 	"github.com/fdelillo/crm/internal/settings"
+	"github.com/fdelillo/crm/internal/testsupport/fixture"
+	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 )
 
 func ptr[T any](v T) *T { return &v }
+
+// T-005-B101: the generic tenant fixture aligns its quote counter with all seeded quotes before service creation.
+func TestCreateQuoteAfterGenericCompanyFixtureUsesNextNumber(t *testing.T) {
+	e := newEnv(t)
+	seeded := fixture.NewCompany(t, pgtest.AppPool(t))
+	admin := authz.Principal{TenantID: seeded.ID, UserID: seeded.UserID, SessionID: uuid.New(), Role: authz.RoleAdmin}
+	e.co = company{ID: seeded.ID, Admin: admin, Operator: admin}
+
+	p := e.project("After generic fixture", "ARS")
+	created := e.create(e.input(p.ID, "Next quote"))
+	if created.Quote.Number != 3 {
+		t.Fatalf("first service quote number = %d, want 3 after two seeded quotes", created.Quote.Number)
+	}
+}
 
 // T-005-B101 (005/US-1.1, FR-001, FR-010, BR-01, DD-5, DD-9, INV-2, INV-4): a draft is created empty in the currency of its project,
 // with a copy of the validity and the terms of the company, no discount, no VAT, its totals in zero, its own UUID and the number

@@ -84,11 +84,27 @@ func (s *Service) operationDTO(ctx context.Context, tx db.Tx, tenantID uuid.UUID
 
 	accountIDs := make([]uuid.UUID, 0, len(effects))
 	categoryIDs := make([]uuid.UUID, 0, len(effects))
+	partyIDs := make([]uuid.UUID, 0, len(effects))
+	projectIDs := make([]uuid.UUID, 0, len(effects))
 	for _, row := range effects {
 		accountIDs = append(accountIDs, row.AccountID)
 		if row.CategoryID.Valid {
 			categoryIDs = append(categoryIDs, row.CategoryID.UUID)
 		}
+		if row.PartyID.Valid {
+			partyIDs = append(partyIDs, row.PartyID.UUID)
+		}
+		if row.ProjectID.Valid {
+			projectIDs = append(projectIDs, row.ProjectID.UUID)
+		}
+	}
+	partyLabels, err := s.partyLabelsInTx(ctx, tx, tenantID, partyIDs)
+	if err != nil {
+		return CashOperation{}, fmt.Errorf("cash: operation party labels: %w", err)
+	}
+	projectLabels, err := s.projectLabelsInTx(ctx, tx, tenantID, projectIDs)
+	if err != nil {
+		return CashOperation{}, fmt.Errorf("cash: operation project labels: %w", err)
 	}
 	accounts, err := listAccountsInTx(ctx, tx, tenantID, true)
 	if err != nil {
@@ -140,7 +156,7 @@ func (s *Service) operationDTO(ctx context.Context, tx db.Tx, tenantID uuid.UUID
 		}
 		movement := CashMovement{ID: row.ID, OperationID: row.OperationID, Direction: Direction(row.Direction),
 			Amount: Money{AmountCents: row.AmountCents, Currency: row.AmountCurrency}, EffectiveOn: row.EffectiveOn.Time.Format("2006-01-02"),
-			CreatedAt: row.CreatedAt, Classification: row.Classification, Allocations: []any{},
+			CreatedAt: row.CreatedAt, Classification: row.Classification, Allocations: []Allocation{},
 			Account: AccountReference{ID: account.ID, Name: account.Name, Type: account.Type, Currency: account.Currency, Archived: account.ArchivedAt != nil},
 			Author:  result.Author, RunningBalance: Money{AmountCents: runningByMovement[row.ID], Currency: string(account.Currency)}}
 		if row.CategoryID.Valid {
@@ -153,10 +169,18 @@ func (s *Service) operationDTO(ctx context.Context, tx db.Tx, tenantID uuid.UUID
 		if row.PartyID.Valid {
 			id := row.PartyID.UUID
 			movement.PartyID = &id
+			label, found := partyLabels[id]
+			if !found {
+				return CashOperation{}, operation.ErrIntegrity
+			}
+			movement.Party = &PartyReference{ID: label.ID, Name: label.Name, Archived: label.Archived}
 		}
 		if row.ProjectID.Valid {
 			id := row.ProjectID.UUID
 			movement.ProjectID = &id
+			if _, found := projectLabels[id]; !found {
+				return CashOperation{}, operation.ErrIntegrity
+			}
 		}
 		if row.Description.Valid {
 			description := row.Description.String
@@ -164,6 +188,9 @@ func (s *Service) operationDTO(ctx context.Context, tx db.Tx, tenantID uuid.UUID
 		}
 		movement.Void = result.Void
 		result.CashEffects = append(result.CashEffects, movement)
+	}
+	if err := s.addAllocationsInTx(ctx, tx, tenantID, result.CashEffects); err != nil {
+		return CashOperation{}, err
 	}
 	return result, nil
 }

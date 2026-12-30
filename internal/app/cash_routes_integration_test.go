@@ -31,8 +31,9 @@ func newCashScenario(t *testing.T) *e2e.Scenario {
 // T-006-B103 (Q3, Q4): the live HTTP selector returns the reduced shape to Admin and Operator.
 func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 	f := newCashScenario(t)
-	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	for _, actor := range []string{"admin", "operator"} {
@@ -71,8 +72,9 @@ func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 // T-006-B103 (A3, A7, Q5, Q6): HTTP create/read/void/replay returns the same receipt and updated balance.
 func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 	f := newCashScenario(t)
-	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	request := func(method, path string, body any) (*http.Response, []byte) {
@@ -168,8 +170,9 @@ func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 // T-006-B103/B104 (Q3, Q4): every later route authorizes and resolves tenant-owned path resources before returning invalid_state.
 func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	f := newCashScenario(t)
-	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	accountID := uuid.New()
@@ -224,12 +227,16 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 		{http.MethodPatch, accountPath}, {http.MethodPost, accountPath + "/opening"}, {http.MethodPost, accountPath + "/archive"},
 		{http.MethodPost, accountPath + "/restore"}, {http.MethodPost, accountPath + "/cash-count-preview"},
 		{http.MethodGet, accountPath + "/cash-counts"}, {http.MethodPost, accountPath + "/cash-counts"},
-		{http.MethodPost, "/cash-expenses"}, {http.MethodPost, "/cash-incomes"}, {http.MethodPost, "/cash-transfers"},
+		{http.MethodPost, "/cash-transfers"},
 		{http.MethodGet, operationPath + "/attachments"}, {http.MethodPost, operationPath + "/attachments"},
 		{http.MethodDelete, operationPath + "/attachments/" + uuid.NewString()},
 		{http.MethodGet, operationPath + "/attachments/" + uuid.NewString() + "/content"},
 	} {
 		response := request("admin", tc.method, tc.path, http.StatusConflict)
+		response.Body.Close()
+	}
+	for _, path := range []string{"/cash-expenses", "/cash-incomes"} {
+		response := request("admin", http.MethodPost, path, http.StatusUnprocessableEntity)
 		response.Body.Close()
 	}
 	for _, path := range []string{"/money-accounts/invalid", "/operations/invalid"} {
@@ -249,4 +256,69 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	foreignPath := "/money-accounts/" + foreignAccountID.String()
 	response := request("admin", http.MethodPatch, foreignPath, http.StatusNotFound)
 	response.Body.Close()
+}
+
+// T-006-B201/B202 (C1, C2, C3): direct income, replay, and full void use the public HTTP surface.
+func TestDirectIncomeLifecycleHTTP(t *testing.T) {
+	f := newCashScenario(t)
+	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	server := isolationRoot(t, f, api)
+	server.Client.Jar = nil
+	var accountID, categoryID uuid.UUID
+	err := f.Runner.InTenantTx(context.Background(), f.A.ID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, f.A.ID).Scan(&accountID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso HTTP prueba','income') RETURNING id`, f.A.ID).Scan(&categoryID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(path string, body any) (*http.Response, []byte) {
+		t.Helper()
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1"+path, strings.NewReader(string(encoded)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(f.A.Users["admin"].Cookie)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := server.Client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, data
+	}
+	input := cash.DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: cash.Money{AmountCents: 250, Currency: "ARS"}, CategoryID: categoryID, Description: "Ingreso HTTP"}
+	createdResponse, createdBody := request("/cash-incomes", input)
+	var created cash.CommandReceipt
+	if err := json.Unmarshal(createdBody, &created); err != nil || createdResponse.StatusCode != http.StatusCreated || created.OperationID == nil {
+		t.Fatalf("create status=%d body=%s receipt=%+v err=%v", createdResponse.StatusCode, createdBody, created, err)
+	}
+	replayResponse, replayBody := request("/cash-incomes", input)
+	var replay cash.CommandReceipt
+	if err := json.Unmarshal(replayBody, &replay); err != nil || replayResponse.StatusCode != http.StatusCreated || replay.OperationID == nil || *replay.OperationID != *created.OperationID {
+		t.Fatalf("replay status=%d body=%s receipt=%+v err=%v", replayResponse.StatusCode, replayBody, replay, err)
+	}
+	invalidReplay := input
+	invalidReplay.Amount.AmountCents = 0
+	conflictResponse, conflictBody := request("/cash-incomes", invalidReplay)
+	if conflictResponse.StatusCode != http.StatusConflict {
+		t.Fatalf("invalid replay status=%d body=%s; want conflict", conflictResponse.StatusCode, conflictBody)
+	}
+	voidResponse, voidBody := request("/operations/"+created.OperationID.String()+"/void", cash.VoidCommand{RequestID: uuid.New(), Reason: "corrección"})
+	if voidResponse.StatusCode != http.StatusOK {
+		t.Fatalf("void status=%d body=%s", voidResponse.StatusCode, voidBody)
+	}
 }

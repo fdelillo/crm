@@ -5,7 +5,7 @@
 SELECT * FROM app.tenant_settings WHERE tenant_id = @tenant_id;
 
 -- name: GetCategoriesByIDs :many
-SELECT id, name, type, archived_at FROM app.categories
+SELECT id, name, type, system_key, archived_at FROM app.categories
 WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]);
 
 -- name: UpdateLabels :exec

@@ -12,6 +12,26 @@ import (
 	"github.com/google/uuid"
 )
 
+// LockCostProjectsInTx locks distinct project identities in UUID order before cash takes CashBook.
+func (s *Service) LockCostProjectsInTx(ctx context.Context, tx db.Tx, p authz.Principal, ids []uuid.UUID) ([]references.CostProject, error) {
+	unique, err := references.UniqueIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(unique) == 0 {
+		return []references.CostProject{}, nil
+	}
+	rows, err := store.New(tx).LockCostProjects(ctx, store.LockCostProjectsParams{TenantID: p.TenantID, Ids: unique})
+	if err != nil {
+		return nil, fmt.Errorf("project: lock cost projects: %w", db.MapError(err))
+	}
+	result := make([]references.CostProject, len(rows))
+	for i, row := range rows {
+		result[i] = references.CostProject{ID: row.ID, Number: strconv.FormatInt(row.Number, 10), Currency: row.Currency, Archived: row.ArchivedAt != nil}
+	}
+	return result, nil
+}
+
 // ProjectLabelsInTx returns current project labels, including archived and closed projects.
 func (s *Service) ProjectLabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]references.ProjectLabel, error) {
 	unique, err := references.UniqueIDs(ids)
@@ -67,6 +87,7 @@ type LinkSource string
 const (
 	LinkSourceQuotes LinkSource = "quotes" // 005
 	LinkSourceLedger LinkSource = "ledger" // 007
+	LinkSourceCash   LinkSource = "cash"   // 006
 )
 
 // LinkCoverage is implemented by a CommercialLinks provider that really reads links: it names the modules it reads. A provider

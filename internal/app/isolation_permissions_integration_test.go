@@ -125,8 +125,8 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/operations/{operationId}/attachments":                       {401, 403, 409},
 	"DELETE /api/v1/operations/{operationId}/attachments/{attachmentId}":      {401, 403, 409},
 	"GET /api/v1/operations/{operationId}/attachments/{attachmentId}/content": {401, 403, 409},
-	"POST /api/v1/cash-expenses":                                              {401, 403, 409},
-	"POST /api/v1/cash-incomes":                                               {401, 403, 409},
+	"POST /api/v1/cash-expenses":                                              {401, 403, 404},
+	"POST /api/v1/cash-incomes":                                               {401, 403, 404},
 	"POST /api/v1/cash-transfers":                                             {401, 403, 409},
 }
 
@@ -287,6 +287,12 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		body = jsonBody(cash.VoidCommand{RequestID: uuid.New(), Reason: "Permission matrix void"})
 	case "cash_account_guard":
 		body = []byte(`{}`)
+	case "cash_financial_guard":
+		if strings.HasSuffix(path, "/cash-transfers") {
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","source_account_id":"` + uuid.NewString() + `","destination_account_id":"` + uuid.NewString() + `","source_amount":{"amount_cents":1,"currency":"ARS"},"destination_amount":{"amount_cents":1,"currency":"ARS"}}`)
+		} else {
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","account_id":"` + uuid.NewString() + `","amount":{"amount_cents":1,"currency":"ARS"},"category_id":"` + uuid.NewString() + `","description":"Permission matrix validation"}`)
+		}
 	}
 	if len(body) == 0 {
 		ct = ""
@@ -323,7 +329,7 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				f := newCashScenario(t)
 				var cashService *cash.Service
 				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
-					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock)
+					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 				}
 				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
 				h := isolationRoot(t, f, api)

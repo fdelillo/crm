@@ -8,6 +8,11 @@ WHERE tenant_id = @tenant_id
   AND (@include_archived::boolean OR archived_at IS NULL)
 ORDER BY CASE type WHEN 'income' THEN 0 ELSE 1 END, (system_key IS NULL), lower(name), id;
 
+-- name: LockCategoriesByIDs :many
+SELECT * FROM app.categories
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY id FOR NO KEY UPDATE;
+
 -- name: InsertCategory :exec
 -- A name taken by an active category of the same type fails on categories_active_name_key (002/INV-6).
 INSERT INTO app.categories (id, tenant_id, name, type, created_at, updated_at)

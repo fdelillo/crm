@@ -123,6 +123,31 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, $3, 1, 'in', 100, 'ARS', current_date, 'opening', 'Fixture opening') RETURNING id`, tenantID, operationID, accountID).Scan(&id)
 		return id, err
 	},
+	"cash_cost_allocations": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		projectID, _, err := insertProjectRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var accountID, operationID, movementID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.money_accounts (tenant_id, name, type, currency, opening_date, created_by)
+			VALUES ($1, 'Fixture allocation account', 'bank', 'ARS', current_date, $2) RETURNING id`, tenantID, userID).Scan(&accountID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'cash', 'direct_expense', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.cash_movements (tenant_id, operation_id, account_id, line_number, direction, amount_cents,
+			amount_currency, effective_on, classification, description) VALUES ($1, $2, $3, 1, 'out', 100, 'ARS', current_date, 'direct_expense', 'Fixture allocation') RETURNING id`,
+			tenantID, operationID, accountID).Scan(&movementID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.cash_cost_allocations (tenant_id, movement_id, operation_id, project_id, amount_cents,
+			amount_currency, mode, effective_on) VALUES ($1, $2, $3, $4, 100, 'ARS', 'amount', current_date) RETURNING id`,
+			tenantID, movementID, operationID, projectID).Scan(&id)
+		return id, err
+	},
 	"tenant_settings": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
 		var id uuid.UUID
 		err := tx.QueryRow(ctx, `INSERT INTO app.tenant_settings (tenant_id,
@@ -312,6 +337,9 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	order = moveBefore(order, "money_accounts", "cash_movements")
 	order = moveBefore(order, "money_accounts", "cash_openings")
 	order = moveBefore(order, "operations", "cash_movements")
+	order = moveBefore(order, "cash_movements", "cash_cost_allocations")
+	order = moveBefore(order, "operations", "cash_cost_allocations")
+	order = moveBefore(order, "projects", "cash_cost_allocations")
 	order = moveBefore(order, "operations", "cash_openings")
 	order = moveBefore(order, "operation_commands", "operation_voids")
 	order = moveBefore(order, "operations", "operation_commands")
@@ -325,6 +353,16 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		if name == "users" {
 			c.UserID = id
 		}
+	}
+	// quote_commands and quotes are inserted independently by the generic fixture. Keep the counter past every seeded number so
+	// the first quote created through quote.Service cannot reuse an existing number.
+	if _, err := tx.Exec(ctx, `UPDATE app.project_counters SET last_number = COALESCE((SELECT max(number) FROM app.projects WHERE tenant_id = $1), 0)
+		WHERE tenant_id = $1`, c.ID); err != nil {
+		t.Fatalf("fixture: aligning project counter: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE app.quote_counters SET last_number = COALESCE((SELECT max(number) FROM app.quotes WHERE tenant_id = $1), 0)
+		WHERE tenant_id = $1`, c.ID); err != nil {
+		t.Fatalf("fixture: aligning quote counter: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

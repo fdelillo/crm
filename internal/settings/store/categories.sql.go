@@ -84,6 +84,46 @@ func (q *Queries) ListCategories(ctx context.Context, arg ListCategoriesParams) 
 	return items, nil
 }
 
+const lockCategoriesByIDs = `-- name: LockCategoriesByIDs :many
+SELECT id, tenant_id, name, type, system_key, archived_at, created_at, updated_at FROM app.categories
+WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type LockCategoriesByIDsParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+func (q *Queries) LockCategoriesByIDs(ctx context.Context, arg LockCategoriesByIDsParams) ([]AppCategory, error) {
+	rows, err := q.db.Query(ctx, lockCategoriesByIDs, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCategory
+	for rows.Next() {
+		var i AppCategory
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.Type,
+			&i.SystemKey,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setCategoryArchived = `-- name: SetCategoryArchived :exec
 UPDATE app.categories SET archived_at = $1::timestamptz, updated_at = $2::timestamptz
 WHERE tenant_id = $3 AND id = $4

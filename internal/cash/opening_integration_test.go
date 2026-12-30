@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,41 @@ type failingOpeningAudit struct{}
 
 func (failingOpeningAudit) Record(context.Context, db.Tx, audit.Entry) error {
 	return errors.New("injected audit failure")
+}
+
+// T-006-B201 (C1): voiding an income reports negative_balance when its reversal leaves the account below zero.
+func TestVoidingIncomeReportsNegativeBalanceWarning(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, incomeCategoryID, expenseCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso para anular negativo','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto para anular ingreso','expense') RETURNING id`, p.TenantID).Scan(&expenseCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	date := time.Now().UTC().Format("2006-01-02")
+	income, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: Money{AmountCents: 100, Currency: "ARS"}, CategoryID: incomeCategoryID, Description: "Ingreso"}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: Money{AmountCents: 150, Currency: "ARS"}, CategoryID: expenseCategoryID, Description: "Gasto"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	voided, err := service.VoidOperation(ctx, p, *income.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{})
+	if err != nil || !slices.Equal(voided.Warnings, []string{"negative_balance"}) || len(voided.AccountRevisions) != 1 {
+		t.Fatalf("voided income receipt = %+v, %v; want revision and negative_balance", voided, err)
+	}
 }
 
 type uncertainOpeningRunner struct {
@@ -123,12 +159,172 @@ func newCashScenario(t *testing.T) *e2e.Scenario {
 }
 
 func openingService(f *e2e.Scenario, runner db.TxRunner, recorder audit.Recorder) *Service {
-	return NewService(runner, recorder, f.Companies, f.Users, f.Settings, f.Clock)
+	return NewService(runner, recorder, f.Companies, f.Users, f.Settings, f.Clock, LabelProviders{Parties: f.Parties, Projects: f.Projects})
 }
 
 func openingCommand(requestID uuid.UUID, name string) CreateAccountCommand {
 	return CreateAccountCommand{RequestID: requestID, Name: name, Type: "bank", Currency: "USD",
 		OpeningBalance: Money{AmountCents: 12345, Currency: "USD"}, OpeningDate: time.Now().UTC().Format("2006-01-02")}
+}
+
+// T-006-B201 (C1, C2): a direct income posts the exact signed cash effect and is fully voidable.
+func TestDirectIncomePostsAndVoidsThroughService(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, categoryID uuid.UUID
+	err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso directo prueba','income') RETURNING id`, p.TenantID).Scan(&categoryID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	input := DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: Money{AmountCents: 251, Currency: "ARS"}, CategoryID: categoryID, Description: "Ingreso directo"}
+	created, err := service.CreateIncome(ctx, p, input, audit.Entry{})
+	if err != nil || created.OperationID == nil {
+		t.Fatalf("CreateIncome = %+v, %v", created, err)
+	}
+	if replay, err := service.CreateIncome(ctx, p, input, audit.Entry{}); err != nil || replay.OperationID == nil || *replay.OperationID != *created.OperationID {
+		t.Fatalf("income replay = %+v, %v", replay, err)
+	}
+	account, err := service.GetAccount(ctx, p, accountID, nil)
+	if err != nil || account.Balance.AmountCents != 251 {
+		t.Fatalf("balance after income = %+v, %v", account.Balance, err)
+	}
+	voided, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "corrección"}, audit.Entry{})
+	if err != nil || voided.OperationID == nil {
+		t.Fatalf("void direct income = %+v, %v", voided, err)
+	}
+	account, err = service.GetAccount(ctx, p, accountID, nil)
+	if err != nil || account.Balance.AmountCents != 0 {
+		t.Fatalf("balance after void = %+v, %v", account.Balance, err)
+	}
+	bad := input
+	bad.RequestID = uuid.New()
+	bad.Amount = Money{AmountCents: 10, Currency: "ARS"}
+	bad.CategoryID = uuid.New()
+	if _, err := service.CreateIncome(ctx, p, bad, audit.Entry{}); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("missing category error = %v, want not found", err)
+	}
+}
+
+// T-006-B201 (C1): direct expense receipts persist their exact revision and negative-balance warning across replay.
+func TestDirectExpenseReceiptReportsRevisionAndNegativeBalance(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, categoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto negativo prueba','expense') RETURNING id`, p.TenantID).Scan(&categoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	before, err := service.GetAccount(ctx, p, accountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: Money{AmountCents: 250, Currency: "ARS"}, CategoryID: categoryID, Description: "Gasto negativo"}
+	created, err := service.CreateExpense(ctx, p, input, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.AccountRevisions) != 1 || created.AccountRevisions[0].AccountID != accountID ||
+		created.AccountRevisions[0].ActivityRevision != before.ActivityRevision+1 || !slices.Equal(created.Warnings, []string{"negative_balance"}) {
+		t.Fatalf("expense receipt = %+v; want one exact revision and negative_balance", created)
+	}
+	replay, err := service.CreateExpense(ctx, p, input, audit.Entry{})
+	if err != nil || !reflect.DeepEqual(replay, created) {
+		t.Fatalf("expense replay = %+v, %v; want identical to %+v", replay, err, created)
+	}
+}
+
+// T-006-B201 (C1, C2): voiding an earlier income must reject a later per-account prefix overflow.
+func TestDirectVoidRejectsUnsafeChronologicalPrefix(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, incomeCategoryID, expenseCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso prefijo void','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto prefijo void','expense') RETURNING id`, p.TenantID).Scan(&expenseCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	date := time.Now().UTC().Format("2006-01-02")
+	amount := Money{AmountCents: MaxSafeAmount, Currency: "ARS"}
+	_, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: amount, CategoryID: expenseCategoryID, Description: "gasto uno"}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	income, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: amount, CategoryID: incomeCategoryID, Description: "ingreso uno"}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: amount, CategoryID: expenseCategoryID, Description: "gasto dos"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: amount, CategoryID: incomeCategoryID, Description: "ingreso dos"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.VoidOperation(ctx, p, *income.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "rango"}, audit.Entry{}); !errors.Is(err, ErrVoidBalanceRange) {
+		t.Fatalf("void error=%v; want ErrVoidBalanceRange", err)
+	}
+}
+
+// T-006-B201 (C1, C8): retroactive posting is rejected when it makes an intermediate chronological prefix unsafe.
+func TestDirectRetroactivePostingChecksChronologicalPrefixes(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	account, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: "Cuenta prefijos", Type: "bank", Currency: "ARS",
+		OpeningBalance: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, OpeningDate: "2026-12-01"}, audit.Entry{})
+	if err != nil || account.AccountID == nil {
+		t.Fatalf("CreateAccount = %+v, %v", account, err)
+	}
+	var incomeCategoryID, expenseCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso prefijos','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto prefijos','expense') RETURNING id`, p.TenantID).Scan(&expenseCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: "2026-12-03", AccountID: *account.AccountID,
+		Amount: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, CategoryID: expenseCategoryID, Description: "Compensa saldo"}, audit.Entry{}); err != nil {
+		t.Fatalf("later expense = %v", err)
+	}
+	_, err = service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: "2026-12-02", AccountID: *account.AccountID,
+		Amount: Money{AmountCents: 1, Currency: "ARS"}, CategoryID: incomeCategoryID, Description: "Retroactivo"}, audit.Entry{})
+	var fields AccountFields
+	if !errors.As(err, &fields) || fields["amount"] != "out_of_range" {
+		t.Fatalf("retroactive income error = %v, want amount out_of_range", err)
+	}
 }
 
 // T-006-B105 (A14–A17): current_opening follows opening tombstone validity in account and panel responses.
