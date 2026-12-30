@@ -47,7 +47,7 @@ test:
 
 # Unit and integration tests against a real PostgreSQL 18 (needs Docker).
 test-int:
-	$(GO) test -race -tags=integration ./...
+	$(GO) test -race -tags=integration -timeout 20m ./...
 
 check: lint test test-int
 

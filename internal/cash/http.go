@@ -290,8 +290,12 @@ func directMovementHandler(service *Service, logger *slog.Logger, income bool) h
 				var rows []allocationRequest
 				decoder := json.NewDecoder(bytes.NewReader(body.Allocations))
 				decoder.DisallowUnknownFields()
-				if err := decoder.Decode(&rows); err != nil || rows == nil || len(rows) > 100 {
+				if err := decoder.Decode(&rows); err != nil || rows == nil {
 					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+					return
+				}
+				if len(rows) > 100 {
+					httpx.ValidationError(w, req, AccountFields{"allocations": "invalid_value"})
 					return
 				}
 				input.Allocations = make([]AllocationInput, len(rows))

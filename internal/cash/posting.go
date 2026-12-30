@@ -110,6 +110,9 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 		if !found {
 			return PostingReceipt{}, db.ErrNotFound
 		}
+		if account.ArchivedAt != nil {
+			return PostingReceipt{}, ErrMovementInvalidState
+		}
 		if account.Currency != Currency(movement.Amount.Currency) {
 			return PostingReceipt{}, ErrInvalidPosting
 		}

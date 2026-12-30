@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
+	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -372,6 +374,19 @@ func TestDirectExpenseVoidHTTPThenProjectIdentityChangesRejected(t *testing.T) {
 	if err != nil || created.OperationID == nil {
 		t.Fatalf("create expense = %+v, %v", created, err)
 	}
+	requireCashLink := func(when string) {
+		t.Helper()
+		if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+			state, err := NewProjectLinks().CheckIdentityChangeInTx(ctx, tx, p.TenantID, customer.ID)
+			if err == nil && !state.HasCommittedLinks {
+				t.Fatalf("cash guard %s: no committed links", when)
+			}
+			return err
+		}); err != nil {
+			t.Fatalf("cash guard %s: %v", when, err)
+		}
+	}
+	requireCashLink("before void")
 	router := chi.NewRouter()
 	RegisterRoutes(router, service, nil)
 	body := `{"request_id":"` + uuid.NewString() + `","reason":"corrección"}`
@@ -383,16 +398,43 @@ func TestDirectExpenseVoidHTTPThenProjectIdentityChangesRejected(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("void HTTP = %d: %s", rec.Code, rec.Body.String())
 	}
+	requireCashLink("after void")
 	newCustomer := directCostProject(t, f, p, "Otro cliente", "ARS")
 	newID := newCustomer.Customer.ID
 	_, err = f.Projects.Update(context.Background(), p, customer.ID, project.ProjectChanges{ExpectedRevision: customer.Revision, CustomerID: &newID}, project.RequestMeta{})
-	if err == nil {
-		t.Fatal("changing customer after allocated movement succeeded")
+	if !errors.Is(err, project.ErrInvalidState) {
+		t.Fatalf("changing customer after allocated movement: %v, want ErrInvalidState", err)
 	}
 	newCurrency := "USD"
 	reason := "corrección"
 	_, err = f.Projects.Update(context.Background(), p, customer.ID, project.ProjectChanges{ExpectedRevision: customer.Revision, Currency: &newCurrency, CurrencyChangeReason: &reason}, project.RequestMeta{})
-	if err == nil {
-		t.Fatal("changing currency after allocated movement succeeded")
+	if !errors.Is(err, project.ErrInvalidState) {
+		t.Fatalf("changing currency after allocated movement: %v, want ErrInvalidState", err)
+	}
+}
+
+// T-006-B201 (data-model 4.2): PostInTx itself refuses an archived account; 007 relies on it.
+func TestPostInTxRefusesAnArchivedAccount(t *testing.T) {
+	f, p, service, accountID, categoryID := directExpenseSetup(t)
+	if _, err := pgtest.SuperuserPool(t).Exec(context.Background(),
+		`UPDATE app.money_accounts SET archived_at = now() WHERE tenant_id=$1 AND id=$2`, p.TenantID, accountID); err != nil {
+		t.Fatal(err)
+	}
+	date := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := lockCashBook(ctx, tx, p.TenantID, true); err != nil {
+			return err
+		}
+		draft, err := (operation.Operations{}).CreateInTx(ctx, tx, p.TenantID, operation.OwnerCash, operation.KindDirectExpense, date, p.UserID)
+		if err != nil {
+			return err
+		}
+		_, err = service.PostInTx(ctx, tx, p, Posting{Operation: draft, Owner: operation.OwnerCash, Kind: operation.KindDirectExpense, EffectiveOn: date,
+			Classification: "direct_expense", Movements: []PostingMovement{{AccountID: accountID, Direction: DirectionOut,
+				Amount: Money{AmountCents: 1, Currency: "ARS"}, CategoryID: &categoryID, Description: "archived"}}})
+		return err
+	})
+	if !errors.Is(err, ErrMovementInvalidState) {
+		t.Fatalf("PostInTx on archived account = %v, want ErrMovementInvalidState", err)
 	}
 }
