@@ -594,12 +594,29 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					assertUnchanged(t, f, f.A.ID, aBefore, counts)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
 				case "cash_financial_guard":
-					want := 409
-					if path == "/api/v1/cash-expenses" || path == "/api/v1/cash-incomes" {
-						want = 422
+					if path == "/api/v1/cash-transfers" {
+						call(path, "application/json", []byte(`{}`), "", 409)
+						assertUnchanged(t, f, f.A.ID, aBefore, counts)
+						assertUnchanged(t, f, f.B.ID, bBefore, counts)
+						break
 					}
-					call(path, "application/json", []byte(`{}`), "", want)
-					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					categoryType := "expense"
+					if path == "/api/v1/cash-incomes" {
+						categoryType = "income"
+					}
+					var categoryID uuid.UUID
+					if err := f.Runner.InTenantTx(context.Background(), f.A.ID, func(ctx context.Context, tx db.Tx) error {
+						return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Isolation direct category','`+categoryType+`') RETURNING id`, f.A.ID).Scan(&categoryID)
+					}); err != nil {
+						t.Fatal(err)
+					}
+					// The category is part of request setup, so take A's unchanged baseline after it exists.
+					aBefore = f.Snapshot(t, f.A.ID)
+					payload := []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"` + time.Now().UTC().Format("2006-01-02") + `","account_id":"` + own.AccountID.String() + `","amount":{"amount_cents":1,"currency":"ARS"},"category_id":"` + categoryID.String() + `","description":"isolation guard"}`)
+					call(path, "application/json", payload, "", 201)
+					aAfter := f.Snapshot(t, f.A.ID)
+					counts.verify(t, aAfter["audit_log"] != aBefore["audit_log"],
+						"%s: successful direct movement did not record its expected audit event", path)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
 				}
 			case "foreign_id":

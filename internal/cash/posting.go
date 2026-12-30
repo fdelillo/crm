@@ -24,8 +24,6 @@ type Posting struct {
 	EffectiveOn    time.Time
 	Classification string
 	Movements      []PostingMovement
-	movementIDs    []uuid.UUID
-	createdAt      time.Time
 }
 
 type PostingMovement struct {
@@ -38,7 +36,11 @@ type PostingMovement struct {
 	Description string
 }
 
-type PostingReceipt struct{ MovementIDs []uuid.UUID }
+type PostingReceipt struct {
+	MovementIDs      []uuid.UUID
+	AccountRevisions []CommandRevision
+	Balances         []Money
+}
 
 func cashMovementCreatedAt(ctx context.Context, tx db.Tx) (time.Time, error) {
 	var createdAt time.Time
@@ -54,8 +56,7 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 		return PostingReceipt{}, ErrInvalidPosting
 	}
 	wantOwner, wantKind, rule, ok := postingRule(posting.Classification)
-	if !ok || posting.Owner != wantOwner || posting.Kind != wantKind || len(posting.Movements) != rule.count || posting.EffectiveOn.IsZero() ||
-		len(posting.movementIDs) != len(posting.Movements) || posting.createdAt.IsZero() {
+	if !ok || posting.Owner != wantOwner || posting.Kind != wantKind || len(posting.Movements) != rule.count || posting.EffectiveOn.IsZero() {
 		return PostingReceipt{}, ErrInvalidPosting
 	}
 	if err := lockCashBook(ctx, tx, p.TenantID, true); err != nil {
@@ -67,7 +68,8 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 	for _, movement := range posting.Movements {
 		if movement.AccountID == uuid.Nil || (rule.direction != "" && movement.Direction != rule.direction) ||
 			movement.Direction != DirectionIn && movement.Direction != DirectionOut || movement.Amount.AmountCents < 1 ||
-			movement.Amount.AmountCents > MaxSafeAmount || !validCurrency(movement.Amount.Currency) || movement.Description == "" {
+			movement.Amount.AmountCents > MaxSafeAmount || !validCurrency(movement.Amount.Currency) ||
+			((posting.Classification == "direct_income" || posting.Classification == "direct_expense") && movement.Description == "") {
 			return PostingReceipt{}, ErrInvalidPosting
 		}
 		if _, exists := seenAccounts[movement.AccountID]; exists {
@@ -84,6 +86,17 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 	if posting.Classification == "internal_transfer" && posting.Movements[0].Direction == posting.Movements[1].Direction {
 		return PostingReceipt{}, ErrInvalidPosting
 	}
+	createdAt, err := cashMovementCreatedAt(ctx, tx)
+	if err != nil {
+		return PostingReceipt{}, fmt.Errorf("cash: read posting timestamp: %w", err)
+	}
+	movementIDs := make([]uuid.UUID, len(posting.Movements))
+	for i := range movementIDs {
+		movementIDs[i], err = uuid.NewV7()
+		if err != nil {
+			return PostingReceipt{}, fmt.Errorf("cash: create posting movement id: %w", err)
+		}
+	}
 	accounts, err := listAccountsInTx(ctx, tx, p.TenantID, true)
 	if err != nil {
 		return PostingReceipt{}, err
@@ -97,7 +110,7 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 		if !found {
 			return PostingReceipt{}, db.ErrNotFound
 		}
-		if account.ArchivedAt != nil || account.Currency != Currency(movement.Amount.Currency) {
+		if account.Currency != Currency(movement.Amount.Currency) {
 			return PostingReceipt{}, ErrInvalidPosting
 		}
 	}
@@ -138,27 +151,42 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 		}
 		return PostingReceipt{MovementIDs: ids}, nil
 	}
-	if err := s.validatePostedBalances(ctx, tx, p.TenantID, posting.Movements, posting.EffectiveOn, posting.movementIDs, posting.createdAt); err != nil {
+	if err := s.validatePostedBalances(ctx, tx, p.TenantID, posting.Operation.ID(), posting.Movements, posting.EffectiveOn, movementIDs, createdAt); err != nil {
 		return PostingReceipt{}, err
 	}
 	ids := make([]uuid.UUID, 0, len(posting.Movements))
+	revisions := make([]CommandRevision, 0, len(posting.Movements))
 	for i, movement := range posting.Movements {
 		row, err := q.InsertCashMovement(ctx, store.InsertCashMovementParams{
-			ID: posting.movementIDs[i], TenantID: p.TenantID, OperationID: posting.Operation.ID(), AccountID: movement.AccountID,
+			ID: movementIDs[i], TenantID: p.TenantID, OperationID: posting.Operation.ID(), AccountID: movement.AccountID,
 			LineNumber: int32(i + 1), Direction: string(movement.Direction), AmountCents: movement.Amount.AmountCents,
 			AmountCurrency: movement.Amount.Currency, EffectiveOn: pgtype.Date{Time: posting.EffectiveOn, Valid: true},
 			Classification: posting.Classification, CategoryID: nullableUUID(movement.CategoryID), PartyID: nullableUUID(movement.PartyID),
-			ProjectID: nullableUUID(movement.ProjectID), Description: pgtype.Text{String: movement.Description, Valid: movement.Description != ""}, CreatedAt: posting.createdAt,
+			ProjectID: nullableUUID(movement.ProjectID), Description: pgtype.Text{String: movement.Description, Valid: movement.Description != ""}, CreatedAt: createdAt,
 		})
 		if err != nil {
 			return PostingReceipt{}, fmt.Errorf("cash: insert posting movement: %w", db.MapError(err))
 		}
 		ids = append(ids, row.ID)
-		if _, err := q.IncrementAccountActivity(ctx, store.IncrementAccountActivityParams{TenantID: p.TenantID, ID: movement.AccountID}); err != nil {
+		account, err := q.IncrementAccountActivity(ctx, store.IncrementAccountActivityParams{TenantID: p.TenantID, ID: movement.AccountID})
+		if err != nil {
 			return PostingReceipt{}, fmt.Errorf("cash: revise posted account: %w", db.MapError(err))
 		}
+		revisions = append(revisions, CommandRevision{AccountID: account.ID, Revision: account.Revision, ActivityRevision: account.ActivityRevision})
 	}
-	return PostingReceipt{MovementIDs: ids}, nil
+	balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: accountIDs(posting.Movements)})
+	if err != nil {
+		return PostingReceipt{}, fmt.Errorf("cash: read posted balances: %w", err)
+	}
+	current := make([]Money, 0, len(posting.Movements))
+	for _, movement := range posting.Movements {
+		balance, ok := balances.Accounts[movement.AccountID]
+		if !ok {
+			return PostingReceipt{}, ErrInvalidPosting
+		}
+		current = append(current, balance.Current)
+	}
+	return PostingReceipt{MovementIDs: ids, AccountRevisions: revisions, Balances: current}, nil
 }
 
 type postingRuleValue struct {
@@ -199,9 +227,6 @@ func postingRule(classification string) (operation.Owner, operation.Kind, postin
 }
 
 func validatePostingCategory(classification string, category settings.Category) error {
-	if category.Archived {
-		return ErrInvalidPosting
-	}
 	switch classification {
 	case "direct_income":
 		if category.Type != "income" || category.SystemKey != nil {
@@ -249,7 +274,15 @@ func sameOptionalUUID(value uuid.NullUUID, expected *uuid.UUID) bool {
 	return value.Valid && value.UUID == *expected
 }
 
-func (s *Service) validatePostedBalances(ctx context.Context, tx db.Tx, tenantID uuid.UUID, movements []PostingMovement, effectiveOn time.Time, movementIDs []uuid.UUID, createdAt time.Time) error {
+func accountIDs(movements []PostingMovement) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(movements))
+	for _, movement := range movements {
+		ids = append(ids, movement.AccountID)
+	}
+	return ids
+}
+
+func (s *Service) validatePostedBalances(ctx context.Context, tx db.Tx, tenantID, operationID uuid.UUID, movements []PostingMovement, effectiveOn time.Time, movementIDs []uuid.UUID, createdAt time.Time) error {
 	accounts, err := listAccountsInTx(ctx, tx, tenantID, true)
 	if err != nil {
 		return err
@@ -279,11 +312,10 @@ func (s *Service) validatePostedBalances(ctx context.Context, tx db.Tx, tenantID
 	for _, item := range validityRows {
 		voided[item.OperationID] = item.Voided
 	}
-	newOperationID := uuid.New()
-	voided[newOperationID] = false
+	voided[operationID] = false
 	for i, movement := range movements {
 		movementsByAccount[movement.AccountID] = append(movementsByAccount[movement.AccountID], Movement{
-			ID: movementIDs[i], OperationID: newOperationID, AccountID: movement.AccountID, Direction: movement.Direction,
+			ID: movementIDs[i], OperationID: operationID, AccountID: movement.AccountID, Direction: movement.Direction,
 			Amount: movement.Amount, EffectiveOn: effectiveOn, CreatedAt: createdAt,
 		})
 	}

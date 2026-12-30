@@ -150,6 +150,43 @@ func TestOpeningIntegrityEmitsAlertAndKeepsServerError(t *testing.T) {
 	}
 }
 
+// T-006-B201 (M2/M3): income DTO rejects allocations and expense row errors carry their exact path.
+func TestDirectMovementRequestShapes(t *testing.T) {
+	base := `"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","account_id":"` + uuid.NewString() + `","amount":{"amount_cents":100,"currency":"ARS"},"category_id":"` + uuid.NewString() + `","description":"test"`
+	zeroAmountBase := strings.Replace(base, `"amount_cents":100`, `"amount_cents":0`, 1)
+	duplicateProjectID := uuid.NewString()
+	for _, tc := range []struct {
+		name   string
+		income bool
+		body   string
+		status int
+		field  string
+	}{
+		{name: "income allocations are unknown", income: true, body: "{" + base + `,"allocations":[]}`, status: http.StatusBadRequest},
+		{name: "expense allocations null is malformed", body: "{" + base + `,"allocations":null}`, status: http.StatusBadRequest},
+		{name: "invalid expense amount takes precedence over empty allocations", body: "{" + zeroAmountBase + `,"allocations":[]}`, status: http.StatusUnprocessableEntity, field: "amount"},
+		{name: "expense zero percentage reports row field", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","basis_points":0}]}`, status: http.StatusUnprocessableEntity, field: "allocations.0.basis_points"},
+		{name: "expense amount and basis points reports row field", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":10,"currency":"ARS"},"basis_points":0}]}`, status: http.StatusUnprocessableEntity, field: "allocations.0.basis_points"},
+		{name: "duplicate project reports second row", body: "{" + base + `,"allocations":[{"project_id":"` + duplicateProjectID + `","amount":{"amount_cents":10,"currency":"ARS"}},{"project_id":"` + duplicateProjectID + `","amount":{"amount_cents":10,"currency":"ARS"}}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.project_id"},
+		{name: "mixed allocation modes report second row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":10,"currency":"ARS"}},{"project_id":"` + uuid.NewString() + `","basis_points":5000}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.basis_points"},
+		{name: "amount sum above expense reports row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":60,"currency":"ARS"}},{"project_id":"` + uuid.NewString() + `","amount":{"amount_cents":50,"currency":"ARS"}}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.amount"},
+		{name: "percentage sum above 100 percent reports row", body: "{" + base + `,"allocations":[{"project_id":"` + uuid.NewString() + `","basis_points":6000},{"project_id":"` + uuid.NewString() + `","basis_points":5000}]}`, status: http.StatusUnprocessableEntity, field: "allocations.1.basis_points"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/cash-expenses", strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			directMovementHandler(nil, slog.Default(), tc.income).ServeHTTP(response, request)
+			if response.Code != tc.status {
+				t.Fatalf("status=%d body=%s; want %d", response.Code, response.Body.String(), tc.status)
+			}
+			if tc.field != "" && !strings.Contains(response.Body.String(), tc.field) {
+				t.Fatalf("response=%s; want field %s", response.Body.String(), tc.field)
+			}
+		})
+	}
+}
+
 // T-006-B101 (A6, Q2): panel uses the contract's archived enum and rejects unsupported values.
 func TestPanelArchivedFilterUsesContractEnum(t *testing.T) {
 	for _, tc := range []struct {

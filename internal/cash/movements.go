@@ -49,6 +49,9 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 	if income {
 		kind, classification, direction, commandKind = operation.KindDirectIncome, "direct_income", DirectionIn, "cash.income.create"
 	}
+	if utf8.RuneCountInString(input.Description) > 2000 || strings.ContainsRune(input.Description, 0) {
+		return CommandReceipt{}, AccountFields{"description": "invalid_value"}
+	}
 	input.Description = strings.TrimSpace(input.Description)
 	fingerprint, err := operation.Fingerprint(struct {
 		EffectiveOn string            `json:"effective_on"`
@@ -99,9 +102,6 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 	}
 	if input.Amount.AmountCents < 1 || input.Amount.AmountCents > MaxSafeAmount || !validCurrency(input.Amount.Currency) {
 		fields["amount"] = "invalid_value"
-	}
-	if utf8.RuneCountInString(input.Description) > 2000 || strings.ContainsRune(input.Description, 0) {
-		fields["description"] = "invalid_value"
 	}
 	if input.Description == "" {
 		fields["description"] = "invalid_value"
@@ -175,11 +175,17 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 			}
 			return db.ErrNotFound
 		}
-		if category.Archived || category.SystemKey != nil || (income && category.Type != "income") || (!income && category.Type != "expense") {
+		if category.Archived {
 			if recovered, recoverErr := recoverReplay(); recovered || recoverErr != nil {
 				return recoverErr
 			}
 			return ErrMovementInvalidState
+		}
+		if category.SystemKey != nil || (income && category.Type != "income") || (!income && category.Type != "expense") {
+			if recovered, recoverErr := recoverReplay(); recovered || recoverErr != nil {
+				return recoverErr
+			}
+			return AccountFields{"category_id": "invalid_value"}
 		}
 		if input.PartyID != nil {
 			party, err := s.labels.Parties.LockPartyReferenceInTx(ctx, tx, p.TenantID, *input.PartyID)
@@ -269,29 +275,13 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 		if floor != nil && date.Before(*floor) {
 			return AccountFields{"effective_on": "before_opening"}
 		}
-		createdAt, err := cashMovementCreatedAt(ctx, tx)
-		if err != nil {
-			return fmt.Errorf("cash: read movement creation timestamp: %w", err)
-		}
-		movementID, err := uuid.NewV7()
-		if err != nil {
-			return fmt.Errorf("cash: create movement id: %w", err)
-		}
-		movementIDs := []uuid.UUID{movementID}
-		postingMovements := []PostingMovement{{AccountID: input.AccountID, Direction: direction, Amount: input.Amount}}
-		if err := s.validatePostedBalances(ctx, tx, p.TenantID, postingMovements, date, movementIDs, createdAt); err != nil {
-			if errors.Is(err, ErrAmountOutOfRange) {
-				return AccountFields{"amount": "out_of_range"}
-			}
-			return err
-		}
 		draft, err := (operation.Operations{}).CreateInTx(ctx, tx, p.TenantID, operation.OwnerCash, kind, date, p.UserID)
 		if err != nil {
 			return fmt.Errorf("cash: create direct operation: %w", db.MapError(err))
 		}
 		posted, err := s.PostInTx(ctx, tx, p, Posting{Operation: draft, Owner: operation.OwnerCash, Kind: kind, EffectiveOn: date,
 			Classification: classification, Movements: []PostingMovement{{AccountID: input.AccountID, Direction: direction, Amount: input.Amount,
-				CategoryID: &input.CategoryID, PartyID: input.PartyID, Description: input.Description}}, movementIDs: movementIDs, createdAt: createdAt})
+				CategoryID: &input.CategoryID, PartyID: input.PartyID, Description: input.Description}}})
 		if err != nil {
 			return err
 		}
@@ -307,8 +297,17 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 			}
 		}
 		opID, accountID := draft.ID(), input.AccountID
-		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: &opID, AccountID: &accountID, AccountRevisions: []CommandRevision{}, Warnings: []string{}}
-		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "cash."+classification+"_created", "operation", &opID
+		warnings := []string{}
+		if len(posted.Balances) == 1 && posted.Balances[0].AmountCents < 0 {
+			warnings = append(warnings, "negative_balance")
+		}
+		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: &opID, AccountID: &accountID,
+			AccountRevisions: posted.AccountRevisions, Warnings: warnings}
+		action := "cash.income_created"
+		if !income {
+			action = "cash.expense_created"
+		}
+		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, action, "operation", &opID
 		meta.Data = map[string]any{"account_id": accountID, "currency": input.Amount.Currency, "classification": classification}
 		if err := s.audit.Record(ctx, tx, meta); err != nil {
 			return fmt.Errorf("cash: audit direct operation: %w", err)
@@ -335,25 +334,65 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 }
 
 func (s *Service) validateDirectCostTotalsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, allocations []MaterializedAllocation) error {
-	byCurrency := map[string]map[uuid.UUID]int64{"ARS": {}, "USD": {}}
 	projectIDs := make([]uuid.UUID, 0, len(allocations))
 	for _, allocation := range allocations {
 		projectIDs = append(projectIDs, allocation.ProjectID)
 	}
-	for currency := range byCurrency {
-		rows, err := tx.Query(ctx, `SELECT a.project_id, SUM(a.amount_cents)::text
-			FROM app.cash_cost_allocations a
-			LEFT JOIN app.operation_voids v ON v.tenant_id=a.tenant_id AND v.operation_id=a.operation_id
-			WHERE a.tenant_id=$1 AND a.project_id=ANY($2::uuid[]) AND a.amount_currency=$3 AND v.id IS NULL
-			GROUP BY a.project_id`, tenantID, projectIDs, currency)
+	const batchSize = 1000
+	type savedCost struct {
+		projectID, operationID uuid.UUID
+		amount                 int64
+		currency               string
+	}
+	byCurrency := map[string]map[uuid.UUID]int64{"ARS": {}, "USD": {}}
+	for offset := 0; ; {
+		rows, err := tx.Query(ctx, `SELECT project_id, operation_id, amount_cents, amount_currency
+			FROM app.cash_cost_allocations WHERE tenant_id=$1 AND project_id=ANY($2::uuid[])
+			ORDER BY project_id, effective_on, id LIMIT $3 OFFSET $4`, tenantID, projectIDs, batchSize, offset)
 		if err != nil {
-			return fmt.Errorf("cash: sum active project costs: %w", db.MapError(err))
+			return fmt.Errorf("cash: read active project costs: %w", db.MapError(err))
 		}
-		totals, err := readActiveProjectCosts(rows)
+		costs := make([]savedCost, 0, batchSize)
+		operationIDs := make([]uuid.UUID, 0, batchSize)
+		for rows.Next() {
+			var cost savedCost
+			if err := rows.Scan(&cost.projectID, &cost.operationID, &cost.amount, &cost.currency); err != nil {
+				rows.Close()
+				return fmt.Errorf("cash: scan active project cost: %w", db.MapError(err))
+			}
+			costs = append(costs, cost)
+			operationIDs = append(operationIDs, cost.operationID)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("cash: iterate active project costs: %w", db.MapError(err))
+		}
+		rows.Close()
+		validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, tenantID, operationIDs)
 		if err != nil {
-			return err
+			return fmt.Errorf("cash: read active project cost validity: %w", err)
 		}
-		byCurrency[currency] = totals
+		voided := make(map[uuid.UUID]bool, len(validity))
+		for _, item := range validity {
+			voided[item.OperationID] = item.Voided
+		}
+		for _, cost := range costs {
+			if voided[cost.operationID] {
+				continue
+			}
+			if cost.amount < 1 || cost.amount > MaxSafeAmount || (cost.currency != "ARS" && cost.currency != "USD") {
+				return ErrCostIntegrity
+			}
+			current := byCurrency[cost.currency][cost.projectID]
+			if cost.amount > MaxSafeAmount-current {
+				return ErrCostIntegrity
+			}
+			byCurrency[cost.currency][cost.projectID] = current + cost.amount
+		}
+		if len(costs) < batchSize {
+			break
+		}
+		offset += len(costs)
 	}
 	for _, allocation := range allocations {
 		current := byCurrency[allocation.Amount.Currency][allocation.ProjectID]
@@ -369,27 +408,6 @@ type directCostRows interface {
 	Scan(...any) error
 	Err() error
 	Close()
-}
-
-func readActiveProjectCosts(rows directCostRows) (map[uuid.UUID]int64, error) {
-	defer rows.Close()
-	totals := make(map[uuid.UUID]int64)
-	for rows.Next() {
-		var id uuid.UUID
-		var totalText string
-		if err := rows.Scan(&id, &totalText); err != nil {
-			return nil, fmt.Errorf("cash: scan active project costs: %w", db.MapError(err))
-		}
-		total, err := parseSafeTotal(totalText)
-		if err != nil {
-			return nil, err
-		}
-		totals[id] = total
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("cash: iterate active project costs: %w", db.MapError(err))
-	}
-	return totals, nil
 }
 
 func (s *Service) openingFloorInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, account AccountSnapshot) (*time.Time, error) {

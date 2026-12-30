@@ -131,32 +131,6 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 		for _, row := range rows {
 			opIDs = append(opIDs, row.OperationID)
 		}
-		categoryIDs := make([]uuid.UUID, 0, len(rows))
-		partyIDs := make([]uuid.UUID, 0, len(rows))
-		projectIDs := make([]uuid.UUID, 0, len(rows))
-		for _, row := range rows {
-			if row.CategoryID.Valid {
-				categoryIDs = append(categoryIDs, row.CategoryID.UUID)
-			}
-			if row.PartyID.Valid {
-				partyIDs = append(partyIDs, row.PartyID.UUID)
-			}
-			if row.ProjectID.Valid {
-				projectIDs = append(projectIDs, row.ProjectID.UUID)
-			}
-		}
-		partyLabels, err := s.partyLabelsInTx(ctx, tx, p.TenantID, partyIDs)
-		if err != nil {
-			return fmt.Errorf("cash: history party labels: %w", err)
-		}
-		projectLabels, err := s.projectLabelsInTx(ctx, tx, p.TenantID, projectIDs)
-		if err != nil {
-			return fmt.Errorf("cash: history project labels: %w", err)
-		}
-		categories, err := s.categories.CategoriesInTx(ctx, tx, p.TenantID, categoryIDs)
-		if err != nil {
-			return fmt.Errorf("cash: history category references: %w", err)
-		}
 		operations := operation.Operations{}
 		refs, err := operations.ReferencesInTx(ctx, tx, p.TenantID, opIDs)
 		if err != nil {
@@ -200,24 +174,16 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 				Author:         Author{ID: authorRef.ID, Name: authorRef.Name},
 				RunningBalance: Money{AmountCents: current, Currency: string(account.Currency)}}
 			if row.CategoryID.Valid {
-				category := categories[row.CategoryID.UUID]
-				movement.Category = &CategoryReference{ID: category.ID, Name: category.Name, Type: string(category.Type), Archived: category.Archived}
+				movement.Category = &CategoryReference{ID: row.CategoryID.UUID}
 			}
 			if row.PartyID.Valid {
 				id := row.PartyID.UUID
 				movement.PartyID = &id
-				label, found := partyLabels[id]
-				if !found {
-					return operation.ErrIntegrity
-				}
-				movement.Party = &PartyReference{ID: label.ID, Name: label.Name, Archived: label.Archived}
+				movement.Party = &PartyReference{ID: id}
 			}
 			if row.ProjectID.Valid {
 				id := row.ProjectID.UUID
 				movement.ProjectID = &id
-				if _, found := projectLabels[id]; !found {
-					return operation.ErrIntegrity
-				}
 			}
 			if row.Description.Valid {
 				description := row.Description.String
@@ -235,8 +201,20 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 		page = MovementPage{Items: []CashMovement{}, CurrentBalance: Money{AmountCents: current, Currency: string(account.Currency)}}
 		// Project filtering includes both the movement's direct project reference and
 		// its expense allocations, so allocations must be present before filtering.
-		if err := s.addAllocationsInTx(ctx, tx, p.TenantID, all); err != nil {
-			return err
+		allocationMatches := map[uuid.UUID]bool{}
+		if filter.ProjectID != nil && len(rows) > 0 {
+			movementIDs := make([]uuid.UUID, len(rows))
+			for i := range rows {
+				movementIDs[i] = rows[i].ID
+			}
+			matches, err := store.New(tx).ListCashMovementIDsForProjectAllocations(ctx, store.ListCashMovementIDsForProjectAllocationsParams{
+				TenantID: p.TenantID, ProjectID: *filter.ProjectID, MovementIds: movementIDs})
+			if err != nil {
+				return fmt.Errorf("cash: filter history project allocations: %w", db.MapError(err))
+			}
+			for _, id := range matches {
+				allocationMatches[id] = true
+			}
 		}
 		filtered := make([]CashMovement, 0, len(all))
 		for _, movement := range all {
@@ -250,14 +228,9 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 			projectMatch := false
 			if filter.ProjectID != nil {
 				projectMatch = movement.ProjectID != nil && *movement.ProjectID == *filter.ProjectID
-				for _, allocation := range movement.Allocations {
-					if allocation.ProjectID == *filter.ProjectID {
-						projectMatch = true
-						break
-					}
-				}
+				projectMatch = projectMatch || allocationMatches[movement.ID]
 			}
-			if filter.CategoryID != nil && (movement.Category == nil || rowCategoryID(movement.Category) != *filter.CategoryID) ||
+			if filter.CategoryID != nil && (movement.Category == nil || movement.Category.ID != *filter.CategoryID) ||
 				filter.PartyID != nil && (movement.PartyID == nil || *movement.PartyID != *filter.PartyID) ||
 				filter.ProjectID != nil && !projectMatch {
 				continue
@@ -278,17 +251,80 @@ func (s *Service) MovementHistory(ctx context.Context, p authz.Principal, accoun
 			page.Items = filtered[filter.Offset:end]
 			page.HasMore = end < len(filtered)
 		}
+		categoryIDs := make([]uuid.UUID, 0, len(page.Items))
+		partyIDs, projectIDs := make([]uuid.UUID, 0, len(page.Items)), make([]uuid.UUID, 0)
+		for _, movement := range page.Items {
+			if movement.Category != nil {
+				categoryIDs = append(categoryIDs, movement.Category.ID)
+			}
+			if movement.PartyID != nil {
+				partyIDs = append(partyIDs, *movement.PartyID)
+			}
+			if movement.ProjectID != nil {
+				projectIDs = append(projectIDs, *movement.ProjectID)
+			}
+		}
+		categories, err := s.categories.CategoriesInTx(ctx, tx, p.TenantID, categoryIDs)
+		if err != nil {
+			return fmt.Errorf("cash: history category references: %w", err)
+		}
+		partyLabels, err := s.partyLabelsInTx(ctx, tx, p.TenantID, partyIDs)
+		if err != nil {
+			return fmt.Errorf("cash: history party labels: %w", err)
+		}
+		for i := range page.Items {
+			item := &page.Items[i]
+			if item.Category != nil {
+				category, ok := categories[item.Category.ID]
+				if !ok {
+					return operation.ErrIntegrity
+				}
+				item.Category.Name, item.Category.Type, item.Category.Archived = category.Name, string(category.Type), category.Archived
+			}
+			if item.PartyID != nil {
+				label, ok := partyLabels[*item.PartyID]
+				if !ok {
+					return operation.ErrIntegrity
+				}
+				item.Party.Name, item.Party.Archived = label.Name, label.Archived
+			}
+			for _, allocation := range item.Allocations {
+				projectIDs = append(projectIDs, allocation.ProjectID)
+			}
+		}
+		if err := s.addAllocationsInTx(ctx, tx, p.TenantID, page.Items); err != nil {
+			return err
+		}
+		for i := range page.Items {
+			for j := range page.Items[i].Allocations {
+				projectIDs = append(projectIDs, page.Items[i].Allocations[j].ProjectID)
+			}
+		}
+		projectLabels, err := s.projectLabelsInTx(ctx, tx, p.TenantID, projectIDs)
+		if err != nil {
+			return fmt.Errorf("cash: history project labels: %w", err)
+		}
+		for i := range page.Items {
+			item := &page.Items[i]
+			if item.ProjectID != nil {
+				label, ok := projectLabels[*item.ProjectID]
+				if !ok {
+					return operation.ErrIntegrity
+				}
+				_ = label
+			}
+			for j := range item.Allocations {
+				label, ok := projectLabels[item.Allocations[j].ProjectID]
+				if !ok {
+					return operation.ErrIntegrity
+				}
+				item.Allocations[j].Project = ProjectReference{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived}
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return MovementPage{}, err
 	}
 	return page, nil
-}
-
-func rowCategoryID(category *CategoryReference) uuid.UUID {
-	if category == nil {
-		return uuid.Nil
-	}
-	return category.ID
 }

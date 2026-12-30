@@ -3,6 +3,9 @@ ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_kind_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk
     CHECK (command_kind IN ('money_account.create', 'operation.void', 'cash.income.create', 'cash.expense.create'));
 
+-- The allocation foreign key is tenant-scoped, so its target needs a matching key.
+ALTER TABLE app.cash_movements ADD CONSTRAINT cash_movements_tenant_id_id_key UNIQUE (tenant_id, id);
+
 CREATE TABLE app.cash_cost_allocations (
     id uuid NOT NULL DEFAULT uuidv7(),
     tenant_id uuid NOT NULL,
@@ -41,6 +44,7 @@ GRANT SELECT, INSERT ON app.cash_cost_allocations TO crm_tenant;
 
 -- +goose Down
 DROP TABLE app.cash_cost_allocations;
+ALTER TABLE app.cash_movements DROP CONSTRAINT cash_movements_tenant_id_id_key;
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_kind_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk
     CHECK (command_kind IN ('money_account.create', 'operation.void'));

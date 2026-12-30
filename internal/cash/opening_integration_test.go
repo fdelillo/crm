@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,41 @@ type failingOpeningAudit struct{}
 
 func (failingOpeningAudit) Record(context.Context, db.Tx, audit.Entry) error {
 	return errors.New("injected audit failure")
+}
+
+// T-006-B201 (C1): voiding an income reports negative_balance when its reversal leaves the account below zero.
+func TestVoidingIncomeReportsNegativeBalanceWarning(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, incomeCategoryID, expenseCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Ingreso para anular negativo','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto para anular ingreso','expense') RETURNING id`, p.TenantID).Scan(&expenseCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	date := time.Now().UTC().Format("2006-01-02")
+	income, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: Money{AmountCents: 100, Currency: "ARS"}, CategoryID: incomeCategoryID, Description: "Ingreso"}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date, AccountID: accountID,
+		Amount: Money{AmountCents: 150, Currency: "ARS"}, CategoryID: expenseCategoryID, Description: "Gasto"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	voided, err := service.VoidOperation(ctx, p, *income.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{})
+	if err != nil || !slices.Equal(voided.Warnings, []string{"negative_balance"}) || len(voided.AccountRevisions) != 1 {
+		t.Fatalf("voided income receipt = %+v, %v; want revision and negative_balance", voided, err)
+	}
 }
 
 type uncertainOpeningRunner struct {
@@ -175,6 +211,42 @@ func TestDirectIncomePostsAndVoidsThroughService(t *testing.T) {
 	bad.CategoryID = uuid.New()
 	if _, err := service.CreateIncome(ctx, p, bad, audit.Entry{}); !errors.Is(err, db.ErrNotFound) {
 		t.Fatalf("missing category error = %v, want not found", err)
+	}
+}
+
+// T-006-B201 (C1): direct expense receipts persist their exact revision and negative-balance warning across replay.
+func TestDirectExpenseReceiptReportsRevisionAndNegativeBalance(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, categoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Gasto negativo prueba','expense') RETURNING id`, p.TenantID).Scan(&categoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	before, err := service.GetAccount(ctx, p, accountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: Money{AmountCents: 250, Currency: "ARS"}, CategoryID: categoryID, Description: "Gasto negativo"}
+	created, err := service.CreateExpense(ctx, p, input, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.AccountRevisions) != 1 || created.AccountRevisions[0].AccountID != accountID ||
+		created.AccountRevisions[0].ActivityRevision != before.ActivityRevision+1 || !slices.Equal(created.Warnings, []string{"negative_balance"}) {
+		t.Fatalf("expense receipt = %+v; want one exact revision and negative_balance", created)
+	}
+	replay, err := service.CreateExpense(ctx, p, input, audit.Entry{})
+	if err != nil || !reflect.DeepEqual(replay, created) {
+		t.Fatalf("expense replay = %+v, %v; want identical to %+v", replay, err, created)
 	}
 }
 

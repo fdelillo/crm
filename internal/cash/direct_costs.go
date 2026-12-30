@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ import (
 )
 
 var ErrInvalidCostPage = errors.New("cash: invalid direct cost page")
+var ErrCostIntegrity = errors.New("cash: persisted direct cost facts are invalid")
 
 type CostPageFilter struct {
 	Limit  int
@@ -55,59 +57,87 @@ func (s *Service) SnapshotInTx(ctx context.Context, tx db.Tx, p authz.Principal,
 	if tx == nil || projectID == uuid.Nil || filter.Limit < 1 || filter.Limit > maxOptionLimit || filter.Offset < 0 || filter.Offset > maxOptionOffset {
 		return DirectCostSnapshot{}, ErrInvalidCostPage
 	}
-	var totalARS, totalUSD string
-	if err := tx.QueryRow(ctx, `SELECT
-	 COALESCE(SUM(a.amount_cents) FILTER (WHERE a.amount_currency='ARS'),0)::text,
-	 COALESCE(SUM(a.amount_cents) FILTER (WHERE a.amount_currency='USD'),0)::text
-	 FROM app.cash_cost_allocations a
-	 LEFT JOIN app.operation_voids v ON v.tenant_id=a.tenant_id AND v.operation_id=a.operation_id
-	 WHERE a.tenant_id=$1 AND a.project_id=$2 AND v.id IS NULL`, p.TenantID, projectID).Scan(&totalARS, &totalUSD); err != nil {
-		return DirectCostSnapshot{}, fmt.Errorf("cash: sum project cost snapshot: %w", db.MapError(err))
-	}
-	ars, err := parseSafeTotal(totalARS)
-	if err != nil {
-		return DirectCostSnapshot{}, err
-	}
-	usd, err := parseSafeTotal(totalUSD)
-	if err != nil {
-		return DirectCostSnapshot{}, err
-	}
-	rows, err := tx.Query(ctx, `SELECT a.operation_id, a.amount_cents, a.amount_currency, a.effective_on,
-	 m.classification, m.category_id, m.description
-	 FROM app.cash_cost_allocations a
-	 JOIN app.cash_movements m ON m.tenant_id=a.tenant_id AND m.id=a.movement_id
-	 LEFT JOIN app.operation_voids v ON v.tenant_id=a.tenant_id AND v.operation_id=a.operation_id
-	 WHERE a.tenant_id=$1 AND a.project_id=$2 AND v.id IS NULL
-	 ORDER BY a.effective_on DESC, m.created_at DESC, a.id DESC LIMIT $3 OFFSET $4`, p.TenantID, projectID, filter.Limit+1, filter.Offset)
-	if err != nil {
-		return DirectCostSnapshot{}, fmt.Errorf("cash: page project costs: %w", db.MapError(err))
-	}
-	defer rows.Close()
-	items := make([]DirectCostItem, 0, filter.Limit+1)
-	categoryIDs := make([]uuid.UUID, 0, filter.Limit+1)
-	for rows.Next() {
-		var item DirectCostItem
-		var effectiveOn pgtype.Date
-		var description pgtype.Text
-		if err := rows.Scan(&item.OperationID, &item.Amount.AmountCents, &item.Amount.Currency, &effectiveOn,
-			&item.Classification, &item.categoryID, &description); err != nil {
-			return DirectCostSnapshot{}, fmt.Errorf("cash: scan project cost: %w", err)
+	const batchSize = 1000
+	var totalARS, totalUSD int64
+	items := make([]DirectCostItem, 0, filter.Limit)
+	activeCount := 0
+	batchOffset := 0
+	for {
+		rows, err := tx.Query(ctx, `SELECT a.operation_id, a.amount_cents, a.amount_currency, a.effective_on,
+		 m.classification, m.category_id, m.description
+		 FROM app.cash_cost_allocations a
+		 JOIN app.cash_movements m ON m.tenant_id=a.tenant_id AND m.id=a.movement_id
+		 WHERE a.tenant_id=$1 AND a.project_id=$2
+		 ORDER BY a.effective_on DESC, m.created_at DESC, a.id DESC
+		 LIMIT $3 OFFSET $4`, p.TenantID, projectID, batchSize, batchOffset)
+		if err != nil {
+			return DirectCostSnapshot{}, fmt.Errorf("cash: page project costs: %w", db.MapError(err))
 		}
-		item.EffectiveOn = effectiveOn.Time
-		if description.Valid {
-			item.Description = description.String
+		batch := make([]DirectCostItem, 0, batchSize)
+		operationIDs := make([]uuid.UUID, 0, batchSize)
+		for rows.Next() {
+			var item DirectCostItem
+			var effectiveOn pgtype.Date
+			var description pgtype.Text
+			if err := rows.Scan(&item.OperationID, &item.Amount.AmountCents, &item.Amount.Currency, &effectiveOn,
+				&item.Classification, &item.categoryID, &description); err != nil {
+				rows.Close()
+				return DirectCostSnapshot{}, fmt.Errorf("cash: scan project cost: %w", db.MapError(err))
+			}
+			item.EffectiveOn = effectiveOn.Time
+			if description.Valid {
+				item.Description = description.String
+			}
+			batch = append(batch, item)
+			operationIDs = append(operationIDs, item.OperationID)
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return DirectCostSnapshot{}, fmt.Errorf("cash: iterate project costs: %w", db.MapError(err))
+		}
+		rows.Close()
+		validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, p.TenantID, operationIDs)
+		if err != nil {
+			return DirectCostSnapshot{}, fmt.Errorf("cash: read project cost validity: %w", err)
+		}
+		active := make(map[uuid.UUID]bool, len(validity))
+		for _, item := range validity {
+			active[item.OperationID] = !item.Voided
+		}
+		for _, item := range batch {
+			if !active[item.OperationID] {
+				continue
+			}
+			if item.Amount.AmountCents < 1 || item.Amount.AmountCents > MaxSafeAmount {
+				return DirectCostSnapshot{}, ErrCostIntegrity
+			}
+			total := &totalARS
+			if item.Amount.Currency == "USD" {
+				total = &totalUSD
+			} else if item.Amount.Currency != "ARS" {
+				return DirectCostSnapshot{}, ErrCostIntegrity
+			}
+			if item.Amount.AmountCents > MaxSafeAmount-*total {
+				return DirectCostSnapshot{}, ErrCostIntegrity
+			}
+			*total += item.Amount.AmountCents
+			if activeCount >= filter.Offset && len(items) < filter.Limit {
+				items = append(items, item)
+			}
+			activeCount++
+		}
+		if len(batch) < batchSize {
+			break
+		}
+		batchOffset += len(batch)
+	}
+	ars, usd := totalARS, totalUSD
+	hasMore := filter.Offset+len(items) < activeCount
+	categoryIDs := make([]uuid.UUID, 0, len(items))
+	for _, item := range items {
 		if item.categoryID.Valid {
 			categoryIDs = append(categoryIDs, item.categoryID.UUID)
 		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return DirectCostSnapshot{}, fmt.Errorf("cash: iterate project costs: %w", err)
-	}
-	hasMore := len(items) > filter.Limit
-	if hasMore {
-		items = items[:filter.Limit]
 	}
 	if len(categoryIDs) > 0 {
 		categories, err := s.categories.CategoriesInTx(ctx, tx, p.TenantID, categoryIDs)
@@ -133,4 +163,26 @@ func parseSafeTotal(raw string) (int64, error) {
 		return 0, ErrAmountOutOfRange
 	}
 	return value, nil
+}
+
+// readActiveProjectCosts keeps cursor failures mapped at the database boundary for older callers/tests.
+func readActiveProjectCosts(rows directCostRows) (map[uuid.UUID]int64, error) {
+	defer rows.Close()
+	totals := make(map[uuid.UUID]int64)
+	for rows.Next() {
+		var id uuid.UUID
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, db.MapError(err)
+		}
+		total, err := parseSafeTotal(raw)
+		if err != nil {
+			return nil, err
+		}
+		totals[id] = total
+	}
+	if err := rows.Err(); err != nil {
+		return nil, db.MapError(err)
+	}
+	return totals, nil
 }

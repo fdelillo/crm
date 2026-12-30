@@ -472,6 +472,37 @@ func (q *Queries) ListCashCostAllocationsForOperation(ctx context.Context, arg L
 	return items, nil
 }
 
+const listCashMovementIDsForProjectAllocations = `-- name: ListCashMovementIDsForProjectAllocations :many
+SELECT movement_id FROM app.cash_cost_allocations
+WHERE tenant_id = $1 AND project_id = $2 AND movement_id = ANY($3::uuid[])
+`
+
+type ListCashMovementIDsForProjectAllocationsParams struct {
+	TenantID    uuid.UUID
+	ProjectID   uuid.UUID
+	MovementIds []uuid.UUID
+}
+
+func (q *Queries) ListCashMovementIDsForProjectAllocations(ctx context.Context, arg ListCashMovementIDsForProjectAllocationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listCashMovementIDsForProjectAllocations, arg.TenantID, arg.ProjectID, arg.MovementIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var movement_id uuid.UUID
+		if err := rows.Scan(&movement_id); err != nil {
+			return nil, err
+		}
+		items = append(items, movement_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCashMovementsForAccounts = `-- name: ListCashMovementsForAccounts :many
 SELECT id, tenant_id, operation_id, account_id, line_number, direction, amount_cents,
        amount_currency, effective_on, classification, category_id, party_id, project_id,

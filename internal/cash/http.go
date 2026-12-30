@@ -1,6 +1,7 @@
 package cash
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,6 +16,27 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
+
+type directMovementRequest struct {
+	RequestID   uuid.UUID  `json:"request_id"`
+	EffectiveOn string     `json:"effective_on"`
+	AccountID   uuid.UUID  `json:"account_id"`
+	Amount      Money      `json:"amount"`
+	CategoryID  uuid.UUID  `json:"category_id"`
+	Description string     `json:"description"`
+	PartyID     *uuid.UUID `json:"party_id"`
+}
+
+type directExpenseRequest struct {
+	directMovementRequest
+	Allocations json.RawMessage `json:"allocations"`
+}
+
+type allocationRequest struct {
+	ProjectID   uuid.UUID `json:"project_id"`
+	Amount      *Money    `json:"amount"`
+	BasisPoints *int32    `json:"basis_points"`
+}
 
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
@@ -246,8 +268,78 @@ func directMovementHandler(service *Service, logger *slog.Logger, income bool) h
 	return func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var input DirectMovementCommand
-		if err := httpx.DecodeJSON(w, req, &input); err != nil {
-			return
+		if income {
+			var body directMovementRequest
+			if err := httpx.DecodeJSON(w, req, &body); err != nil {
+				return
+			}
+			input = DirectMovementCommand{RequestID: body.RequestID, EffectiveOn: body.EffectiveOn, AccountID: body.AccountID,
+				Amount: body.Amount, CategoryID: body.CategoryID, Description: body.Description, PartyID: body.PartyID}
+		} else {
+			var body directExpenseRequest
+			if err := httpx.DecodeJSON(w, req, &body); err != nil {
+				return
+			}
+			input = DirectMovementCommand{RequestID: body.RequestID, EffectiveOn: body.EffectiveOn, AccountID: body.AccountID,
+				Amount: body.Amount, CategoryID: body.CategoryID, Description: body.Description, PartyID: body.PartyID}
+			if len(body.Allocations) != 0 {
+				if string(body.Allocations) == "null" {
+					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+					return
+				}
+				var rows []allocationRequest
+				decoder := json.NewDecoder(bytes.NewReader(body.Allocations))
+				decoder.DisallowUnknownFields()
+				if err := decoder.Decode(&rows); err != nil || rows == nil || len(rows) > 100 {
+					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+					return
+				}
+				input.Allocations = make([]AllocationInput, len(rows))
+				for i, row := range rows {
+					field := "allocations." + strconv.Itoa(i) + "."
+					if row.ProjectID == uuid.Nil {
+						httpx.ValidationError(w, req, AccountFields{field + "project_id": "invalid_value"})
+						return
+					}
+					if row.Amount != nil && row.BasisPoints != nil {
+						httpx.ValidationError(w, req, AccountFields{field + "basis_points": "invalid_value"})
+						return
+					}
+					if row.Amount == nil && row.BasisPoints == nil {
+						httpx.ValidationError(w, req, AccountFields{field + "amount": "invalid_value"})
+						return
+					}
+					if row.BasisPoints != nil && (*row.BasisPoints < 1 || *row.BasisPoints > 10000) {
+						httpx.ValidationError(w, req, AccountFields{field + "basis_points": "invalid_value"})
+						return
+					}
+					if row.Amount != nil && (row.Amount.AmountCents < 1 || row.Amount.AmountCents > MaxSafeAmount ||
+						(row.Amount.Currency != "ARS" && row.Amount.Currency != "USD")) {
+						httpx.ValidationError(w, req, AccountFields{field + "amount": "invalid_value"})
+						return
+					}
+					input.Allocations[i].ProjectID = row.ProjectID
+					if row.Amount != nil {
+						input.Allocations[i].Amount = *row.Amount
+					}
+					if row.BasisPoints != nil {
+						input.Allocations[i].BasisPoints = *row.BasisPoints
+					}
+				}
+				if input.Amount.AmountCents < 1 || input.Amount.AmountCents > MaxSafeAmount ||
+					(input.Amount.Currency != "ARS" && input.Amount.Currency != "USD") {
+					httpx.ValidationError(w, req, AccountFields{"amount": "invalid_value"})
+					return
+				}
+				if _, field, err := MaterializeAllocationsWithField(input.Amount.AmountCents, Currency(input.Amount.Currency), input.Allocations); err != nil {
+					if field != "" {
+						httpx.ValidationError(w, req, AccountFields{field: "invalid_value"})
+					} else {
+						httpx.ValidationError(w, req, AccountFields{"allocations": "invalid_value"})
+					}
+					return
+				}
+			}
 		}
 		if service == nil {
 			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
@@ -283,6 +375,9 @@ func directMovementHandler(service *Service, logger *slog.Logger, income bool) h
 func writeCashError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) {
 	if errors.Is(err, ErrOpeningIntegrity) && logger != nil {
 		logger.ErrorContext(req.Context(), "cash opening integrity failure", "event", "cash_opening_integrity_failure")
+	}
+	if errors.Is(err, ErrCostIntegrity) && logger != nil {
+		logger.ErrorContext(req.Context(), "cash direct cost integrity failure", "event", "cash_direct_cost_integrity_failure")
 	}
 	if errors.Is(err, authz.ErrForbidden) {
 		httpx.WriteProblem(w, req, httpx.CodeForbidden)

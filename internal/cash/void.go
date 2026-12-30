@@ -156,6 +156,13 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		}
 		receipt.AccountID = &revision.AccountID
 		receipt.AccountRevisions = []CommandRevision{revision}
+		balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{revision.AccountID}})
+		if err != nil {
+			return fmt.Errorf("cash: read voided account balance: %w", err)
+		}
+		if balance, ok := balances.Accounts[revision.AccountID]; ok && balance.Current.AmountCents < 0 {
+			receipt.Warnings = append(receipt.Warnings, "negative_balance")
+		}
 		return saveVoidCommand(ctx, operations, tx, p, operationID, input.RequestID, fingerprint, receipt)
 	})
 	if err != nil {

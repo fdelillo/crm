@@ -59,6 +59,10 @@ FROM app.cash_cost_allocations
 WHERE tenant_id = @tenant_id AND movement_id = ANY(@movement_ids::uuid[])
 ORDER BY movement_id, project_id, id;
 
+-- name: ListCashMovementIDsForProjectAllocations :many
+SELECT movement_id FROM app.cash_cost_allocations
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND movement_id = ANY(@movement_ids::uuid[]);
+
 -- name: ListCashCostAllocationsForOperation :many
 SELECT id, tenant_id, movement_id, operation_id, project_id, amount_cents, amount_currency,
        mode, basis_points, effective_on, created_at
