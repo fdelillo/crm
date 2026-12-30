@@ -169,6 +169,10 @@ linters:
           files:
             - "**/internal/identity/**"
           deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/tenant/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/settings/store
@@ -181,6 +185,10 @@ linters:
           files:
             - "**/internal/tenant/**"
           deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/identity/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/settings/store
@@ -193,6 +201,10 @@ linters:
           files:
             - "**/internal/settings/**"
           deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/identity/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/tenant/store
@@ -209,6 +221,10 @@ linters:
           files:
             - "**/internal/party/**"
           deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/identity/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/tenant/store
@@ -225,6 +241,10 @@ linters:
           files:
             - "**/internal/project/**"
           deny:
+            - pkg: github.com/fdelillo/crm/internal/cash/store
+              desc: a module must not import the store of another module
+            - pkg: github.com/fdelillo/crm/internal/operation/store
+              desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/identity/store
               desc: a module must not import the store of another module
             - pkg: github.com/fdelillo/crm/internal/tenant/store

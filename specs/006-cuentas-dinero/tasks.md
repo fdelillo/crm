@@ -121,7 +121,7 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
   ADR-013, INV-1/9).
 - [ ] **T-006-B104** — Implementar permisos/DTO selector y completar pruebas contrato,
   rutas/manifest y privacidad de primer slice; no registrar cobro ni activar Finance de 004.
-- [ ] **T-006-B105 [T]** — Red: contrato 0.2.0 sobre lo entregado en B101–B104. US-1/4,
+- [x] **T-006-B105 [T]** — Red: contrato 0.2.0 sobre lo entregado en B101–B104. US-1/4,
   FR-001/005/014, DD-5, INV-3/17/20, data-model §4.3; tabla A (A14–A19). Unitarias de la
   derivación de apertura vigente; integración HTTP/DB de ficha, panel e historial.
 
@@ -142,7 +142,7 @@ separar cabecera de cash, ningún saldo mutable ni import store de otro módulo.
   lote de cash_openings de las cuentas pedidas más ValidityInTx; DTO MoneyAccount.current_opening
   y CashMovement.party; actualizar las listas exactas de claves de las pruebas de bytes
   existentes y registrar el contrato 0.2.0. Sin migración: cash_openings existe desde B102.
-- [ ] **T-006-B107 [T]** — Red: puertos de etiquetas por lote fuera de cash, consumidos desde la
+- [x] **T-006-B107 [T]** — Red: puertos de etiquetas por lote fuera de cash, consumidos desde la
   Fase 2 (data-model §6, plan §7.1). FR-005/014, INV-20; tabla A (A20–A22).
 
 | Caso A | Entrada / condición | Salida esperada |

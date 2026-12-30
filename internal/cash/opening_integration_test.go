@@ -238,8 +238,10 @@ func TestCurrentOpeningContractAcrossCurrencyZeroAndVoidReplay(t *testing.T) {
 			if _, err := service.VoidOperation(ctx, p, *created.OperationID, void, audit.Entry{}); err != nil {
 				t.Fatalf("same void replay = %v", err)
 			}
-			if _, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "otra"}, audit.Entry{}); !errors.Is(err, ErrVoidInvalidState) {
-				t.Fatalf("new void request after tombstone = %v; want invalid state", err)
+			// A new request on an already voided operation is a successful no-op (contract, A7/A16).
+			noop, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "otra"}, audit.Entry{})
+			if err != nil || len(noop.AccountRevisions) != 0 {
+				t.Fatalf("new void request after tombstone = %+v, %v; want no-op without revisions", noop, err)
 			}
 			account, err = service.GetAccount(ctx, p, *created.AccountID, nil)
 			if err != nil || account.CurrentOpening != nil {
@@ -332,9 +334,15 @@ func TestCurrentOpeningDuplicateLiveRowsFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		var operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			SELECT tenant_id, owner, kind, effective_on, actor_user_id FROM app.operations
+			WHERE tenant_id = $1 AND id = $2 RETURNING id`, p.TenantID, *second.OperationID).Scan(&operationID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO app.cash_openings (tenant_id, operation_id, account_id, signed_balance_cents, currency, effective_on)
-			SELECT tenant_id, operation_id, $2, signed_balance_cents, currency, effective_on FROM app.cash_openings
-			WHERE tenant_id = $1 AND account_id = $3`, p.TenantID, *first.AccountID, *second.AccountID)
+			SELECT tenant_id, $2, $3, signed_balance_cents, currency, effective_on FROM app.cash_openings
+			WHERE tenant_id = $1 AND account_id = $4`, p.TenantID, operationID, *first.AccountID, *second.AccountID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -344,7 +352,8 @@ func TestCurrentOpeningDuplicateLiveRowsFailClosed(t *testing.T) {
 	}
 }
 
-// T-006-B105 (A17): a 100-account page uses one opening query and one validity batch, including voided openings.
+// T-006-B105 (A17): a 100-account page uses one opening query and two validity batches (balances and
+// current openings), never one per account, including voided openings.
 func TestCurrentOpeningPanelBatchUsesOnePageAndValidityQuery(t *testing.T) {
 	f := newCashScenario(t)
 	ctx := context.Background()
@@ -373,8 +382,8 @@ func TestCurrentOpeningPanelBatchUsesOnePageAndValidityQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 100 || spy.openingQueries != 1 || spy.validityQueries != 1 {
-		t.Fatalf("page items=%d opening queries=%d validity queries=%d; want 100/1/1", len(page.Items), spy.openingQueries, spy.validityQueries)
+	if len(page.Items) != 100 || spy.openingQueries != 1 || spy.validityQueries != 2 {
+		t.Fatalf("page items=%d opening queries=%d validity queries=%d; want 100/1/2", len(page.Items), spy.openingQueries, spy.validityQueries)
 	}
 	for _, item := range page.Items {
 		if item.ID == *first.AccountID && item.CurrentOpening == nil {

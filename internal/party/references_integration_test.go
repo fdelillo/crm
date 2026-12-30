@@ -12,6 +12,7 @@ import (
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
+	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -42,7 +43,12 @@ func TestPartyLabelsInTx(t *testing.T) {
 	other := newEnv(t)
 	active := e.create("Proveedor activo", []string{"11 4567-8901"}, "", party.RoleSupplier)
 	archived := e.create("Tercero archivado", []string{"11 4567-8902"}, "", party.RoleCustomer)
-	roleless := e.create("Sin rol", []string{"11 4567-8906"}, "")
+	roleless := e.create("Sin rol", []string{"11 4567-8906"}, "", party.RoleCustomer)
+	// The service never leaves a party without active roles, so that state is seeded directly.
+	if _, err := pgtest.SuperuserPool(t).Exec(context.Background(),
+		`UPDATE app.party_roles SET removed_at = now() WHERE tenant_id=$1 AND party_id=$2`, e.co.ID, roleless.ID); err != nil {
+		t.Fatal(err)
+	}
 	roleRemoved := e.create("Rol quitado", []string{"11 4567-8907"}, "", party.RoleCustomer, party.RoleSupplier)
 	foreign := other.create("Tercero ajeno", []string{"11 4567-8903"}, "", party.RoleSupplier)
 	if _, err := e.svc.Archive(context.Background(), e.co.Admin, archived.ID, e.meta); err != nil {

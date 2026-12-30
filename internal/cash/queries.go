@@ -2,6 +2,7 @@ package cash
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -67,6 +68,8 @@ func (Reader) AccountOptionsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UU
 	return page, nil
 }
 
+var errCashBookMissing = errors.New("cash: company without cash book")
+
 func lockCashBook(ctx context.Context, tx db.Tx, tenantID uuid.UUID, write bool) error {
 	q := store.New(tx)
 	var err error
@@ -76,7 +79,12 @@ func lockCashBook(ctx context.Context, tx db.Tx, tenantID uuid.UUID, write bool)
 		_, err = q.LockCashBookForShare(ctx, tenantID)
 	}
 	if err != nil {
-		return fmt.Errorf("cash: lock cash book: %w", db.MapError(err))
+		mapped := db.MapError(err)
+		if errors.Is(mapped, db.ErrNotFound) {
+			// Deliberately not wrapped: every company has a CashBook row.
+			return fmt.Errorf("cash: lock cash book: %w", errCashBookMissing)
+		}
+		return fmt.Errorf("cash: lock cash book: %w", mapped)
 	}
 	return nil
 }

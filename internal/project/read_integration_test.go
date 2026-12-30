@@ -40,9 +40,9 @@ func (tx *projectLabelQuerySpyTx) Query(context.Context, string, ...any) (pgx.Ro
 
 // T-006-B107 (A21–A22): project labels preserve current identity and archive state without exposing unrelated fields.
 func TestProjectLabelsInTx(t *testing.T) {
-	e := newEnv(t)
-	other := e.sibling()
 	w := newListWorld(t)
+	e := w.e
+	other := e.sibling()
 	// Ongoing-origin projects are created by the future financial route, so seed that legal state directly for this read test.
 	if _, err := pgtest.SuperuserPool(t).Exec(context.Background(),
 		`UPDATE app.projects SET origin='ongoing' WHERE tenant_id=$1 AND id=$2`, w.e.co.ID, w.casa.ID); err != nil {
