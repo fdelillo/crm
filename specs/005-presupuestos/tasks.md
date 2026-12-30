@@ -358,9 +358,12 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | AU-03 | Lista de 100 presupuestos con retiros de autores repetidos | Un lote de autores por respuesta con ids distintos, ninguna consulta por presupuesto; sin email, rol ni credenciales |
 | AU-04 | El proveedor de autores falla; un id con FK válida falta en el lote | 503 de la respuesta entera; ausencia 500 de integridad; nunca nombre vacío ni fila parcial |
 | AU-05 | Replay de descarte o cancelación tras renombrar al autor | Recibo idéntico; quote del resultado es la lectura actual con el nombre nuevo |
+| AU-10 (fase 5, con B501) | Revocar el enlace de un enviado | last_retirement de tipo link_revoked con actor = quien revocó; actor.id = actor_user_id |
+| AU-11 (fase 5, con B503) | Un Admin cambia la moneda del proyecto en 004 y 005 invalida el presupuesto | last_retirement de tipo currency_invalidated con actor = quien cambió la moneda en 004, no el autor del presupuesto |
+| AU-12 (fase 8, con B801) | Anular una aprobación | last_retirement de tipo approval_voided con actor = quien anuló |
 
   **Green**: actor resuelto en la misma tx de lectura, por lote, sin JOIN de quote/store con users. **Refactor**: un solo resolvedor de autores para quote, lista y QuoteResult.
-- [ ] **T-005-B306** (fase 3) — Implementar la resolución por lote con el puerto de autores de identity (AuthorsInTx, el que ya consume 006) compuesto en app; DTO actor y contrato 0.2.0 registrado. Los otros tipos de retiro reutilizan este resolvedor sin tarea propia: link_revoked y currency_invalidated se prueban con AU-01 dentro de B501/B503 (fase 5; en currency_invalidated el actor es quien cambió la moneda en 004), y approval_voided dentro de B801 (fase 8).
+- [ ] **T-005-B306** (fase 3) — Implementar la resolución por lote con el puerto de autores de identity (AuthorsInTx, el que ya consume 006) compuesto en app; DTO actor y contrato 0.2.0 registrado. Los otros tipos de retiro reutilizan este resolvedor sin tarea propia; cada uno se prueba con su caso: AU-10 (link_revoked) dentro de B501 y AU-11 (currency_invalidated) dentro de B503, en la fase 5, y AU-12 (approval_voided) dentro de B801, en la fase 8.
 - [ ] **T-005-B705 [T]** (fase 7, antes de su checkpoint bloqueante) — Red del autor de la aprobación. Trazabilidad: US-4.2, FR-007/017, contrato 0.2.0 QuoteApprovalMetadata.approver.
 
 | Caso | Entrada / condición | Resultado esperado |

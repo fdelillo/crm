@@ -712,7 +712,10 @@ export interface components {
         };
         /** @description Detalle comercial sin saldo/cuenta de caja. applied en moneda del proyecto; received conserva la moneda realmente recibida. Rechazos son operaciones compensatorias nuevas. */
         Receipt: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Para status active o voided, el id de CustomerReceipt de 007 (el receiptId de GET /customer-receipts/{receiptId}); para compensating, el id del hecho de 010. Aclaración de 0.2.2, sin cambio de forma.
+             */
             id: string;
             /** Format: date */
             effective_date: string;
