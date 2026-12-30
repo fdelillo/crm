@@ -341,6 +341,43 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Checkpoint**: make check + Redocly + code-reviewer, guardas/concurrencia/rollback/orden de locks reales, delta de 004 y AP-T1 aprobados. No cerrar con dependencias pendientes.
 
+### Contrato 0.2.0 — nombre del autor en el retiro y en la aprobación
+
+**Origen**: revisión de la interfaz de 005, cambio aditivo de respuesta aprobado por el usuario el 2026-12-28. QuoteRetirement suma `actor` y QuoteApprovalMetadata suma `approver`, ambos con Author {id, name} de 004 (nombre actual del usuario de la empresa, también si está desactivado). `actor_user_id` y `approved_by` se conservan y deben coincidir con actor.id y approver.id. No cambia ninguna tabla: los ids ya se guardan en quote_events.actor_user_id y quote_approvals.approved_by (data-model §3.8 y §4).
+
+**Ubicación y fase**: esta sección está aparte para no tocar los bloques de fase que modifica en paralelo la rama de DD-16/B107/B108. Cada tarea se ejecuta dentro de la fase indicada, antes de su checkpoint y con la misma exigencia, igual que si estuviera escrita en ella. Al mergear ambas ramas se puede mover cada tarea a su fase sin cambiar el contenido.
+
+**Fase 1 (PR #155)**: no cambia comportamiento. En esa fase last_retirement y approval son siempre null y no hay nombre que resolver. Solo sube la versión del contrato que carga contract.Documents a 0.2.0. Si el PR se mergea antes que este cambio, nada se rompe: ninguna respuesta de fase 1 ejercita esos esquemas con valor.
+
+- [ ] **T-005-B305 [T]** (fase 3, antes de su checkpoint) — Red del autor del retiro. Trazabilidad: US-1.9/4.1, FR-001/009/012/017, contrato 0.2.0 QuoteRetirement.actor, INV-9.
+
+| Caso | Entrada / condición | Resultado esperado |
+|---|---|---|
+| AU-01 | Descartar y cancelar; leer GET quote, lista y QuoteResult del comando | last_retirement.actor = {id del usuario que retiró, nombre actual}; actor.id = actor_user_id |
+| AU-02 | El autor cambia de nombre o se desactiva después del retiro | Nombre actual, también desactivado; nunca vacío ni null |
+| AU-03 | Lista de 100 presupuestos con retiros de autores repetidos | Un lote de autores por respuesta con ids distintos, ninguna consulta por presupuesto; sin email, rol ni credenciales |
+| AU-04 | El proveedor de autores falla; un id con FK válida falta en el lote | 503 de la respuesta entera; ausencia 500 de integridad; nunca nombre vacío ni fila parcial |
+| AU-05 | Replay de descarte o cancelación tras renombrar al autor | Recibo idéntico; quote del resultado es la lectura actual con el nombre nuevo |
+| AU-10 (fase 5, con B501) | Revocar el enlace de un enviado | last_retirement de tipo link_revoked con actor = quien revocó; actor.id = actor_user_id |
+| AU-11 (fase 5, con B503) | Un Admin cambia la moneda del proyecto en 004 y 005 invalida el presupuesto | last_retirement de tipo currency_invalidated con actor = quien cambió la moneda en 004, no el autor del presupuesto |
+| AU-12 (fase 8, con B801) | Anular una aprobación | last_retirement de tipo approval_voided con actor = quien anuló |
+
+  **Green**: actor resuelto en la misma tx de lectura, por lote, sin JOIN de quote/store con users. **Refactor**: un solo resolvedor de autores para quote, lista y QuoteResult.
+- [ ] **T-005-B306** (fase 3) — Implementar la resolución por lote con el puerto de autores de identity (AuthorsInTx, el que ya consume 006) compuesto en app; DTO actor y contrato 0.2.0 registrado. Los otros tipos de retiro reutilizan este resolvedor sin tarea propia; cada uno se prueba con su caso: AU-10 (link_revoked) dentro de B501 y AU-11 (currency_invalidated) dentro de B503, en la fase 5, y AU-12 (approval_voided) dentro de B801, en la fase 8.
+- [ ] **T-005-B705 [T]** (fase 7, antes de su checkpoint bloqueante) — Red del autor de la aprobación. Trazabilidad: US-4.2, FR-007/017, contrato 0.2.0 QuoteApprovalMetadata.approver.
+
+| Caso | Entrada / condición | Resultado esperado |
+|---|---|---|
+| AU-06 | Aprobar; leer GET quote, lista y QuoteResult | approval.approver = {id del Admin que aprobó, nombre actual}; approver.id = approved_by |
+| AU-07 | El aprobador se desactiva después | Nombre actual del desactivado, nunca vacío |
+| AU-08 | Página con aprobaciones y retiros de los mismos usuarios | Un solo lote de autores para approver y actor juntos |
+| AU-09 | Replay de la aprobación | Mismo recibo; approver de la lectura actual |
+
+  **Green**: mismo resolvedor de B306. **Refactor**: sin segundo camino de lectura de usuarios.
+- [ ] **T-005-B706** (fase 7) — Implementar approver en el DTO con el resolvedor de B306 (mismas referencias).
+
+Trazabilidad de esta sección: contrato 0.2.0 (revisión de interfaz 2026-12-28), US-1.9/4.1/4.2, FR-017 → B305/B306 (fase 3), B501/B503 (fase 5), B705/B706 (fase 7), B801 (fase 8). La tabla general de abajo no se edita en este cambio para no chocar con la rama de DD-16; se puede sumar la fila al mergear.
+
 ### Trazabilidad
 
 | Referencia | Tareas |

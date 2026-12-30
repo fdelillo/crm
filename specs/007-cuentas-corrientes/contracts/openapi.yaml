@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CRM - API 007 Cuentas corrientes",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "summary": "Libro, cobros, compras, pagos, saldo a favor, empleados y socios.",
-    "description": "Contrato canónico aprobado de 007 (2026-12-19) con ADR-045…047, producto P-1 B/P-2…P-9 A e I-1 A; los deltas a 004/005/009/003/001 se aprueban en sus specs. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero."
+    "description": "Contrato canónico aprobado de 007 (2026-12-19) con ADR-045…047, producto P-1 B/P-2…P-9 A e I-1 A; los deltas a 004/005/009/003/001 se aprueban en sus specs. No implementa UI ni 004/005/010. JSON snake_case estricto hasta 65536 bytes; unknown/tipo/fracción 400, valores 422, id ruta inválido/ajeno 404; permiso antes de lookup/body. Sesión/CSRF de 001 y tenant del Principal, nunca request. Money int64 centavos MAX_SAFE, ARS/USD, ambos importes originales sin tasa persistida. Cada acción operation única y db.Tx caja+CC+costos+audit+comando. Reenvío mismo request/actor/contenido recupera recibo original aun después de archivo/anulación; diferente 409, COMMIT no comprobable 503 y conservar solicitud. Ningún saldo/costo/revisión de caja en recibo Operador. Solo clientes con balances.view; supplier/employee/partner exigen party_finances.manage. Comprobantes de operaciones ledger por el slot de 006, sin rutas propias. PDFs autenticados descargables no fiscales sin enlace público ni envío automático. Todas las respuestas no-store. Rutas registradas desde slice inicial, funciones posteriores 409 tras autorización/pertenencia hasta su fase; no éxito vacío. Anulación de operaciones ledger por la ruta de 006; fuentes de 004/005 por sus rutas propias, no duplicadas. Cheques requieren 010 con diseño/aprobación/integración real; actual solo money_account y cualquier medio distinto se rechaza entero. Historial: 0.2.0 (2026-12-28, aditivo, revisión de UI): PrivateLedgerSummary.opening_payables con el pendiente de la apertura acreedora del proveedor; Allocation hereda project {id, number, name, archived} del contrato 0.2.0 de 006; el delta I-3 aclara que el id de cada cobro listado por 004 es el de CustomerReceipt."
   },
   "servers": [
     {
@@ -56,7 +56,7 @@
       "consumer": "004 fases 7/8/9",
       "locking": "Snapshot bajo Project lock sin locks superiores; escritores categorías→party/rol→projects→CashBook vía cash.",
       "ongoing": "Delta propuesto a 004: POST /projects/ongoing toma el rol customer antes del contador y del INSERT del Project, y ante COMMIT incierto reconcilia según commit_reconciliation.rows.ongoing_project. Solo el presupuesto de espera agotado o la base caída dan 503.",
-      "receipts": "Delta propuesto a 004 (I-3): en GET /projects/{projectId}/receipts, received pasa a ser una lista de 1…20 Money, uno por medio en orden de posición, sin cuenta; applied sigue en moneda del proyecto."
+      "receipts": "Delta propuesto a 004 (I-3): en GET /projects/{projectId}/receipts, received pasa a ser una lista de 1…20 Money, uno por medio en orden de posición, sin cuenta; applied sigue en moneda del proyecto. Identidad (aclarado en 0.2.0, sin cambio de forma): el id de cada fila active/voided es el id de CustomerReceipt, el mismo receiptId de GET /customer-receipts/{receiptId} y el source_id de su fila customer_receipt del historial; operation_id es la operación del cobro. Las filas compensating son hechos de 010 y no son cobros de 007."
     },
     "quote_approval": {
       "provider": "ApprovalLedger de 007",
@@ -3487,45 +3487,34 @@
       "PrivateLedgerSummary": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "party_id",
-          "role",
-          "balances",
-          "as_of"
-        ],
+        "required": ["party_id", "role", "balances", "opening_payables", "as_of"],
         "properties": {
-          "party_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "supplier",
-              "employee"
-            ]
-          },
-          "balances": {
+          "party_id": {"type": "string", "format": "uuid"},
+          "role": {"type": "string", "enum": ["supplier", "employee"]},
+          "balances": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/components/schemas/LedgerBalance"}},
+          "opening_payables": {
             "type": "array",
-            "minItems": 2,
+            "minItems": 0,
             "maxItems": 2,
-            "items": {
-              "$ref": "#/components/schemas/LedgerBalance"
-            }
+            "items": {"$ref": "#/components/schemas/OpeningPayable"},
+            "description": "Desde 0.2.0. Solo supplier: a lo sumo una fila por moneda (ARS, USD en ese orden) con la apertura residual acreedora (negativa) vigente al corte as_of. Vacía para employee (no admite apertura), sin apertura, con apertura deudora (saldo a favor migrado: se ve en balances y como origen de aplicaciones, no como deuda) o con la apertura anulada."
           },
-          "as_of": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
+          "as_of": {"anyOf": [{"type": "string", "format": "date"}, {"type": "null"}]}
         },
-        "description": "Solo party_finances.manage; no DTO de contacto proveedor ni respuesta Operador."
+        "description": "Solo party_finances.manage; no DTO de contacto proveedor ni respuesta Operador. opening_payables (0.2.0) es lectura derivada: no se persiste ni admite escritura."
+      },
+      "OpeningPayable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["opening_id", "operation_id", "effective_on", "amount", "pending"],
+        "properties": {
+          "opening_id": {"type": "string", "format": "uuid", "description": "Id de la apertura: el source_id de su fila del historial y el target_id de ApplicationInput con target opening."},
+          "operation_id": {"type": "string", "format": "uuid", "description": "Operación de la apertura; se anula por POST /operations/{operationId}/void de 006."},
+          "effective_on": {"type": "string", "format": "date"},
+          "amount": {"$ref": "../../006-cuentas-dinero/contracts/openapi.yaml#/components/schemas/PositiveMoney", "description": "Valor absoluto del saldo inicial acreedor, en la moneda de la apertura."},
+          "pending": {"$ref": "../../001-empresas-usuarios/contracts/openapi.yaml#/components/schemas/Money", "description": "amount menos la suma de las aplicaciones vigentes (pagos y aplicaciones de saldo a favor) con destino esta apertura cuya operación creadora tiene effective_on ≤ as_of. Misma moneda que amount; 0 ≤ pending ≤ amount. Con pending 0 la fila sigue listada."}
+        },
+        "description": "Pendiente del saldo inicial acreedor de un proveedor en una moneda (DD-5). Una aplicación cuenta si su origen, su destino y su operación creadora no tienen anulación, con la vigencia actual (sin bitemporalidad, igual que as_of del libro). Es el mismo pendiente que usan el planificador de pagos, la aplicación de saldo y SupplierPayables, y entra en INV-18."
       },
       "PartnerLedgerSummary": {
         "type": "object",

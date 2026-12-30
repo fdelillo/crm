@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 004 Proyectos
-  version: 0.2.1
+  version: 0.2.2
   summary: Proyectos, etapas, bitácora, adjuntos y fronteras financieras.
   description: >-
     Contrato canónico aprobado de 004 (2026-12-09), P-1 a P-6 A y precisiones de revisión 2. Los tipos del cliente se derivan
@@ -68,6 +68,8 @@ info:
     listProjectAttachments aunque el servidor ya lo devolvía (httpx.WriteDBError, plan §9). Es patch,
     como 0.4.1 de 001: declara una respuesta existente cuyo code ya está en ErrorCode, sin cambiar
     esquemas ni enums.
+    0.2.2 (2026-12-28, revisión de UI de 007): aclara en Receipt.id que, para status active o voided, es
+    el id de CustomerReceipt de 007; es patch, sin cambio de forma.
 servers:
   - url: /api/v1
     description: Mismo origen de la SPA.
@@ -2490,6 +2492,9 @@ components:
         id:
           type: string
           format: uuid
+          description: >-
+            Para status active o voided, el id de CustomerReceipt de 007 (el receiptId de GET /customer-receipts/{receiptId});
+            para compensating, el id del hecho de 010. Aclaración de 0.2.2, sin cambio de forma.
         effective_date:
           type: string
           format: date
