@@ -768,3 +768,110 @@ func (q *Queries) LockCashBookForShare(ctx context.Context, tenantID uuid.UUID) 
 	err := row.Scan(&tenant_id)
 	return tenant_id, err
 }
+
+const moneyAccountHasHistory = `-- name: MoneyAccountHasHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM app.cash_movements m WHERE m.tenant_id = $1 AND m.account_id = $2
+    UNION ALL
+    SELECT 1 FROM app.cash_openings o WHERE o.tenant_id = $1 AND o.account_id = $2
+) AS has_history
+`
+
+type MoneyAccountHasHistoryParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) MoneyAccountHasHistory(ctx context.Context, arg MoneyAccountHasHistoryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, moneyAccountHasHistory, arg.TenantID, arg.ID)
+	var has_history bool
+	err := row.Scan(&has_history)
+	return has_history, err
+}
+
+const setMoneyAccountArchived = `-- name: SetMoneyAccountArchived :one
+UPDATE app.money_accounts
+SET archived_at = CASE WHEN $1::boolean THEN now() ELSE NULL END,
+    revision = revision + 1, updated_at = now()
+WHERE tenant_id = $2 AND id = $3 AND revision = $4
+RETURNING id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
+          archived_at, created_at, updated_at, created_by
+`
+
+type SetMoneyAccountArchivedParams struct {
+	Archived         bool
+	TenantID         uuid.UUID
+	ID               uuid.UUID
+	ExpectedRevision int64
+}
+
+func (q *Queries) SetMoneyAccountArchived(ctx context.Context, arg SetMoneyAccountArchivedParams) (AppMoneyAccount, error) {
+	row := q.db.QueryRow(ctx, setMoneyAccountArchived,
+		arg.Archived,
+		arg.TenantID,
+		arg.ID,
+		arg.ExpectedRevision,
+	)
+	var i AppMoneyAccount
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Type,
+		&i.Currency,
+		&i.SystemKey,
+		&i.OpeningDate,
+		&i.Revision,
+		&i.ActivityRevision,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const updateMoneyAccount = `-- name: UpdateMoneyAccount :one
+UPDATE app.money_accounts
+SET name = $1, type = $2, currency = $3, revision = revision + 1, updated_at = now()
+WHERE tenant_id = $4 AND id = $5 AND revision = $6
+RETURNING id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
+          archived_at, created_at, updated_at, created_by
+`
+
+type UpdateMoneyAccountParams struct {
+	Name             string
+	Type             string
+	Currency         string
+	TenantID         uuid.UUID
+	ID               uuid.UUID
+	ExpectedRevision int64
+}
+
+func (q *Queries) UpdateMoneyAccount(ctx context.Context, arg UpdateMoneyAccountParams) (AppMoneyAccount, error) {
+	row := q.db.QueryRow(ctx, updateMoneyAccount,
+		arg.Name,
+		arg.Type,
+		arg.Currency,
+		arg.TenantID,
+		arg.ID,
+		arg.ExpectedRevision,
+	)
+	var i AppMoneyAccount
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Type,
+		&i.Currency,
+		&i.SystemKey,
+		&i.OpeningDate,
+		&i.Revision,
+		&i.ActivityRevision,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CreatedBy,
+	)
+	return i, err
+}

@@ -76,6 +76,28 @@ WHERE tenant_id = @tenant_id AND id = @id
 RETURNING id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
           archived_at, created_at, updated_at, created_by;
 
+-- name: UpdateMoneyAccount :one
+UPDATE app.money_accounts
+SET name = @name, type = @type, currency = @currency, revision = revision + 1, updated_at = now()
+WHERE tenant_id = @tenant_id AND id = @id AND revision = @expected_revision
+RETURNING id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
+          archived_at, created_at, updated_at, created_by;
+
+-- name: SetMoneyAccountArchived :one
+UPDATE app.money_accounts
+SET archived_at = CASE WHEN @archived::boolean THEN now() ELSE NULL END,
+    revision = revision + 1, updated_at = now()
+WHERE tenant_id = @tenant_id AND id = @id AND revision = @expected_revision
+RETURNING id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
+          archived_at, created_at, updated_at, created_by;
+
+-- name: MoneyAccountHasHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM app.cash_movements m WHERE m.tenant_id = @tenant_id AND m.account_id = @id
+    UNION ALL
+    SELECT 1 FROM app.cash_openings o WHERE o.tenant_id = @tenant_id AND o.account_id = @id
+) AS has_history;
+
 -- name: ListMoneyAccounts :many
 SELECT id, tenant_id, name, type, currency, system_key, opening_date, revision, activity_revision,
        archived_at, created_at, updated_at, created_by

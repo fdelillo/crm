@@ -120,6 +120,43 @@ func TestDirectMovementRoutesRequireBothPermissionsBeforeBody(t *testing.T) {
 	}
 }
 
+// T-006-B301 (M1, M6): transfer and explicit opening routes require both permissions before decoding.
+func TestTransferAndOpeningRoutesRequireBothPermissionsBeforeBody(t *testing.T) {
+	r := chi.NewRouter()
+	RegisterRoutes(r, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, path := range []string{"/api/v1/cash-transfers", "/api/v1/money-accounts/" + uuid.NewString() + "/opening"} {
+		for _, tc := range []struct {
+			name      string
+			principal *authz.Principal
+			status    int
+			code      httpx.Code
+		}{
+			{"unauthenticated", nil, http.StatusUnauthorized, httpx.CodeUnauthenticated},
+			{"operator denied before body", &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleOperator}, http.StatusForbidden, httpx.CodeForbidden},
+			{"admin reaches malformed body", &authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}, http.StatusBadRequest, httpx.CodeMalformedRequest},
+		} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{"))
+				req.Header.Set("Content-Type", "application/json")
+				if tc.principal != nil {
+					req = req.WithContext(authz.WithPrincipal(req.Context(), *tc.principal))
+				}
+				res := httptest.NewRecorder()
+				r.ServeHTTP(res, req)
+				if res.Code != tc.status {
+					t.Fatalf("status=%d body=%s want=%d", res.Code, res.Body.String(), tc.status)
+				}
+				var problem struct {
+					Code httpx.Code `json:"code"`
+				}
+				if err := json.Unmarshal(res.Body.Bytes(), &problem); err != nil || problem.Code != tc.code {
+					t.Fatalf("problem code=%q err=%v want=%q", problem.Code, err, tc.code)
+				}
+			})
+		}
+	}
+}
+
 func TestPanelErrorMapsOnlyAsOfSubtotalTo422(t *testing.T) {
 	for _, tc := range []struct {
 		name string
