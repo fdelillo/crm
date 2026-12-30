@@ -1,6 +1,6 @@
 # Research: Presupuestos (backend)
 
-**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 se aprobaron el 2026-12-28; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
+**Fecha**: 2026-12-17, alineado el 2026-12-27 con 006/007 aprobados, precisado el 2026-12-28 tras revisión · **Estado**: propuesta con respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A y P-5 A. 005 y ADR-038–041 se aprobaron el 2026-12-28; 006/007 quedaron diseñados/aprobados el 2026-12-19 y esta revisión ajusta 005 a ellos (R-13). R-14 (revisión del PR #155, 2026-12-28) sostiene DD-16 y ADR-048, aprobados por el usuario el 2026-12-28. Las alternativas históricas se conservan para justificar cada elección. Ninguna selección instala dependencias o habilita código. Arquitectura y resultados en [plan.md](plan.md), casos en [tasks.md](tasks.md).
 
 ## R-1 Partición y orden de diseño → P-1, DD-1, ADR-035
 
@@ -18,7 +18,7 @@ Dependencia **ya decidida por 004**: 006/007 → 004 fase 7→ 004 fase 8 → ap
 
 project/links.go define CommercialLinks y dos guardas históricas. Update ya lo invoca en su tx tras LockProject y antes de cambiar moneda/historial. Archive solo retira operativamente, no cancela presupuesto ni deuda. NoCommercialLinks es ausencia deliberada de módulos nunca instalados, no adaptador resiliente.
 
-Se recomienda satisfacer ese puerto desde 005 y combinar en app con vínculos de 007; los métodos InTx no toman settings/party después de project. Leer store ajeno, llamar servicios HTTP o comenzar otra tx rompe aislamiento/atomicidad. Accessor comercial de project y ApplyQuoteApprovalInTx todavía están **diseñados**, no implementados. El primero se puede entregar como frontera operativa al integrar 005; el segundo y las cuotas requieren 004 fase 8.
+Se recomienda satisfacer ese puerto desde 005 y combinar en app con vínculos de 007; los métodos InTx no toman settings/party después de project. Leer store ajeno, llamar servicios HTTP o comenzar otra tx rompe aislamiento/atomicidad. Accessor comercial de project y ApplyQuoteApprovalInTx todavía están **diseñados**, no implementados. El primero se puede entregar como frontera operativa al integrar 005; el segundo y las cuotas requieren 004 fase 8. Desde qué fase se satisface el puerto y cómo se verifica la cobertura: R-14.
 
 Anular aprobación necesita una frontera nueva de retiro de plan/revisión de 004; no basta invocar ApplyQuoteApprovalInTx al revés. Se propone RetireQuoteApprovalInTx como delta de 004 F 8 (plan §7: exige la fuente ya no vigente en la tx, cierra el plan como removed conservando versiones, revisión +1) y se bloquea la fase de anulación hasta aprobar su delta; 007 §10 registra la misma necesidad. Esta documentación no edita plan de 004 Accepted.
 
@@ -104,6 +104,8 @@ PR #119 incorporó 18 archivos con 5302 inserciones/169 eliminaciones; 004 inclu
 
 Makefile actual: make lint hace gofmt/vet/golangci/sqlc y sync de agentes; no lee todo OpenAPI nuevo. contract.Documents y web/redocly.yaml registran 001–004. CLI usada en 004: Redocly recomendado con config web/redocly.yaml; ejecutar sobre 005 explícito. No npm ci/install y ningún cambio a node_modules. Runner/CLI ya instalada puede reutilizarse desde otro worktree en lectura, anotando ruta/versión real.
 
+Convención de errores por campo verificada en el código el 2026-12-28 (R-14): un miembro requerido ausente, incluido `request_id`, es 422 `validation_failed` con código `required` (`internal/quote/http.go` del PR #155 y las notas de 004, `project_notes_integration_test.go`); null en un requerido, otro tipo, miembro desconocido o repetido es 400 `malformed_request`.
+
 ## R-13 Alineación con 006/007 aprobados (2026-12-27) → DD-2/5/11/13/14/15, ADR-042/043/045
 
 **Problema**: los puertos de libro de 005 eran requisitos consumidores provisionales. 006 y 007 se aprobaron con un catálogo de dueños, un protocolo de anulación, una regla de reconciliación (INV-20) y deltas explícitos para 005 (007 §10, fila «005 PR 151»). Hay que comprobar cada punto y ajustar 005 sin decidir producto nuevo.
@@ -135,30 +137,49 @@ Alternativas para el motivo de la anulación: guardarlo en quote_approvals adem�
 
 Preguntas de producto que esta alineación encontró; el usuario las resolvió el 2026-12-28 aceptando los defaults (A): PA-1 (aprobar en un proyecto en curso, cuya fuente solo se anula archivándolo para siempre) y PA-2 (fecha de la aprobación). Ver spec. Aprobación técnica que tampoco decide: AP-T1 (plan DD-15).
 
+## R-14 Vínculos comerciales con presupuestos instalados (revisión del PR #155, 2026-12-28) → DD-16, ADR-048, INV-23/24
+
+**Problema**: el PR #155 (fase 1) instala `quote.Service` en `cmd/crm/serve.go` y deja `project.Deps.Links` en `NoCommercialLinks{}`. Con eso, un borrador en ARS queda en ARS cuando el proyecto pasa a USD: `Update` llama a `ChangeProjectCurrencyInTx` (`internal/project/update.go:207`), pero el proveedor no hace nada y el PATCH responde sin `draft_quotes_currency_changed`. La revisión pidió elegir entre (a) registrar que 005 no se despliega a datos reales antes de la fase 3 y (b) adelantar a la fase 1 lo mínimo.
+
+Evidencia leída en la rama del PR: `links.go` (puerto y `NoCommercialLinks`), `project.go:90-121` (comentario de `Deps.Links` y el chequeo por tipo de la línea 111, que solo actúa con Finance disponible), `commercial_reference.go` (el alta lee la moneda del proyecto bajo `LockProject`), `quote/service.go` (el alta usa `ref.Currency` del lock), `quote/quote.go` (`Projects` consumidor, sin vínculos), `00017_quotes.sql` (grants de UPDATE por columna que ya incluyen currency, revision, updated_by y updated_at; `quotes_draft_not_invalidated_chk`; índice `(tenant_id, project_id, stored_status, id)`), y las tres composiciones que instalan quote con `NoCommercialLinks` (`serve.go`, `fixture/e2e/scenario.go`, `quote/env_integration_test.go`). En main no hay código de cash, ledger ni operation. 006 (plan DD-6, T-006-B204) prevé su propio proveedor de vínculos componible con Finance no disponible.
+
+| Alternativa | Evaluación |
+|---|---|
+| (a) No desplegar a datos reales antes de la fase 3 | Descartada como solución: control de proceso no verificable, contradice plan §4.1, deja la fase 2 cargando precios sobre borradores posiblemente desfasados y no evita el desfase en bases de desarrollo o staging persistentes. Queda como resguardo transitorio solo si #155 se mergea sin B108. |
+| **(b) Proveedor de quote desde la fase 1, con cobertura declarada** | Elegida (propuesta): en la fase 1 un borrador no tiene dinero propio, así que recodificar es cambiar moneda y revisión y auditar; no hace falta migración. Cuesta un proveedor pequeño, un cambio aditivo en project y ajustar composiciones y dobles. |
+| (b') Solo la guarda («quote exige Links distinto de NoCommercialLinks») sin recodificar | Descartada: no corrige el desfase y además deja pasar un `Links` de solo caja (006) sin recodificación. |
+| Chequeo por tipo extendido a quote | Descartada: deja de detectar el libro sin guarda en cuanto `Links` es el proveedor de quote; por eso ADR-048 cambia el chequeo a cobertura declarada. |
+| Rechazar el cambio de moneda con borradores | Descartada: contradice 004 P-3 y US-4.8 aprobados. |
+| Derivar la moneda del draft del proyecto al leer | Descartada: rompe el modelo aprobado (cada Money lleva su moneda) y la comparación con el documento al emitir. |
+
+Conclusión: se confirma la recomendación (b). No se encontró motivo para contradecirla; el único matiz es que (b) por sí sola no alcanza con 006 en paralelo si la guarda sigue preguntando por el tipo, de ahí ADR-048. El contrato HTTP no cambia: el warning ya existe en el PATCH de 004.
+
 ## Evidencia local y discrepancias
 
 | Fuente | Conclusión y efecto |
 |---|---|
 | links.go/update.go/Archive | Guarda histórica y tx actual lista para proveedor; integración real de 005 pendiente, no cerrarla con tests sustituidos de 004. |
-| project.go | FinanceSnapshot tiene solo Balance y no hay ApplyQuoteApprovalInTx actual; fases financieras bloqueadas. |
+| project.go | FinanceSnapshot tiene solo Balance y no hay ApplyQuoteApprovalInTx actual; fases financieras bloqueadas. El chequeo de composición de la línea 111 compara `Links` por tipo con NoCommercialLinks; ADR-048 lo reemplaza por cobertura declarada. |
 | settings/catalog.go/preferences.go | Dinero/unidades/defaults reales reutilizables; métodos públicos abren tx propia, se necesita frontera InTx para la copia atómica donde corresponda. |
 | tenant/logo.go/objectstore | Logo/storage existentes, no publicar key ni copiar log arbitrario del adaptador a 005. |
 | authz/contrato de 001/spec 001 | Operador aprueba hoy en el diseño previo; delta explícito requerido por pedido actual. |
 | contract.go/Makefile/redocly.yaml | Nuevo 005 no cubierto por make lint ni Documents todavía; lint específico indispensable. |
 | specs/006 y 007 aprobadas, ADR-042…047 | Catálogo owner quote/kind quote_approval, protocolo de anulación, ApprovalLedger y INV-20 son diseño aprobado sin código; 005 los consume sin editarlos. 007 §6 recibe la anulación con locks ya tomados y ejecuta Prepare adentro, mientras ADR-043 y 006 §7 piden Prepare antes de locks: tensión resuelta para 005 en DD-15, pendiente de AP-T1. |
 | docs/diagramas/27-presupuestos.html | En esta rama ya reemplaza «reimputar» por «anular y recargarlos», pero conserva contenido conceptual anterior sobre la aprobación (anular «revierte su movimiento de cuenta corriente» en vez de anular la operación entera por tombstone, y no menciona el bloqueo por ajustes vigentes); queda como hallazgo pendiente de actualizar. |
+| PR #155, rama feat/005-quote-drafts (2026-12-28) | Composición de quote con NoCommercialLinks (R-14); PK `id` con UNIQUE equivalentes en quote_counters, quotes y quote_commands, registradas en data-model; `request_id` ausente 422, alineado en tasks.md. |
 
 ## Medición base y verificaciones del diseño
 
 No hay benchmark/PDF/implementación de 005. Ninguna SC ni fase se declara cumplida por estos documentos.
 
 - GOCACHE=/private/tmp/crm-005-design-go-cache make lint: ejecutado por hilo orquestador, **exit 0**, gofmt/vet, golangci-lint 0 issues, sqlc diff y sync-agents --check. Advertencias no fatales de cache de golangci-lint en ~/Library/Caches/golangci-lint por permisos del entorno.
-- Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde /Users/federicodelillo/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
+- Redocly de 005 actualizado por estas decisiones: **exit 0**, contrato válido en 82 ms (última ejecución informada por el orquestador). CLI 2.64.0 reutilizada desde ~/Documents/Codex/crm-004-web-projects-performance/web/node_modules/.bin/redocly con la configuración web/redocly.yaml de este repo, REDOCLY_TELEMETRY=off y --extends recommended --format=stylish. Un warning info-license (línea 2): no se inventa licencia del proyecto. Sin instalaciones ni cambios a node_modules.
 - git diff --check: **exit 0** por hilo orquestador después de las ediciones. La sección aprobada de 004 se conserva sin cambios y ADR-038–041 siguen Status Proposed. Revisión documental independiente de esta ronda en curso; resultado final en el reporte de decisiones.
 - Alineación 2026-12-27: make lint, Redocly de 005 y git diff --check deben volver a correrse sobre este cambio; el resultado real se registra en el reporte de la ronda, no se da por hecho aquí.
 - Precisión 2026-12-28 (contrato 0.1.3: request_id en QuoteReplace, PUT con QuoteResult, kind replace): Redocly de 005 y git diff --check deben volver a correrse; resultado real en el reporte de la ronda.
+- Revisión del PR #155 (2026-12-28): cambio solo de Markdown (plan, tasks, data-model, research, ADR-048 e índice); el contrato no cambia. git diff --check debe correrse sobre este cambio; resultado real en el reporte de la ronda.
 - make check no se corre para cerrar fases ni se declara hecho: entrega documental; cada implementación deberá pasarlo con PostgreSQL real y code-reviewer.
 
 ## Mantenimiento
 
-Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Cambios en el diseño aprobado de 006/007 que toquen ApprovalLedger, catálogo owner/kind, protocolo de anulación o reconciliación vuelven a R-13 (y a DD-15 si cambia dónde corre el Prepare). Resultado final de checks y archivos en /Users/federicodelillo/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.
+Actualizar alternativa/fuente cuando cambie biblioteca/puerto/servicio; repetir verificación primaria de licencia y pin antes de incorporar dependencia. Cambios de P-n vuelven a spec/plan/modelo/contrato/tasks/ADR juntos; aprobar una respuesta no implica aprobar fases ni código. Cambios en el diseño aprobado de 006/007 que toquen ApprovalLedger, catálogo owner/kind, protocolo de anulación o reconciliación vuelven a R-13 (y a DD-15 si cambia dónde corre el Prepare). Cambios en el puerto CommercialLinks de 004, en la composición de vínculos o en qué estados trata el cambio de moneda vuelven a R-14, DD-16 y ADR-048. Resultado final de checks y archivos en ~/Documents/Codex/crm-progreso/codex-005-diseno-decisiones-1.md.
