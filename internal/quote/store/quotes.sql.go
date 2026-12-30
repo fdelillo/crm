@@ -324,6 +324,66 @@ func (q *Queries) ListQuotes(ctx context.Context, arg ListQuotesParams) ([]AppQu
 	return items, nil
 }
 
+const listQuotesByID = `-- name: ListQuotesByID :many
+SELECT id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at FROM app.quotes WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListQuotesByIDParams struct {
+	TenantID uuid.UUID
+	QuoteIds []uuid.UUID
+}
+
+// The current rows of some quotes of the company: a read compares their revisions after reading their lines and terms.
+func (q *Queries) ListQuotesByID(ctx context.Context, arg ListQuotesByIDParams) ([]AppQuote, error) {
+	rows, err := q.db.Query(ctx, listQuotesByID, arg.TenantID, arg.QuoteIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppQuote
+	for rows.Next() {
+		var i AppQuote
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.Number,
+			&i.Title,
+			&i.Currency,
+			&i.StoredStatus,
+			&i.Revision,
+			&i.DuplicatedFromID,
+			&i.ValidityDays,
+			&i.Terms,
+			&i.Observations,
+			&i.DiscountKind,
+			&i.DiscountBasisPoints,
+			&i.DiscountInputCents,
+			&i.VatKind,
+			&i.VatBasisPoints,
+			&i.SubtotalCents,
+			&i.DiscountCents,
+			&i.NetCents,
+			&i.VatCents,
+			&i.TotalCents,
+			&i.InvalidatedAt,
+			&i.InvalidationCode,
+			&i.InvalidatedBy,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProjectDrafts = `-- name: LockProjectDrafts :many
 SELECT id, currency, revision
 FROM app.quotes

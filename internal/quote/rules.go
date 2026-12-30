@@ -99,11 +99,11 @@ func observableStatus(stored string) Status { return Status(stored) }
 // capabilities is what the caller can do with a quote. Each action is on only when its operation is delivered, the role allows
 // it and the status admits it: the edition of a draft is delivered, both roles may do it (quotes.manage and projects.manage); the
 // copy, the retirements, the PDF, the emission and the link arrive with their phases. Approving and voiding stay off while their
-// providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10). An archived project still
-// refuses the edition with 409: the quote alone does not tell it.
+// providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10). The draft of an archived project
+// cannot be edited: the replacement answers 409 (005/ui.md §9).
 // T-005-B204 (005/FR-012, FR-017, DD-8)
-func (s *Service) capabilities(p authz.Principal, row store.AppQuote) Capabilities {
-	return Capabilities{Edit: canManage(p) && row.StoredStatus == string(StatusDraft)}
+func (s *Service) capabilities(p authz.Principal, row store.AppQuote, projectArchived bool) Capabilities {
+	return Capabilities{Edit: canManage(p) && !projectArchived && row.StoredStatus == string(StatusDraft)}
 }
 
 func textFrom(t pgtype.Text) *string {
@@ -150,14 +150,14 @@ func intFrom(v pgtype.Int4) *int {
 }
 
 // quoteOf builds the aggregate of a row with its lines and payment terms, in their order. The money is in the currency of the quote.
-func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm) Quote {
+func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm, projectArchived bool) Quote {
 	money := func(cents int64) Money { return Money{AmountCents: cents, Currency: row.Currency} }
 	q := Quote{ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Title: row.Title, Currency: row.Currency,
 		Status: observableStatus(row.StoredStatus), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
 		Terms: textFrom(row.Terms), Observations: textFrom(row.Observations), VAT: VAT{Kind: row.VatKind, BasisPoints: intFrom(row.VatBasisPoints)},
 		Totals: Totals{Subtotal: money(row.SubtotalCents), Discount: money(row.DiscountCents), Net: money(row.NetCents),
 			VAT: money(row.VatCents), Total: money(row.TotalCents)},
-		InvalidatedAt: row.InvalidatedAt, InvalidationCode: textFrom(row.InvalidationCode), Capabilities: s.capabilities(p, row),
+		InvalidatedAt: row.InvalidatedAt, InvalidationCode: textFrom(row.InvalidationCode), Capabilities: s.capabilities(p, row, projectArchived),
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if row.DuplicatedFromID.Valid {
 		id := row.DuplicatedFromID.UUID
@@ -244,20 +244,52 @@ func int8From(v pgtype.Int8) *int64 {
 	return &n
 }
 
+// readAttempts bounds how many times a read starts again because a quote changed under it.
+const readAttempts = 3
+
 // readQuotes builds the aggregates of some rows of the company, reading their lines and payment terms in two queries for all of them.
-func (s *Service) readQuotes(ctx context.Context, q *store.Queries, p authz.Principal, rows []store.AppQuote) ([]Quote, error) {
+//
+// Under READ COMMITTED each query sees what was committed by then, and the reads take no lock. Every change of the content of a
+// quote moves its revision in the same transaction, so the rows are read again after the lines and the terms: if no revision
+// moved, all of it belongs to the same version; otherwise the read starts again from the new rows (005/BR-02, FR-012).
+func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote) ([]Quote, error) {
+	q := store.New(tx)
 	ids := make([]uuid.UUID, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
-	items, err := q.ListQuoteItems(ctx, store.ListQuoteItemsParams{TenantID: p.TenantID, QuoteIds: ids})
-	if err != nil {
-		return nil, fmt.Errorf("quote: list items: %w", db.MapError(err))
+	for attempt := 0; attempt < readAttempts; attempt++ {
+		items, err := q.ListQuoteItems(ctx, store.ListQuoteItemsParams{TenantID: p.TenantID, QuoteIds: ids})
+		if err != nil {
+			return nil, fmt.Errorf("quote: list items: %w", db.MapError(err))
+		}
+		terms, err := q.ListQuotePaymentTerms(ctx, store.ListQuotePaymentTermsParams{TenantID: p.TenantID, QuoteIds: ids})
+		if err != nil {
+			return nil, fmt.Errorf("quote: list payment terms: %w", db.MapError(err))
+		}
+		current, err := q.ListQuotesByID(ctx, store.ListQuotesByIDParams{TenantID: p.TenantID, QuoteIds: ids})
+		if err != nil {
+			return nil, fmt.Errorf("quote: check revisions: %w", db.MapError(err))
+		}
+		currentOf := map[uuid.UUID]store.AppQuote{}
+		for _, r := range current {
+			currentOf[r.ID] = r
+		}
+		moved := false
+		for i, r := range rows {
+			if c, ok := currentOf[r.ID]; ok && c.Revision != r.Revision {
+				rows[i], moved = c, true
+			}
+		}
+		if !moved {
+			return s.assemble(ctx, tx, p, rows, items, terms)
+		}
 	}
-	terms, err := q.ListQuotePaymentTerms(ctx, store.ListQuotePaymentTermsParams{TenantID: p.TenantID, QuoteIds: ids})
-	if err != nil {
-		return nil, fmt.Errorf("quote: list payment terms: %w", db.MapError(err))
-	}
+	return nil, fmt.Errorf("quote: the quotes kept changing while they were read: %w", db.ErrUnavailable)
+}
+
+// assemble joins rows with their lines and terms, and asks each project once whether it is archived.
+func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm) ([]Quote, error) {
 	itemsOf := map[uuid.UUID][]store.AppQuoteItem{}
 	for _, it := range items {
 		itemsOf[it.QuoteID] = append(itemsOf[it.QuoteID], it)
@@ -266,16 +298,26 @@ func (s *Service) readQuotes(ctx context.Context, q *store.Queries, p authz.Prin
 	for _, t := range terms {
 		termsOf[t.QuoteID] = append(termsOf[t.QuoteID], t)
 	}
+	archivedOf := map[uuid.UUID]bool{}
 	out := make([]Quote, len(rows))
 	for i, r := range rows {
-		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID])
+		archived, known := archivedOf[r.ProjectID]
+		if !known {
+			ref, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, r.ProjectID)
+			if err != nil {
+				return nil, projectError(err)
+			}
+			archived = ref.Archived
+			archivedOf[r.ProjectID] = archived
+		}
+		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID], archived)
 	}
 	return out, nil
 }
 
 // readQuote is readQuotes for one row.
-func (s *Service) readQuote(ctx context.Context, q *store.Queries, p authz.Principal, row store.AppQuote) (Quote, error) {
-	out, err := s.readQuotes(ctx, q, p, []store.AppQuote{row})
+func (s *Service) readQuote(ctx context.Context, tx db.Tx, p authz.Principal, row store.AppQuote) (Quote, error) {
+	out, err := s.readQuotes(ctx, tx, p, []store.AppQuote{row})
 	if err != nil {
 		return Quote{}, err
 	}

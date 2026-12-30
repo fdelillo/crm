@@ -94,18 +94,21 @@ func TestCreateFingerprint(t *testing.T) {
 func TestCapabilitiesFollowTheDeliveredPhases(t *testing.T) {
 	s := &Service{d: Deps{Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}}
 	for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleOperator} {
-		if got := s.capabilities(authz.Principal{Role: role}, testRow()); got != (Capabilities{Edit: true}) {
+		if got := s.capabilities(authz.Principal{Role: role}, testRow(), false); got != (Capabilities{Edit: true}) {
 			t.Errorf("%s: capabilities of a draft %+v, want only the edition on", role, got)
 		}
 		for _, status := range []Status{StatusSent, StatusApproved, StatusDiscarded, StatusCancelled} {
 			row := testRow()
 			row.StoredStatus = string(status)
-			if got := s.capabilities(authz.Principal{Role: role}, row); got != (Capabilities{}) {
+			if got := s.capabilities(authz.Principal{Role: role}, row, false); got != (Capabilities{}) {
 				t.Errorf("%s: capabilities of a %s quote %+v, want every one off", role, status, got)
 			}
 		}
 	}
-	if got := s.capabilities(authz.Principal{Role: authz.Role("otro")}, testRow()); got != (Capabilities{}) {
+	if got := s.capabilities(authz.Principal{Role: authz.RoleAdmin}, testRow(), true); got != (Capabilities{}) {
+		t.Errorf("a draft of an archived project: %+v, want every one off", got)
+	}
+	if got := s.capabilities(authz.Principal{Role: authz.Role("otro")}, testRow(), false); got != (Capabilities{}) {
 		t.Errorf("a role without quotes.manage: %+v, want every one off", got)
 	}
 }

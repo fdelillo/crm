@@ -55,7 +55,7 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 			return fmt.Errorf("quote: get quote: %w", db.MapError(err))
 		}
 		projectID = current.ProjectID // it never changes: the lock and the reconciliation can take it from this read
-		if res, found, err := s.replay(ctx, q, p, norm.RequestID, fp); err != nil || found {
+		if res, found, err := s.replay(ctx, tx, p, norm.RequestID, fp); err != nil || found {
 			out = res
 			return err
 		}
@@ -72,7 +72,7 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 			return fmt.Errorf("quote: lock quote: %w", db.MapError(err))
 		}
 		// The same request may have committed while this one waited for the locks.
-		if res, found, err := s.replay(ctx, q, p, norm.RequestID, fp); err != nil || found {
+		if res, found, err := s.replay(ctx, tx, p, norm.RequestID, fp); err != nil || found {
 			out = res
 			return err
 		}
@@ -112,7 +112,7 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 			}
 			return fmt.Errorf("quote: insert receipt: %w", db.MapError(err))
 		}
-		out = Result{Quote: s.quoteOf(p, row, items, terms), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
+		out = Result{Quote: s.quoteOf(p, row, items, terms, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
 		return nil
 	})

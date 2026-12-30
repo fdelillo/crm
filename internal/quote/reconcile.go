@@ -8,7 +8,6 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/db"
-	"github.com/fdelillo/crm/internal/quote/store"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +45,7 @@ func (s *Service) reconcile(ctx context.Context, p authz.Principal, projectID, r
 		if _, err := s.d.Projects.LockCommercialProjectInTx(ctx, tx, p, projectID); err != nil {
 			return projectError(err)
 		}
-		res, ok, err := s.replay(ctx, store.New(tx), p, requestID, fp)
+		res, ok, err := s.replay(ctx, tx, p, requestID, fp)
 		if errors.Is(err, ErrRequestConflict) {
 			return nil // the request is another command's: this attempt did not commit
 		}

@@ -37,6 +37,10 @@ SELECT * FROM app.quote_commands WHERE tenant_id = @tenant_id AND request_id = @
 -- name: GetQuote :one
 SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: ListQuotesByID :many
+-- The current rows of some quotes of the company: a read compares their revisions after reading their lines and terms.
+SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = ANY(@quote_ids::uuid[]);
+
 -- name: ListQuotes :many
 -- The quotes of one project, newest number first, with one row more than the page asks for to tell whether there is another
 -- page (005/DD-5). The status is the observable one: until the documents of the emission exist no quote can be sent, so

@@ -65,7 +65,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 		if fields != nil {
 			return s.invalidRequest(ctx, q, p, in.RequestID, fields)
 		}
-		res, found, err := s.replay(ctx, q, p, norm.RequestID, fp)
+		res, found, err := s.replay(ctx, tx, p, norm.RequestID, fp)
 		if err != nil || found {
 			out, replayed = res, found
 			return err
@@ -115,7 +115,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 			return projectError(err)
 		}
 		// The same request may have committed while this one waited for the locks.
-		if res, found, err := s.replay(ctx, q, p, norm.RequestID, fp); err != nil || found {
+		if res, found, err := s.replay(ctx, tx, p, norm.RequestID, fp); err != nil || found {
 			out = res
 			return err
 		}
@@ -151,7 +151,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 			IP: meta.IP, UserAgent: meta.UserAgent}); err != nil {
 			return fmt.Errorf("quote: audit created: %w", err)
 		}
-		out = Result{Quote: s.quoteOf(p, row, nil, nil), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
+		out = Result{Quote: s.quoteOf(p, row, nil, nil, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
 		return nil
 	})
@@ -182,7 +182,8 @@ func (s *Service) ensureCounter(ctx context.Context, tenantID uuid.UUID) error {
 // replay looks up the receipt of a request. A receipt of another actor or another fingerprint (which covers another kind of
 // command, project or content) is ErrRequestConflict and says nothing of the other command. A matching one is answered with
 // its receipt and warnings and the quote as it is now: the receipt never repeats an effect (005/DD-2).
-func (s *Service) replay(ctx context.Context, q *store.Queries, p authz.Principal, requestID uuid.UUID, fp []byte) (Result, bool, error) {
+func (s *Service) replay(ctx context.Context, tx db.Tx, p authz.Principal, requestID uuid.UUID, fp []byte) (Result, bool, error) {
+	q := store.New(tx)
 	cmd, err := q.FindQuoteCommand(ctx, store.FindQuoteCommandParams{TenantID: p.TenantID, RequestID: requestID})
 	if err != nil {
 		if isNotFound(err) {
@@ -197,7 +198,7 @@ func (s *Service) replay(ctx context.Context, q *store.Queries, p authz.Principa
 	if err != nil {
 		return Result{}, false, fmt.Errorf("quote: quote of the receipt: %w", db.MapError(err))
 	}
-	current, err := s.readQuote(ctx, q, p, row)
+	current, err := s.readQuote(ctx, tx, p, row)
 	if err != nil {
 		return Result{}, false, err
 	}
@@ -221,7 +222,7 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Quo
 			}
 			return fmt.Errorf("quote: get quote: %w", db.MapError(err))
 		}
-		out, err = s.readQuote(ctx, q, p, row)
+		out, err = s.readQuote(ctx, tx, p, row)
 		return err
 	})
 	if err != nil {
@@ -257,7 +258,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, projectID uuid.UU
 		if len(rows) > f.Limit {
 			page.HasMore, rows = true, rows[:f.Limit]
 		}
-		page.Items, err = s.readQuotes(ctx, q, p, rows)
+		page.Items, err = s.readQuotes(ctx, tx, p, rows)
 		return err
 	})
 	if err != nil {
