@@ -170,7 +170,7 @@ func TestSignupAndMeHTTP(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	if result.User.Email != email || result.User.Role != "admin" || result.User.EmailVerified || len(result.Permissions) != 16 || !slices.Contains(result.Permissions, "suppliers.manage_contact") {
+	if result.User.Email != email || result.User.Role != "admin" || result.User.EmailVerified || len(result.Permissions) != 19 || !slices.Contains(result.Permissions, "suppliers.manage_contact") || !slices.Contains(result.Permissions, "quotes.approve") {
 		t.Fatalf("signup response = %+v", result)
 	}
 	me, err := server.Client.Get(server.URL + "/api/v1/me")
@@ -189,7 +189,7 @@ func TestSignupAndMeHTTP(t *testing.T) {
 	if err := json.NewDecoder(me.Body).Decode(&meBody); err != nil {
 		t.Fatal(err)
 	}
-	if meBody.User.Email != email || meBody.User.Role != "admin" || len(meBody.Permissions) != 16 || !slices.Contains(meBody.Permissions, "suppliers.manage_contact") {
+	if meBody.User.Email != email || meBody.User.Role != "admin" || len(meBody.Permissions) != 19 || !slices.Contains(meBody.Permissions, "suppliers.manage_contact") {
 		t.Fatalf("me response = %+v", meBody)
 	}
 	runner := db.NewTxRunner(pgtest.AppPool(t))

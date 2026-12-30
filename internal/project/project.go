@@ -87,9 +87,9 @@ type Deps struct {
 	Locations Locations
 	Finance   Finance
 	Costs     Provider
-	// Links is the guard of the monetary and commercial links that block a change of customer or currency (004/DD-5).
-	// Until 005 and the ledger of 007 exist the composition gives it NoCommercialLinks, which is only true while they
-	// were never installed.
+	// Links is the guard of the monetary and commercial links that block a change of customer or currency (004/DD-5). It has
+	// to cover every installed module that can create links (ADR-048): the provider of quotes since 005 is installed, the
+	// ledger when the financial provider is. NoCommercialLinks covers nothing, so it is only valid while none of them is.
 	Links CommercialLinks
 	// Storage is the private object store of the attachments (ADR-011, ADR-036): the same port and adapter as the logo.
 	Storage objectstore.ObjectStorage
@@ -97,7 +97,8 @@ type Deps struct {
 
 // Service is the use cases of projects.
 type Service struct {
-	d Deps
+	d      Deps
+	covers map[LinkSource]bool
 }
 
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
@@ -106,10 +107,17 @@ func NewService(d Deps) *Service {
 		d.Locations == nil || d.Finance == nil || d.Costs == nil || d.Links == nil || d.Storage == nil {
 		panic("project: invalid service dependencies")
 	}
-	// A ledger that is installed means monetary links may exist: "no links" can no longer be assumed, so a deployment that
-	// forgot the real guard does not start (004/DD-5, fail closed).
-	if _, never := d.Links.(NoCommercialLinks); never && d.Finance.Available() {
-		panic("project: the financial provider is installed but the commercial links guard is not")
+	// A ledger that is installed means monetary links may exist: "no links" can no longer be assumed, so a deployment whose
+	// guard does not read the ledger does not start (004/DD-5, ADR-048, fail closed). NoCommercialLinks covers nothing.
+	// T-005-B108 (005/DD-16, ADR-048, INV-23)
+	covers := map[LinkSource]bool{}
+	if declared, ok := d.Links.(LinkCoverage); ok {
+		for _, src := range declared.CoveredLinkSources() {
+			covers[src] = true
+		}
+	}
+	if d.Finance.Available() && !covers[LinkSourceLedger] {
+		panic("project: the financial provider is installed but the commercial links guard does not cover the ledger")
 	}
 	if _, traced := d.Runner.(tracedRunner); !traced {
 		d.Runner = tracedRunner{d.Runner} // every transaction is a step of the trace of its request (plan §12.1)
@@ -117,8 +125,13 @@ func NewService(d Deps) *Service {
 	if _, metered := d.Storage.(meteredStorage); !metered {
 		d.Storage = meteredStorage{d.Storage} // every transfer with the store is counted (plan §12.1)
 	}
-	return &Service{d: d}
+	return &Service{d: d, covers: covers}
 }
+
+// CoversLinksOf says whether the guard this service was built with reads the links of a module (ADR-048): the constructor of
+// each module that creates links asks it, and refuses to start without it.
+// T-005-B108 (005/DD-16, ADR-048, INV-23)
+func (s *Service) CoversLinksOf(src LinkSource) bool { return s.covers[src] }
 
 // Provider says whether a financial capability is installed and working. The unavailable providers below are the only ones
 // until 007 and 009 exist: they never answer with a zero amount, they say they are not there (004/INV-8, FR-012).

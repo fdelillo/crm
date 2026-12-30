@@ -8,6 +8,7 @@ import (
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/google/uuid"
 )
 
@@ -39,6 +40,7 @@ func (*projectLabelSpy) ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []u
 func (*projectLabelSpy) LockCostProjectsInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID) ([]references.CostProject, error) {
 	return nil, nil
 }
+func (*projectLabelSpy) CoversLinksOf(project.LinkSource) bool { return true }
 
 // T-006-B201 (C10, C11): references are deduplicated and resolved in bounded batches; a failed batch fails the whole lookup.
 func TestPartyLabelLookupDeduplicatesBatchesAndFailsClosed(t *testing.T) {

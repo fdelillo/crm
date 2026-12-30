@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -66,6 +67,7 @@ type failingDirectProjectLabels struct{ err error }
 func (p failingDirectProjectLabels) ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error) {
 	return nil, p.err
 }
+func (failingDirectProjectLabels) CoversLinksOf(project.LinkSource) bool { return true }
 
 type costBatchStats struct {
 	snapshotLimits     []int
@@ -291,8 +293,11 @@ func TestDirectExpenseProjectCostTotalBound(t *testing.T) {
 		if amount == MaxSafeAmount && err != nil {
 			t.Fatalf("max safe expense: %v", err)
 		}
-		if amount == 1 && !errors.Is(err, ErrAmountOutOfRange) {
-			t.Fatalf("overflow expense error = %v; want out of range", err)
+		if amount == 1 {
+			var fields AccountFields
+			if !errors.As(err, &fields) || fields["allocations"] != "out_of_range" {
+				t.Fatalf("overflow expense error = %v; want allocations out_of_range", err)
+			}
 		}
 	}
 }
@@ -343,7 +348,7 @@ func TestDirectExpenseHistoryProjectLabelProviderFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			broken := NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, LabelProviders{Parties: f.Parties, Projects: tc.provider})
 			router := chi.NewRouter()
-			RegisterRoutes(router, broken, nil)
+			RegisterRoutes(router, broken, slog.Default())
 			req := httptest.NewRequest("GET", "/api/v1/money-accounts/"+accountID.String()+"/movements?project_id="+prj.ID.String(), nil)
 			req = req.WithContext(authz.WithPrincipal(req.Context(), p))
 			rec := httptest.NewRecorder()

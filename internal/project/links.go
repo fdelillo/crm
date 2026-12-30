@@ -81,8 +81,25 @@ type CommercialLinks interface {
 	ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID, in CurrencyChangeInput) (CurrencyChangeResult, error)
 }
 
-// NoCommercialLinks is the guard of a deployment where quotes and the ledger were never installed, so a project cannot have
-// links to them. It is not a default for a failure: NewService refuses it when the financial provider is installed.
+// LinkSource is a module whose facts can fix the customer or the currency of a project (ADR-048).
+type LinkSource string
+
+const (
+	LinkSourceQuotes LinkSource = "quotes" // 005
+	LinkSourceLedger LinkSource = "ledger" // 007
+	LinkSourceCash   LinkSource = "cash"   // 006
+)
+
+// LinkCoverage is implemented by a CommercialLinks provider that really reads links: it names the modules it reads. A provider
+// that does not implement it, NoCommercialLinks included, covers nothing (ADR-048).
+// T-005-B108 (005/DD-16, ADR-048, INV-7, INV-23, INV-24)
+type LinkCoverage interface {
+	CoveredLinkSources() []LinkSource
+}
+
+// NoCommercialLinks is the guard of a deployment where no module that creates links is installed, so a project cannot have
+// links to any of them. It is not a default for a failure: it covers nothing, so NewService refuses it when the financial
+// provider is installed and quote refuses it as soon as quotes are (ADR-048).
 type NoCommercialLinks struct{}
 
 func (NoCommercialLinks) CheckIdentityChangeInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (IdentityChangeState, error) {

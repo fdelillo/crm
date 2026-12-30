@@ -12,6 +12,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 )
@@ -79,6 +80,7 @@ type ProjectLabel = references.ProjectLabel
 type Projects interface {
 	ProjectLabelsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) ([]ProjectLabel, error)
 	LockCostProjectsInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID) ([]references.CostProject, error)
+	CoversLinksOf(project.LinkSource) bool
 }
 
 type LabelProviders struct {
@@ -98,6 +100,9 @@ func NewService(runner db.TxRunner, recorder audit.Recorder, locations LocationR
 	}
 	if labels.Parties == nil || labels.Projects == nil {
 		panic("cash: invalid label providers")
+	}
+	if !labels.Projects.CoversLinksOf(project.LinkSourceCash) {
+		panic("cash: the guard of links of the projects does not cover cash")
 	}
 	return &Service{runner: runner, balanceReader: newBalanceReader(), audit: recorder, locations: locations, authors: authors, categories: categories, clock: c, labels: labels}
 }

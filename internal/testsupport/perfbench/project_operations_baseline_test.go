@@ -142,7 +142,7 @@ func TestProjectOperationsBaseline(t *testing.T) {
 	files := &discardStorage{}
 	projects := project.NewService(project.Deps{Runner: e.runner, Audit: recorder, Clock: c, Logger: e.logger, Pipeline: configuration, Customers: parties,
 		Locations: e.templated, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: project.NoCommercialLinks{}, Storage: files})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(e.users, e.templated, configuration, parties, projects, c, e.logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(e.users, e.templated, configuration, parties, projects, nil, c, e.logger),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: http.NotFoundHandler()}, app.NewCommonMiddleware(e.logger, false, nil))
 
 	// --- the sample ------------------------------------------------------------------------------------------------

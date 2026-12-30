@@ -29,8 +29,10 @@ func companyTables(t *testing.T) []string {
 // Declared so that a table skipped by the sweep is a visible decision, not a silent one.
 var (
 	// T-003-B102, plan §5.1: replaceable contacts have no UPDATE. T-004-B101, data-model §5: the stage history is append-only; so is the currency history (T-004-B202) and the notes (T-004-B301).
-	tablesWithoutCompanyUpdate = []string{"audit_log", "cash_cost_allocations", "cash_movements", "cash_openings", "operation_commands", "operation_voids", "operations", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes"}
-	tablesWithCompanyDelete    = []string{"party_phones"} // T-003-B102, plan §5.1: replaceable contacts may be deleted.
+	// T-005-B101 (005/data-model §5): the receipts of the quotes are append-only.
+	tablesWithoutCompanyUpdate = []string{"audit_log", "cash_cost_allocations", "cash_movements", "cash_openings", "operation_commands", "operation_voids", "operations", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes", "quote_commands"}
+
+	tablesWithCompanyDelete = []string{"party_phones"} // T-003-B102, plan §5.1: replaceable contacts may be deleted.
 )
 
 // T-B110, SC-002 (database level), principle III: with two companies that have a row in every table,

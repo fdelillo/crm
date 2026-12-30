@@ -255,6 +255,38 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, $3, 'Fixture project stage', 'open', $4) RETURNING id`, tenantID, project, stage, userID).Scan(&id)
 		return id, err
 	},
+	"quote_counters": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.quote_counters (tenant_id, last_number)
+			VALUES ($1, 1) RETURNING id`, tenantID).Scan(&id)
+		return id, err
+	},
+	"quotes": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		_, id, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		return id, err
+	},
+	"quote_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.quote_commands (tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id,
+				fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status)
+			VALUES ($1, gen_random_uuid(), $2, 'create', $3, $4, 1, $5, 1, 1, 'draft') RETURNING id`, tenantID, userID, quote, project, randomHash()).Scan(&id)
+		return id, err
+	},
+}
+
+// insertQuoteRow adds a project and an empty draft of it with the next number of the company.
+func insertQuoteRow(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (project, quote uuid.UUID, err error) {
+	if project, _, err = insertProjectRow(ctx, tx, tenantID, userID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.quotes (tenant_id, project_id, number, title, currency, validity_days, created_by, updated_by)
+		VALUES ($1, $2, (SELECT coalesce(max(number), 0) + 1 FROM app.quotes WHERE tenant_id = $1), 'Fixture quote', 'ARS', 15, $3, $3)
+		RETURNING id`, tenantID, project, userID).Scan(&quote)
+	return project, quote, err
 }
 
 func randomHash() []byte {
@@ -321,6 +353,12 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		if name == "users" {
 			c.UserID = id
 		}
+	}
+	// quote_commands and quotes are inserted independently by the generic fixture. Keep the counter past every seeded number so
+	// the first quote created through quote.Service cannot reuse an existing number.
+	if _, err := tx.Exec(ctx, `UPDATE app.quote_counters SET last_number = COALESCE((SELECT max(number) FROM app.quotes WHERE tenant_id = $1), 0)
+		WHERE tenant_id = $1`, c.ID); err != nil {
+		t.Fatalf("fixture: aligning quote counter: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

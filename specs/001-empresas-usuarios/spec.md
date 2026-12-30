@@ -100,7 +100,7 @@ El Administrador invita a un empleado administrativo como Operador.
 |---------------|:-------------:|:--------:|
 | Clientes (alta, edición, consulta) | ✔ | ✔ |
 | Proyectos, notas, adjuntos, cambio de etapa | ✔ | ✔ |
-| Presupuestos (crear, PDF, enviar, aprobar) | ✔ | ✔ |
+| Presupuestos (crear, editar, duplicar, descartar, PDF, enviar, consultar) | ✔ | ✔ |
 | Registrar cobros de clientes (incluso con cheques) | ✔ | ✔ |
 | Ver saldo de un cliente o proyecto | ✔ | ✔ |
 | Ver costos y margen de un proyecto | ✔ | ✗ |
@@ -114,6 +114,9 @@ El Administrador invita a un empleado administrativo como Operador.
 | Reportes | ✔ | ✗ |
 | Configuración y usuarios | ✔ | ✗ |
 | Anular movimientos (sin límite de antigüedad) | ✔ | ✗ |
+| Presupuestos: aprobar (spec 005, ADR-041) | ✔ | ✗ |
+| Presupuestos: cancelar (spec 005, ADR-041) | ✔ | ✗ |
+| Presupuestos: revocar el enlace público (spec 005, ADR-041) | ✔ | ✗ |
 
 - **FR-008**: El sistema DEBE registrar en la auditoría los inicios de sesión, las
   invitaciones y los cambios de rol.

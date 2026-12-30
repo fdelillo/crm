@@ -54,7 +54,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 		t.Fatal(err)
 	}
 	ops := contract.Default(t).Operations()
-	for _, problem := range contractRouteProblems(ops, seen) {
+	for _, problem := range contractRouteProblems(ops, seen, pendingOperations) {
 		t.Error(problem)
 	}
 	for key := range isolationCases {
@@ -68,7 +68,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 
 // T-B801: every route of the API router has a declared isolation case and matches the OpenAPI paths.
 func TestIsolationRouteCoverage(t *testing.T) {
-	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
 }
 
 // Expectations are declared independently of both the router and the contract.
@@ -142,6 +142,11 @@ var isolationCases = map[string]string{
 	"POST /api/v1/projects/{projectId}/opening/void":                          "foreign_project_id",
 	"GET /api/v1/projects/{projectId}/costs":                                  "foreign_project_id",
 	"POST /api/v1/projects/{projectId}/margin-query":                          "foreign_project_id",
+	"GET /api/v1/projects/{projectId}/quotes":                                 "foreign_project_id",
+	"POST /api/v1/projects/{projectId}/quotes":                                "foreign_project_id",
+	"GET /api/v1/quotes/{quoteId}":                                            "foreign_quote_id",
+	"POST /api/v1/quotes/{quoteId}/approve":                                   "foreign_quote_id",
+	"POST /api/v1/quotes/{quoteId}/void-approval":                             "foreign_quote_id",
 	"GET /api/v1/parties":                                                     "party_list",
 	"POST /api/v1/parties":                                                    "party_create",
 	"POST /api/v1/parties/possible-duplicates":                                "party_duplicates",
@@ -513,7 +518,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			t.Error("sentinel_checks and state_checks must both be positive")
 		}
 	})
-	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
 	keys := make([]string, 0, len(isolationCases))
 	for k := range isolationCases {
 		keys = append(keys, k)
@@ -523,7 +528,8 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
 			method, path := parts[0], parts[1]
@@ -856,6 +862,34 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					}
 				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+			case "foreign_quote_id":
+				if !strings.Contains(path, "{quoteId}") {
+					t.Fatalf("%s: quote-id isolation case requires {quoteId}", key)
+				}
+				// T-005-B101 (005/INV-1, INV-9): B's quote is the 404 of a quote that does not exist, byte for byte, and its title is in
+				// no answer; nothing of A or B changes.
+				foreign := createQuoteAs(t, f, f.B, "Propuesta ajena reservada")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				checkQuote := func(rec *httptest.ResponseRecorder) {
+					checkResponse(rec)
+					counts.verifySentinel(t, !bytes.Contains(rec.Body.Bytes(), []byte("ajena reservada")), "B's quote title in an answer: %s", rec.Body.String())
+				}
+				var payload []byte
+				ct := ""
+				if method == "POST" {
+					payload, ct = []byte(`{}`), "application/json"
+				}
+				withIP := httpx.ClientIP(nil, f.Logger)(api)
+				httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					missing := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{quoteId}", uuid.NewString()), ct, payload, "", 404, checkQuote)
+					for _, id := range []string{foreign.ID.String(), "no-uuid"} {
+						rec := isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, strings.ReplaceAll(path, "{quoteId}", id), ct, payload, "", 404, checkQuote)
+						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "foreign quote 404 differs byte for byte from absent id: %s != %s", rec.Body.String(), missing.Body.String())
+						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "foreign quote 404 headers differ from absent id: %v != %v", rec.Header(), missing.Header())
+						assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					}
+				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
 			case "party_list":
 				// B has a party that matches every term A searches for; A needs one of its own to be told apart from it.
 				own := createPartyAs(t, f, f.A, "Perez propio", "11 4567-8901")
@@ -1124,7 +1158,8 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Clock, f.Logger, cashService)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]
 			if strings.Contains(path, "{catalogItemId}") {
@@ -1145,6 +1180,9 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				if strings.Contains(path, "{attachmentId}") {
 					path = strings.ReplaceAll(path, "{attachmentId}", uploadPDFAs(t, f, f.A, own.ID).String())
 				}
+			}
+			if strings.Contains(path, "{quoteId}") {
+				path = strings.ReplaceAll(path, "{quoteId}", createQuoteAs(t, f, f.A, "Propuesta propia").ID.String())
 			}
 			beforeA, beforeB := f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 			etag := ""
