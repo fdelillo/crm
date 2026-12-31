@@ -124,14 +124,12 @@ func (s *Service) CreateTransfer(ctx context.Context, p authz.Principal, input T
 		}
 		posted, err := s.PostInTx(ctx, tx, p, Posting{Operation: op, Owner: operation.OwnerCash, Kind: operation.KindTransfer,
 			EffectiveOn: date, Classification: "internal_transfer", Movements: postingMovements})
+		// PostInTx checks every chronological prefix and the totals per currency.
+		if errors.Is(err, ErrAmountOutOfRange) {
+			return AccountFields{"source_amount": "out_of_range"}
+		}
 		if err != nil {
 			return fmt.Errorf("cash: post transfer: %w", err)
-		}
-		if err := s.validateAccountsAndTotalsInTx(ctx, tx, p.TenantID); err != nil {
-			if errors.Is(err, ErrAmountOutOfRange) {
-				return AccountFields{"source_amount": "out_of_range"}
-			}
-			return err
 		}
 		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: ptrUUID(op.ID()), AccountRevisions: posted.AccountRevisions, Warnings: []string{}}
 		for _, id := range []uuid.UUID{source.ID, destination.ID} {

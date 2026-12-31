@@ -936,3 +936,40 @@ func TestTransferSecondLegFailureRollsBackOperationAndFirstLeg(t *testing.T) {
 		t.Fatalf("rollback left operations=%d movements=%d; want zero", operations, movements)
 	}
 }
+
+// T-006-B303 (M10): a transfer that only breaks a total or an earlier prefix is a 422, not a 500.
+func TestTransferOutOfRangeByTotalOrEarlierPrefix(t *testing.T) {
+	_, p, service, _, categoryID := directExpenseSetup(t)
+	ctx := context.Background()
+	today := time.Now().UTC().Format("2006-01-02")
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	create := func(name string, currency Currency, balance int64) uuid.UUID {
+		created, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: string(currency),
+			OpeningBalance: Money{AmountCents: balance, Currency: string(currency)}, OpeningDate: yesterday}, audit.Entry{})
+		if err != nil || created.AccountID == nil {
+			t.Fatalf("create %s: %+v, %v", name, created, err)
+		}
+		return *created.AccountID
+	}
+	assertRejected := func(name string, command TransferCommand) {
+		_, err := service.CreateTransfer(ctx, p, command, audit.Entry{})
+		var fields AccountFields
+		if !errors.As(err, &fields) || fields["source_amount"] != "out_of_range" {
+			t.Errorf("%s: error=%v; want source_amount out_of_range", name, err)
+		}
+	}
+	full := create("Total full", "ARS", MaxSafeAmount)
+	empty := create("Total empty", "ARS", 0)
+	dollars := create("Total dollars", "USD", 1)
+	assertRejected("currency total", TransferCommand{RequestID: uuid.New(), EffectiveOn: today, SourceAccountID: dollars, DestinationAccountID: empty,
+		SourceAmount: Money{AmountCents: 1, Currency: "USD"}, DestinationAmount: Money{AmountCents: 1, Currency: "ARS"}})
+
+	// Yesterday the destination is at the maximum; today's expense leaves room only for the final balance.
+	if _, err := service.CreateExpense(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: today, AccountID: full,
+		Amount: Money{AmountCents: 10, Currency: "ARS"}, CategoryID: categoryID, Description: "Baja posterior"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	source := create("Prefix source", "ARS", -10)
+	assertRejected("earlier prefix", TransferCommand{RequestID: uuid.New(), EffectiveOn: yesterday, SourceAccountID: source, DestinationAccountID: full,
+		SourceAmount: Money{AmountCents: 5, Currency: "ARS"}, DestinationAmount: Money{AmountCents: 5, Currency: "ARS"}})
+}
