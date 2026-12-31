@@ -26,10 +26,11 @@ const (
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permissions are decided before the body is read or the quote is looked up (001/INV-12, 005/DD-8).
 //
-// Delivered so far: the list, the creation, the sheet and the replacement of a draft, and the approval and its void with their guards
-// (409 while their providers are not real). The other operations of the contract (copy, retirements, PDF, emission, links and the
-// public download) arrive with their phases and are not registered yet.
-// T-005-B104, T-005-B106 (005/FR-001, FR-008, FR-017, DD-1, DD-8, DD-12, ADR-041, INV-9, INV-10), T-005-B204 (005/FR-012, DD-2)
+// Delivered so far: the list, the creation, the sheet and the replacement of a draft, the copy, the discard and the cancellation, and
+// the approval and its void with their guards (409 while their providers are not real). The other operations of the contract (PDF,
+// emission, links and the public download) arrive with their phases and are not registered yet.
+// T-005-B104, T-005-B106 (005/FR-001, FR-008, FR-017, DD-1, DD-8, DD-12, ADR-041, INV-9, INV-10), T-005-B204 (005/FR-012, DD-2),
+// T-005-B302 (005/FR-009, FR-015, DD-6)
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.QuotesManage), authz.RequirePermission(authz.ProjectsManage))
@@ -65,15 +66,8 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			p, _ := authz.PrincipalFrom(req.Context())
 			in, fields := body.toNewQuote(projectID)
 			if fields != nil {
-				// The rest of the fields are reported with the ones that are absent, so the form marks them all at once.
-				if _, more := normalizeNewQuote(in); more != nil {
-					for k, v := range more {
-						if _, taken := fields[k]; !taken {
-							fields[k] = v
-						}
-					}
-				}
-				writeError(w, req, service.RejectInvalidCreate(req.Context(), p, projectID, in.RequestID, fields), logger)
+				_, more := normalizeNewQuote(in)
+				writeError(w, req, service.RejectInvalidCreate(req.Context(), p, projectID, in.RequestID, fields.with(more)), logger)
 				return
 			}
 			res, err := service.Create(req.Context(), p, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
@@ -106,15 +100,8 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			p, _ := authz.PrincipalFrom(req.Context())
 			in, fields := body.toReplacement()
 			if fields != nil {
-				// The rest of the fields are reported with the ones that are absent, so the form marks them all at once.
-				if _, more := normalizeReplacement(in); more != nil {
-					for k, v := range more {
-						if _, taken := fields[k]; !taken {
-							fields[k] = v
-						}
-					}
-				}
-				writeError(w, req, service.RejectInvalidReplace(req.Context(), p, id, in.RequestID, fields), logger)
+				_, more := normalizeReplacement(in)
+				writeError(w, req, service.RejectInvalidCommand(req.Context(), p, id, in.RequestID, fields.with(more)), logger)
 				return
 			}
 			res, err := service.Replace(req.Context(), p, id, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
@@ -122,6 +109,36 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				return
 			}
 			writeJSON(w, http.StatusOK, resultJSONOf(res))
+		})
+		r.Post("/api/v1/quotes/{quoteId}/duplicate", func(w http.ResponseWriter, req *http.Request) {
+			id, ok := idParam(w, req, "quoteId")
+			if !ok {
+				return
+			}
+			var body copyRequest
+			if err := httpx.DecodeJSON(w, req, &body); err != nil {
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			in, fields := body.toNewCopy()
+			if fields != nil {
+				_, more := normalizeCopy(in)
+				writeError(w, req, service.RejectInvalidCommand(req.Context(), p, id, in.RequestID, fields.with(more)), logger)
+				return
+			}
+			res, err := service.Duplicate(req.Context(), p, id, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+			if writeError(w, req, err, logger) {
+				return
+			}
+			writeJSON(w, http.StatusCreated, resultJSONOf(res))
+		})
+		r.Post("/api/v1/quotes/{quoteId}/discard", func(w http.ResponseWriter, req *http.Request) {
+			var body discardRequest
+			retireQuote(w, req, &body, service, service.Discard, discardRule, logger)
+		})
+		r.With(authz.RequirePermission(authz.QuotesCancel)).Post("/api/v1/quotes/{quoteId}/cancel", func(w http.ResponseWriter, req *http.Request) {
+			var body cancelRequest
+			retireQuote(w, req, &body, service, service.Cancel, cancelRule, logger)
 		})
 		// The approval and its void answer what their guard says: 403 by permission before anything is looked up, 404 for a
 		// quote that is not the company's and 409 because the capability is not there. The body is not read: no command of
@@ -144,6 +161,46 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				writeError(w, req, service.VoidApproval(req.Context(), p, id), logger)
 			})
 	})
+}
+
+// retirementRequest is the body of a discard or of a cancellation: they differ in whether the reason may be absent or null.
+type retirementRequest interface {
+	toNewRetirement() (NewRetirement, FieldErrors)
+}
+
+// retireQuote is the handler both retirements share.
+func retireQuote(w http.ResponseWriter, req *http.Request, body retirementRequest, service *Service,
+	command func(context.Context, authz.Principal, uuid.UUID, NewRetirement, RequestMeta) (Result, error), rule retirementRule, logger *slog.Logger) {
+	id, ok := idParam(w, req, "quoteId")
+	if !ok {
+		return
+	}
+	if err := httpx.DecodeJSON(w, req, body); err != nil {
+		return
+	}
+	p, _ := authz.PrincipalFrom(req.Context())
+	in, fields := body.toNewRetirement()
+	if fields != nil {
+		_, more := normalizeRetirement(in, rule)
+		writeError(w, req, service.RejectInvalidCommand(req.Context(), p, id, in.RequestID, fields.with(more)), logger)
+		return
+	}
+	res, err := command(req.Context(), p, id, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+	if writeError(w, req, err, logger) {
+		return
+	}
+	writeJSON(w, http.StatusOK, resultJSONOf(res))
+}
+
+// with adds the fields the rules of the command found to the ones the body itself lacks, so the form marks them all at once. What the
+// body says of a field wins.
+func (f FieldErrors) with(more FieldErrors) FieldErrors {
+	for name, code := range more {
+		if _, taken := f[name]; !taken {
+			f[name] = code
+		}
+	}
+	return f
 }
 
 // idParam reads a UUID of the path: a malformed one is the same 404 as one of another company (005/plan §8.1).
@@ -296,8 +353,8 @@ type capabilitiesJSON struct {
 	VoidApproval bool `json:"void_approval"`
 }
 
-// quoteJSON is the Quote of the contract. The document, the link, the approval and the last retirement are written by later phases;
-// until then they are null, never omitted.
+// quoteJSON is the Quote of the contract. The document, the link and the approval are written by later phases; until then they are
+// null, never omitted, like the last retirement of a quote that has none.
 type quoteJSON struct {
 	ID               uuid.UUID         `json:"id"`
 	ProjectID        uuid.UUID         `json:"project_id"`
@@ -320,10 +377,24 @@ type quoteJSON struct {
 	Document         *struct{}         `json:"document"`
 	Link             *struct{}         `json:"link"`
 	Approval         *struct{}         `json:"approval"`
-	LastRetirement   *struct{}         `json:"last_retirement"`
+	LastRetirement   *retirementJSON   `json:"last_retirement"`
 	Capabilities     capabilitiesJSON  `json:"capabilities"`
 	CreatedAt        time.Time         `json:"created_at"`
 	UpdatedAt        time.Time         `json:"updated_at"`
+}
+
+type authorJSON struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type retirementJSON struct {
+	EventID     uuid.UUID      `json:"event_id"`
+	Kind        RetirementKind `json:"kind"`
+	Reason      *string        `json:"reason"`
+	CreatedAt   time.Time      `json:"created_at"`
+	ActorUserID uuid.UUID      `json:"actor_user_id"`
+	Actor       authorJSON     `json:"actor"`
 }
 
 type receiptJSON struct {
@@ -362,6 +433,10 @@ func quoteJSONOf(q Quote) quoteJSON {
 	if q.InvalidatedAt != nil {
 		at := q.InvalidatedAt.UTC()
 		out.InvalidatedAt = &at
+	}
+	if last := q.LastRetirement; last != nil {
+		out.LastRetirement = &retirementJSON{EventID: last.EventID, Kind: last.Kind, Reason: last.Reason, CreatedAt: last.CreatedAt.UTC(),
+			ActorUserID: last.Actor.ID, Actor: authorJSON(last.Actor)}
 	}
 	if q.Discount != nil {
 		d := discountJSON{Kind: q.Discount.Kind, BasisPoints: q.Discount.BasisPoints}

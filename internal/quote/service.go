@@ -135,15 +135,11 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 		if err != nil {
 			return fmt.Errorf("quote: insert quote: %w", db.MapError(err))
 		}
-		cmd, err := q.InsertQuoteCommand(ctx, store.InsertQuoteCommandParams{TenantID: p.TenantID, RequestID: norm.RequestID, ActorUserID: p.UserID,
+		cmd, err := insertReceipt(ctx, q, store.InsertQuoteCommandParams{TenantID: p.TenantID, RequestID: norm.RequestID, ActorUserID: p.UserID,
 			CommandKind: string(CommandCreate), QuoteID: row.ID, ProjectID: ref.ID, FingerprintVersion: fingerprintVersion, Fingerprint: fp,
 			ResultQuoteRevision: row.Revision, ResultProjectRevision: ref.Revision, ResultStatus: string(StatusDraft), ResultWarningCode: pgtype.Text{}, Now: now})
 		if err != nil {
-			var taken *db.ConstraintError
-			if errors.As(db.MapError(err), &taken) && taken.Constraint == requestKey {
-				return ErrRequestConflict // the id was taken at the same time by a command of another project
-			}
-			return fmt.Errorf("quote: insert receipt: %w", db.MapError(err))
+			return err
 		}
 		// The audit names the quote, its project, the request and the revision: never the title, a price or a text (data-model §7).
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: p.TenantID, ActorUserID: &p.UserID, Action: "quote.created", TargetType: "quote",

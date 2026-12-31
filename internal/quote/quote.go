@@ -78,6 +78,22 @@ const (
 	CommandVoidApproval CommandKind = "void_approval"
 )
 
+// WarningDraftQuotesCurrencyChanged is the warning of a copy whose origin had another currency: its prices keep their cents and have
+// to be reviewed. It is the same warning a change of currency of 004 gives, and it stays with the receipt (005/DD-6).
+const WarningDraftQuotesCurrencyChanged = string(project.WarningDraftQuotesCurrencyChanged)
+
+// RetirementKind is the closed vocabulary of the facts that retire a quote, its document or its link (005/data-model §3.8). The
+// discard and the cancellation are written now; the others arrive with their phases.
+type RetirementKind string
+
+const (
+	RetirementDiscarded           RetirementKind = "discarded"
+	RetirementCancelled           RetirementKind = "cancelled"
+	RetirementCurrencyInvalidated RetirementKind = "currency_invalidated"
+	RetirementLinkRevoked         RetirementKind = "link_revoked"
+	RetirementApprovalVoided      RetirementKind = "approval_voided"
+)
+
 // Money is an amount in cents of a currency, never a float (ADR-029). It is compatible with settings.Money and the Money of the
 // contract of 001.
 type Money struct {
@@ -123,8 +139,24 @@ type Capabilities struct {
 	VoidApproval bool
 }
 
+// Author is a user of the company as the history of a quote names it: the current name, even if the user was deactivated since.
+type Author struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Retirement is the last fact that retired a quote: what it was, why, when and who did it. The reason is nil when it was not given
+// (only the discard of a draft may omit it) and never goes to a log nor to the audit (005/FR-015, data-model §3.8).
+type Retirement struct {
+	EventID   uuid.UUID
+	Kind      RetirementKind
+	Reason    *string
+	CreatedAt time.Time
+	Actor     Author
+}
+
 // Quote is the commercial aggregate as both roles see it: its own prices and nothing of costs, margins, cash or balances.
-// The document, link, approval and retirements arrive with the phases that write them; until then a quote has none.
+// The document, the link and the approval arrive with the phases that write them; until then a quote has none.
 type Quote struct {
 	ID               uuid.UUID
 	ProjectID        uuid.UUID
@@ -144,6 +176,7 @@ type Quote struct {
 	Totals           Totals
 	InvalidatedAt    *time.Time
 	InvalidationCode *string
+	LastRetirement   *Retirement
 	Capabilities     Capabilities
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -177,6 +210,23 @@ type NewQuote struct {
 	Title     string
 }
 
+// NewCopy is the command that duplicates a quote into a new draft of the same project. A nil Title keeps the one of the origin. The
+// copy depends on the project (its currency), so its revision is expected too (005/DD-6).
+type NewCopy struct {
+	RequestID               uuid.UUID
+	ExpectedRevision        int64
+	ExpectedProjectRevision int64
+	Title                   *string
+}
+
+// NewRetirement is the command that discards or cancels a quote. Reason is nil when it was not given: only the discard of a draft
+// may omit it (005/P-2, DD-8).
+type NewRetirement struct {
+	RequestID        uuid.UUID
+	ExpectedRevision int64
+	Reason           *string
+}
+
 // ListFilter is the validated query of the list of a project. A nil Status means every status.
 type ListFilter struct {
 	Status *Status
@@ -207,6 +257,12 @@ type Projects interface {
 type CatalogReferences interface {
 	QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.QuoteDefaults, error)
 	CatalogItemsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]settings.CatalogItem, error)
+}
+
+// Authors names the users of the company that did something to a quote, in the caller's transaction and in one read for all of them,
+// deactivated ones included. It gives names only, never an email (005/contracts 0.2.0, the Author of 004).
+type Authors interface {
+	AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error)
 }
 
 // SourceKind is the financial source of a project as the ledger of 007 knows it.
@@ -264,6 +320,7 @@ type Deps struct {
 	Logger           *slog.Logger
 	Projects         Projects
 	Defaults         CatalogReferences
+	Authors          Authors
 	Ledger           ApprovalLedger
 	ProjectApprovals ProjectApprovals
 }
@@ -276,7 +333,7 @@ type Service struct {
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
 func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Projects == nil || d.Defaults == nil ||
-		d.Ledger == nil || d.ProjectApprovals == nil {
+		d.Authors == nil || d.Ledger == nil || d.ProjectApprovals == nil {
 		panic("quote: invalid service dependencies")
 	}
 	// T-005-B108 (005/DD-16, ADR-048, INV-23): drafts exist from the first quote, so the projects have to recode them in every

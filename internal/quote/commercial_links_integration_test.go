@@ -341,7 +341,8 @@ func TestCurrencyChangeFailureRollsBackBothModules(t *testing.T) {
 			})
 		},
 		"update of a draft":            func(e *env) *project.Service { return e.faultyProjects("UPDATE app.quotes") },
-		"look for unsupported quotes":  func(e *env) *project.Service { return e.faultyProjects("stored_status <> 'draft'") },
+		"look for unsupported quotes":  func(e *env) *project.Service { return e.faultyProjects("stored_status NOT IN") },
+		"look for retired sent quotes": func(e *env) *project.Service { return e.faultyProjects("FROM app.quote_events") },
 		"update of the project of 004": func(e *env) *project.Service { return e.faultyProjects("UPDATE app.projects") },
 		"currency history of 004":      func(e *env) *project.Service { return e.faultyProjects("INSERT INTO app.project_currency_changes") },
 		"audit of 004": func(e *env) *project.Service {
@@ -478,4 +479,82 @@ func TestQuotesNeedTheGuardOfTheirLinks(t *testing.T) {
 	d := e.deps
 	d.Projects = uncovered
 	quote.NewService(d)
+}
+
+// changeCustomer is the PATCH of 004 that gives the project the customer of another one.
+func (e *env) changeCustomer(projectID, customerOf uuid.UUID) error {
+	e.t.Helper()
+	current, err := e.projects.Get(context.Background(), e.co.Admin, projectID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	other, err := e.projects.Get(context.Background(), e.co.Admin, customerOf)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, err = e.projects.Update(context.Background(), e.co.Admin, projectID, project.ProjectChanges{ExpectedRevision: current.Revision,
+		CustomerID: &other.Customer.ID}, project.RequestMeta{})
+	return err
+}
+
+// T-005-B303 (005/US-4.8, US-4.9, DD-6, DD-16, INV-6, INV-7, INV-24): a discarded and a cancelled quote do not follow a change of currency:
+// they keep their currency, their revision and their rows, with no audit, and they do not make it fail; a draft next to them is
+// recoded. If they were never sent they do not fix the customer.
+func TestCurrencyChangeLeavesRetiredQuotesAsTheyAre(t *testing.T) {
+	e := newEnv(t)
+	projectID, discarded := e.draftWithLines()
+	cancelled, draft := e.duplicate(discarded.ID, e.copyOf(discarded.ID)).Quote, e.duplicate(discarded.ID, e.copyOf(discarded.ID)).Quote
+	other := e.project("Otro cliente", "ARS")
+	e.discard(discarded.ID, nil)
+	e.cancel(cancelled.ID, "Cliente equivocado")
+	before := e.rowsOf(discarded.ID) + e.rowsOf(cancelled.ID)
+	res, err := e.changeCurrency(e.projects, projectID, "USD")
+	if err != nil || !slices.Contains(res.Warnings, project.WarningDraftQuotesCurrencyChanged) {
+		t.Fatalf("change of currency with retired quotes = %v, %v", res.Warnings, err)
+	}
+	if err := e.changeCustomer(projectID, other.ID); err != nil {
+		t.Fatalf("change of customer with retired quotes that were never sent = %v", err)
+	}
+	if e.rowsOf(discarded.ID)+e.rowsOf(cancelled.ID) != before {
+		t.Fatal("a retired quote changed")
+	}
+	if got := e.get(draft.ID); got.Currency != "USD" || got.Revision != 2 || e.auditCount("quote.currency_recoded") != 1 {
+		t.Fatalf("draft = %+v, %d audits; want it recoded alone", got, e.auditCount("quote.currency_recoded"))
+	}
+	e.draftsFollowTheirProjects()
+	// With no draft left the change moves only the project.
+	e.discard(draft.ID, nil)
+	if res, err := e.changeCurrency(e.projects, projectID, "ARS"); err != nil || len(res.Warnings) != 0 {
+		t.Fatalf("change of currency with retired quotes only = %v, %v", res.Warnings, err)
+	}
+}
+
+// T-005-B303 (005/US-4.9, DD-6, DD-16, INV-6): a quote that was sent and then discarded or cancelled keeps fixing the customer of its
+// project: its retirement does not make 004 believe that nothing was ever sent. The currency can still change.
+func TestRetiringASentQuoteDoesNotFreeTheCustomer(t *testing.T) {
+	for name, retire := range map[string]func(*env, uuid.UUID) quote.Result{
+		"discarded": func(e *env, id uuid.UUID) quote.Result { return e.discard(id, ptr("No va")) },
+		"cancelled": func(e *env, id uuid.UUID) quote.Result { return e.cancel(id, "Cliente equivocado") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			projectID, q := e.draftWithLines()
+			other := e.project("Otro cliente", "ARS")
+			e.markSent(q.ID)
+			retire(e, q.ID)
+			before := e.rowsOf(q.ID)
+			if err := e.changeCustomer(projectID, other.ID); !errors.Is(err, project.ErrInvalidState) {
+				t.Fatalf("change of customer = %v, want its 409", err)
+			}
+			if err := e.changeCustomer(other.ID, projectID); err != nil {
+				t.Fatalf("change of customer of another project = %v", err)
+			}
+			if res, err := e.changeCurrency(e.projects, projectID, "USD"); err != nil || len(res.Warnings) != 0 {
+				t.Fatalf("change of currency = %v, %v", res.Warnings, err)
+			}
+			if e.rowsOf(q.ID) != before {
+				t.Fatal("the retired quote changed")
+			}
+		})
+	}
 }

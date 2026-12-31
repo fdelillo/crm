@@ -2,7 +2,6 @@ package quote
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -18,7 +17,7 @@ import (
 // Replace is the PUT of a draft: its whole content replaces the stored one and the server computes every total, in one transaction
 // with the receipt of its request (005/plan §4.2, DD-2, INV-18):
 //
-//  1. a body that is not valid is answered by RejectInvalidReplace (the 404 of the quote, then the conflict of a used request id,
+//  1. a body that is not valid is answered by RejectInvalidCommand (the 404 of the quote, then the conflict of a used request id,
 //     then the fields);
 //  2. with no lock, the quote has to be the company's (ErrNotFound) and a request that already committed is answered with its
 //     receipt, before any precondition of a new command: a draft, its revision or an active project are not required of a replay;
@@ -39,7 +38,7 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 	}
 	norm, fields := normalizeReplacement(in)
 	if fields != nil {
-		return Result{}, s.RejectInvalidReplace(ctx, p, quoteID, in.RequestID, fields)
+		return Result{}, s.RejectInvalidCommand(ctx, p, quoteID, in.RequestID, fields)
 	}
 	fp := replaceFingerprint(p, quoteID, norm)
 	var out Result
@@ -102,15 +101,11 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 				return fmt.Errorf("quote: audit content updated: %w", err)
 			}
 		}
-		cmd, err := q.InsertQuoteCommand(ctx, store.InsertQuoteCommandParams{TenantID: p.TenantID, RequestID: norm.RequestID, ActorUserID: p.UserID,
+		cmd, err := insertReceipt(ctx, q, store.InsertQuoteCommandParams{TenantID: p.TenantID, RequestID: norm.RequestID, ActorUserID: p.UserID,
 			CommandKind: string(CommandReplace), QuoteID: row.ID, ProjectID: row.ProjectID, FingerprintVersion: fingerprintVersion, Fingerprint: fp,
 			ResultQuoteRevision: row.Revision, ResultProjectRevision: ref.Revision, ResultStatus: string(StatusDraft), ResultWarningCode: pgtype.Text{}, Now: now})
 		if err != nil {
-			var taken *db.ConstraintError
-			if errors.As(db.MapError(err), &taken) && taken.Constraint == requestKey {
-				return ErrRequestConflict // the id was taken at the same time by another command
-			}
-			return fmt.Errorf("quote: insert receipt: %w", db.MapError(err))
+			return err
 		}
 		out = Result{Quote: s.quoteOf(p, row, items, terms, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
@@ -206,47 +201,15 @@ func (s *Service) writeContent(ctx context.Context, q *store.Queries, p authz.Pr
 		return row, nil, nil, fmt.Errorf("quote: delete payment terms: %w", db.MapError(err))
 	}
 	c := r.Content
-	for i, item := range c.Items {
-		var id uuid.UUID
-		if item.InputID != nil {
-			id = *item.InputID
-		} else {
-			var err error
-			if id, err = uuid.NewV7(); err != nil {
-				return row, nil, nil, fmt.Errorf("quote: new item id: %w", err)
-			}
-		}
-		if err := q.InsertQuoteItem(ctx, store.InsertQuoteItemParams{ID: id, TenantID: p.TenantID, QuoteID: row.ID, Position: int32(i + 1),
-			CatalogItemID: nullUUID(item.CatalogItemID), Description: item.Description, Unit: string(item.Unit), UnitLabel: textColumn(item.UnitLabel),
-			QuantityScaled: item.Quantity, WidthScaled: int8Column(item.Width), HeightScaled: int8Column(item.Height), LengthScaled: int8Column(item.Length),
-			UnitPriceCents: item.PriceCents, Currency: row.Currency, SubtotalCents: r.Lines[i]}); err != nil {
-			return row, nil, nil, fmt.Errorf("quote: insert item: %w", db.MapError(err))
-		}
+	if err := insertContent(ctx, q, row, c, r.Lines); err != nil {
+		return row, nil, nil, err
 	}
-	for i, term := range c.PaymentTerms {
-		var due pgtype.Date
-		if term.DueDate != nil {
-			day, err := time.Parse(dateLayout, *term.DueDate) // already checked by normalizeReplacement
-			if err != nil {
-				return row, nil, nil, fmt.Errorf("quote: due date: %w", err)
-			}
-			due = pgtype.Date{Time: day, Valid: true}
-		}
-		if err := q.InsertQuotePaymentTerm(ctx, store.InsertQuotePaymentTermParams{TenantID: p.TenantID, QuoteID: row.ID, Position: int32(i + 1),
-			Description: textColumn(term.Description), BasisPoints: int32(term.BasisPoints), DueKind: string(term.DueKind), DueDate: due,
-			OffsetDays: int4Column(term.OffsetDays)}); err != nil {
-			return row, nil, nil, fmt.Errorf("quote: insert payment term: %w", db.MapError(err))
-		}
-	}
+	discountKind, discountBasisPoints, discountCents := discountColumns(c.Discount)
 	args := store.ReplaceQuoteContentParams{Title: c.Title, ValidityDays: int32(c.ValidityDays), Terms: textColumn(c.Terms), Observations: textColumn(c.Observations),
-		DiscountKind: "none", VatKind: c.VAT.Kind, VatBasisPoints: int4Column(c.VAT.BasisPoints), SubtotalCents: r.Amounts.subtotal,
+		DiscountKind: discountKind, DiscountBasisPoints: discountBasisPoints, DiscountInputCents: discountCents,
+		VatKind: c.VAT.Kind, VatBasisPoints: int4Column(c.VAT.BasisPoints), SubtotalCents: r.Amounts.subtotal,
 		DiscountCents: r.Amounts.discount, NetCents: r.Amounts.net, VatCents: r.Amounts.vat, TotalCents: r.Amounts.total, ActorUserID: p.UserID, Now: now,
 		TenantID: p.TenantID, ID: row.ID}
-	if c.Discount != nil {
-		args.DiscountKind = c.Discount.Kind
-		args.DiscountBasisPoints = int4Column(c.Discount.BasisPoints)
-		args.DiscountInputCents = int8Column(c.Discount.AmountCents)
-	}
 	updated, err := q.ReplaceQuoteContent(ctx, args)
 	if err != nil {
 		return row, nil, nil, fmt.Errorf("quote: replace content: %w", db.MapError(err))
@@ -262,12 +225,58 @@ func (s *Service) writeContent(ctx context.Context, q *store.Queries, p authz.Pr
 	return updated, items, terms, nil
 }
 
-// RejectInvalidReplace answers a replacement whose body is not a valid command: ErrNotFound unless the quote belongs to the company
-// of the caller, then ErrRequestConflict if requestID (uuid.Nil when the body has none that can be read) already has its receipt
+// insertContent writes the lines and payment terms of a quote that has none. A line with an id keeps it; a new one gets its id from the
+// server. Positions follow the order of the content (005/data-model §3.3).
+func insertContent(ctx context.Context, q *store.Queries, row store.AppQuote, c draftContent, lines []int64) error {
+	for i, item := range c.Items {
+		var id uuid.UUID
+		if item.InputID != nil {
+			id = *item.InputID
+		} else {
+			var err error
+			if id, err = uuid.NewV7(); err != nil {
+				return fmt.Errorf("quote: new item id: %w", err)
+			}
+		}
+		if err := q.InsertQuoteItem(ctx, store.InsertQuoteItemParams{ID: id, TenantID: row.TenantID, QuoteID: row.ID, Position: int32(i + 1),
+			CatalogItemID: nullUUID(item.CatalogItemID), Description: item.Description, Unit: string(item.Unit), UnitLabel: textColumn(item.UnitLabel),
+			QuantityScaled: item.Quantity, WidthScaled: int8Column(item.Width), HeightScaled: int8Column(item.Height), LengthScaled: int8Column(item.Length),
+			UnitPriceCents: item.PriceCents, Currency: row.Currency, SubtotalCents: lines[i]}); err != nil {
+			return fmt.Errorf("quote: insert item: %w", db.MapError(err))
+		}
+	}
+	for i, term := range c.PaymentTerms {
+		var due pgtype.Date
+		if term.DueDate != nil {
+			day, err := time.Parse(dateLayout, *term.DueDate) // already checked by normalizeReplacement
+			if err != nil {
+				return fmt.Errorf("quote: due date: %w", err)
+			}
+			due = pgtype.Date{Time: day, Valid: true}
+		}
+		if err := q.InsertQuotePaymentTerm(ctx, store.InsertQuotePaymentTermParams{TenantID: row.TenantID, QuoteID: row.ID, Position: int32(i + 1),
+			Description: textColumn(term.Description), BasisPoints: int32(term.BasisPoints), DueKind: string(term.DueKind), DueDate: due,
+			OffsetDays: int4Column(term.OffsetDays)}); err != nil {
+			return fmt.Errorf("quote: insert payment term: %w", db.MapError(err))
+		}
+	}
+	return nil
+}
+
+// discountColumns is a discount as its three columns keep it; no discount is none with no value.
+func discountColumns(d *discountContent) (kind string, basisPoints pgtype.Int4, cents pgtype.Int8) {
+	if d == nil {
+		return "none", pgtype.Int4{}, pgtype.Int8{}
+	}
+	return d.Kind, int4Column(d.BasisPoints), int8Column(d.AmountCents)
+}
+
+// RejectInvalidCommand answers a command on a quote (a replacement, a copy or a retirement) whose body is not a valid command:
+// ErrNotFound unless the quote belongs to the company of the caller, then ErrRequestConflict if requestID (uuid.Nil when the body has none that can be read) already has its receipt
 // (another body under a request that already happened is a conflict, never a 422 that invites to send it again), and otherwise
 // fields. Nothing is written.
-// T-005-B204 (005/DD-2, plan §8.1)
-func (s *Service) RejectInvalidReplace(ctx context.Context, p authz.Principal, quoteID, requestID uuid.UUID, fields FieldErrors) error {
+// T-005-B204, T-005-B302 (005/DD-2, plan §8.1)
+func (s *Service) RejectInvalidCommand(ctx context.Context, p authz.Principal, quoteID, requestID uuid.UUID, fields FieldErrors) error {
 	if !canManage(p) {
 		return authz.ErrForbidden
 	}

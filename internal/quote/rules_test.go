@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/google/uuid"
@@ -88,27 +89,99 @@ func TestCreateFingerprint(t *testing.T) {
 	}
 }
 
-// T-005-B105 (005/DD-1, INV-10), T-005-B204 (005/FR-012, FR-017, DD-8): both roles may edit a draft, the only action delivered so far;
-// every other action is off until its phase, and approving and voiding wait for their providers. A quote that is not a draft cannot be
-// edited. false is not an amount of zero.
-func TestCapabilitiesFollowTheDeliveredPhases(t *testing.T) {
+// T-005-B301 (005/P-2, DD-1, DD-8, ui.md §9, INV-9, INV-10): what each role can do in each status, in an active and in an archived project.
+// Both roles edit a draft, copy anything that is not approved and discard a draft or a sent quote; only an administrator cancels, also
+// in an archived project, where everything else is off. The actions of later phases stay off, and approving and voiding wait for
+// their providers. false is not an amount of zero.
+func TestCapabilities(t *testing.T) {
 	s := &Service{d: Deps{Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}}
-	for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleOperator} {
-		if got := s.capabilities(authz.Principal{Role: role}, testRow(), false); got != (Capabilities{Edit: true}) {
-			t.Errorf("%s: capabilities of a draft %+v, want only the edition on", role, got)
-		}
-		for _, status := range []Status{StatusSent, StatusApproved, StatusDiscarded, StatusCancelled} {
-			row := testRow()
-			row.StoredStatus = string(status)
-			if got := s.capabilities(authz.Principal{Role: role}, row, false); got != (Capabilities{}) {
-				t.Errorf("%s: capabilities of a %s quote %+v, want every one off", role, status, got)
-			}
+	admin, operator := authz.RoleAdmin, authz.RoleOperator
+	for _, tc := range []struct {
+		role     authz.Role
+		status   Status
+		archived bool
+		want     Capabilities
+	}{
+		{operator, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true}},
+		{admin, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Cancel: true}},
+		{operator, StatusSent, false, Capabilities{Duplicate: true, Discard: true}},
+		{admin, StatusSent, false, Capabilities{Duplicate: true, Discard: true, Cancel: true}},
+		{operator, StatusDiscarded, false, Capabilities{Duplicate: true}},
+		{admin, StatusDiscarded, false, Capabilities{Duplicate: true}},
+		{admin, StatusCancelled, false, Capabilities{Duplicate: true}},
+		{admin, StatusApproved, false, Capabilities{}},
+		{operator, StatusDraft, true, Capabilities{}},
+		{admin, StatusDraft, true, Capabilities{Cancel: true}},
+		{admin, StatusSent, true, Capabilities{Cancel: true}},
+		{admin, StatusDiscarded, true, Capabilities{}},
+		{authz.Role("otro"), StatusDraft, false, Capabilities{}},
+	} {
+		row := testRow()
+		row.StoredStatus = string(tc.status)
+		if got := s.capabilities(authz.Principal{Role: tc.role}, row, tc.archived); got != tc.want {
+			t.Errorf("%s, %s, archived %v: %+v, want %+v", tc.role, tc.status, tc.archived, got, tc.want)
 		}
 	}
-	if got := s.capabilities(authz.Principal{Role: authz.RoleAdmin}, testRow(), true); got != (Capabilities{}) {
-		t.Errorf("a draft of an archived project: %+v, want every one off", got)
+}
+
+// T-005-B301 (005/BR-03, DD-6, INV-17): a sent quote is valid through its last day in the zone its document froze, whatever the day in
+// UTC, and expired from the first instant of the next one. Only a sent quote expires, and nothing is written: it is read off the
+// clock. The zone is the one of the document, so another zone in the company later changes nothing.
+func TestObservableStatus_Expiry(t *testing.T) {
+	buenosAires, err := time.LoadLocation("America/Argentina/Buenos_Aires") // UTC-3
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := s.capabilities(authz.Principal{Role: authz.Role("otro")}, testRow(), false); got != (Capabilities{}) {
-		t.Errorf("a role without quotes.manage: %+v, want every one off", got)
+	tokyo, err := time.LoadLocation("Asia/Tokyo") // UTC+9
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := time.Date(2027, 1, 14, 0, 0, 0, 0, time.UTC)
+	local := &validity{until: last, zone: buenosAires}
+	for _, tc := range []struct {
+		name   string
+		stored Status
+		v      *validity
+		now    time.Time
+		want   Status
+	}{
+		{"during the last day", StatusSent, local, time.Date(2027, 1, 14, 15, 0, 0, 0, time.UTC), StatusSent},
+		{"last instant of the last day, already the next day in UTC", StatusSent, local, time.Date(2027, 1, 15, 2, 59, 59, 999999000, time.UTC), StatusSent},
+		{"first instant of the next day", StatusSent, local, time.Date(2027, 1, 15, 3, 0, 0, 0, time.UTC), StatusExpired},
+		{"the same instant in the zone of another document", StatusSent, &validity{until: last, zone: tokyo}, time.Date(2027, 1, 14, 15, 0, 0, 0, time.UTC), StatusExpired},
+		{"months later", StatusSent, local, time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), StatusExpired},
+		{"approved does not expire", StatusApproved, local, time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), StatusApproved},
+		{"discarded does not expire", StatusDiscarded, local, time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), StatusDiscarded},
+		{"cancelled does not expire", StatusCancelled, local, time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), StatusCancelled},
+		{"a draft has no document", StatusDraft, nil, time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), StatusDraft},
+	} {
+		if got := observableStatus(string(tc.stored), tc.v, tc.now); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// T-005-B301 (005/DD-2, data-model §3.7): no reason is not an empty one, nor no title the title of the origin: presence is part of the
+// fingerprint of a command, like its kind, its quote and its revisions.
+func TestFingerprintsOfCopiesAndRetirements(t *testing.T) {
+	p := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
+	id, request := uuid.New(), uuid.New()
+	text := func(s string) *string { return &s }
+	seen := map[string]string{}
+	for name, fp := range map[string][]byte{
+		"copy":                          copyFingerprint(p, id, NewCopy{RequestID: request, ExpectedRevision: 1, ExpectedProjectRevision: 2}),
+		"copy with the revisions moved": copyFingerprint(p, id, NewCopy{RequestID: request, ExpectedRevision: 2, ExpectedProjectRevision: 1}),
+		"copy with a title":             copyFingerprint(p, id, NewCopy{RequestID: request, ExpectedRevision: 1, ExpectedProjectRevision: 2, Title: text("A")}),
+		"copy of another quote":         copyFingerprint(p, uuid.New(), NewCopy{RequestID: request, ExpectedRevision: 1, ExpectedProjectRevision: 2}),
+		"discard":                       retirementFingerprint(p, id, NewRetirement{RequestID: request, ExpectedRevision: 1}, discardRule),
+		"discard with a reason":         retirementFingerprint(p, id, NewRetirement{RequestID: request, ExpectedRevision: 1, Reason: text("A")}, discardRule),
+		"discard with an empty reason":  retirementFingerprint(p, id, NewRetirement{RequestID: request, ExpectedRevision: 1, Reason: text("")}, discardRule),
+		"discard of another revision":   retirementFingerprint(p, id, NewRetirement{RequestID: request, ExpectedRevision: 2}, discardRule),
+		"cancellation":                  retirementFingerprint(p, id, NewRetirement{RequestID: request, ExpectedRevision: 1, Reason: text("A")}, cancelRule),
+	} {
+		if other, taken := seen[string(fp)]; taken {
+			t.Errorf("%s and %s share a fingerprint", name, other)
+		}
+		seen[string(fp)] = name
 	}
 }

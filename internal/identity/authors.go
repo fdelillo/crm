@@ -14,6 +14,19 @@ type AuthorReference struct {
 	Name string
 }
 
+// AuthorNamesInTx is AuthorsInTx for the modules that declare their own port and do not import identity: only the names, by id.
+func (s *Service) AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	authors, err := s.AuthorsInTx(ctx, tx, tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[uuid.UUID]string, len(authors))
+	for id, author := range authors {
+		names[id] = author.Name
+	}
+	return names, nil
+}
+
 // AuthorsInTx resolves historical authors, including inactive users, without returning email or credentials.
 func (s *Service) AuthorsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]AuthorReference, error) {
 	unique := make([]uuid.UUID, 0, len(ids))
