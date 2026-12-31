@@ -245,6 +245,103 @@ func (q *Queries) InsertQuoteCommand(ctx context.Context, arg InsertQuoteCommand
 	return i, err
 }
 
+const insertQuoteCopy = `-- name: InsertQuoteCopy :one
+INSERT INTO app.quotes (id, tenant_id, project_id, number, title, currency, duplicated_from_id, validity_days, terms, observations, discount_kind,
+                        discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents,
+                        vat_cents, total_cents, created_by, updated_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+        $12, $13, $14, $15, $16, $17, $18, $19,
+        $20, $21, $21, $22, $22)
+RETURNING id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at
+`
+
+type InsertQuoteCopyParams struct {
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	ProjectID           uuid.UUID
+	Number              int64
+	Title               string
+	Currency            string
+	DuplicatedFromID    uuid.NullUUID
+	ValidityDays        int32
+	Terms               pgtype.Text
+	Observations        pgtype.Text
+	DiscountKind        string
+	DiscountBasisPoints pgtype.Int4
+	DiscountInputCents  pgtype.Int8
+	VatKind             string
+	VatBasisPoints      pgtype.Int4
+	SubtotalCents       int64
+	DiscountCents       int64
+	NetCents            int64
+	VatCents            int64
+	TotalCents          int64
+	ActorUserID         uuid.UUID
+	Now                 time.Time
+}
+
+// T-005-B302 (005/DD-6): the draft a duplication creates, with its own number and creation, the content and the totals of its origin
+// in the current currency of the project, and nothing of its emission, retirement or invalidation.
+func (q *Queries) InsertQuoteCopy(ctx context.Context, arg InsertQuoteCopyParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, insertQuoteCopy,
+		arg.ID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Number,
+		arg.Title,
+		arg.Currency,
+		arg.DuplicatedFromID,
+		arg.ValidityDays,
+		arg.Terms,
+		arg.Observations,
+		arg.DiscountKind,
+		arg.DiscountBasisPoints,
+		arg.DiscountInputCents,
+		arg.VatKind,
+		arg.VatBasisPoints,
+		arg.SubtotalCents,
+		arg.DiscountCents,
+		arg.NetCents,
+		arg.VatCents,
+		arg.TotalCents,
+		arg.ActorUserID,
+		arg.Now,
+	)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listQuotes = `-- name: ListQuotes :many
 SELECT q.id, q.tenant_id, q.project_id, q.number, q.title, q.currency, q.stored_status, q.revision, q.duplicated_from_id, q.validity_days, q.terms, q.observations, q.discount_kind, q.discount_basis_points, q.discount_input_cents, q.vat_kind, q.vat_basis_points, q.subtotal_cents, q.discount_cents, q.net_cents, q.vat_cents, q.total_cents, q.invalidated_at, q.invalidation_code, q.invalidated_by, q.created_by, q.updated_by, q.created_at, q.updated_at FROM app.quotes q
 WHERE q.tenant_id = $1
@@ -491,7 +588,8 @@ func (q *Queries) LockQuoteCounter(ctx context.Context, tenantID uuid.UUID) (App
 
 const projectHasUnsupportedQuotes = `-- name: ProjectHasUnsupportedQuotes :one
 SELECT EXISTS (
-    SELECT 1 FROM app.quotes WHERE tenant_id = $1 AND project_id = $2 AND stored_status <> 'draft'
+    SELECT 1 FROM app.quotes
+    WHERE tenant_id = $1 AND project_id = $2 AND stored_status NOT IN ('draft', 'discarded', 'cancelled')
 )
 `
 
@@ -500,8 +598,8 @@ type ProjectHasUnsupportedQuotesParams struct {
 	ProjectID uuid.UUID
 }
 
-// T-005-B108 (005/DD-16): a quote of the project in a status the provider of links does not handle yet (everything but a draft
-// until phases 3, 5 and 7 extend it).
+// T-005-B108, T-005-B304 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: sent and approved,
+// until phases 5 and 7 extend it. A discarded or cancelled quote is over: it follows no change.
 func (q *Queries) ProjectHasUnsupportedQuotes(ctx context.Context, arg ProjectHasUnsupportedQuotesParams) (bool, error) {
 	row := q.db.QueryRow(ctx, projectHasUnsupportedQuotes, arg.TenantID, arg.ProjectID)
 	var exists bool
@@ -602,6 +700,67 @@ func (q *Queries) ReplaceQuoteContent(ctx context.Context, arg ReplaceQuoteConte
 		arg.NetCents,
 		arg.VatCents,
 		arg.TotalCents,
+		arg.ActorUserID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const retireQuote = `-- name: RetireQuote :one
+UPDATE app.quotes
+SET stored_status = $1, revision = revision + 1, updated_by = $2, updated_at = $3
+WHERE tenant_id = $4 AND id = $5 AND stored_status IN ('draft', 'sent')
+RETURNING id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at
+`
+
+type RetireQuoteParams struct {
+	ToStatus    string
+	ActorUserID uuid.UUID
+	Now         time.Time
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+}
+
+// T-005-B302 (005/plan §4.5, ADR-038): the discard or the cancellation of a draft or a sent quote, with the next revision. The content,
+// the number and an invalidation stay as they are. The service checked the status under the lock; the WHERE makes a quote that is
+// already over, or an approved one, change nothing.
+func (q *Queries) RetireQuote(ctx context.Context, arg RetireQuoteParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, retireQuote,
+		arg.ToStatus,
 		arg.ActorUserID,
 		arg.Now,
 		arg.TenantID,

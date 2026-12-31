@@ -56,6 +56,27 @@ func (fixedLocation) LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Loca
 	return time.UTC, nil
 }
 
+// userNames reads the names like identity does; quote does not import identity, and the real one is tested through the router.
+type userNames struct{}
+
+func (userNames) AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := tx.Query(ctx, `SELECT id, name FROM app.users WHERE tenant_id = $1 AND id = ANY($2)`, tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}
+
 // noStorage is the object store of a project service that never uploads a file in these tests.
 type noStorage struct{}
 
@@ -164,7 +185,7 @@ func newEnv(t *testing.T, opts ...func(*quote.Deps)) *env {
 		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(rec, clk), Storage: noStorage{}}
 	projects := project.NewService(projectDeps)
 	deps := quote.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Projects: projects, Defaults: configuration,
-		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
+		Authors: userNames{}, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
 	for _, o := range opts {
 		o(&deps)
 	}

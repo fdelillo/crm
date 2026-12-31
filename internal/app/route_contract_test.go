@@ -18,11 +18,8 @@ import (
 // pendingOperations are the operations of the 005 contract whose phase has not been delivered: the router does not register them
 // yet, and each one leaves this list in the change that delivers it (with its phase of 005/tasks.md).
 // T-005-B103 (005/DD-12): the approval and its void are registered with their guard; the rest arrive with their phases.
-// T-005-B204: the replacement of a draft (phase 2) is registered.
+// T-005-B204: the replacement of a draft (phase 2) is registered. T-005-B302: so are the copy, the discard and the cancellation (phase 3).
 var pendingOperations = map[string]string{
-	"POST /api/v1/quotes/{quoteId}/duplicate":                       "3",
-	"POST /api/v1/quotes/{quoteId}/discard":                         "3",
-	"POST /api/v1/quotes/{quoteId}/cancel":                          "3",
 	"POST /api/v1/quotes/{quoteId}/preview":                         "4",
 	"POST /api/v1/quotes/{quoteId}/send":                            "5",
 	"GET /api/v1/quotes/{quoteId}/pdf":                              "5",
@@ -198,8 +195,8 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 }
 
 // T-005-B103 (005/DD-12): the contract of 005 declares 15 operations; the router registers the five of phase 1 (list, creation,
-// sheet, approval and its void) and the replacement of a draft of phase 2 (T-005-B204), and pendingOperations names the other nine
-// with their phase.
+// sheet, approval and its void), the replacement of a draft of phase 2 (T-005-B204) and the copy, the discard and the cancellation of
+// phase 3 (T-005-B302), and pendingOperations names the other six with their phase.
 func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	for _, op := range contract.Default(t).Operations() {
@@ -207,7 +204,7 @@ func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			declared++
 		}
 	}
-	if declared != 15 || len(pendingOperations) != 9 {
-		t.Errorf("005 declares %d operations with %d pending, want 15 with 9", declared, len(pendingOperations))
+	if declared != 15 || len(pendingOperations) != 6 {
+		t.Errorf("005 declares %d operations with %d pending, want 15 with 6", declared, len(pendingOperations))
 	}
 }

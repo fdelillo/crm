@@ -320,7 +320,7 @@ func TestReplaceQuote_RevisionsReplaysAndConflicts(t *testing.T) {
 			return err
 		},
 		"an invalid body": func() error {
-			return e.svc.RejectInvalidReplace(context.Background(), e.co.Operator, q.ID, edit.RequestID, quote.FieldErrors{"title": "required"})
+			return e.svc.RejectInvalidCommand(context.Background(), e.co.Operator, q.ID, edit.RequestID, quote.FieldErrors{"title": "required"})
 		},
 	} {
 		if err := bad(); !errors.Is(err, quote.ErrRequestConflict) {
@@ -369,7 +369,7 @@ func TestReplaceQuote_OtherCompany(t *testing.T) {
 		if _, err := other.svc.Replace(context.Background(), other.co.Operator, id, replacement(q), other.meta); !errors.Is(err, quote.ErrNotFound) {
 			t.Errorf("replacement of %v by another company = %v, want ErrNotFound", id, err)
 		}
-		if err := other.svc.RejectInvalidReplace(context.Background(), other.co.Operator, id, uuid.New(), quote.FieldErrors{"title": "required"}); !errors.Is(err, quote.ErrNotFound) {
+		if err := other.svc.RejectInvalidCommand(context.Background(), other.co.Operator, id, uuid.New(), quote.FieldErrors{"title": "required"}); !errors.Is(err, quote.ErrNotFound) {
 			t.Errorf("an invalid replacement of %v by another company = %v, want ErrNotFound", id, err)
 		}
 	}

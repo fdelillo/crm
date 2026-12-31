@@ -32,3 +32,29 @@ func (s *Service) ReconcileReplace(ctx context.Context, p authz.Principal, quote
 	}
 	return s.reconcile(ctx, p, projectID, norm.RequestID, replaceFingerprint(p, quoteID, norm), ErrCommitAnswerLost)
 }
+
+// ReconcileDuplicate, ReconcileDiscard and ReconcileCancel run the reconciliation of their command as the service does after a COMMIT
+// whose answer was lost.
+func (s *Service) ReconcileDuplicate(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewCopy) (Result, error) {
+	norm, fields := normalizeCopy(in)
+	if fields != nil {
+		return Result{}, fields
+	}
+	return s.reconcile(ctx, p, projectID, norm.RequestID, copyFingerprint(p, quoteID, norm), ErrCommitAnswerLost)
+}
+
+func (s *Service) ReconcileDiscard(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewRetirement) (Result, error) {
+	return s.reconcileRetirement(ctx, p, quoteID, projectID, in, discardRule)
+}
+
+func (s *Service) ReconcileCancel(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewRetirement) (Result, error) {
+	return s.reconcileRetirement(ctx, p, quoteID, projectID, in, cancelRule)
+}
+
+func (s *Service) reconcileRetirement(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewRetirement, rule retirementRule) (Result, error) {
+	norm, fields := normalizeRetirement(in, rule)
+	if fields != nil {
+		return Result{}, fields
+	}
+	return s.reconcile(ctx, p, projectID, norm.RequestID, retirementFingerprint(p, quoteID, norm, rule), ErrCommitAnswerLost)
+}

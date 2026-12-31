@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +33,12 @@ const (
 func canManage(p authz.Principal) bool {
 	return authz.Can(p.Role, authz.QuotesManage) && authz.Can(p.Role, authz.ProjectsManage)
 }
+
+// canCancel is the permission of a cancellation: only an administrator has quotes.cancel (005/DD-8, INV-9).
+func canCancel(p authz.Principal) bool { return canManage(p) && authz.Can(p.Role, authz.QuotesCancel) }
+
+// validRevision is a revision a client can have read: from 1 to the largest integer of a JSON number.
+func validRevision(n int64) bool { return n >= 1 && n <= maxSafeInteger }
 
 func storedInstant(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
@@ -81,6 +89,14 @@ func fingerprint(tenantID, actorID uuid.UUID, kind CommandKind, requestID uuid.U
 	return h.Sum(nil)
 }
 
+// optionalText is an optional text in a fingerprint: whether it came goes apart from what it says, so none is never an empty one.
+func optionalText(s *string) []string {
+	if s == nil {
+		return []string{"absent"}
+	}
+	return []string{"present", *s}
+}
+
 // createFingerprint is the fingerprint of the creation of a draft: the project and the title are its content.
 func createFingerprint(p authz.Principal, in NewQuote) []byte {
 	return fingerprint(p.TenantID, p.UserID, CommandCreate, in.RequestID, in.ProjectID.String(), in.Title)
@@ -92,18 +108,37 @@ func FormatNumber(n int64) string {
 	return "PR-" + strings.Repeat("0", max(0, 4-len(digits))) + digits
 }
 
-// observableStatus is the status a quote shows. A sent quote is expired from the day after its validity in the zone of its
-// document; the document arrives with the emission, so until then a stored status is shown as it is (005/INV-17).
-func observableStatus(stored string) Status { return Status(stored) }
+// validity is until when an emitted quote is valid, as its document froze it: the last day and the zone the company had then. A later
+// change of the zone of the company moves nothing (005/BR-03, INV-17).
+type validity struct {
+	until time.Time // the date alone counts
+	zone  *time.Location
+}
+
+// observableStatus is the status a quote shows. A sent quote is expired from the day after its validity in the zone of its document. It
+// is read off the clock and never written; no other status expires. v is nil for a quote with no document (005/BR-03, INV-17).
+// T-005-B303 (005/BR-03, DD-6, INV-17)
+func observableStatus(stored string, v *validity, now time.Time) Status {
+	if stored == string(StatusSent) && v != nil && now.In(v.zone).Format(dateLayout) > v.until.Format(dateLayout) {
+		return StatusExpired
+	}
+	return Status(stored)
+}
 
 // capabilities is what the caller can do with a quote. Each action is on only when its operation is delivered, the role allows
-// it and the status admits it: the edition of a draft is delivered, both roles may do it (quotes.manage and projects.manage); the
-// copy, the retirements, the PDF, the emission and the link arrive with their phases. Approving and voiding stay off while their
-// providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10). The draft of an archived project
-// cannot be edited: the replacement answers 409 (005/ui.md §9).
-// T-005-B204 (005/FR-012, FR-017, DD-8)
+// it, the status admits it and so does the project: both roles edit a draft, copy a quote that is not approved and discard a draft or a
+// sent one, always in an active project; only an administrator cancels, also in an archived one. It says the same as the commands,
+// which check it again under their locks. The PDF, the emission and the link arrive with their phases. Approving and voiding stay off
+// while their providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10, ui.md §9).
+// T-005-B204, T-005-B302 (005/FR-012, FR-015, FR-017, P-2, DD-8)
 func (s *Service) capabilities(p authz.Principal, row store.AppQuote, projectArchived bool) Capabilities {
-	return Capabilities{Edit: canManage(p) && !projectArchived && row.StoredStatus == string(StatusDraft)}
+	active := canManage(p) && !projectArchived
+	return Capabilities{
+		Edit:      active && row.StoredStatus == string(StatusDraft),
+		Duplicate: active && canBeCopied(row.StoredStatus),
+		Discard:   active && canBeRetired(row.StoredStatus),
+		Cancel:    canCancel(p) && canBeRetired(row.StoredStatus),
+	}
 }
 
 func textFrom(t pgtype.Text) *string {
@@ -149,11 +184,12 @@ func intFrom(v pgtype.Int4) *int {
 	return &n
 }
 
-// quoteOf builds the aggregate of a row with its lines and payment terms, in their order. The money is in the currency of the quote.
+// quoteOf builds the aggregate of a row with its lines and payment terms, in their order. The money is in the currency of the quote. The
+// validity of an emitted quote arrives with its document; until then no quote has one, so none expires.
 func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm, projectArchived bool) Quote {
 	money := func(cents int64) Money { return Money{AmountCents: cents, Currency: row.Currency} }
 	q := Quote{ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Title: row.Title, Currency: row.Currency,
-		Status: observableStatus(row.StoredStatus), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
+		Status: observableStatus(row.StoredStatus, nil, s.d.Clock.Now()), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
 		Terms: textFrom(row.Terms), Observations: textFrom(row.Observations), VAT: VAT{Kind: row.VatKind, BasisPoints: intFrom(row.VatBasisPoints)},
 		Totals: Totals{Subtotal: money(row.SubtotalCents), Discount: money(row.DiscountCents), Net: money(row.NetCents),
 			VAT: money(row.VatCents), Total: money(row.TotalCents)},
@@ -247,10 +283,11 @@ func int8From(v pgtype.Int8) *int64 {
 // readAttempts bounds how many times a read starts again because a quote changed under it.
 const readAttempts = 3
 
-// readQuotes builds the aggregates of some rows of the company, reading their lines and payment terms in two queries for all of them.
+// readQuotes builds the aggregates of some rows of the company, reading their lines, payment terms and last retirements in one query each
+// for all of them.
 //
-// Under READ COMMITTED each query sees what was committed by then, and the reads take no lock. Every change of the content of a
-// quote moves its revision in the same transaction, so the rows are read again after the lines and the terms: if no revision
+// Under READ COMMITTED each query sees what was committed by then, and the reads take no lock. Every change of the content or
+// the status of a quote moves its revision in the same transaction, so the rows are read again after the rest: if no revision
 // moved, all of it belongs to the same version; otherwise the read starts again from the new rows (005/BR-02, FR-012).
 func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote) ([]Quote, error) {
 	q := store.New(tx)
@@ -267,6 +304,10 @@ func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, r
 		if err != nil {
 			return nil, fmt.Errorf("quote: list payment terms: %w", db.MapError(err))
 		}
+		retirements, err := q.ListLastRetirements(ctx, store.ListLastRetirementsParams{TenantID: p.TenantID, QuoteIds: ids})
+		if err != nil {
+			return nil, fmt.Errorf("quote: list retirements: %w", db.MapError(err))
+		}
 		current, err := q.ListQuotesByID(ctx, store.ListQuotesByIDParams{TenantID: p.TenantID, QuoteIds: ids})
 		if err != nil {
 			return nil, fmt.Errorf("quote: check revisions: %w", db.MapError(err))
@@ -282,14 +323,19 @@ func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, r
 			}
 		}
 		if !moved {
-			return s.assemble(ctx, tx, p, rows, items, terms)
+			return s.assemble(ctx, tx, p, rows, items, terms, retirements)
 		}
 	}
 	return nil, fmt.Errorf("quote: the quotes kept changing while they were read: %w", db.ErrUnavailable)
 }
 
-// assemble joins rows with their lines and terms, and asks each project once whether it is archived.
-func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm) ([]Quote, error) {
+// assemble joins rows with their lines, terms and last retirement, and asks each project once whether it is archived.
+func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm,
+	retirements []store.AppQuoteEvent) ([]Quote, error) {
+	retirementOf, err := s.retirementsOf(ctx, tx, p.TenantID, retirements)
+	if err != nil {
+		return nil, err
+	}
 	itemsOf := map[uuid.UUID][]store.AppQuoteItem{}
 	for _, it := range items {
 		itemsOf[it.QuoteID] = append(itemsOf[it.QuoteID], it)
@@ -311,6 +357,38 @@ func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, row
 			archivedOf[r.ProjectID] = archived
 		}
 		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID], archived)
+		if last, ok := retirementOf[r.ID]; ok {
+			out[i].LastRetirement = &last
+		}
+	}
+	return out, nil
+}
+
+// retirementsOf names who did each retirement, by quote, with one read of the users for all of them. With no retirement it reads
+// nothing. A user is never deleted, so an author with no name is a broken read, never an answer with a blank name.
+// T-005-B302 (005/FR-015, data-model §3.8)
+func (s *Service) retirementsOf(ctx context.Context, tx db.Tx, tenantID uuid.UUID, events []store.AppQuoteEvent) (map[uuid.UUID]Retirement, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+	var actors []uuid.UUID
+	for _, e := range events {
+		if !slices.Contains(actors, e.ActorUserID) {
+			actors = append(actors, e.ActorUserID)
+		}
+	}
+	names, err := s.d.Authors.AuthorNamesInTx(ctx, tx, tenantID, actors)
+	if err != nil {
+		return nil, fmt.Errorf("quote: author names: %w", err)
+	}
+	out := make(map[uuid.UUID]Retirement, len(events))
+	for _, e := range events {
+		name, ok := names[e.ActorUserID]
+		if !ok {
+			return nil, fmt.Errorf("quote: user %s of the history has no name", e.ActorUserID)
+		}
+		out[e.QuoteID] = Retirement{EventID: e.ID, Kind: RetirementKind(e.Kind), Reason: textFrom(e.Reason), CreatedAt: e.CreatedAt,
+			Actor: Author{ID: e.ActorUserID, Name: name}}
 	}
 	return out, nil
 }
@@ -322,6 +400,20 @@ func (s *Service) readQuote(ctx context.Context, tx db.Tx, p authz.Principal, ro
 		return Quote{}, err
 	}
 	return out[0], nil
+}
+
+// insertReceipt writes the receipt of a command. When the request id is the one that fails, it was taken at the same time by another
+// command, of this project or of another one: a conflict.
+func insertReceipt(ctx context.Context, q *store.Queries, args store.InsertQuoteCommandParams) (store.AppQuoteCommand, error) {
+	cmd, err := q.InsertQuoteCommand(ctx, args)
+	if err == nil {
+		return cmd, nil
+	}
+	var taken *db.ConstraintError
+	if errors.As(db.MapError(err), &taken) && taken.Constraint == requestKey {
+		return store.AppQuoteCommand{}, ErrRequestConflict
+	}
+	return store.AppQuoteCommand{}, fmt.Errorf("quote: insert receipt: %w", db.MapError(err))
 }
 
 // receiptOf is the receipt a confirmed command left.

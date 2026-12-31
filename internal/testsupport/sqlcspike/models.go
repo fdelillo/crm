@@ -360,6 +360,19 @@ type AppQuoteCounter struct {
 	UpdatedAt  time.Time
 }
 
+type AppQuoteEvent struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	QuoteID     uuid.UUID
+	Kind        string
+	FromStatus  string
+	ToStatus    string
+	Reason      pgtype.Text
+	RelatedID   uuid.NullUUID
+	ActorUserID uuid.UUID
+	CreatedAt   time.Time
+}
+
 type AppQuoteItem struct {
 	ID                uuid.UUID
 	TenantID          uuid.UUID

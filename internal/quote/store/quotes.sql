@@ -54,10 +54,11 @@ ORDER BY q.number DESC, q.id DESC
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: ProjectHasUnsupportedQuotes :one
--- T-005-B108 (005/DD-16): a quote of the project in a status the provider of links does not handle yet (everything but a draft
--- until phases 3, 5 and 7 extend it).
+-- T-005-B108, T-005-B304 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: sent and approved,
+-- until phases 5 and 7 extend it. A discarded or cancelled quote is over: it follows no change.
 SELECT EXISTS (
-    SELECT 1 FROM app.quotes WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status <> 'draft'
+    SELECT 1 FROM app.quotes
+    WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status NOT IN ('draft', 'discarded', 'cancelled')
 );
 
 -- name: LockProjectDrafts :many
@@ -88,4 +89,24 @@ SET title = @title, validity_days = @validity_days, terms = @terms, observations
     vat_basis_points = @vat_basis_points, subtotal_cents = @subtotal_cents, discount_cents = @discount_cents, net_cents = @net_cents,
     vat_cents = @vat_cents, total_cents = @total_cents, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
 WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
+RETURNING *;
+
+-- name: InsertQuoteCopy :one
+-- T-005-B302 (005/DD-6): the draft a duplication creates, with its own number and creation, the content and the totals of its origin
+-- in the current currency of the project, and nothing of its emission, retirement or invalidation.
+INSERT INTO app.quotes (id, tenant_id, project_id, number, title, currency, duplicated_from_id, validity_days, terms, observations, discount_kind,
+                        discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents,
+                        vat_cents, total_cents, created_by, updated_by, created_at, updated_at)
+VALUES (@id, @tenant_id, @project_id, @number, @title, @currency, @duplicated_from_id, @validity_days, @terms, @observations, @discount_kind,
+        @discount_basis_points, @discount_input_cents, @vat_kind, @vat_basis_points, @subtotal_cents, @discount_cents, @net_cents, @vat_cents,
+        @total_cents, @actor_user_id, @actor_user_id, @now, @now)
+RETURNING *;
+
+-- name: RetireQuote :one
+-- T-005-B302 (005/plan §4.5, ADR-038): the discard or the cancellation of a draft or a sent quote, with the next revision. The content,
+-- the number and an invalidation stay as they are. The service checked the status under the lock; the WHERE makes a quote that is
+-- already over, or an approved one, change nothing.
+UPDATE app.quotes
+SET stored_status = @to_status, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status IN ('draft', 'sent')
 RETURNING *;
