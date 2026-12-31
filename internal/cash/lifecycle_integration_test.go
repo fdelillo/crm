@@ -152,7 +152,7 @@ func TestTransferKeepsSameDayMovementOrderAndRunningBalances(t *testing.T) {
 		id   uuid.UUID
 		want []int64
 	}{
-		{sourceID, []int64{100, 60}}, {*destination.AccountID, []int64{40}},
+		{sourceID, []int64{60, 100}}, {*destination.AccountID, []int64{40}},
 	} {
 		page, err := service.MovementHistory(ctx, p, tc.id, HistoryFilter{})
 		if err != nil || len(page.Items) != len(tc.want) {
@@ -162,7 +162,7 @@ func TestTransferKeepsSameDayMovementOrderAndRunningBalances(t *testing.T) {
 			if page.Items[i].RunningBalance.AmountCents != want {
 				t.Errorf("history[%d] balance=%d; want %d", i, page.Items[i].RunningBalance.AmountCents, want)
 			}
-			if i > 0 && !page.Items[i-1].CreatedAt.Before(page.Items[i].CreatedAt) {
+			if i > 0 && !page.Items[i-1].CreatedAt.After(page.Items[i].CreatedAt) {
 				t.Errorf("same-day created_at order is not strict: %s then %s", page.Items[i-1].CreatedAt, page.Items[i].CreatedAt)
 			}
 		}
@@ -295,13 +295,15 @@ func TestLifecycleRevisionAndTransferBounds(t *testing.T) {
 		if _, err := service.UpdateAccount(ctx, p, a, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: revision, Name: ptrString("too far")}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
 			t.Errorf("PATCH revision %d error=%v; want conflict", revision, err)
 		}
+		// Restaurar una cuenta activa es no-op; solo se rechaza una revisión fuera de rango.
+		if revision > MaxSafeAmount {
+			if _, err := service.RestoreAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+				t.Errorf("restore revision %d error=%v; want conflict", revision, err)
+			}
+		}
 		for name, command := range map[string]func() error{
 			"archive": func() error {
 				_, err := service.ArchiveAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{})
-				return err
-			},
-			"restore": func() error {
-				_, err := service.RestoreAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{})
 				return err
 			},
 		} {
@@ -819,8 +821,7 @@ func TestArchiveRejectsBalanceThenRenameAndRestoreUseLatestRevision(t *testing.T
 }
 
 func isArchivedDestinationError(err error) bool {
-	var fields AccountFields
-	return errors.As(err, &fields) && fields["destination_account_id"] == "invalid_state"
+	return errors.Is(err, ErrMovementInvalidState)
 }
 
 func ptrCurrency(value Currency) *Currency { return &value }

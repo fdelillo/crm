@@ -266,7 +266,10 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	patch := cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Banco HTTP corregido")}
 	response := requestBody("admin", http.MethodPatch, accountPath, patch, http.StatusOK)
 	response.Body.Close()
-	opening := cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: 1, Balance: cash.Money{AmountCents: 10, Currency: "ARS"}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
+	// A second current opening is rejected: the account's first one has to be voided before correcting it.
+	response = requestBody("admin", http.MethodPost, operationPath+"/void", cash.VoidCommand{RequestID: uuid.New(), Reason: "corregir apertura"}, http.StatusOK)
+	response.Body.Close()
+	opening := cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: 2, Balance: cash.Money{AmountCents: 10, Currency: "ARS"}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
 	response = requestBody("admin", http.MethodPost, "/money-accounts/"+accountID.String()+"/opening", opening, http.StatusCreated)
 	response.Body.Close()
 	response = request("admin", http.MethodPost, accountPath+"/cash-count-preview", http.StatusConflict)
@@ -359,6 +362,10 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 		}},
 	} {
 		for _, revision := range []int64{cash.MaxSafeAmount, cash.MaxSafeAmount + 1} {
+			// Restoring an active account is a no-op; only an out-of-range revision is rejected.
+			if name == "restore" && revision == cash.MaxSafeAmount {
+				continue
+			}
 			response = requestBody("admin", tc.method, tc.path, tc.body(revision), http.StatusConflict)
 			response.Body.Close()
 			t.Logf("%s revision=%d returned 409", name, revision)
@@ -403,7 +410,7 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreignPath := "/money-accounts/" + foreignAccountID.String()
-	response = request("admin", http.MethodPatch, foreignPath, http.StatusNotFound)
+	response = requestBody("admin", http.MethodPatch, foreignPath, cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Cuenta ajena")}, http.StatusNotFound)
 	response.Body.Close()
 }
 

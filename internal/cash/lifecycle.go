@@ -1,6 +1,9 @@
 package cash
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -20,9 +23,26 @@ type TransferCommand struct {
 type AccountUpdateCommand struct {
 	RequestID        uuid.UUID    `json:"request_id"`
 	ExpectedRevision int64        `json:"expected_revision"`
-	Name             *string      `json:"name"`
-	Type             *AccountType `json:"type"`
-	Currency         *Currency    `json:"currency"`
+	Name             *string      `json:"name,omitempty"`
+	Type             *AccountType `json:"type,omitempty"`
+	Currency         *Currency    `json:"currency,omitempty"`
+}
+
+// UnmarshalJSON rejects an explicit null: an optional member is absent or has a value.
+func (c *AccountUpdateCommand) UnmarshalJSON(data []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	for name, raw := range members {
+		if string(raw) == "null" {
+			return fmt.Errorf("cash: null is not allowed in %q", name)
+		}
+	}
+	type plain AccountUpdateCommand
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec.Decode((*plain)(c))
 }
 
 // ValidateTransfer checks the cross-account invariants without deriving a conversion rate.

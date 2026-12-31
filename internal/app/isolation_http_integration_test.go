@@ -588,18 +588,21 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					ownPath := strings.ReplaceAll(path, "{accountId}", own.AccountID.String())
 					foreignPath := strings.ReplaceAll(path, "{accountId}", foreign.AccountID.String())
 					wantOwn := 409
-					var payload any = cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: 1}
+					requestID := uuid.New()
+					var payload any = cash.RevisionCommand{RequestID: requestID, ExpectedRevision: 1}
 					switch {
 					case method == http.MethodPatch:
 						wantOwn = 200
-						payload = cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Renamed through HTTP")}
+						payload = cash.AccountUpdateCommand{RequestID: requestID, ExpectedRevision: 1, Name: stringPointer("Renamed through HTTP")}
 					case strings.HasSuffix(path, "/restore"):
 						wantOwn = 200
 					case strings.HasSuffix(path, "/opening"):
-						payload = cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: 1, Balance: cash.Money{AmountCents: 10, Currency: f.A.Details.BaseCurrency}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
+						payload = cash.OpeningCommand{RequestID: requestID, ExpectedRevision: 1, Balance: cash.Money{AmountCents: 10, Currency: f.A.Details.BaseCurrency}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
 					}
 					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, ownPath, "application/json", jsonBody(payload), "", wantOwn, checkResponse)
-					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "application/json", jsonBody(payload), "", 404, checkResponse)
+					// A fresh request_id: reusing the own one would answer 409 before ownership is looked at.
+					foreignPayload := bytes.Replace(jsonBody(payload), []byte(requestID.String()), []byte(uuid.NewString()), 1)
+					isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, method, foreignPath, "application/json", foreignPayload, "", 404, checkResponse)
 					if wantOwn == 409 {
 						assertUnchanged(t, f, f.A.ID, aBefore, counts)
 					}

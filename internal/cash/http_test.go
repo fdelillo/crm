@@ -433,3 +433,12 @@ func TestGetCashOperationRouteChecksPermissionAndIdentifierBeforeProvider(t *tes
 		})
 	}
 }
+
+func TestAccountUpdateRejectsExplicitNull(t *testing.T) {
+	for _, body := range []string{`{"name":null}`, `{"name":"Banco","type":null}`, `{"currency":null}`, `{"extra":1}`} {
+		var command AccountUpdateCommand
+		if err := json.Unmarshal([]byte(body), &command); err == nil {
+			t.Errorf("%s decoded; want error", body)
+		}
+	}
+}

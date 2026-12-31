@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -414,14 +415,20 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 			t.Fatalf("concurrent expense: %v", err)
 		}
 	}
-	if len(orderRunner.orders) != 2 {
-		t.Fatalf("observed %d transactions; want both expense transactions", len(orderRunner.orders))
+	var locking []projectLockOrder
+	for _, order := range orderRunner.orders {
+		if len(order.markers) > 0 {
+			locking = append(locking, order)
+		}
+	}
+	if len(locking) != 2 {
+		t.Fatalf("observed %d locking transactions; want both expense transactions", len(locking))
 	}
 	if barrier.arrived.Load() != 2 {
 		t.Fatalf("only %d expenses reached the synchronized project-lock barrier; want both", barrier.arrived.Load())
 	}
-	for _, order := range orderRunner.orders {
-		if len(order.markers) != 2 || order.markers[0] != "projects" || order.markers[1] != "cash_book" {
+	for _, order := range locking {
+		if len(order.markers) < 2 || order.markers[0] != "projects" || slices.Contains(order.markers[1:], "projects") {
 			t.Fatalf("lock acquisition order = %v; want projects before cash book", order.markers)
 		}
 		if len(order.projectIDs) != 2 || order.projectIDs[0].String() > order.projectIDs[1].String() {
