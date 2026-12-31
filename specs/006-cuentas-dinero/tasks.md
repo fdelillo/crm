@@ -252,7 +252,7 @@ coherentes. **Refactor**: una rutina de validación de post y lecturas sin N+1/l
   hechos y servicio invariantes cruzadas; especial se rechaza, exchange_rate 400.
   **Refactor**: documentar diferencia entre guard de aplicación y constraint DB (FR-003/010,
   INV-10/15/16 y data-model §4).
-- [ ] **T-006-B304** — Completar validación contrato/manifest y documentación de ciclo de vida,
+- [x] **T-006-B304** — Completar validación contrato/manifest y documentación de ciclo de vida,
   avisos de saldo negativo y clasificaciones consumibles por 009, sin implementar reportes.
 
 **Checkpoint**: make check + Redocly + diff + code-reviewer. No caché ni saldo inicial mutable,
@@ -268,7 +268,7 @@ reconciliación 008/guardas 010 con ausencia explícita y falla cerrada. **Prueb
 anular desde id de una transferencia o gasto multiproyecto, comprobar todos los saldos/costos;
 inyectar fallo del participante y observar cero cambio parcial.
 
-- [ ] **T-006-B401 [T]** — Red: US-5, FR-006/007/009/010, BR-04,
+- [x] **T-006-B401 [T]** — Red: US-5, FR-006/007/009/010, BR-04,
   ADR-042/043, INV-2/5/6/7/10/11/18; Q1–Q8 y tabla V.
 
 | Caso V | Entrada / condición | Salida esperada |
@@ -286,12 +286,12 @@ inyectar fallo del participante y observar cero cambio parcial.
 
 **Green**: una sola transición terminal y tombstone, corrección por identidad nueva;
 **Refactor**: dueño completo explícito, sin hooks postCommit ni DELETE/UPDATE de dinero.
-- [ ] **T-006-B402** — Consolidar anulación existente cash y dispatcher operation por dueño,
+- [x] **T-006-B402** — Consolidar anulación existente cash y dispatcher operation por dueño,
   con la puerta que fija el catálogo (plan DD-8/DD-12),
   guards y restauraciones/audit/recibo en misma db.Tx. Usar PrepareVoidInTx → ValidateVoidInTx
   (CashVoidPlan) → MarkVoidedInTx (VoidToken) → ApplyVoidInTx también para owner cash;
   ningún dueño externo escribe tablas de caja (plan §7, mismas referencias).
-- [ ] **T-006-B403 [T]** — Red: PostInTx de un dueño de prueba en tx PostgreSQL real
+- [x] **T-006-B403 [T]** — Red: PostInTx de un dueño de prueba en tx PostgreSQL real
   prueba rollback conjunto de cabecera/movimientos (no acredita integración 007).
   OperationDraft es opaco de misma tx; rechazar reutilización en otra tx, patas de una
   operación ya confirmada, tenant/owner inválidos y repetición de pata distinta.
@@ -323,7 +323,7 @@ inyectar fallo del participante y observar cero cambio parcial.
   Commit/tx nueva/lock superior. **Refactor**: interfaces del consumidor sin ciclos
   (P-1 A, FR-006/007/010/012, INV-7/8/10/11/12/21).
 
-- [ ] **T-006-B404** — Publicar puertos/protocolo y guardas de arranque para dueños instalados:
+- [x] **T-006-B404** — Publicar puertos/protocolo y guardas de arranque para dueños instalados:
   VoidOwner para los de puerta dispatch, coordinador para los de ruta propia;
   documentar requisitos 007/008/010. Conectar NeverInstalled solo en despliegue nunca instalado,
   conservar rutas externas bajo sus dueños y errores seguros, sin implementar esos módulos.

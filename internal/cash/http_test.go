@@ -360,6 +360,26 @@ func TestCreateMoneyAccountRouteChecksPermissionAndBodyBeforeProvider(t *testing
 	}
 }
 
+// T-006-B304 (AccountUpdate contract): an empty PATCH is malformed, not a field validation failure.
+func TestUpdateMoneyAccountRouteRejectsEmptyPatchAsMalformed(t *testing.T) {
+	r := chi.NewRouter()
+	RegisterRoutes(r, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/money-accounts/"+uuid.NewString(), strings.NewReader(`{"request_id":"a6af6654-44af-4eb7-9dc8-312f75808e09","expected_revision":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(authz.WithPrincipal(req.Context(), authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}))
+	res := httptest.NewRecorder()
+	r.ServeHTTP(res, req)
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf("empty PATCH status = %d, body=%s; want 400", res.Code, res.Body.String())
+	}
+	var problem struct {
+		Code httpx.Code `json:"code"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &problem); err != nil || problem.Code != httpx.CodeMalformedRequest {
+		t.Fatalf("empty PATCH problem code = %q, err=%v; want malformed_request", problem.Code, err)
+	}
+}
+
 // T-006-B101 (A7, Q1, Q4): the shared void route checks permission before operation ID/body and fails closed.
 func TestVoidOperationRouteChecksPermissionAndRequestBeforeProvider(t *testing.T) {
 	r := chi.NewRouter()

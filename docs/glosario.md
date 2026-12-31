@@ -159,6 +159,35 @@ P-1…P-6 A registradas en la sesión 2026-12-18 de spec 006. Diseño aprobado e
 
 Operación común no significa libro único: caja es de 006, cuenta corriente y finanzas de proyecto de 007, costo del hecho que lo origina. Ambos importes entre monedas se conservan; ninguna tasa se guarda.
 
+### Ciclo de vida y señales para reportes
+
+Una cuenta regular se crea con una apertura explícita firmada y fechada; un saldo de
+cero conserva la fecha como piso, pero no crea movimiento. La Caja efectivo sembrada
+empieza en cero sin fecha de apertura. La apertura vigente es inmutable: se corrige
+anulándola y registrando otra. El tipo y la moneda quedan fijos después de que hubo
+movimientos o una apertura explícita, incluso si esos hechos luego se anulan. Una
+cuenta puede archivarse solo en cero; al anular una operación que deja saldo en una
+cuenta archivada, se restaura en la misma transacción. Los saldos negativos se
+permiten y el recibo del comando devuelve `negative_balance`; restaurar una cuenta
+archivada añade `account_restored`. Son avisos del resultado, no errores ni importes.
+
+`CashMovement.classification` identifica el origen de cada movimiento y es la
+clasificación estable que deben consumir los reportes de 009; no se infiere del texto
+de la categoría. Los valores habilitados por 006 son:
+
+| Clasificación | Operación | Efecto |
+|---|---|---|
+| `opening` | Apertura de cuenta | Entrada o salida según el signo inicial; no tiene categoría. |
+| `direct_income` | Ingreso directo | Entrada con categoría de ingreso. |
+| `direct_expense` | Gasto directo | Salida con categoría de egreso; puede tener imputaciones de costo. |
+| `internal_transfer` | Transferencia | Salida de origen y entrada a destino; sin categoría. |
+| `cash_count` | Ajuste de arqueo | Entrada o salida según la diferencia; usa la categoría de arqueo de su sentido y no crea costo. |
+
+Los movimientos anulados permanecen visibles en el historial con su clasificación,
+pero aportan cero al saldo y a las sumas de actividad vigente. Las clasificaciones
+futuras de 007 se habilitan solo desde ese módulo y se distinguen de las cinco
+anteriores.
+
 ## Términos de cuentas corrientes (007)
 
 Producto registrado el 2026-12-18: P-1 B, P-2…P-9 A e I-1 A. Diseño y ADR-045…047

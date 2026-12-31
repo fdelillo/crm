@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/httpx"
 	"github.com/go-chi/chi/v5"
@@ -377,6 +378,10 @@ func directMovementHandler(service *Service, logger *slog.Logger, income bool) h
 }
 
 func writeCashError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) {
+	if errors.Is(err, operation.ErrVoidOwnerMisconfigured) || errors.Is(err, operation.ErrVoidOwnerUnavailable) || errors.Is(err, operation.ErrReconciliationUnavailable) {
+		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+		return
+	}
 	if errors.Is(err, ErrOpeningIntegrity) && logger != nil {
 		logger.ErrorContext(req.Context(), "cash opening integrity failure", "event", "cash_opening_integrity_failure")
 	}
@@ -500,6 +505,10 @@ func accountUpdateHandler(service *Service, logger *slog.Logger) http.HandlerFun
 		}
 		var input AccountUpdateCommand
 		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if input.Name == nil && input.Type == nil && input.Currency == nil {
+			httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
 			return
 		}
 		if service == nil {

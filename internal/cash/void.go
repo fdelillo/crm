@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
@@ -64,29 +65,24 @@ type voidEffect struct {
 	signed    int64
 }
 
-type VoidCommand struct {
-	RequestID uuid.UUID `json:"request_id"`
-	Reason    string    `json:"reason"`
+type VoidCommand = operation.VoidInput
+
+func validateVoidReason(reason string) AccountFields {
+	if reason == "" || utf8.RuneCountInString(reason) > 2000 || strings.ContainsRune(reason, 0) {
+		return AccountFields{"reason": "invalid_value"}
+	}
+	return nil
 }
 
+// T-006-B402: cash uses the same Prepare -> Validate -> MarkVoided -> Apply protocol as dispatch owners.
 // VoidOperation reverses supported cash operations by appending a tombstone; original facts remain immutable.
 func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operationID uuid.UUID, input VoidCommand, meta audit.Entry) (CommandReceipt, error) {
 	if !authz.Can(p.Role, authz.MovementsVoid) {
 		return CommandReceipt{}, authz.ErrForbidden
 	}
-	if !authz.Can(p.Role, authz.MoneyAccountsManage) {
-		return CommandReceipt{}, authz.ErrForbidden
-	}
 	input.Reason = strings.TrimSpace(input.Reason)
-	if input.RequestID == uuid.Nil || input.Reason == "" || utf8.RuneCountInString(input.Reason) > 2000 || strings.ContainsRune(input.Reason, 0) {
-		fields := AccountFields{}
-		if input.RequestID == uuid.Nil {
-			fields["request_id"] = "invalid_value"
-		}
-		if input.Reason == "" || utf8.RuneCountInString(input.Reason) > 2000 || strings.ContainsRune(input.Reason, 0) {
-			fields["reason"] = "invalid_value"
-		}
-		return CommandReceipt{}, fields
+	if input.RequestID == uuid.Nil {
+		return CommandReceipt{}, AccountFields{"request_id": "invalid_value"}
 	}
 	fingerprint, err := operation.Fingerprint(struct {
 		OperationID uuid.UUID `json:"operation_id"`
@@ -94,6 +90,39 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 	}{operationID, input.Reason})
 	if err != nil {
 		return CommandReceipt{}, err
+	}
+	preflight, err := s.preflightVoidOwner(ctx, p.TenantID, operationID)
+	if err != nil {
+		return CommandReceipt{}, err
+	}
+	policy, err := operation.DefaultOwnerCatalog().Policy(preflight.Owner)
+	if err != nil {
+		return CommandReceipt{}, ErrVoidInvalidState
+	}
+	if !operation.DefaultOwnerCatalog().Supports(preflight.Owner, preflight.Kind) {
+		return CommandReceipt{}, ErrVoidInvalidState
+	}
+	if policy.VoidRoute == operation.VoidOwnRoute {
+		return CommandReceipt{}, ErrVoidInvalidState
+	}
+	if preflight.Owner != operation.OwnerCash {
+		if s.voidOwners == nil {
+			return CommandReceipt{}, db.ErrUnavailable
+		}
+		if err := s.voidOwners.ValidateDataOwner(preflight.Owner); err != nil {
+			return CommandReceipt{}, err
+		}
+		if fields := validateVoidReason(input.Reason); len(fields) != 0 {
+			receipt, found, err := s.findConfirmedExternalVoid(ctx, p, operationID, input.RequestID, fingerprint)
+			if err != nil {
+				return CommandReceipt{}, err
+			}
+			if found {
+				return receipt, nil
+			}
+			return CommandReceipt{}, fields
+		}
+		return s.voidOwners.Dispatch(ctx, p, preflight.Owner, operationID, input, meta)
 	}
 	var receipt CommandReceipt
 	err = s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
@@ -104,6 +133,9 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		}
 		if preflight.Owner != operation.OwnerCash || !isCashVoidableKind(preflight.Kind) {
 			return ErrVoidInvalidState
+		}
+		if !authz.Can(p.Role, authz.MoneyAccountsManage) {
+			return authz.ErrForbidden
 		}
 		policy, err := operation.DefaultOwnerCatalog().Policy(preflight.Owner)
 		if err != nil || policy.VoidRoute != operation.VoidDispatch {
@@ -134,6 +166,9 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		if mapped := db.MapError(err); !errors.Is(mapped, db.ErrNotFound) {
 			return fmt.Errorf("cash: find previous void command: %w", mapped)
 		}
+		if fields := validateVoidReason(input.Reason); len(fields) != 0 {
+			return fields
+		}
 		op, err := operations.GetInTx(ctx, tx, p.TenantID, operationID)
 		if err != nil {
 			return fmt.Errorf("cash: get operation for void: %w", db.MapError(err))
@@ -150,6 +185,19 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		}
 		if err := owner.ValidateVoidInTx(ctx, tx, p, plan); err != nil {
 			return err
+		}
+		if s.reconciliations != nil && s.reconciliations.Available() {
+			movements, err := store.New(tx).ListCashMovementsForOperation(ctx, store.ListCashMovementsForOperationParams{TenantID: p.TenantID, OperationID: operationID})
+			if err != nil {
+				return fmt.Errorf("cash: read movements for reconciliation release: %w", db.MapError(err))
+			}
+			ids := make([]uuid.UUID, 0, len(movements))
+			for _, movement := range movements {
+				ids = append(ids, movement.ID)
+			}
+			if err := s.reconciliations.ReleaseCashMatchesInTx(ctx, tx, p, ids, operationID); err != nil {
+				return fmt.Errorf("cash: release reconciliation matches: %w", err)
+			}
 		}
 		token, err := operations.MarkVoidedInTx(ctx, tx, p.TenantID, operationID, p.UserID, input.Reason)
 		if err != nil {
@@ -191,6 +239,50 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 	return receipt, nil
 }
 
+// findConfirmedExternalVoid checks only committed request evidence. An external owner
+// owns its upper-row wait and commit reconciliation; cash must not lock CashBook here.
+func (s *Service) findConfirmedExternalVoid(ctx context.Context, p authz.Principal, operationID, requestID uuid.UUID,
+	fingerprint operation.CommandFingerprint) (CommandReceipt, bool, error) {
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var receipt CommandReceipt
+	var found bool
+	err := s.runner.InTenantTx(lookupCtx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		prior, err := (operation.Operations{}).FindCommandInTx(ctx, tx, p.TenantID, requestID)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return nil
+			}
+			return fmt.Errorf("cash: read confirmed external void command: %w", db.MapError(err))
+		}
+		found = true
+		if prior.ActorID != p.UserID || prior.Kind != "operation.void" || prior.TargetID != operationID ||
+			prior.FingerprintVersion != fingerprint.Version || !equalBytes(prior.Fingerprint, fingerprint.Sum[:]) {
+			return ErrCommandConflict
+		}
+		if err := json.Unmarshal(prior.Receipt, &receipt); err != nil {
+			return fmt.Errorf("cash: decode confirmed external void receipt: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return CommandReceipt{}, false, db.MapError(err)
+	}
+	return receipt, found, nil
+}
+
+func (s *Service) preflightVoidOwner(ctx context.Context, tenantID, operationID uuid.UUID) (operation.OperationReference, error) {
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var ref operation.OperationReference
+	err := s.runner.InTenantTx(lookupCtx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		var err error
+		ref, err = (operation.Operations{}).GetInTx(ctx, tx, tenantID, operationID)
+		return db.MapError(err)
+	})
+	return ref, db.MapError(err)
+}
+
 func prepareVoidBeforeCashBook(ctx context.Context, tx db.Tx, p authz.Principal, op operation.OperationReference,
 	owner VoidOwner, acquireCashBookLock func() error) (*CashVoidPlan, error) {
 	plan, err := owner.PrepareVoidInTx(ctx, tx, p, op)
@@ -208,8 +300,38 @@ func voidRestoresAccount(archived bool, postVoidBalance int64) bool {
 }
 
 func (s *Service) PrepareVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, op operation.OperationReference) (*CashVoidPlan, error) {
-	if tx == nil || op.Owner != operation.OwnerCash || op.ID == uuid.Nil || op.Void != nil ||
-		(op.Kind != operation.KindOpening && op.Kind != operation.KindDirectIncome && op.Kind != operation.KindDirectExpense && op.Kind != operation.KindTransfer) {
+	if tx == nil || op.ID == uuid.Nil || op.Void != nil {
+		return nil, ErrVoidInvalidState
+	}
+	if op.Owner == operation.OwnerLedger && isCashlessLedgerKind(op.Kind) {
+		state := voidPlanPrepared
+		return &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: op.ID,
+			kind: op.Kind, effects: []voidEffect{}, state: &state}, nil
+	}
+	if op.Owner == operation.OwnerLedger && isLedgerCashKind(op.Kind) {
+		movements, err := store.New(tx).ListCashMovementsForOperation(ctx, store.ListCashMovementsForOperationParams{TenantID: p.TenantID, OperationID: op.ID})
+		if err != nil {
+			return nil, fmt.Errorf("cash: prepare ledger cash void: %w", db.MapError(err))
+		}
+		if len(movements) != 1 {
+			return nil, ErrVoidInvalidState
+		}
+		movement := movements[0]
+		owner, kind, rule, ok := postingRule(movement.Classification)
+		if !ok || owner != op.Owner || kind != op.Kind || (rule.direction != "" && movement.Direction != string(rule.direction)) {
+			return nil, ErrVoidInvalidState
+		}
+		signed := movement.AmountCents
+		if movement.Direction == string(DirectionOut) {
+			signed = -signed
+		}
+		effect := voidEffect{accountID: movement.AccountID, currency: Currency(movement.AmountCurrency), signed: signed}
+		state := voidPlanPrepared
+		return &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: op.ID,
+			accountID: effect.accountID, kind: op.Kind, currency: effect.currency, signedBalance: effect.signed,
+			effects: []voidEffect{effect}, state: &state}, nil
+	}
+	if op.Owner != operation.OwnerCash || !isCashVoidableKind(op.Kind) {
 		return nil, ErrVoidInvalidState
 	}
 	var effects []voidEffect
@@ -271,9 +393,39 @@ func (s *Service) PrepareVoidInTx(ctx context.Context, tx db.Tx, p authz.Princip
 		signedBalance: effects[0].signed, effects: effects, state: &state}, nil
 }
 
+func isCashlessLedgerKind(kind operation.Kind) bool {
+	switch kind {
+	case operation.KindPartyOpening, operation.KindSupplierPurchase, operation.KindSupplierCreditApplication, operation.KindEmployeeCharge:
+		return true
+	default:
+		return false
+	}
+}
+
+func isLedgerCashKind(kind operation.Kind) bool {
+	switch kind {
+	case operation.KindCustomerReceipt, operation.KindSupplierPayment, operation.KindCashPurchase,
+		operation.KindEmployeePayment, operation.KindDirectEmployeePayment, operation.KindPartnerContribution,
+		operation.KindPartnerWithdrawal:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, plan *CashVoidPlan) error {
 	if err := validateVoidPlanBinding(tx, p, plan, voidPlanPrepared); err != nil {
 		return err
+	}
+	if err := lockCashBook(ctx, tx, p.TenantID, true); err != nil {
+		return err
+	}
+	if len(plan.effects) == 0 {
+		if !isCashlessLedgerKind(plan.kind) {
+			return ErrVoidInvalidState
+		}
+		*plan.state = voidPlanValidated
+		return nil
 	}
 	accounts, err := listAccountsInTx(ctx, tx, p.TenantID, true)
 	if err != nil {
@@ -324,7 +476,7 @@ func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Princi
 
 func validateVoidPlanBinding(tx db.Tx, p authz.Principal, plan *CashVoidPlan, want voidPlanState) error {
 	if plan == nil || plan.state == nil || *plan.state != want || !sameVoidTx(plan.tx, tx) || plan.tenantID != p.TenantID || plan.actorID != p.UserID ||
-		plan.operationID == uuid.Nil || plan.accountID == uuid.Nil {
+		plan.operationID == uuid.Nil || (len(plan.effects) > 0 && plan.accountID == uuid.Nil) || (len(plan.effects) == 0 && plan.accountID != uuid.Nil) {
 		return ErrVoidInvalidState
 	}
 	return nil
@@ -346,6 +498,9 @@ func (s *Service) ApplyVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal
 		return VoidApplyResult{}, ErrVoidInvalidState
 	}
 	*plan.state = voidPlanApplied
+	if len(plan.effects) == 0 {
+		return VoidApplyResult{AccountRevisions: []CommandRevision{}, RestoredAccountIDs: []uuid.UUID{}}, nil
+	}
 	unique := map[uuid.UUID]struct{}{}
 	ids := make([]uuid.UUID, 0, len(plan.effects))
 	for _, effect := range plan.effects {

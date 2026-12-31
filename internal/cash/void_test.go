@@ -15,25 +15,28 @@ import (
 )
 
 type voidPlanTx struct{ marker byte }
+type voidLockRow struct{}
+
+func (voidLockRow) Scan(dest ...any) error {
+	*dest[0].(*uuid.UUID) = uuid.New()
+	return nil
+}
 
 func (*voidPlanTx) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
 	return pgconn.CommandTag{}, nil
 }
-func (*voidPlanTx) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, nil }
-func (*voidPlanTx) QueryRow(context.Context, string, ...any) pgx.Row        { return nil }
-func (*voidPlanTx) TenantID() (uuid.UUID, bool)                             { return uuid.Nil, false }
-func (*voidPlanTx) AsTenant(context.Context, uuid.UUID) error               { return nil }
-func (*voidPlanTx) AsSystem(context.Context, db.SystemRole) error           { return nil }
+func (*voidPlanTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return &postingRows{done: true}, nil
+}
+func (*voidPlanTx) QueryRow(context.Context, string, ...any) pgx.Row { return voidLockRow{} }
+func (*voidPlanTx) TenantID() (uuid.UUID, bool)                      { return uuid.Nil, false }
+func (*voidPlanTx) AsTenant(context.Context, uuid.UUID) error        { return nil }
+func (*voidPlanTx) AsSystem(context.Context, db.SystemRole) error    { return nil }
 
 // T-006-B101 (Q2): a void reason containing NUL is rejected before reaching PostgreSQL.
 func TestVoidReasonRejectsNUL(t *testing.T) {
-	service := &Service{}
-	principal := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
-	_, err := service.VoidOperation(t.Context(), principal, uuid.New(), VoidCommand{RequestID: uuid.New(), Reason: "bad\x00reason"}, audit.Entry{})
-	var fields AccountFields
-	ok := errors.As(err, &fields)
-	if !ok || fields["reason"] != "invalid_value" {
-		t.Fatalf("VoidOperation error = %#v, want reason invalid_value", err)
+	if fields := validateVoidReason("bad\x00reason"); fields["reason"] != "invalid_value" {
+		t.Fatalf("void reason fields = %v, want reason invalid_value", fields)
 	}
 }
 
@@ -74,7 +77,9 @@ func TestCashVoidPlanRejectsForeignAndReusedContext(t *testing.T) {
 	otherTx := &voidPlanTx{marker: 2}
 	p := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
 	state := voidPlanPrepared
-	plan := &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: uuid.New(), accountID: uuid.New(), state: &state}
+	accountID := uuid.New()
+	plan := &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: uuid.New(), accountID: accountID,
+		effects: []voidEffect{{accountID: accountID}}, state: &state}
 	if err := validateVoidPlanBinding(otherTx, p, plan, voidPlanPrepared); !errors.Is(err, ErrVoidInvalidState) {
 		t.Fatalf("foreign transaction binding error=%v", err)
 	}
@@ -112,7 +117,7 @@ func (o *orderedVoidOwner) PrepareVoidInTx(_ context.Context, tx db.Tx, p authz.
 	o.prepare = true
 	state := voidPlanPrepared
 	return &CashVoidPlan{tx: tx, tenantID: p.TenantID, actorID: p.UserID, operationID: op.ID,
-		accountID: uuid.New(), state: &state}, nil
+		accountID: uuid.New(), effects: []voidEffect{{accountID: uuid.New()}}, state: &state}, nil
 }
 
 func (*orderedVoidOwner) ValidateVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan) error {
@@ -139,5 +144,46 @@ func TestVoidPreparationPrecedesCashBookLock(t *testing.T) {
 	})
 	if err != nil || plan == nil || !locked || !owner.prepare {
 		t.Fatalf("prepare/lock order: plan=%v prepared=%v locked=%v err=%v", plan != nil, owner.prepare, locked, err)
+	}
+}
+
+// T-006-B402 (V10): ledger operations with no cash effects prepare and validate an empty plan.
+func TestCashVoidProtocolAcceptsCashlessLedgerReferences(t *testing.T) {
+	tx := &voidPlanTx{marker: 4}
+	p := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
+	service := &Service{}
+	for _, kind := range []operation.Kind{operation.KindPartyOpening, operation.KindSupplierPurchase,
+		operation.KindSupplierCreditApplication, operation.KindEmployeeCharge} {
+		plan, err := service.PrepareVoidInTx(t.Context(), tx, p, operation.OperationReference{
+			ID: uuid.New(), Owner: operation.OwnerLedger, Kind: kind,
+		})
+		if err != nil {
+			t.Fatalf("PrepareVoidInTx(%q): %v", kind, err)
+		}
+		if plan.accountID != uuid.Nil || len(plan.effects) != 0 {
+			t.Fatalf("PrepareVoidInTx(%q) returned cash effects: %+v", kind, plan.effects)
+		}
+		if err := service.ValidateVoidInTx(t.Context(), tx, p, plan); err != nil {
+			t.Fatalf("ValidateVoidInTx(%q): %v", kind, err)
+		}
+		if *plan.state != voidPlanValidated {
+			t.Fatalf("plan state = %v, want validated", *plan.state)
+		}
+	}
+}
+
+// T-006-B402 (V10): no-cash references are limited to approved ledger kinds; own-route owners cannot use dispatch.
+func TestCashVoidProtocolRejectsUnsupportedEmptyReferences(t *testing.T) {
+	tx := &voidPlanTx{marker: 5}
+	p := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
+	service := &Service{}
+	for _, op := range []operation.OperationReference{
+		{ID: uuid.New(), Owner: operation.OwnerLedger, Kind: operation.KindCustomerReceipt},
+		{ID: uuid.New(), Owner: operation.OwnerProject, Kind: operation.KindOngoing},
+		{ID: uuid.New(), Owner: operation.OwnerQuote, Kind: operation.KindQuoteApproval},
+	} {
+		if _, err := service.PrepareVoidInTx(t.Context(), tx, p, op); !errors.Is(err, ErrVoidInvalidState) {
+			t.Errorf("PrepareVoidInTx(%s/%s) error = %v, want invalid state", op.Owner, op.Kind, err)
+		}
 	}
 }

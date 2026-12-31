@@ -169,7 +169,7 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, accountI
 		return CommandReceipt{}, AccountFields{"request_id": "invalid_value"}
 	}
 	if input.ExpectedRevision > MaxSafeAmount {
-		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"expected_revision": "invalid_value"})
 	}
 	if input.ExpectedRevision < 1 {
 		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"expected_revision": "invalid_value"})
@@ -330,7 +330,7 @@ func (s *Service) UpdateAccount(ctx context.Context, p authz.Principal, accountI
 		return CommandReceipt{}, AccountFields{"request_id": "invalid_value"}
 	}
 	if input.ExpectedRevision > MaxSafeAmount {
-		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"expected_revision": "invalid_value"})
 	}
 	requestID := input.RequestID
 	input, fields := NormalizeAccountUpdate(input)
@@ -424,7 +424,7 @@ func (s *Service) setAccountArchived(ctx context.Context, p authz.Principal, acc
 		fields["request_id"] = "invalid_value"
 	}
 	if input.ExpectedRevision > MaxSafeAmount {
-		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"expected_revision": "invalid_value"})
 	}
 	if input.ExpectedRevision < 1 {
 		fields["expected_revision"] = "invalid_value"

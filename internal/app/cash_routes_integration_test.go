@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +23,106 @@ import (
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 )
+
+type failFirstVoidLookupRunner struct {
+	db.TxRunner
+	mu           sync.Mutex
+	fail         bool
+	calls        int
+	blockFirst   <-chan struct{}
+	firstEntered chan<- struct{}
+}
+
+func (r *failFirstVoidLookupRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	r.mu.Lock()
+	r.calls++
+	fail := r.fail
+	r.fail = false
+	block := r.blockFirst
+	entered := r.firstEntered
+	r.blockFirst = nil
+	r.firstEntered = nil
+	r.mu.Unlock()
+	if fail {
+		if block != nil {
+			close(entered)
+			select {
+			case <-block:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return db.ErrUnavailable
+	}
+	return r.TxRunner.InTenantTx(ctx, tenantID, fn)
+}
+
+// T-006-B404 (B-2): an unavailable first owner lookup does not block health or permanently disable void dispatch.
+func TestVoidOwnerLookupRetriesAfterTransientFailure(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	base := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	created, err := base.CreateAccount(ctx, p, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Transient void owner lookup",
+		Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{AmountCents: 100, Currency: "ARS"},
+		OpeningDate: time.Now().UTC().Format("2006-01-02")}, audit.Entry{})
+	if err != nil || created.OperationID == nil {
+		t.Fatalf("create fixture=%+v err=%v", created, err)
+	}
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	runner := &failFirstVoidLookupRunner{TxRunner: f.Runner, fail: true, blockFirst: release, firstEntered: entered}
+	service := cash.NewService(runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	root := app.NewRootHandler(app.RootDeps{API: api, Liveness: app.LivenessHandler(),
+		Readiness: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+		SPA:       http.NotFoundHandler()}, nil)
+	if runner.calls != 0 {
+		t.Fatalf("router construction queried database %d times", runner.calls)
+	}
+	void := func() int {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/operations/"+created.OperationID.String()+"/void",
+			strings.NewReader(`{"request_id":"`+uuid.NewString()+`","reason":"Correction"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.AddCookie(f.A.Users["admin"].Cookie)
+		response := httptest.NewRecorder()
+		root.ServeHTTP(response, request)
+		return response.Code
+	}
+	first := make(chan int, 1)
+	go func() { first <- void() }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("first owner lookup did not reach the unavailable database")
+	}
+	health := httptest.NewRecorder()
+	healthDone := make(chan struct{})
+	go func() {
+		root.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		close(healthDone)
+	}()
+	select {
+	case <-healthDone:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("health blocked behind the owner lookup")
+	}
+	if health.Code != http.StatusOK {
+		close(release)
+		t.Fatalf("health while owner lookup is blocked=%d", health.Code)
+	}
+	close(release)
+	if status := <-first; status != http.StatusServiceUnavailable {
+		t.Fatalf("first void status=%d, want 503", status)
+	}
+	if status := void(); status != http.StatusOK {
+		t.Fatalf("retried void status=%d, want 200", status)
+	}
+}
 
 // newCashScenario registers its companies with the composed seeder so each owns the CashBook row and default account.
 func newCashScenario(t *testing.T) *e2e.Scenario {
@@ -366,9 +468,13 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 			if name == "restore" && revision == cash.MaxSafeAmount {
 				continue
 			}
-			response = requestBody("admin", tc.method, tc.path, tc.body(revision), http.StatusConflict)
+			wantStatus := http.StatusConflict
+			if revision > cash.MaxSafeAmount {
+				wantStatus = http.StatusUnprocessableEntity
+			}
+			response = requestBody("admin", tc.method, tc.path, tc.body(revision), wantStatus)
 			response.Body.Close()
-			t.Logf("%s revision=%d returned 409", name, revision)
+			t.Logf("%s revision=%d returned %d", name, revision, wantStatus)
 		}
 	}
 	emptyAccount, err := service.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{

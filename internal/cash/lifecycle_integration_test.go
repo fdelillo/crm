@@ -17,6 +17,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func revisionErrorMatches(err error, wantInvalidState bool) bool {
+	if wantInvalidState {
+		return errors.Is(err, ErrAccountInvalidState)
+	}
+	var fields AccountFields
+	return errors.As(err, &fields) && fields["expected_revision"] == "invalid_value"
+}
+
 var errSecondTransferLeg = errors.New("test: second transfer leg rejected")
 
 type lifecycleFailingRow struct{ err error }
@@ -289,16 +297,17 @@ func TestLifecycleRevisionAndTransferBounds(t *testing.T) {
 	}
 	a, b := create("Revision source", 5), create("Revision destination", 0)
 	for _, revision := range []int64{MaxSafeAmount, MaxSafeAmount + 1} {
-		if _, err := service.CreateOpening(ctx, p, a, OpeningCommand{RequestID: uuid.New(), ExpectedRevision: revision, Balance: Money{AmountCents: 1, Currency: "ARS"}, EffectiveOn: today}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
-			t.Errorf("opening revision %d error=%v; want conflict", revision, err)
+		wantInvalidState := revision == MaxSafeAmount
+		if _, err := service.CreateOpening(ctx, p, a, OpeningCommand{RequestID: uuid.New(), ExpectedRevision: revision, Balance: Money{AmountCents: 1, Currency: "ARS"}, EffectiveOn: today}, audit.Entry{}); !revisionErrorMatches(err, wantInvalidState) {
+			t.Errorf("opening revision %d error=%v; want invalid_state=%v", revision, err, wantInvalidState)
 		}
-		if _, err := service.UpdateAccount(ctx, p, a, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: revision, Name: ptrString("too far")}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
-			t.Errorf("PATCH revision %d error=%v; want conflict", revision, err)
+		if _, err := service.UpdateAccount(ctx, p, a, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: revision, Name: ptrString("too far")}, audit.Entry{}); !revisionErrorMatches(err, wantInvalidState) {
+			t.Errorf("PATCH revision %d error=%v; want invalid_state=%v", revision, err, wantInvalidState)
 		}
 		// Restaurar una cuenta activa es no-op; solo se rechaza una revisión fuera de rango.
 		if revision > MaxSafeAmount {
-			if _, err := service.RestoreAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
-				t.Errorf("restore revision %d error=%v; want conflict", revision, err)
+			if _, err := service.RestoreAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{}); !revisionErrorMatches(err, wantInvalidState) {
+				t.Errorf("restore revision %d error=%v; want invalid_state=%v", revision, err, wantInvalidState)
 			}
 		}
 		for name, command := range map[string]func() error{
@@ -307,8 +316,8 @@ func TestLifecycleRevisionAndTransferBounds(t *testing.T) {
 				return err
 			},
 		} {
-			if err := command(); !errors.Is(err, ErrAccountInvalidState) {
-				t.Errorf("%s revision %d error=%v; want conflict", name, revision, err)
+			if err := command(); !revisionErrorMatches(err, wantInvalidState) {
+				t.Errorf("%s revision %d error=%v; want invalid_state=%v", name, revision, err, wantInvalidState)
 			}
 		}
 	}

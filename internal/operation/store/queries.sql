@@ -1,5 +1,11 @@
 -- Operation tables are owned by this package; every lookup is tenant-scoped.
 
+-- name: ListOperationOwnerCounts :many
+SELECT DISTINCT owner, 1::bigint AS operation_count
+FROM app.operations
+WHERE tenant_id = @tenant_id
+ORDER BY owner;
+
 -- name: CreateOperation :one
 INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
 VALUES (@tenant_id, @owner, @kind, @effective_on, @actor_user_id)

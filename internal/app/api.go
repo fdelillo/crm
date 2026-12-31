@@ -7,6 +7,7 @@ import (
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/ratelimit"
@@ -47,6 +48,20 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 		cashService = cashServices[0]
 	}
 	if len(cashServices) > 0 {
+		if cashService != nil {
+			registry, err := operation.NewVoidOwnerRegistry(operation.DefaultOwnerCatalog(),
+				map[operation.Owner]operation.VoidOwner{operation.OwnerCash: cashService}, nil,
+				[]operation.OwnerInstallation{
+					{Owner: operation.OwnerCash, Installed: true},
+					{Owner: operation.OwnerLedger}, // 007 is NeverInstalled in this build; no ledger data may be present.
+					{Owner: operation.OwnerProject},
+					{Owner: operation.OwnerQuote},
+				})
+			if err != nil {
+				panic(err) // invalid owner wiring must fail before the API serves requests
+			}
+			cashService.SetVoidOwnerRegistry(registry)
+		}
 		RegisterCashRoutes(api, users, cashService, logger)
 	}
 	return api
