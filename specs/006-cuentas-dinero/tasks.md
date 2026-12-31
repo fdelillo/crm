@@ -221,7 +221,7 @@ de proyecto debe rechazarse por vínculo histórico, sin tombstone manual ni có
 restauración y nuevas aperturas explícitas. **Prueba independiente**: transferencia ARS → USD,
 reanular apertura y corregirla, archivar cuenta vacía, provocar carrera archivo/entrada.
 
-- [ ] **T-006-B301 [T]** — Red: US-1/3/4, FR-001/003/005/007/010, P-2/P-4 A,
+- [x] **T-006-B301 [T]** — Red: US-1/3/4, FR-001/003/005/007/010, P-2/P-4 A,
   ADR-029/042/043, INV-3/4/6/10/11/16; Q1–Q8 y tabla M.
 
 | Caso M | Entrada / condición | Salida esperada |
@@ -242,11 +242,11 @@ reanular apertura y corregirla, archivar cuenta vacía, provocar carrera archivo
 
 **Green**: prefijos/totales seguros y saldos derivados sin caché; archivo/revisión/actividad
 coherentes. **Refactor**: una rutina de validación de post y lecturas sin N+1/locks superiores.
-- [ ] **T-006-B302** — Implementar transferencias y su anulación completa por HTTP, incluida restauración
+- [x] **T-006-B302** — Implementar transferencias y su anulación completa por HTTP, incluida restauración
   atómica de cuentas que vuelven a tener saldo, edición/revisión/archivo/restauración,
   nueva apertura, consultas combinadas/as_of y verificación completa de rangos (mismas referencias).
   Errores de nombre según plan §9: name_taken en alta/renombre/restauración, invalid_state en la anulación.
-- [ ] **T-006-B303 [T]** — Red: SQL intenta cambiar moneda histórica/cabecera/movimientos,
+- [x] **T-006-B303 [T]** — Red: SQL intenta cambiar moneda histórica/cabecera/movimientos,
   cuenta especial por API manual, campos de tasa desconocidos, total panel sobre 2 monedas;
   canario en descriptions y filtros; límites de revisión. **Green**: privilegios protegen
   hechos y servicio invariantes cruzadas; especial se rechaza, exchange_rate 400.

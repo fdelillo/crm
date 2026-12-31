@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,6 +100,76 @@ func (tx *costBatchSpyTx) Query(ctx context.Context, query string, args ...any) 
 type costBatchSpyRunner struct {
 	db.TxRunner
 	stats *costBatchStats
+}
+
+type projectLockOrder struct {
+	markers    []string
+	projectIDs []uuid.UUID
+}
+
+type projectLockOrderTx struct {
+	db.Tx
+	order *projectLockOrder
+}
+
+func (tx *projectLockOrderTx) Query(ctx context.Context, query string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(query, "FROM app.projects") && strings.Contains(query, "FOR NO KEY UPDATE") {
+		tx.order.markers = append(tx.order.markers, "projects")
+		if ids, ok := args[1].([]uuid.UUID); ok {
+			tx.order.projectIDs = append([]uuid.UUID(nil), ids...)
+		}
+	}
+	return tx.Tx.Query(ctx, query, args...)
+}
+
+func (tx *projectLockOrderTx) QueryRow(ctx context.Context, query string, args ...any) pgx.Row {
+	if strings.Contains(query, "FROM app.cash_books") {
+		tx.order.markers = append(tx.order.markers, "cash_book")
+	}
+	return tx.Tx.QueryRow(ctx, query, args...)
+}
+
+type projectLockOrderRunner struct {
+	db.TxRunner
+	mu     sync.Mutex
+	orders []projectLockOrder
+}
+
+type overlappingProjectLocks struct {
+	Projects
+	arrived atomic.Int32
+	ready   chan struct{}
+}
+
+func newOverlappingProjectLocks(delegate Projects) *overlappingProjectLocks {
+	return &overlappingProjectLocks{Projects: delegate, ready: make(chan struct{})}
+}
+
+func (p *overlappingProjectLocks) LockCostProjectsInTx(ctx context.Context, tx db.Tx, principal authz.Principal, ids []uuid.UUID) ([]references.CostProject, error) {
+	if p.arrived.Add(1) == 2 {
+		close(p.ready)
+	}
+	select {
+	case <-p.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return p.Projects.LockCostProjectsInTx(ctx, tx, principal, ids)
+}
+
+func (r *projectLockOrderRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	order := projectLockOrder{}
+	err := r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		return fn(ctx, &projectLockOrderTx{Tx: tx, order: &order})
+	})
+	r.mu.Lock()
+	r.orders = append(r.orders, order)
+	r.mu.Unlock()
+	return err
+}
+
+func (r *projectLockOrderRunner) InSystemTx(ctx context.Context, role db.SystemRole, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InSystemTx(ctx, role, fn)
 }
 
 func (r *costBatchSpyRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
@@ -309,17 +381,30 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 	f, p, service, accountID, categoryID := directExpenseSetup(t)
 	a := directCostProject(t, f, p, "Concurrent A", "ARS")
 	b := directCostProject(t, f, p, "Concurrent B", "ARS")
+	var secondCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Concurrent distinct expense category','expense') RETURNING id`, p.TenantID).Scan(&secondCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	orderRunner := &projectLockOrderRunner{TxRunner: f.Runner}
+	service.runner = orderRunner
+	barrier := newOverlappingProjectLocks(f.Projects)
+	service.labels.Projects = barrier
 	inputs := []DirectMovementCommand{
 		directExpenseInput(accountID, categoryID, 20, AllocationInput{ProjectID: a.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}, AllocationInput{ProjectID: b.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}),
 		directExpenseInput(accountID, categoryID, 20, AllocationInput{ProjectID: b.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}, AllocationInput{ProjectID: a.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}),
 	}
+	inputs[1].CategoryID = secondCategoryID
 	var wg sync.WaitGroup
 	errs := make(chan error, len(inputs))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	for _, input := range inputs {
 		wg.Add(1)
 		go func(input DirectMovementCommand) {
 			defer wg.Done()
-			_, err := service.CreateExpense(context.Background(), p, input, audit.Entry{})
+			_, err := service.CreateExpense(ctx, p, input, audit.Entry{})
 			errs <- err
 		}(input)
 	}
@@ -330,6 +415,174 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 			t.Fatalf("concurrent expense: %v", err)
 		}
 	}
+	var locking []projectLockOrder
+	for _, order := range orderRunner.orders {
+		if len(order.markers) > 0 {
+			locking = append(locking, order)
+		}
+	}
+	if len(locking) != 2 {
+		t.Fatalf("observed %d locking transactions; want both expense transactions", len(locking))
+	}
+	if barrier.arrived.Load() != 2 {
+		t.Fatalf("only %d expenses reached the synchronized project-lock barrier; want both", barrier.arrived.Load())
+	}
+	for _, order := range locking {
+		if len(order.markers) < 2 || order.markers[0] != "projects" || slices.Contains(order.markers[1:], "projects") {
+			t.Fatalf("lock acquisition order = %v; want projects before cash book", order.markers)
+		}
+		if len(order.projectIDs) != 2 || order.projectIDs[0].String() > order.projectIDs[1].String() {
+			t.Fatalf("project lock IDs = %v; want ascending UUID order", order.projectIDs)
+		}
+	}
+}
+
+// T-006-B301 (M5): an ordinary movement permanently fixes account type and currency even after its void.
+func TestAccountTypeAndCurrencyCannotChangeAfterVoidedOrdinaryMovement(t *testing.T) {
+	_, p, service, _, categoryID := directExpenseSetup(t)
+	openingDate := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	created, err := service.CreateAccount(context.Background(), p, CreateAccountCommand{RequestID: uuid.New(), Name: "Movement history account", Type: "bank", Currency: "ARS",
+		OpeningBalance: Money{Currency: "ARS"}, OpeningDate: openingDate}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := directExpenseInput(*created.AccountID, categoryID, 1)
+	input.EffectiveOn = time.Now().UTC().Format("2006-01-02")
+	expense, err := service.CreateExpense(context.Background(), p, input, audit.Entry{})
+	if err != nil || expense.OperationID == nil {
+		t.Fatalf("expense = %+v, %v", expense, err)
+	}
+	if _, err := service.VoidOperation(context.Background(), p, *expense.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	account, err := service.GetAccount(context.Background(), p, *created.AccountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateAccount(context.Background(), p, *created.AccountID, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: account.Revision,
+		Type: ptrType(AccountWallet)}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+		t.Fatalf("type change after voided movement = %v; want invalid state", err)
+	}
+	if _, err := service.UpdateAccount(context.Background(), p, *created.AccountID, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: account.Revision,
+		Currency: ptrCurrency(CurrencyUSD)}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+		t.Fatalf("currency change after voided movement = %v; want invalid state", err)
+	}
+}
+
+// T-006-B301 (M11, M12): panel aggregates and voids remain exact at MAX_SAFE across accounts and dates.
+func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
+	t.Run("retroactive aggregate", func(t *testing.T) {
+		f, p, service, _, expenseCategoryID := directExpenseSetup(t)
+		var incomeCategoryID uuid.UUID
+		if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'MAX_SAFE income','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		today := time.Now().UTC()
+		day1, day2, day3 := today.AddDate(0, 0, -2), today.AddDate(0, 0, -1), today
+		createAccount := func(name string) uuid.UUID {
+			t.Helper()
+			receipt, err := service.CreateAccount(context.Background(), p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+				OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day1.Format("2006-01-02")}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *receipt.AccountID
+		}
+		a, b := createAccount("MAX_SAFE retroactive A"), createAccount("MAX_SAFE retroactive B")
+		income := func(accountID uuid.UUID, date time.Time, categoryID uuid.UUID) CommandReceipt {
+			t.Helper()
+			result, err := service.CreateIncome(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
+				Amount: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, CategoryID: categoryID, Description: "MAX_SAFE panel"}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		expense := func(accountID uuid.UUID, date time.Time) {
+			t.Helper()
+			_, err := service.CreateExpense(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
+				Amount: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, CategoryID: expenseCategoryID, Description: "MAX_SAFE panel"}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		income(a, day1, incomeCategoryID)
+		expense(a, day3)
+		income(b, day2, incomeCategoryID)
+		for _, id := range []uuid.UUID{a, b} {
+			account, err := service.GetAccount(context.Background(), p, id, &day2)
+			if err != nil || account.Balance.AmountCents != MaxSafeAmount {
+				t.Fatalf("account %s as_of day2 = %+v, %v; want MAX_SAFE", id, account, err)
+			}
+		}
+		if _, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day2}); !errors.Is(err, ErrAsOfSubtotalOutOfRange) {
+			t.Fatalf("retroactive panel as_of error = %v; want 422 subtotal overflow", err)
+		}
+		panel, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day3})
+		if err != nil || len(panel.Totals) != 1 || panel.Totals[0].AmountCents != MaxSafeAmount {
+			t.Fatalf("day3 panel = %+v, %v; want exact MAX_SAFE", panel, err)
+		}
+	})
+
+	t.Run("void first outflow", func(t *testing.T) {
+		f, p, service, _, expenseCategoryID := directExpenseSetup(t)
+		var incomeCategoryID uuid.UUID
+		if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'MAX_SAFE void income','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		today := time.Now().UTC()
+		day1, day2, day3 := today.AddDate(0, 0, -2), today.AddDate(0, 0, -1), today
+		createAccount := func(name string) uuid.UUID {
+			t.Helper()
+			receipt, err := service.CreateAccount(context.Background(), p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+				OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day1.Format("2006-01-02")}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *receipt.AccountID
+		}
+		a, b := createAccount("MAX_SAFE void A"), createAccount("MAX_SAFE void B")
+		income := func(accountID uuid.UUID, date time.Time) {
+			t.Helper()
+			if _, err := service.CreateIncome(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
+				Amount: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, CategoryID: incomeCategoryID, Description: "MAX_SAFE void"}, audit.Entry{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expense := func(accountID uuid.UUID, date time.Time) CommandReceipt {
+			t.Helper()
+			result, err := service.CreateExpense(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
+				Amount: Money{AmountCents: MaxSafeAmount, Currency: "ARS"}, CategoryID: expenseCategoryID, Description: "MAX_SAFE void"}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		income(a, day1)
+		firstOut := expense(a, day2)
+		expense(a, day3)
+		income(b, day2)
+		if _, err := service.VoidOperation(context.Background(), p, *firstOut.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "Reponer salida"}, audit.Entry{}); err != nil {
+			t.Fatalf("void first outgoing = %v; want valid void", err)
+		}
+		for _, id := range []uuid.UUID{a, b} {
+			account, err := service.GetAccount(context.Background(), p, id, &day2)
+			if err != nil || account.Balance.AmountCents != MaxSafeAmount {
+				t.Fatalf("account %s as_of day2 after void = %+v, %v; want MAX_SAFE", id, account, err)
+			}
+		}
+		if _, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day2}); !errors.Is(err, ErrAsOfSubtotalOutOfRange) {
+			t.Fatalf("void panel as_of error = %v; want 422 subtotal overflow", err)
+		}
+		panel, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include"})
+		if err != nil || len(panel.Totals) != 1 || panel.Totals[0].AmountCents != MaxSafeAmount {
+			t.Fatalf("current panel = %+v, %v; want exact MAX_SAFE", panel, err)
+		}
+	})
 }
 
 // T-006-B201 (C11): label-provider failures map to 503 and missing labels fail closed as 500.

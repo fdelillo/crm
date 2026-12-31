@@ -37,7 +37,19 @@ func TestVoidReasonRejectsNUL(t *testing.T) {
 	}
 }
 
-// T-006-B202 (B201): cash dispatch may tombstone openings and direct income/expense, preserving their immutable facts.
+func TestVoidRestorationResultRequiresArchivedAccountToBecomeNonzero(t *testing.T) {
+	if !voidRestoresAccount(true, 25) {
+		t.Fatal("void returning a nonzero balance to an archived account must report restoration")
+	}
+	if voidRestoresAccount(true, 0) {
+		t.Fatal("void leaving an archived account at zero must not report restoration")
+	}
+	if voidRestoresAccount(false, 25) {
+		t.Fatal("active account must not report restoration")
+	}
+}
+
+// T-006-B301 (M1, M13): cash dispatch may tombstone openings, direct movements and transfers, preserving their immutable facts.
 func TestCashOperationVoidDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		kind operation.Kind
@@ -46,7 +58,7 @@ func TestCashOperationVoidDispatch(t *testing.T) {
 		{operation.KindOpening, true},
 		{operation.KindDirectIncome, true},
 		{operation.KindDirectExpense, true},
-		{operation.KindTransfer, false},
+		{operation.KindTransfer, true},
 		{operation.KindCashCount, false},
 		{operation.KindPartyOpening, false},
 	} {
@@ -107,7 +119,7 @@ func (*orderedVoidOwner) ValidateVoidInTx(context.Context, db.Tx, authz.Principa
 	panic("unexpected validation in lock-order test")
 }
 
-func (*orderedVoidOwner) ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) (CommandRevision, error) {
+func (*orderedVoidOwner) ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) (VoidApplyResult, error) {
 	panic("unexpected application in lock-order test")
 }
 

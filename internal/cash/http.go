@@ -467,10 +467,9 @@ func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logg
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
-		r.Patch("/api/v1/money-accounts/{accountId}", accountUnavailable)
-		r.Post("/api/v1/money-accounts/{accountId}/opening", accountUnavailable)
-		r.Post("/api/v1/money-accounts/{accountId}/archive", accountUnavailable)
-		r.Post("/api/v1/money-accounts/{accountId}/restore", accountUnavailable)
+		r.Patch("/api/v1/money-accounts/{accountId}", accountUpdateHandler(service, logger))
+		r.Post("/api/v1/money-accounts/{accountId}/archive", accountLifecycleHandler(service, logger, true))
+		r.Post("/api/v1/money-accounts/{accountId}/restore", accountLifecycleHandler(service, logger, false))
 		r.Post("/api/v1/money-accounts/{accountId}/cash-count-preview", accountUnavailable)
 		r.Get("/api/v1/money-accounts/{accountId}/cash-counts", accountUnavailable)
 		r.Post("/api/v1/money-accounts/{accountId}/cash-counts", accountUnavailable)
@@ -479,16 +478,129 @@ func registerUnavailableRoutes(r chi.Router, service *Service, logger *slog.Logg
 		r.Delete("/api/v1/operations/{operationId}/attachments/{attachmentId}", operationUnavailable)
 		r.Get("/api/v1/operations/{operationId}/attachments/{attachmentId}/content", operationUnavailable)
 	})
-	for _, path := range []string{"/api/v1/cash-transfers"} {
-		r.Group(func(r chi.Router) {
-			r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
-			r.Use(authz.RequirePermission(authz.FinancialOperationsManage))
-			r.Post(path, func(w http.ResponseWriter, req *http.Request) {
-				w.Header().Set("Cache-Control", "no-store")
-				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
-			})
-		})
+	r.Group(func(r chi.Router) {
+		r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
+		r.Use(authz.RequirePermission(authz.FinancialOperationsManage))
+		r.Post("/api/v1/money-accounts/{accountId}/opening", accountOpeningHandler(service, logger))
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(authz.RequirePermission(authz.MoneyAccountsManage))
+		r.Use(authz.RequirePermission(authz.FinancialOperationsManage))
+		r.Post("/api/v1/cash-transfers", transferHandler(service, logger))
+	})
+}
+
+func accountUpdateHandler(service *Service, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		accountID, err := uuid.Parse(chi.URLParam(req, "accountId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		var input AccountUpdateCommand
+		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		p, _ := authz.PrincipalFrom(req.Context())
+		receipt, err := service.UpdateAccount(req.Context(), p, accountID, input, requestAudit(req))
+		writeLifecycleResult(w, req, receipt, err, http.StatusOK, logger)
 	}
+}
+
+func accountOpeningHandler(service *Service, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		accountID, err := uuid.Parse(chi.URLParam(req, "accountId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		var input OpeningCommand
+		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		p, _ := authz.PrincipalFrom(req.Context())
+		receipt, err := service.CreateOpening(req.Context(), p, accountID, input, requestAudit(req))
+		writeLifecycleResult(w, req, receipt, err, http.StatusCreated, logger)
+	}
+}
+
+func accountLifecycleHandler(service *Service, logger *slog.Logger, archive bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		accountID, err := uuid.Parse(chi.URLParam(req, "accountId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		var input RevisionCommand
+		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		p, _ := authz.PrincipalFrom(req.Context())
+		meta := requestAudit(req)
+		var receipt CommandReceipt
+		if archive {
+			receipt, err = service.ArchiveAccount(req.Context(), p, accountID, input, meta)
+		} else {
+			receipt, err = service.RestoreAccount(req.Context(), p, accountID, input, meta)
+		}
+		writeLifecycleResult(w, req, receipt, err, http.StatusOK, logger)
+	}
+}
+
+func transferHandler(service *Service, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input TransferCommand
+		if err := httpx.DecodeJSON(w, req, &input); err != nil {
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		p, _ := authz.PrincipalFrom(req.Context())
+		receipt, err := service.CreateTransfer(req.Context(), p, input, requestAudit(req))
+		writeLifecycleResult(w, req, receipt, err, http.StatusCreated, logger)
+	}
+}
+
+func requestAudit(req *http.Request) audit.Entry {
+	return audit.Entry{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()}
+}
+
+func writeLifecycleResult(w http.ResponseWriter, req *http.Request, receipt CommandReceipt, err error, status int, logger *slog.Logger) {
+	if err != nil {
+		var fields AccountFields
+		switch {
+		case errors.As(err, &fields):
+			httpx.ValidationError(w, req, fields)
+		case errors.Is(err, ErrAccountNameTaken):
+			httpx.WriteProblem(w, req, httpx.CodeNameTaken)
+		case errors.Is(err, ErrAccountInvalidState), errors.Is(err, ErrMovementInvalidState), errors.Is(err, ErrCommandConflict), errors.Is(err, ErrVoidInvalidState), errors.Is(err, ErrVoidBalanceRange):
+			httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+		default:
+			writeCashError(w, req, err, logger)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(receipt)
 }
 
 func historyFilterFrom(w http.ResponseWriter, req *http.Request) (HistoryFilter, bool) {

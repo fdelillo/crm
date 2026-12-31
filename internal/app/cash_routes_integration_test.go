@@ -28,6 +28,35 @@ func newCashScenario(t *testing.T) *e2e.Scenario {
 	return e2e.NewWithSeeder(t, pgtest.AppPool(t), app.NewTemplateSeeder(settings.NewTemplateSeeder(clock.Real{}), cash.Seeder{}))
 }
 
+func cashLifecycleState(t *testing.T, f *e2e.Scenario, tenantID uuid.UUID) map[string]string {
+	t.Helper()
+	state := map[string]string{}
+	if err := f.Runner.InTenantTx(context.Background(), tenantID, func(ctx context.Context, tx db.Tx) error {
+		for _, table := range []string{"money_accounts", "operations", "cash_movements", "operation_commands", "audit_log"} {
+			var value string
+			query := `SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY id), '[]'::jsonb)::text FROM app.` + table + ` r WHERE tenant_id=$1`
+			if err := tx.QueryRow(ctx, query, tenantID).Scan(&value); err != nil {
+				return err
+			}
+			state[table] = value
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func requireCashLifecycleState(t *testing.T, f *e2e.Scenario, tenantID uuid.UUID, before map[string]string, name string) {
+	t.Helper()
+	after := cashLifecycleState(t, f, tenantID)
+	for table, previous := range before {
+		if after[table] != previous {
+			t.Errorf("%s changed %s after rejected command", name, table)
+		}
+	}
+}
+
 // T-006-B103 (Q3, Q4): the live HTTP selector returns the reduced shape to Admin and Operator.
 func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 	f := newCashScenario(t)
@@ -189,9 +218,17 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	if err != nil || created.OperationID == nil {
 		t.Fatalf("create opening operation = %+v, err=%v", created, err)
 	}
-	request := func(actor, method, path string, want int) *http.Response {
+	requestBody := func(actor, method, path string, body any, want int) *http.Response {
 		t.Helper()
-		req, err := http.NewRequest(method, server.URL+"/api/v1"+path, strings.NewReader("{}"))
+		encoded := []byte(`{}`)
+		if body != nil {
+			var err error
+			encoded, err = json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		req, err := http.NewRequest(method, server.URL+"/api/v1"+path, strings.NewReader(string(encoded)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,6 +249,9 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 		}
 		return res
 	}
+	request := func(actor, method, path string, want int) *http.Response {
+		return requestBody(actor, method, path, nil, want)
+	}
 	operationResponse := request("admin", http.MethodGet, "/operations/"+created.OperationID.String(), http.StatusOK)
 	var operation cash.CashOperation
 	if err := json.NewDecoder(operationResponse.Body).Decode(&operation); err != nil {
@@ -223,11 +263,127 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	}
 	accountPath := "/money-accounts/" + accountID.String()
 	operationPath := "/operations/" + created.OperationID.String()
+	patch := cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Banco HTTP corregido")}
+	response := requestBody("admin", http.MethodPatch, accountPath, patch, http.StatusOK)
+	response.Body.Close()
+	// A second current opening is rejected: the account's first one has to be voided before correcting it.
+	response = requestBody("admin", http.MethodPost, operationPath+"/void", cash.VoidCommand{RequestID: uuid.New(), Reason: "corregir apertura"}, http.StatusOK)
+	response.Body.Close()
+	opening := cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: 2, Balance: cash.Money{AmountCents: 10, Currency: "ARS"}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
+	response = requestBody("admin", http.MethodPost, "/money-accounts/"+accountID.String()+"/opening", opening, http.StatusCreated)
+	response.Body.Close()
+	response = request("admin", http.MethodPost, accountPath+"/cash-count-preview", http.StatusConflict)
+	response.Body.Close()
+	response = request("admin", http.MethodGet, accountPath+"/cash-counts", http.StatusConflict)
+	response.Body.Close()
+	response = request("admin", http.MethodPost, accountPath+"/cash-counts", http.StatusConflict)
+	response.Body.Close()
+	transferSource := createIsolationCashAccount(t, f, service, f.A, "HTTP transfer source")
+	transfer := cash.TransferCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"), SourceAccountID: *transferSource.AccountID, DestinationAccountID: accountID,
+		SourceAmount: cash.Money{AmountCents: 1, Currency: "ARS"}, DestinationAmount: cash.Money{AmountCents: 1, Currency: "ARS"}}
+	withExchangeRate := map[string]any{"request_id": uuid.New(), "effective_on": transfer.EffectiveOn, "source_account_id": transfer.SourceAccountID,
+		"destination_account_id": transfer.DestinationAccountID, "source_amount": transfer.SourceAmount, "destination_amount": transfer.DestinationAmount, "exchange_rate": "1.00"}
+	response = requestBody("admin", http.MethodPost, "/cash-transfers", withExchangeRate, http.StatusBadRequest)
+	response.Body.Close()
+	response = requestBody("admin", http.MethodPost, "/cash-transfers", transfer, http.StatusCreated)
+	response.Body.Close()
+	archivedSource, err := service.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{
+		RequestID: uuid.New(), Name: "HTTP archived source", Type: "bank", Currency: "ARS",
+		OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02"),
+	}, audit.Entry{})
+	if err != nil || archivedSource.AccountID == nil {
+		t.Fatalf("create archived source=%+v err=%v", archivedSource, err)
+	}
+	archivedSourceAccount, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, *archivedSource.AccountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ArchiveAccount(context.Background(), f.A.Users["admin"].Principal, *archivedSource.AccountID, cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: archivedSourceAccount.Revision}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	archivedDestination, err := service.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{
+		RequestID: uuid.New(), Name: "HTTP archived destination", Type: "bank", Currency: "ARS",
+		OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02"),
+	}, audit.Entry{})
+	if err != nil || archivedDestination.AccountID == nil {
+		t.Fatalf("create archived destination=%+v err=%v", archivedDestination, err)
+	}
+	archivedDestinationAccount, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, *archivedDestination.AccountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ArchiveAccount(context.Background(), f.A.Users["admin"].Principal, *archivedDestination.AccountID, cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: archivedDestinationAccount.Revision}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, invalid := range map[string]cash.TransferCommand{
+		"archived source": {RequestID: uuid.New(), EffectiveOn: transfer.EffectiveOn, SourceAccountID: *archivedSource.AccountID, DestinationAccountID: accountID,
+			SourceAmount: cash.Money{AmountCents: 1, Currency: "ARS"}, DestinationAmount: cash.Money{AmountCents: 1, Currency: "ARS"}},
+		"archived destination": {RequestID: uuid.New(), EffectiveOn: transfer.EffectiveOn, SourceAccountID: *transferSource.AccountID, DestinationAccountID: *archivedDestination.AccountID,
+			SourceAmount: cash.Money{AmountCents: 1, Currency: "ARS"}, DestinationAmount: cash.Money{AmountCents: 1, Currency: "ARS"}},
+	} {
+		beforeState := cashLifecycleState(t, f, f.A.ID)
+		beforeSource, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, invalid.SourceAccountID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeDestination, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, invalid.DestinationAccountID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response = requestBody("admin", http.MethodPost, "/cash-transfers", invalid, http.StatusConflict)
+		response.Body.Close()
+		afterSource, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, invalid.SourceAccountID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		afterDestination, err := service.GetAccount(context.Background(), f.A.Users["admin"].Principal, invalid.DestinationAccountID, nil)
+		if err != nil || afterSource.Balance.AmountCents != beforeSource.Balance.AmountCents || afterDestination.Balance.AmountCents != beforeDestination.Balance.AmountCents {
+			t.Fatalf("%s transfer changed balances: before=%d/%d after=%d/%d err=%v", name, beforeSource.Balance.AmountCents, beforeDestination.Balance.AmountCents,
+				afterSource.Balance.AmountCents, afterDestination.Balance.AmountCents, err)
+		}
+		requireCashLifecycleState(t, f, f.A.ID, beforeState, name)
+	}
+	for name, tc := range map[string]struct {
+		method string
+		path   string
+		body   func(int64) any
+	}{
+		"opening": {http.MethodPost, accountPath + "/opening", func(revision int64) any {
+			return cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: revision, Balance: cash.Money{AmountCents: 1, Currency: "ARS"}, EffectiveOn: time.Now().UTC().Format("2006-01-02")}
+		}},
+		"PATCH": {http.MethodPatch, accountPath, func(revision int64) any {
+			return cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: revision, Name: stringPointer("too far")}
+		}},
+		"archive": {http.MethodPost, accountPath + "/archive", func(revision int64) any {
+			return cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}
+		}},
+		"restore": {http.MethodPost, accountPath + "/restore", func(revision int64) any {
+			return cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}
+		}},
+	} {
+		for _, revision := range []int64{cash.MaxSafeAmount, cash.MaxSafeAmount + 1} {
+			// Restoring an active account is a no-op; only an out-of-range revision is rejected.
+			if name == "restore" && revision == cash.MaxSafeAmount {
+				continue
+			}
+			response = requestBody("admin", tc.method, tc.path, tc.body(revision), http.StatusConflict)
+			response.Body.Close()
+			t.Logf("%s revision=%d returned 409", name, revision)
+		}
+	}
+	emptyAccount, err := service.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{
+		RequestID: uuid.New(), Name: "Banco vacío para archivar", Type: "bank", Currency: "ARS",
+		OpeningBalance: cash.Money{AmountCents: 0, Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02"),
+	}, audit.Entry{})
+	if err != nil || emptyAccount.AccountID == nil {
+		t.Fatalf("create empty archive account receipt=%+v err=%v", emptyAccount, err)
+	}
+	emptyPath := "/money-accounts/" + emptyAccount.AccountID.String()
+	response = requestBody("admin", http.MethodPost, emptyPath+"/archive", cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: 1}, http.StatusOK)
+	response.Body.Close()
+	response = requestBody("admin", http.MethodPost, emptyPath+"/restore", cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: 2}, http.StatusOK)
+	response.Body.Close()
 	for _, tc := range []struct{ method, path string }{
-		{http.MethodPatch, accountPath}, {http.MethodPost, accountPath + "/opening"}, {http.MethodPost, accountPath + "/archive"},
-		{http.MethodPost, accountPath + "/restore"}, {http.MethodPost, accountPath + "/cash-count-preview"},
-		{http.MethodGet, accountPath + "/cash-counts"}, {http.MethodPost, accountPath + "/cash-counts"},
-		{http.MethodPost, "/cash-transfers"},
 		{http.MethodGet, operationPath + "/attachments"}, {http.MethodPost, operationPath + "/attachments"},
 		{http.MethodDelete, operationPath + "/attachments/" + uuid.NewString()},
 		{http.MethodGet, operationPath + "/attachments/" + uuid.NewString() + "/content"},
@@ -254,7 +410,7 @@ func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreignPath := "/money-accounts/" + foreignAccountID.String()
-	response := request("admin", http.MethodPatch, foreignPath, http.StatusNotFound)
+	response = requestBody("admin", http.MethodPatch, foreignPath, cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Cuenta ajena")}, http.StatusNotFound)
 	response.Body.Close()
 }
 

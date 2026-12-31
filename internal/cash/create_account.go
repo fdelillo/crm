@@ -58,7 +58,7 @@ func (s *Service) CreateAccount(ctx context.Context, p authz.Principal, input Cr
 	}
 	date, err := parseLocalDate(input.OpeningDate, time.UTC)
 	if err != nil {
-		return CommandReceipt{}, AccountFields{"opening_date": "invalid_value"}
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"opening_date": "invalid_value"})
 	}
 	fingerprint, err := operation.Fingerprint(normalizedCreateFingerprint{strings.TrimSpace(input.Name), AccountType(input.Type),
 		Currency(input.Currency), input.OpeningBalance, date.Format("2006-01-02")})
@@ -157,6 +157,9 @@ func (s *Service) CreateAccount(ctx context.Context, p authz.Principal, input Cr
 			return fmt.Errorf("cash: audit account creation: %w", err)
 		}
 		if normalized.OpeningBalance.AmountCents != 0 {
+			if normalized.OpeningBalance.AmountCents < 0 {
+				receipt.Warnings = append(receipt.Warnings, "negative_balance")
+			}
 			meta.Action, meta.TargetType, meta.TargetID = "cash.opening_created", "operation", &operationID
 			meta.Data = map[string]any{"account_id": account.ID, "kind": "opening", "currency": string(normalized.Currency)}
 			if err := s.audit.Record(ctx, tx, meta); err != nil {

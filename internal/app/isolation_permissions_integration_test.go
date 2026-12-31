@@ -115,10 +115,10 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/money-accounts":                                              {401, 403, 200},
 	"GET /api/v1/money-accounts/{accountId}":                                  {401, 403, 200},
 	"POST /api/v1/operations/{operationId}/void":                              {401, 403, 200},
-	"PATCH /api/v1/money-accounts/{accountId}":                                {401, 403, 409},
+	"PATCH /api/v1/money-accounts/{accountId}":                                {401, 403, 200},
 	"POST /api/v1/money-accounts/{accountId}/opening":                         {401, 403, 409},
 	"POST /api/v1/money-accounts/{accountId}/archive":                         {401, 403, 409},
-	"POST /api/v1/money-accounts/{accountId}/restore":                         {401, 403, 409},
+	"POST /api/v1/money-accounts/{accountId}/restore":                         {401, 403, 200},
 	"POST /api/v1/money-accounts/{accountId}/cash-count-preview":              {401, 403, 409},
 	"GET /api/v1/money-accounts/{accountId}/cash-counts":                      {401, 403, 409},
 	"POST /api/v1/money-accounts/{accountId}/cash-counts":                     {401, 403, 409},
@@ -128,7 +128,7 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/operations/{operationId}/attachments/{attachmentId}/content": {401, 403, 409},
 	"POST /api/v1/cash-expenses":                                              {401, 403, 404},
 	"POST /api/v1/cash-incomes":                                               {401, 403, 404},
-	"POST /api/v1/cash-transfers":                                             {401, 403, 409},
+	"POST /api/v1/cash-transfers":                                             {401, 403, 201},
 }
 
 func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct string, body []byte) {
@@ -293,10 +293,21 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 	case "cash_void":
 		body = jsonBody(cash.VoidCommand{RequestID: uuid.New(), Reason: "Permission matrix void"})
 	case "cash_account_guard":
-		body = []byte(`{}`)
+		switch {
+		case strings.HasPrefix(key, "PATCH "):
+			body = jsonBody(cash.AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1, Name: stringPointer("Renamed permission account")})
+		case strings.HasSuffix(path, "/restore"):
+			body = jsonBody(cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: 1})
+		case strings.HasSuffix(path, "/opening"):
+			body = jsonBody(cash.OpeningCommand{RequestID: uuid.New(), ExpectedRevision: 1, Balance: cash.Money{AmountCents: 10, Currency: "ARS"}, EffectiveOn: time.Now().UTC().Format("2006-01-02")})
+		case strings.HasSuffix(path, "/archive"):
+			body = jsonBody(cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: 1})
+		default:
+			body = []byte(`{}`)
+		}
 	case "cash_financial_guard":
 		if strings.HasSuffix(path, "/cash-transfers") {
-			body = []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","source_account_id":"` + uuid.NewString() + `","destination_account_id":"` + uuid.NewString() + `","source_amount":{"amount_cents":1,"currency":"ARS"},"destination_amount":{"amount_cents":1,"currency":"ARS"}}`)
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"` + time.Now().UTC().Format("2006-01-02") + `","source_account_id":"00000000-0000-0000-0000-000000000001","destination_account_id":"00000000-0000-0000-0000-000000000002","source_amount":{"amount_cents":1,"currency":"ARS"},"destination_amount":{"amount_cents":1,"currency":"ARS"}}`)
 		} else {
 			body = []byte(`{"request_id":"` + uuid.NewString() + `","effective_on":"2026-12-30","account_id":"` + uuid.NewString() + `","amount":{"amount_cents":1,"currency":"ARS"},"category_id":"` + uuid.NewString() + `","description":"Permission matrix validation"}`)
 		}
@@ -306,6 +317,8 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 	}
 	return
 }
+
+func stringPointer(value string) *string { return &value }
 
 // T-B802 (FR-007): anonymous, operator and administrator outcomes for every endpoint are the literal declared ones.
 func TestIsolationPermissionMatrix(t *testing.T) {
@@ -344,6 +357,14 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites
 				}
 				path, ct, body := permissionRequest(t, f, key)
+				if key == "POST /api/v1/cash-transfers" {
+					source := createIsolationCashAccount(t, f, cashService, f.A, "Transfer source")
+					destination := createIsolationCashAccount(t, f, cashService, f.A, "Transfer destination")
+					currency := f.A.Details.BaseCurrency
+					body = jsonBody(cash.TransferCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"),
+						SourceAccountID: *source.AccountID, DestinationAccountID: *destination.AccountID,
+						SourceAmount: cash.Money{AmountCents: 1, Currency: currency}, DestinationAmount: cash.Money{AmountCents: 1, Currency: currency}})
+				}
 				if cashService != nil && (strings.Contains(path, "{accountId}") || strings.Contains(path, "{operationId}")) {
 					own := createIsolationCashAccount(t, f, cashService, f.A, "Permission matrix account")
 					path = strings.ReplaceAll(path, "{accountId}", own.AccountID.String())
