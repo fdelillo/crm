@@ -69,10 +69,103 @@ func TestVoidingIncomeReportsNegativeBalanceWarning(t *testing.T) {
 	}
 }
 
+// T-006-B401 (V6): an injected audit failure rolls back the tombstone and keeps the opening balance live.
+func TestVoidAuditFailureRollsBackTombstoneAndCashEffects(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	command := openingCommand(uuid.New(), "V6 void audit failure")
+	created, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, p, command, audit.Entry{})
+	if err != nil || created.OperationID == nil || created.AccountID == nil {
+		t.Fatalf("create account: receipt=%+v err=%v", created, err)
+	}
+	broken := openingService(f, f.Runner, failingOpeningAudit{})
+	if _, err := broken.VoidOperation(ctx, p, *created.OperationID,
+		VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{}); err == nil {
+		t.Fatal("void succeeded despite injected audit failure")
+	}
+	account, err := openingService(f, f.Runner, audit.NewRecorder()).GetAccount(ctx, p, *created.AccountID, nil)
+	if err != nil || account.Balance.AmountCents != command.OpeningBalance.AmountCents {
+		t.Fatalf("account after failed void = %+v, %v; want original balance %d", account, err, command.OpeningBalance.AmountCents)
+	}
+	var voids int
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.operation_voids WHERE tenant_id=$1 AND operation_id=$2`,
+			p.TenantID, *created.OperationID).Scan(&voids)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if voids != 0 {
+		t.Fatalf("void tombstones after audit failure = %d, want 0", voids)
+	}
+}
+
+// T-006-B401 (V7): concurrent void requests serialize under CashBook and retain one tombstone/audit.
+func TestConcurrentVoidsCreateOneTombstone(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	created, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, p,
+		openingCommand(uuid.New(), "V7 concurrent void"), audit.Entry{})
+	if err != nil || created.OperationID == nil {
+		t.Fatalf("create account: receipt=%+v err=%v", created, err)
+	}
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	errs := make(chan error, 2)
+	for _, reason := range []string{"Corrección A", "Corrección B"} {
+		go func(reason string) {
+			_, err := service.VoidOperation(ctx, p, *created.OperationID,
+				VoidCommand{RequestID: uuid.New(), Reason: reason}, audit.Entry{})
+			errs <- err
+		}(reason)
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent void: %v", err)
+		}
+	}
+	var voids, audits int
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM app.operation_voids WHERE tenant_id=$1 AND operation_id=$2),
+			(SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='cash.operation_voided' AND target_id=$2)`,
+			p.TenantID, *created.OperationID).Scan(&voids, &audits)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if voids != 1 || audits != 1 {
+		t.Fatalf("concurrent void effects: tombstones=%d audits=%d; want one each", voids, audits)
+	}
+}
+
+// T-006-B401 (V9): permission wins before lookup, and a foreign operation is 404 for an authorized principal.
+func TestVoidBoundaryDoesNotRevealForeignOperation(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	adminA := f.A.Users["admin"].Principal
+	created, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, adminA,
+		openingCommand(uuid.New(), "V9 tenant boundary"), audit.Entry{})
+	if err != nil || created.OperationID == nil {
+		t.Fatalf("create operation: receipt=%+v err=%v", created, err)
+	}
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	operatorB := f.B.Users["operator"].Principal
+	if _, err := service.VoidOperation(ctx, operatorB, *created.OperationID,
+		VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{}); !errors.Is(err, authz.ErrForbidden) {
+		t.Fatalf("operator foreign void = %v; want forbidden before tenant lookup", err)
+	}
+	adminB := f.B.Users["admin"].Principal
+	if _, err := service.VoidOperation(ctx, adminB, *created.OperationID,
+		VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{}); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("authorized foreign void = %v; want not found", err)
+	}
+}
+
 type uncertainOpeningRunner struct {
 	db.TxRunner
 	calls         int
 	failReconcile bool
+	commitCall    int
 }
 
 type preCallbackErrorRunner struct {
@@ -128,11 +221,15 @@ func (r *preCallbackErrorRunner) InTenantTx(ctx context.Context, tenantID uuid.U
 
 func (r *uncertainOpeningRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
 	r.calls++
-	if r.calls == 2 && r.failReconcile {
+	commitCall := r.commitCall
+	if commitCall == 0 {
+		commitCall = 1
+	}
+	if r.calls == commitCall+1 && r.failReconcile {
 		return db.ErrUnavailable
 	}
 	err := r.TxRunner.InTenantTx(ctx, tenantID, fn)
-	if r.calls == 1 && err == nil {
+	if r.calls == commitCall && err == nil {
 		return db.ErrUnavailable
 	}
 	return err
@@ -392,7 +489,7 @@ func TestSeededDefaultCashHasNoCurrentOpening(t *testing.T) {
 	}
 }
 
-// T-006-B105 (A14–A19): signed openings, zero, historical reads and void replay share one current-opening contract.
+// T-006-B105 (A14–A19), T-006-B402: signed openings and void replay exercise cash's full participant protocol.
 func TestCurrentOpeningContractAcrossCurrencyZeroAndVoidReplay(t *testing.T) {
 	f := newCashScenario(t)
 	ctx := context.Background()
@@ -433,6 +530,9 @@ func TestCurrentOpeningContractAcrossCurrencyZeroAndVoidReplay(t *testing.T) {
 			}
 			if _, err := service.VoidOperation(ctx, p, *created.OperationID, void, audit.Entry{}); err != nil {
 				t.Fatalf("same void replay = %v", err)
+			}
+			if _, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: void.RequestID, Reason: ""}, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+				t.Fatalf("same request with invalid changed reason = %v; want request conflict", err)
 			}
 			// A new request on an already voided operation is a successful no-op (contract, A7/A16).
 			noop, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "otra"}, audit.Entry{})
@@ -882,7 +982,7 @@ func TestOpeningCommitUncertaintyReconcilesOrReturnsUnavailable(t *testing.T) {
 	command := openingCommand(requestID, "Banco commit")
 	uncertain := &uncertainOpeningRunner{TxRunner: f.Runner}
 	receipt, err := openingService(f, uncertain, audit.NewRecorder()).CreateAccount(ctx, principal, command, audit.Entry{})
-	if err != nil || receipt.OperationID == nil || uncertain.calls != 2 {
+	if err != nil || receipt.OperationID == nil || uncertain.calls != 3 {
 		t.Fatalf("reconciled create = %+v, err=%v, runner calls=%d", receipt, err, uncertain.calls)
 	}
 
@@ -895,6 +995,56 @@ func TestOpeningCommitUncertaintyReconcilesOrReturnsUnavailable(t *testing.T) {
 	recovered, err := openingService(f, f.Runner, audit.NewRecorder()).CreateAccount(ctx, principal, unknownCommand, audit.Entry{})
 	if err != nil || recovered.OperationID == nil {
 		t.Fatalf("same-request recovery = %+v, err=%v", recovered, err)
+	}
+}
+
+// T-006-B401 (V8): an uncertain void COMMIT reconciles by request under CashBook; an unproved result stays recoverable.
+func TestVoidCommitUncertaintyReconcilesOrReturnsUnavailable(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	var accountID, categoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&accountID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'V8 void category','income') RETURNING id`, p.TenantID).Scan(&categoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	created, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(),
+		EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: Money{AmountCents: 1, Currency: "ARS"}, CategoryID: categoryID,
+		Description: "V8 void reconciliation"}, audit.Entry{})
+	if err != nil || created.OperationID == nil {
+		t.Fatalf("create operation: receipt=%+v err=%v", created, err)
+	}
+	requestID := uuid.New()
+	command := VoidCommand{RequestID: requestID, Reason: "Corrección"}
+	uncertain := &uncertainOpeningRunner{TxRunner: f.Runner, commitCall: 2}
+	receipt, err := openingService(f, uncertain, audit.NewRecorder()).VoidOperation(ctx, p, *created.OperationID, command, audit.Entry{})
+	if err != nil || receipt.OperationID == nil || uncertain.calls != 3 {
+		t.Fatalf("reconciled void = %+v, err=%v, runner calls=%d", receipt, err, uncertain.calls)
+	}
+
+	otherID := uuid.New()
+	other, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(),
+		EffectiveOn: time.Now().UTC().Format("2006-01-02"), AccountID: accountID,
+		Amount: Money{AmountCents: 1, Currency: "ARS"}, CategoryID: categoryID,
+		Description: "V8 unknown commit"}, audit.Entry{})
+	if err != nil || other.OperationID == nil {
+		t.Fatalf("create second operation: receipt=%+v err=%v", other, err)
+	}
+	unknown := &uncertainOpeningRunner{TxRunner: f.Runner, failReconcile: true, commitCall: 2}
+	unknownCommand := VoidCommand{RequestID: otherID, Reason: "Corrección"}
+	if _, err := openingService(f, unknown, audit.NewRecorder()).VoidOperation(ctx, p, *other.OperationID, unknownCommand, audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
+		t.Fatalf("unproved void COMMIT = %v, want unavailable", err)
+	}
+	// The same request finds the confirmed receipt or safely completes the original void; it cannot duplicate it.
+	recovered, err := service.VoidOperation(ctx, p, *other.OperationID, unknownCommand, audit.Entry{})
+	if err != nil || recovered.OperationID == nil {
+		t.Fatalf("same-request void recovery = %+v, err=%v", recovered, err)
 	}
 }
 

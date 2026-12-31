@@ -23,6 +23,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
@@ -286,7 +287,7 @@ func TestDirectExpenseProjectReferenceRules(t *testing.T) {
 	}
 }
 
-// T-006-B201 (C9/C10/C11): audit failure leaves no operation; successful allocations are available through project filter.
+// T-006-B201 (C9/C10/C11), T-006-B401 (V5): audit failure leaves no operation; void permits archived references.
 func TestDirectExpenseRollbackAndProjectFilteredHistory(t *testing.T) {
 	f, p, service, accountID, categoryID := directExpenseSetup(t)
 	prj := directCostProject(t, f, p, "Auditable", "ARS")
@@ -354,6 +355,14 @@ func TestDirectExpenseRollbackAndProjectFilteredHistory(t *testing.T) {
 		operation.CashEffects[0].Party == nil || operation.CashEffects[0].Party.Name != renamedParty || !operation.CashEffects[0].Party.Archived ||
 		len(operation.CashEffects[0].Allocations) != 2 || !operationProjectLabelFound {
 		t.Fatalf("GET /operations = %d %s; want current party/project labels", rec.Code, rec.Body.String())
+	}
+	if _, err := f.Settings.ArchiveCategory(context.Background(), p, categoryID, settings.RequestMeta{}); err != nil {
+		t.Fatalf("archive historical category: %v", err)
+	}
+	voided, err := service.VoidOperation(context.Background(), p, *created.OperationID,
+		VoidCommand{RequestID: uuid.New(), Reason: "Corrección histórica"}, audit.Entry{})
+	if err != nil || voided.OperationID == nil {
+		t.Fatalf("void with archived category/party/project = %+v, %v", voided, err)
 	}
 }
 

@@ -60,6 +60,9 @@ func TestNormalizeAccountUpdateRequiresChangeAndRejectsSystemFields(t *testing.T
 	if normalized, fields := NormalizeAccountUpdate(AccountUpdateCommand{ExpectedRevision: 1, Type: ptrType(AccountCash)}); len(fields) != 0 || normalized.Type == nil || *normalized.Type != AccountCash {
 		t.Fatalf("regular account cash type update = %+v, %v; want accepted", normalized, fields)
 	}
+	if _, fields := NormalizeAccountUpdate(AccountUpdateCommand{ExpectedRevision: MaxSafeAmount + 1, Name: ptrString("Banco")}); fields["expected_revision"] != "invalid_value" {
+		t.Fatalf("unsafe expected revision fields = %v; want validation failure", fields)
+	}
 }
 
 func ptrString(value string) *string         { return &value }

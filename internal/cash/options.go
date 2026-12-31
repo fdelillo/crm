@@ -8,6 +8,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
@@ -52,7 +53,43 @@ type Service struct {
 	authors       AuthorReader
 	categories    CategoryReader
 	labels        LabelProviders
+	voidOwners    *operation.VoidOwnerRegistry
 	clock         clock.Clock
+}
+
+// SetVoidOwnerRegistry installs the startup-validated dispatch table for shared voids.
+func (s *Service) SetVoidOwnerRegistry(registry *operation.VoidOwnerRegistry) {
+	if s == nil || registry == nil {
+		panic("cash: invalid void owner registry")
+	}
+	s.voidOwners = registry
+}
+
+// ValidateVoidOwnerData checks every company's persisted owner set before routes serve requests.
+func (s *Service) ValidateVoidOwnerData(ctx context.Context, tenantIDs []uuid.UUID, registry *operation.VoidOwnerRegistry) error {
+	if s == nil || registry == nil {
+		return fmt.Errorf("cash: missing void owner registry")
+	}
+	for _, tenantID := range tenantIDs {
+		err := s.runner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+			counts, err := (operation.Operations{}).OwnerCountsInTx(ctx, tx, tenantID)
+			if err != nil {
+				return fmt.Errorf("cash: list operation owners for startup: %w", err)
+			}
+			for _, count := range counts {
+				if count.Count > 0 {
+					if err := registry.ValidateDataOwner(count.Owner); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type LocationReader interface {

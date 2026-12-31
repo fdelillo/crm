@@ -15,6 +15,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -175,17 +176,11 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 			}
 			return db.ErrNotFound
 		}
-		if category.Archived {
+		if err := validateDirectCategory(category, income); err != nil {
 			if recovered, recoverErr := recoverReplay(); recovered || recoverErr != nil {
 				return recoverErr
 			}
-			return ErrMovementInvalidState
-		}
-		if category.SystemKey != nil || (income && category.Type != "income") || (!income && category.Type != "expense") {
-			if recovered, recoverErr := recoverReplay(); recovered || recoverErr != nil {
-				return recoverErr
-			}
-			return AccountFields{"category_id": "invalid_value"}
+			return err
 		}
 		if input.PartyID != nil {
 			party, err := s.labels.Parties.LockPartyReferenceInTx(ctx, tx, p.TenantID, *input.PartyID)
@@ -334,6 +329,16 @@ func (s *Service) createDirect(ctx context.Context, p authz.Principal, input Dir
 		return CommandReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func validateDirectCategory(category settings.Category, income bool) error {
+	if category.Archived {
+		return ErrMovementInvalidState
+	}
+	if category.SystemKey != nil || (income && category.Type != "income") || (!income && category.Type != "expense") {
+		return AccountFields{"category_id": "invalid_value"}
+	}
+	return nil
 }
 
 func (s *Service) validateDirectCostTotalsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, allocations []MaterializedAllocation) error {

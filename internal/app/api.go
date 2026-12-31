@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/ratelimit"
@@ -47,6 +49,36 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 		cashService = cashServices[0]
 	}
 	if len(cashServices) > 0 {
+		if cashService != nil {
+			registry, err := operation.NewVoidOwnerRegistry(operation.DefaultOwnerCatalog(),
+				map[operation.Owner]operation.VoidOwner{operation.OwnerCash: cashService}, nil,
+				[]operation.OwnerInstallation{
+					{Owner: operation.OwnerCash, Installed: true},
+					{Owner: operation.OwnerLedger}, // 007 is NeverInstalled in this build; no ledger data may be present.
+					{Owner: operation.OwnerProject},
+					{Owner: operation.OwnerQuote},
+				})
+			if err != nil {
+				panic(err) // invalid owner wiring must fail before the API serves requests
+			}
+			registry.RequireDataValidation()
+			if err := operation.RequireReconciliations(false, operation.NeverInstalled{}); err != nil {
+				panic(err)
+			}
+			if companies != nil {
+				tenantIDs, err := companies.CompanyIDs(context.Background())
+				if err != nil {
+					logger.Error("void owner data validation unavailable; void dispatch remains disabled", "error", err)
+				} else if err := cashService.ValidateVoidOwnerData(context.Background(), tenantIDs, registry); err != nil {
+					logger.Error("void owner data validation failed; void dispatch remains disabled", "error", err)
+				} else {
+					registry.CompleteDataValidation(nil)
+				}
+			} else {
+				logger.Error("void owner data validation unavailable; void dispatch remains disabled", "error", "tenant service missing")
+			}
+			cashService.SetVoidOwnerRegistry(registry)
+		}
 		RegisterCashRoutes(api, users, cashService, logger)
 	}
 	return api

@@ -502,6 +502,10 @@ func accountUpdateHandler(service *Service, logger *slog.Logger) http.HandlerFun
 		if err := httpx.DecodeJSON(w, req, &input); err != nil {
 			return
 		}
+		if input.Name == nil && input.Type == nil && input.Currency == nil {
+			httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+			return
+		}
 		if service == nil {
 			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
 			return

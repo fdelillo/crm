@@ -83,6 +83,23 @@ type Command struct {
 	Receipt            []byte
 }
 
+type OwnerCount struct {
+	Owner Owner
+	Count int64
+}
+
+func (Operations) OwnerCountsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) ([]OwnerCount, error) {
+	rows, err := store.New(tx).ListOperationOwnerCounts(ctx, tenantID)
+	if err != nil {
+		return nil, db.MapError(err)
+	}
+	counts := make([]OwnerCount, len(rows))
+	for i, row := range rows {
+		counts[i] = OwnerCount{Owner: Owner(row.Owner), Count: row.OperationCount}
+	}
+	return counts, nil
+}
+
 func (Operations) CreateInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, owner Owner, kind Kind, date time.Time, actorID uuid.UUID) (OperationDraft, error) {
 	row, err := store.New(tx).CreateOperation(ctx, store.CreateOperationParams{TenantID: tenantID, Owner: string(owner), Kind: string(kind),
 		EffectiveOn: pgtype.Date{Time: date, Valid: true}, ActorUserID: actorID})

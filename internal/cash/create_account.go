@@ -29,21 +29,8 @@ type CreateAccountCommand struct {
 	OpeningDate    string    `json:"opening_date"`
 }
 
-type CommandRevision struct {
-	AccountID        uuid.UUID `json:"account_id"`
-	Revision         int64     `json:"revision"`
-	ActivityRevision int64     `json:"activity_revision"`
-}
-
-type CommandReceipt struct {
-	RequestID        uuid.UUID         `json:"request_id"`
-	OperationID      *uuid.UUID        `json:"operation_id"`
-	AccountID        *uuid.UUID        `json:"account_id"`
-	AttachmentID     *uuid.UUID        `json:"attachment_id"`
-	CashCountID      *uuid.UUID        `json:"cash_count_id"`
-	AccountRevisions []CommandRevision `json:"account_revisions"`
-	Warnings         []string          `json:"warnings"`
-}
+type CommandRevision = operation.CommandRevision
+type CommandReceipt = operation.VoidReceipt
 
 // CreateAccount makes the account and its initial opening effects one tenant transaction.
 func (s *Service) CreateAccount(ctx context.Context, p authz.Principal, input CreateAccountCommand, meta audit.Entry) (CommandReceipt, error) {

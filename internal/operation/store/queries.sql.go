@@ -50,7 +50,6 @@ func (q *Queries) CreateCommand(ctx context.Context, arg CreateCommandParams) er
 }
 
 const createOperation = `-- name: CreateOperation :one
-
 INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING id, tenant_id, owner, kind, effective_on, actor_user_id, created_at
@@ -64,7 +63,6 @@ type CreateOperationParams struct {
 	ActorUserID uuid.UUID
 }
 
-// Operation tables are owned by this package; every lookup is tenant-scoped.
 func (q *Queries) CreateOperation(ctx context.Context, arg CreateOperationParams) (AppOperation, error) {
 	row := q.db.QueryRow(ctx, createOperation,
 		arg.TenantID,
@@ -245,6 +243,41 @@ func (q *Queries) GetOperationValidity(ctx context.Context, arg GetOperationVali
 	for rows.Next() {
 		var i GetOperationValidityRow
 		if err := rows.Scan(&i.ID, &i.Voided); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOperationOwnerCounts = `-- name: ListOperationOwnerCounts :many
+
+SELECT owner, count(*)::bigint AS operation_count
+FROM app.operations
+WHERE tenant_id = $1
+GROUP BY owner
+ORDER BY owner
+`
+
+type ListOperationOwnerCountsRow struct {
+	Owner          string
+	OperationCount int64
+}
+
+// Operation tables are owned by this package; every lookup is tenant-scoped.
+func (q *Queries) ListOperationOwnerCounts(ctx context.Context, tenantID uuid.UUID) ([]ListOperationOwnerCountsRow, error) {
+	rows, err := q.db.Query(ctx, listOperationOwnerCounts, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOperationOwnerCountsRow
+	for rows.Next() {
+		var i ListOperationOwnerCountsRow
+		if err := rows.Scan(&i.Owner, &i.OperationCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
