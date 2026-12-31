@@ -56,13 +56,15 @@ func (fixedLocation) LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Loca
 	return time.UTC, nil
 }
 
-// userNames reads the names like identity does; quote does not import identity, and the real one is tested through the router.
+// userNames answers like the authors of identity, which quote does not import: the current name of each user of the company, "Usuario"
+// for one with none, and db.ErrNotFound for the whole read when one of the ids is not there. The real one is tested through the
+// router.
 type userNames struct{}
 
 func (userNames) AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error) {
-	rows, err := tx.Query(ctx, `SELECT id, name FROM app.users WHERE tenant_id = $1 AND id = ANY($2)`, tenantID, ids)
+	rows, err := tx.Query(ctx, `SELECT id, coalesce(nullif(name, ''), 'Usuario') FROM app.users WHERE tenant_id = $1 AND id = ANY($2)`, tenantID, ids)
 	if err != nil {
-		return nil, err
+		return nil, db.MapError(err)
 	}
 	defer rows.Close()
 	names := map[uuid.UUID]string{}
@@ -70,11 +72,19 @@ func (userNames) AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UU
 		var id uuid.UUID
 		var name string
 		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
+			return nil, db.MapError(err)
 		}
 		names[id] = name
 	}
-	return names, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, db.MapError(err)
+	}
+	for _, id := range ids {
+		if _, ok := names[id]; !ok {
+			return nil, fmt.Errorf("test: historical author missing: %w", db.ErrNotFound)
+		}
+	}
+	return names, nil
 }
 
 // noStorage is the object store of a project service that never uploads a file in these tests.
