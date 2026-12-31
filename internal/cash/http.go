@@ -591,7 +591,7 @@ func writeLifecycleResult(w http.ResponseWriter, req *http.Request, receipt Comm
 			httpx.ValidationError(w, req, fields)
 		case errors.Is(err, ErrAccountNameTaken):
 			httpx.WriteProblem(w, req, httpx.CodeNameTaken)
-		case errors.Is(err, ErrAccountInvalidState), errors.Is(err, ErrCommandConflict), errors.Is(err, ErrVoidInvalidState), errors.Is(err, ErrVoidBalanceRange):
+		case errors.Is(err, ErrAccountInvalidState), errors.Is(err, ErrMovementInvalidState), errors.Is(err, ErrCommandConflict), errors.Is(err, ErrVoidInvalidState), errors.Is(err, ErrVoidBalanceRange):
 			httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 		default:
 			writeCashError(w, req, err, logger)

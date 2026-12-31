@@ -14,6 +14,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -39,7 +40,7 @@ func (s *Service) CreateTransfer(ctx context.Context, p authz.Principal, input T
 	if input.Description != nil {
 		value := strings.TrimSpace(*input.Description)
 		if value == "" {
-			return CommandReceipt{}, AccountFields{"description": "invalid_value"}
+			return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"description": "invalid_value"})
 		}
 		input.Description = &value
 	}
@@ -80,6 +81,9 @@ func (s *Service) CreateTransfer(ctx context.Context, p authz.Principal, input T
 			return fmt.Errorf("cash: transfer destination: %w", err)
 		}
 		if fields := ValidateTransfer(input, source, destination); len(fields) > 0 {
+			if fields["source_account_id"] == "invalid_state" || fields["destination_account_id"] == "invalid_state" {
+				return ErrMovementInvalidState
+			}
 			return fields
 		}
 		if floor, err := s.openingFloorInTx(ctx, tx, p.TenantID, source); err != nil {
@@ -92,48 +96,44 @@ func (s *Service) CreateTransfer(ctx context.Context, p authz.Principal, input T
 		} else if floor != nil && date.Before(*floor) {
 			return AccountFields{"effective_on": "before_opening"}
 		}
+		currentBalances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{source.ID, destination.ID}})
+		if err != nil {
+			return err
+		}
+		if _, err := SumSignedAmounts([]int64{currentBalances.Accounts[source.ID].Current.AmountCents, -input.SourceAmount.AmountCents}); errors.Is(err, ErrAmountOutOfRange) {
+			return AccountFields{"source_amount": "out_of_range"}
+		} else if err != nil {
+			return err
+		}
+		if _, err := SumSignedAmounts([]int64{currentBalances.Accounts[destination.ID].Current.AmountCents, input.DestinationAmount.AmountCents}); errors.Is(err, ErrAmountOutOfRange) {
+			return AccountFields{"destination_amount": "out_of_range"}
+		} else if err != nil {
+			return err
+		}
 		op, err := ops.CreateInTx(ctx, tx, p.TenantID, operation.OwnerCash, operation.KindTransfer, date, p.UserID)
 		if err != nil {
 			return fmt.Errorf("cash: create transfer operation: %w", db.MapError(err))
 		}
-		for i, leg := range []struct {
-			account   AccountSnapshot
-			direction Direction
-			amount    Money
-		}{
-			{source, DirectionOut, input.SourceAmount}, {destination, DirectionIn, input.DestinationAmount},
-		} {
-			id := uuid.New()
-			var description pgtype.Text
-			if input.Description != nil {
-				description = pgtype.Text{String: *input.Description, Valid: true}
-			}
-			_, err := store.New(tx).InsertCashMovement(ctx, store.InsertCashMovementParams{ID: id, TenantID: p.TenantID,
-				OperationID: op.ID(), AccountID: leg.account.ID, LineNumber: int32(i + 1), Direction: string(leg.direction),
-				AmountCents: leg.amount.AmountCents, AmountCurrency: leg.amount.Currency,
-				EffectiveOn: pgtype.Date{Time: date, Valid: true}, Classification: "internal_transfer", Description: description})
-			if err != nil {
-				return fmt.Errorf("cash: insert transfer leg: %w", db.MapError(err))
-			}
+		postingMovements := []PostingMovement{
+			{AccountID: source.ID, Direction: DirectionOut, Amount: input.SourceAmount},
+			{AccountID: destination.ID, Direction: DirectionIn, Amount: input.DestinationAmount},
 		}
-		updatedSource, err := store.New(tx).IncrementAccountActivity(ctx, store.IncrementAccountActivityParams{TenantID: p.TenantID, ID: source.ID})
+		if input.Description != nil {
+			postingMovements[0].Description = *input.Description
+			postingMovements[1].Description = *input.Description
+		}
+		posted, err := s.PostInTx(ctx, tx, p, Posting{Operation: op, Owner: operation.OwnerCash, Kind: operation.KindTransfer,
+			EffectiveOn: date, Classification: "internal_transfer", Movements: postingMovements})
 		if err != nil {
-			return fmt.Errorf("cash: revise transfer source: %w", db.MapError(err))
+			return fmt.Errorf("cash: post transfer: %w", err)
 		}
-		updatedDestination, err := store.New(tx).IncrementAccountActivity(ctx, store.IncrementAccountActivityParams{TenantID: p.TenantID, ID: destination.ID})
-		if err != nil {
-			return fmt.Errorf("cash: revise transfer destination: %w", db.MapError(err))
-		}
-		if err := s.validateAccountsAndTotalsInTx(ctx, tx, p.TenantID, []uuid.UUID{source.ID, destination.ID}); err != nil {
+		if err := s.validateAccountsAndTotalsInTx(ctx, tx, p.TenantID); err != nil {
 			if errors.Is(err, ErrAmountOutOfRange) {
 				return AccountFields{"source_amount": "out_of_range"}
 			}
 			return err
 		}
-		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: ptrUUID(op.ID()), AccountRevisions: []CommandRevision{
-			{AccountID: source.ID, Revision: updatedSource.Revision, ActivityRevision: updatedSource.ActivityRevision},
-			{AccountID: destination.ID, Revision: updatedDestination.Revision, ActivityRevision: updatedDestination.ActivityRevision},
-		}, Warnings: []string{}}
+		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: ptrUUID(op.ID()), AccountRevisions: posted.AccountRevisions, Warnings: []string{}}
 		for _, id := range []uuid.UUID{source.ID, destination.ID} {
 			balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{id}})
 			if err != nil {
@@ -144,7 +144,7 @@ func (s *Service) CreateTransfer(ctx context.Context, p authz.Principal, input T
 			}
 		}
 		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "cash.transfer_created", "operation", ptrUUID(op.ID())
-		meta.Data = map[string]any{"source_account_id": source.ID, "destination_account_id": destination.ID, "source_currency": source.Currency, "destination_currency": destination.Currency}
+		meta.Data = map[string]any{"source_account_id": source.ID, "destination_account_id": destination.ID, "source_currency": string(source.Currency), "destination_currency": string(destination.Currency)}
 		if err := s.audit.Record(ctx, tx, meta); err != nil {
 			return fmt.Errorf("cash: audit transfer: %w", err)
 		}
@@ -170,18 +170,21 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, accountI
 	if input.RequestID == uuid.Nil {
 		return CommandReceipt{}, AccountFields{"request_id": "invalid_value"}
 	}
-	if input.ExpectedRevision < 1 || input.ExpectedRevision > MaxSafeAmount {
-		return CommandReceipt{}, AccountFields{"expected_revision": "invalid_value"}
+	if input.ExpectedRevision > MaxSafeAmount {
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+	}
+	if input.ExpectedRevision < 1 {
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"expected_revision": "invalid_value"})
 	}
 	if input.Description != nil {
 		value := strings.TrimSpace(*input.Description)
 		if value == "" || utf8.RuneCountInString(value) > 2000 || strings.ContainsRune(value, 0) {
-			return CommandReceipt{}, AccountFields{"description": "invalid_value"}
+			return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"description": "invalid_value"})
 		}
 		input.Description = &value
 	}
 	if err := ValidateOpening(input.Balance); err != nil {
-		return CommandReceipt{}, AccountFields{"balance": "invalid_value"}
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, AccountFields{"balance": "invalid_value"})
 	}
 	fingerprint, err := operation.Fingerprint(struct {
 		AccountID uuid.UUID
@@ -283,19 +286,27 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, accountI
 			return db.MapError(err)
 		}
 		receipt.AccountRevisions = []CommandRevision{{AccountID: accountID, Revision: updated.Revision, ActivityRevision: updated.ActivityRevision}}
-		if err := s.validateAccountsAndTotalsInTx(ctx, tx, p.TenantID, []uuid.UUID{accountID}); err != nil {
+		if err := s.validateAccountsAndTotalsInTx(ctx, tx, p.TenantID); err != nil {
 			if errors.Is(err, ErrAmountOutOfRange) {
 				return AccountFields{"balance": "out_of_range"}
 			}
 			return err
 		}
+		balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{accountID}})
+		if err != nil {
+			return err
+		}
+		if balances.Accounts[accountID].Current.AmountCents < 0 {
+			receipt.Warnings = []string{"negative_balance"}
+		} else {
+			receipt.Warnings = []string{}
+		}
 		receipt.RequestID, receipt.OperationID, receipt.AccountID = input.RequestID, ptrUUID(op.ID()), ptrUUID(accountID)
 		if receipt.AccountRevisions == nil {
 			receipt.AccountRevisions = []CommandRevision{}
 		}
-		receipt.Warnings = []string{}
 		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "cash.opening_created", "operation", ptrUUID(op.ID())
-		meta.Data = map[string]any{"account_id": accountID, "currency": account.Currency}
+		meta.Data = map[string]any{"account_id": accountID, "currency": string(account.Currency)}
 		if err := s.audit.Record(ctx, tx, meta); err != nil {
 			return err
 		}
@@ -320,9 +331,13 @@ func (s *Service) UpdateAccount(ctx context.Context, p authz.Principal, accountI
 	if input.RequestID == uuid.Nil {
 		return CommandReceipt{}, AccountFields{"request_id": "invalid_value"}
 	}
+	if input.ExpectedRevision > MaxSafeAmount {
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+	}
+	requestID := input.RequestID
 	input, fields := NormalizeAccountUpdate(input)
 	if len(fields) != 0 {
-		return CommandReceipt{}, fields
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, requestID, fields)
 	}
 	fingerprint, err := operation.Fingerprint(struct {
 		AccountID uuid.UUID
@@ -344,9 +359,6 @@ func (s *Service) UpdateAccount(ctx context.Context, p authz.Principal, accountI
 			return err
 		}
 		if account.Revision != input.ExpectedRevision {
-			return ErrAccountInvalidState
-		}
-		if account.SystemKey != nil && (input.Type != nil || input.Currency != nil) {
 			return ErrAccountInvalidState
 		}
 		hasHistory, err := store.New(tx).MoneyAccountHasHistory(ctx, store.MoneyAccountHasHistoryParams{TenantID: p.TenantID, ID: accountID})
@@ -371,6 +383,9 @@ func (s *Service) UpdateAccount(ctx context.Context, p authz.Principal, accountI
 			mapped := db.MapError(err)
 			if constraintName(mapped, "money_accounts_active_name_key") {
 				return ErrAccountNameTaken
+			}
+			if constraintName(mapped, "money_accounts_revision_chk") {
+				return ErrAccountInvalidState
 			}
 			return mapped
 		}
@@ -410,11 +425,14 @@ func (s *Service) setAccountArchived(ctx context.Context, p authz.Principal, acc
 	if input.RequestID == uuid.Nil {
 		fields["request_id"] = "invalid_value"
 	}
-	if input.ExpectedRevision < 1 || input.ExpectedRevision > MaxSafeAmount {
+	if input.ExpectedRevision > MaxSafeAmount {
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, ErrAccountInvalidState)
+	}
+	if input.ExpectedRevision < 1 {
 		fields["expected_revision"] = "invalid_value"
 	}
 	if len(fields) > 0 {
-		return CommandReceipt{}, fields
+		return CommandReceipt{}, s.rejectConsumedRequestID(ctx, p, input.RequestID, fields)
 	}
 	kind := "money_account.restore"
 	action := "account.restored"
@@ -464,6 +482,9 @@ func (s *Service) setAccountArchived(ctx context.Context, p authz.Principal, acc
 			if constraintName(mapped, "money_accounts_active_name_key") {
 				return ErrAccountNameTaken
 			}
+			if constraintName(mapped, "money_accounts_revision_chk") {
+				return ErrAccountInvalidState
+			}
 			return mapped
 		}
 		receipt = CommandReceipt{RequestID: input.RequestID, AccountID: ptrUUID(accountID), AccountRevisions: []CommandRevision{{AccountID: accountID, Revision: updated.Revision, ActivityRevision: updated.ActivityRevision}}, Warnings: []string{}}
@@ -486,7 +507,31 @@ func (s *Service) setAccountArchived(ctx context.Context, p authz.Principal, acc
 	return receipt, err
 }
 
-func (s *Service) validateAccountsAndTotalsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, _ []uuid.UUID) error {
+// rejectConsumedRequestID gives an already-used id precedence over validation errors on a resent command.
+func (s *Service) rejectConsumedRequestID(ctx context.Context, p authz.Principal, requestID uuid.UUID, validationErr error) error {
+	if requestID == uuid.Nil {
+		return validationErr
+	}
+	err := s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := lockCashBook(ctx, tx, p.TenantID, true); err != nil {
+			return err
+		}
+		_, err := (operation.Operations{}).FindCommandInTx(ctx, tx, p.TenantID, requestID)
+		if errors.Is(db.MapError(err), db.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return db.MapError(err)
+		}
+		return ErrCommandConflict
+	})
+	if err != nil {
+		return err
+	}
+	return validationErr
+}
+
+func (s *Service) validateAccountsAndTotalsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) error {
 	accounts, err := listAccountsInTx(ctx, tx, tenantID, true)
 	if err != nil {
 		return err
@@ -548,7 +593,11 @@ func saveAccountCommand(ctx context.Context, tx db.Tx, p authz.Principal, kind s
 
 func constraintName(err error, name string) bool {
 	var constraint *db.ConstraintError
-	return errors.As(err, &constraint) && constraint.Constraint == name
+	if errors.As(err, &constraint) && constraint.Constraint == name {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
 }
 
 func openingOperationIDs(rows []store.AppCashOpening) []uuid.UUID {

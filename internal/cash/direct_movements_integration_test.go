@@ -137,19 +137,19 @@ type projectLockOrderRunner struct {
 type overlappingProjectLocks struct {
 	Projects
 	arrived atomic.Int32
-	gate    chan struct{}
+	ready   chan struct{}
 }
 
 func newOverlappingProjectLocks(delegate Projects) *overlappingProjectLocks {
-	return &overlappingProjectLocks{Projects: delegate, gate: make(chan struct{})}
+	return &overlappingProjectLocks{Projects: delegate, ready: make(chan struct{})}
 }
 
 func (p *overlappingProjectLocks) LockCostProjectsInTx(ctx context.Context, tx db.Tx, principal authz.Principal, ids []uuid.UUID) ([]references.CostProject, error) {
 	if p.arrived.Add(1) == 2 {
-		close(p.gate)
+		close(p.ready)
 	}
 	select {
-	case <-p.gate:
+	case <-p.ready:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -380,6 +380,12 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 	f, p, service, accountID, categoryID := directExpenseSetup(t)
 	a := directCostProject(t, f, p, "Concurrent A", "ARS")
 	b := directCostProject(t, f, p, "Concurrent B", "ARS")
+	var secondCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Concurrent distinct expense category','expense') RETURNING id`, p.TenantID).Scan(&secondCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	orderRunner := &projectLockOrderRunner{TxRunner: f.Runner}
 	service.runner = orderRunner
 	barrier := newOverlappingProjectLocks(f.Projects)
@@ -388,6 +394,7 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 		directExpenseInput(accountID, categoryID, 20, AllocationInput{ProjectID: a.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}, AllocationInput{ProjectID: b.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}),
 		directExpenseInput(accountID, categoryID, 20, AllocationInput{ProjectID: b.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}, AllocationInput{ProjectID: a.ID, Amount: Money{AmountCents: 10, Currency: "ARS"}}),
 	}
+	inputs[1].CategoryID = secondCategoryID
 	var wg sync.WaitGroup
 	errs := make(chan error, len(inputs))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -411,7 +418,7 @@ func TestConcurrentDirectExpensesWithReverseProjectOrder(t *testing.T) {
 		t.Fatalf("observed %d transactions; want both expense transactions", len(orderRunner.orders))
 	}
 	if barrier.arrived.Load() != 2 {
-		t.Fatalf("only %d expenses overlapped at project locking; want both", barrier.arrived.Load())
+		t.Fatalf("only %d expenses reached the synchronized project-lock barrier; want both", barrier.arrived.Load())
 	}
 	for _, order := range orderRunner.orders {
 		if len(order.markers) != 2 || order.markers[0] != "projects" || order.markers[1] != "cash_book" {
@@ -457,7 +464,7 @@ func TestAccountTypeAndCurrencyCannotChangeAfterVoidedOrdinaryMovement(t *testin
 
 // T-006-B301 (M11, M12): panel aggregates and voids remain exact at MAX_SAFE across accounts and dates.
 func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
-	t.Run("M11 retroactive aggregate", func(t *testing.T) {
+	t.Run("retroactive aggregate", func(t *testing.T) {
 		f, p, service, _, expenseCategoryID := directExpenseSetup(t)
 		var incomeCategoryID uuid.UUID
 		if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
@@ -476,7 +483,7 @@ func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
 			}
 			return *receipt.AccountID
 		}
-		a, b := createAccount("MAX_SAFE M11 A"), createAccount("MAX_SAFE M11 B")
+		a, b := createAccount("MAX_SAFE retroactive A"), createAccount("MAX_SAFE retroactive B")
 		income := func(accountID uuid.UUID, date time.Time, categoryID uuid.UUID) CommandReceipt {
 			t.Helper()
 			result, err := service.CreateIncome(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
@@ -504,15 +511,15 @@ func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
 			}
 		}
 		if _, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day2}); !errors.Is(err, ErrAsOfSubtotalOutOfRange) {
-			t.Fatalf("M11 panel as_of error = %v; want 422 subtotal overflow", err)
+			t.Fatalf("retroactive panel as_of error = %v; want 422 subtotal overflow", err)
 		}
 		panel, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day3})
 		if err != nil || len(panel.Totals) != 1 || panel.Totals[0].AmountCents != MaxSafeAmount {
-			t.Fatalf("M11 day3 panel = %+v, %v; want exact MAX_SAFE", panel, err)
+			t.Fatalf("day3 panel = %+v, %v; want exact MAX_SAFE", panel, err)
 		}
 	})
 
-	t.Run("M12 void first outflow", func(t *testing.T) {
+	t.Run("void first outflow", func(t *testing.T) {
 		f, p, service, _, expenseCategoryID := directExpenseSetup(t)
 		var incomeCategoryID uuid.UUID
 		if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
@@ -531,7 +538,7 @@ func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
 			}
 			return *receipt.AccountID
 		}
-		a, b := createAccount("MAX_SAFE M12 A"), createAccount("MAX_SAFE M12 B")
+		a, b := createAccount("MAX_SAFE void A"), createAccount("MAX_SAFE void B")
 		income := func(accountID uuid.UUID, date time.Time) {
 			t.Helper()
 			if _, err := service.CreateIncome(context.Background(), p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: date.Format("2006-01-02"), AccountID: accountID,
@@ -562,11 +569,11 @@ func TestMaxSafeMultiAccountPanelAndVoidFlow(t *testing.T) {
 			}
 		}
 		if _, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include", AsOf: &day2}); !errors.Is(err, ErrAsOfSubtotalOutOfRange) {
-			t.Fatalf("M12 panel as_of error = %v; want 422 subtotal overflow", err)
+			t.Fatalf("void panel as_of error = %v; want 422 subtotal overflow", err)
 		}
 		panel, err := service.AccountPanel(context.Background(), p, PanelFilter{Limit: 100, Archived: "include"})
 		if err != nil || len(panel.Totals) != 1 || panel.Totals[0].AmountCents != MaxSafeAmount {
-			t.Fatalf("M12 current panel = %+v, %v; want exact MAX_SAFE", panel, err)
+			t.Fatalf("current panel = %+v, %v; want exact MAX_SAFE", panel, err)
 		}
 	})
 }

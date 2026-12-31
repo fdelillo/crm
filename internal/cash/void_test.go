@@ -37,16 +37,14 @@ func TestVoidReasonRejectsNUL(t *testing.T) {
 	}
 }
 
-func TestVoidRestorationWarningRequiresArchivedAccountToBecomeNonzero(t *testing.T) {
-	id := uuid.New()
-	effect := voidEffect{accountID: id, signed: 25}
-	if !voidWillRestoreArchivedAccount(true, 0, effect) {
+func TestVoidRestorationResultRequiresArchivedAccountToBecomeNonzero(t *testing.T) {
+	if !voidRestoresAccount(true, 25) {
 		t.Fatal("void returning a nonzero balance to an archived account must report restoration")
 	}
-	if voidWillRestoreArchivedAccount(true, 25, effect) {
+	if voidRestoresAccount(true, 0) {
 		t.Fatal("void leaving an archived account at zero must not report restoration")
 	}
-	if voidWillRestoreArchivedAccount(false, 0, effect) {
+	if voidRestoresAccount(false, 25) {
 		t.Fatal("active account must not report restoration")
 	}
 }
@@ -121,7 +119,7 @@ func (*orderedVoidOwner) ValidateVoidInTx(context.Context, db.Tx, authz.Principa
 	panic("unexpected validation in lock-order test")
 }
 
-func (*orderedVoidOwner) ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) ([]CommandRevision, error) {
+func (*orderedVoidOwner) ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) (VoidApplyResult, error) {
 	panic("unexpected application in lock-order test")
 }
 

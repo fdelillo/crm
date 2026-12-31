@@ -27,7 +27,12 @@ func isCashVoidableKind(kind operation.Kind) bool {
 type VoidOwner interface {
 	PrepareVoidInTx(context.Context, db.Tx, authz.Principal, operation.OperationReference) (*CashVoidPlan, error)
 	ValidateVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan) error
-	ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) ([]CommandRevision, error)
+	ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *CashVoidPlan, *operation.VoidToken, audit.Entry) (VoidApplyResult, error)
+}
+
+type VoidApplyResult struct {
+	AccountRevisions   []CommandRevision
+	RestoredAccountIDs []uuid.UUID
 }
 
 type voidPlanState uint8
@@ -146,44 +151,22 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 		if err := owner.ValidateVoidInTx(ctx, tx, p, plan); err != nil {
 			return err
 		}
-		accountRestored := false
-		seenAccounts := map[uuid.UUID]struct{}{}
-		for _, effect := range plan.effects {
-			if _, seen := seenAccounts[effect.accountID]; seen {
-				continue
-			}
-			seenAccounts[effect.accountID] = struct{}{}
-			account, err := getAccountInTx(ctx, tx, p.TenantID, effect.accountID)
-			if err != nil {
-				return err
-			}
-			if account.ArchivedAt == nil {
-				continue
-			}
-			balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{effect.accountID}})
-			if err != nil {
-				return err
-			}
-			if voidWillRestoreArchivedAccount(true, balances.Accounts[effect.accountID].Current.AmountCents, effect) {
-				accountRestored = true
-			}
-		}
 		token, err := operations.MarkVoidedInTx(ctx, tx, p.TenantID, operationID, p.UserID, input.Reason)
 		if err != nil {
 			return fmt.Errorf("cash: mark operation voided: %w", db.MapError(err))
 		}
-		revisions, err := owner.ApplyVoidInTx(ctx, tx, p, plan, &token, meta)
+		applied, err := owner.ApplyVoidInTx(ctx, tx, p, plan, &token, meta)
 		if err != nil {
 			return err
 		}
-		receipt.AccountRevisions = revisions
-		if accountRestored {
+		receipt.AccountRevisions = applied.AccountRevisions
+		if len(applied.RestoredAccountIDs) > 0 {
 			receipt.Warnings = append(receipt.Warnings, "account_restored")
 		}
-		if len(revisions) > 0 {
-			receipt.AccountID = &revisions[0].AccountID
+		if len(applied.AccountRevisions) > 0 {
+			receipt.AccountID = &applied.AccountRevisions[0].AccountID
 		}
-		for _, revision := range revisions {
+		for _, revision := range applied.AccountRevisions {
 			balances, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{revision.AccountID}})
 			if err != nil {
 				return fmt.Errorf("cash: read voided account balance: %w", err)
@@ -208,14 +191,6 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 	return receipt, nil
 }
 
-func voidWillRestoreArchivedAccount(archived bool, currentBalance int64, effect voidEffect) bool {
-	if !archived {
-		return false
-	}
-	postBalance, err := SumSignedAmounts([]int64{currentBalance, -effect.signed})
-	return err == nil && postBalance != 0
-}
-
 func prepareVoidBeforeCashBook(ctx context.Context, tx db.Tx, p authz.Principal, op operation.OperationReference,
 	owner VoidOwner, acquireCashBookLock func() error) (*CashVoidPlan, error) {
 	plan, err := owner.PrepareVoidInTx(ctx, tx, p, op)
@@ -226,6 +201,10 @@ func prepareVoidBeforeCashBook(ctx context.Context, tx db.Tx, p authz.Principal,
 		return nil, err
 	}
 	return plan, nil
+}
+
+func voidRestoresAccount(archived bool, postVoidBalance int64) bool {
+	return archived && postVoidBalance != 0
 }
 
 func (s *Service) PrepareVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, op operation.OperationReference) (*CashVoidPlan, error) {
@@ -301,10 +280,8 @@ func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Princi
 		return fmt.Errorf("cash: validate void balance: %w", err)
 	}
 	ids := make([]uuid.UUID, 0, len(accounts))
-	currencyByAccount := make(map[uuid.UUID]Currency, len(accounts))
 	for _, account := range accounts {
 		ids = append(ids, account.ID)
-		currencyByAccount[account.ID] = account.Currency
 	}
 	rows, err := store.New(tx).ListCashMovementsForAccounts(ctx, store.ListCashMovementsForAccountsParams{TenantID: p.TenantID, AccountIds: ids})
 	if err != nil {
@@ -341,7 +318,6 @@ func (s *Service) ValidateVoidInTx(ctx context.Context, tx db.Tx, p authz.Princi
 			return ErrVoidBalanceRange
 		}
 	}
-	_ = currencyByAccount
 	*plan.state = voidPlanValidated
 	return nil
 }
@@ -362,12 +338,12 @@ func sameVoidTx(a, b db.Tx) bool {
 	return va.IsValid() && vb.IsValid() && va.Type() == vb.Type() && va.Kind() == reflect.Pointer && va.Pointer() == vb.Pointer()
 }
 
-func (s *Service) ApplyVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, plan *CashVoidPlan, token *operation.VoidToken, meta audit.Entry) ([]CommandRevision, error) {
+func (s *Service) ApplyVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal, plan *CashVoidPlan, token *operation.VoidToken, meta audit.Entry) (VoidApplyResult, error) {
 	if err := validateVoidPlanBinding(tx, p, plan, voidPlanValidated); err != nil {
-		return nil, err
+		return VoidApplyResult{}, err
 	}
 	if err := token.ConsumeFor(tx, p.TenantID, p.UserID, plan.operationID); err != nil {
-		return nil, ErrVoidInvalidState
+		return VoidApplyResult{}, ErrVoidInvalidState
 	}
 	*plan.state = voidPlanApplied
 	unique := map[uuid.UUID]struct{}{}
@@ -379,29 +355,31 @@ func (s *Service) ApplyVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal
 		}
 	}
 	revisions := make([]CommandRevision, 0, len(ids))
+	restored := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
 		account, err := store.New(tx).IncrementAccountActivity(ctx, store.IncrementAccountActivityParams{TenantID: p.TenantID, ID: id})
 		if err != nil {
-			return nil, fmt.Errorf("cash: revise voided account: %w", db.MapError(err))
+			return VoidApplyResult{}, fmt.Errorf("cash: revise voided account: %w", db.MapError(err))
 		}
 		balance, err := s.balanceReader.BalancesInTx(ctx, tx, p.TenantID, BalanceQuery{AccountIDs: []uuid.UUID{id}})
 		if err != nil {
-			return nil, err
+			return VoidApplyResult{}, err
 		}
-		if account.ArchivedAt != nil && balance.Accounts[id].Current.AmountCents != 0 {
+		if voidRestoresAccount(account.ArchivedAt != nil, balance.Accounts[id].Current.AmountCents) {
 			updated, err := store.New(tx).SetMoneyAccountArchived(ctx, store.SetMoneyAccountArchivedParams{TenantID: p.TenantID, ID: id, Archived: false, ExpectedRevision: account.Revision})
 			if err != nil {
 				mapped := db.MapError(err)
 				if constraintName(mapped, "money_accounts_active_name_key") {
-					return nil, ErrVoidInvalidState
+					return VoidApplyResult{}, ErrVoidInvalidState
 				}
-				return nil, mapped
+				return VoidApplyResult{}, mapped
 			}
 			account = updated
+			restored = append(restored, id)
 			meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "account.restored", "money_account", &id
 			meta.Data = map[string]any{"cause": "operation_void"}
 			if err := s.audit.Record(ctx, tx, meta); err != nil {
-				return nil, err
+				return VoidApplyResult{}, err
 			}
 		}
 		revisions = append(revisions, CommandRevision{AccountID: account.ID, Revision: account.Revision, ActivityRevision: account.ActivityRevision})
@@ -409,9 +387,9 @@ func (s *Service) ApplyVoidInTx(ctx context.Context, tx db.Tx, p authz.Principal
 	meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "cash.operation_voided", "operation", &plan.operationID
 	meta.Data = map[string]any{"kind": string(plan.kind)}
 	if err := s.audit.Record(ctx, tx, meta); err != nil {
-		return nil, fmt.Errorf("cash: audit void: %w", err)
+		return VoidApplyResult{}, fmt.Errorf("cash: audit void: %w", err)
 	}
-	return revisions, nil
+	return VoidApplyResult{AccountRevisions: revisions, RestoredAccountIDs: restored}, nil
 }
 
 func saveVoidCommand(ctx context.Context, operations operation.Operations, tx db.Tx, p authz.Principal, operationID, requestID uuid.UUID,

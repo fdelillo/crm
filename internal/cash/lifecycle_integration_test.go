@@ -5,6 +5,7 @@ package cash
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -57,14 +58,14 @@ func TestCrossCurrencyTransferPersistsAndVoidsBothLegs(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	created, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: "Cuenta USD Fase 3", Type: "bank", Currency: "USD",
+	created, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: "Cuenta banco USD", Type: "bank", Currency: "USD",
 		OpeningBalance: Money{AmountCents: 0, Currency: "USD"}, OpeningDate: time.Now().UTC().Format("2006-01-02")}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	command := TransferCommand{RequestID: uuid.New(), EffectiveOn: time.Now().UTC().Format("2006-01-02"),
-		SourceAccountID: sourceID, DestinationAccountID: *created.AccountID, SourceAmount: Money{AmountCents: 14500, Currency: "ARS"},
-		DestinationAmount: Money{AmountCents: 10, Currency: "USD"}}
+		SourceAccountID: *created.AccountID, DestinationAccountID: sourceID, SourceAmount: Money{AmountCents: 10, Currency: "USD"},
+		DestinationAmount: Money{AmountCents: 14500, Currency: "ARS"}}
 	results := make(chan CommandReceipt, 2)
 	failures := make(chan error, 2)
 	var group sync.WaitGroup
@@ -97,19 +98,369 @@ func TestCrossCurrencyTransferPersistsAndVoidsBothLegs(t *testing.T) {
 	if transfer.OperationID == nil || len(transfer.AccountRevisions) != 2 {
 		t.Fatalf("transfer receipt = %+v", transfer)
 	}
-	var legs int
+	var legs, usdOut, arsIn int
 	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM app.cash_movements WHERE tenant_id=$1 AND operation_id=$2 AND classification='internal_transfer'`, p.TenantID, *transfer.OperationID).Scan(&legs)
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.cash_movements WHERE tenant_id=$1 AND operation_id=$2 AND classification='internal_transfer'`, p.TenantID, *transfer.OperationID).Scan(&legs); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.cash_movements WHERE tenant_id=$1 AND operation_id=$2 AND account_id=$3 AND direction='out' AND amount_cents=10 AND amount_currency='USD'`, p.TenantID, *transfer.OperationID, *created.AccountID).Scan(&usdOut); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.cash_movements WHERE tenant_id=$1 AND operation_id=$2 AND account_id=$3 AND direction='in' AND amount_cents=14500 AND amount_currency='ARS'`, p.TenantID, *transfer.OperationID, sourceID).Scan(&arsIn)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if legs != 2 {
-		t.Fatalf("persisted transfer legs = %d; want 2", legs)
+	if legs != 2 || usdOut != 1 || arsIn != 1 {
+		t.Fatalf("persisted transfer legs=%d USD out=%d ARS in=%d; want 2, 1, 1", legs, usdOut, arsIn)
 	}
 	voided, err := service.VoidOperation(ctx, p, *transfer.OperationID, VoidCommand{RequestID: uuid.New(), Reason: "Corrección"}, audit.Entry{})
 	if err != nil || len(voided.AccountRevisions) != 2 {
 		t.Fatalf("void receipt = %+v, %v; want both account revisions", voided, err)
 	}
+}
+
+// T-006-B301 (M1, M4): income and a same-day transfer share chronological movement order and derived balances.
+func TestTransferKeepsSameDayMovementOrderAndRunningBalances(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	ctx := context.Background()
+	var sourceID, incomeCategoryID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&sourceID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,'Same day income','income') RETURNING id`, p.TenantID).Scan(&incomeCategoryID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	destination, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: "Same day destination", Type: "bank", Currency: "ARS",
+		OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateIncome(ctx, p, DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: day, AccountID: sourceID,
+		Amount: Money{AmountCents: 100, Currency: "ARS"}, CategoryID: incomeCategoryID, Description: "Ingreso previo"}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateTransfer(ctx, p, TransferCommand{RequestID: uuid.New(), EffectiveOn: day, SourceAccountID: sourceID, DestinationAccountID: *destination.AccountID,
+		SourceAmount: Money{AmountCents: 40, Currency: "ARS"}, DestinationAmount: Money{AmountCents: 40, Currency: "ARS"}}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id   uuid.UUID
+		want []int64
+	}{
+		{sourceID, []int64{100, 60}}, {*destination.AccountID, []int64{40}},
+	} {
+		page, err := service.MovementHistory(ctx, p, tc.id, HistoryFilter{})
+		if err != nil || len(page.Items) != len(tc.want) {
+			t.Fatalf("history for %s = %+v, %v; want balances %v", tc.id, page.Items, err, tc.want)
+		}
+		for i, want := range tc.want {
+			if page.Items[i].RunningBalance.AmountCents != want {
+				t.Errorf("history[%d] balance=%d; want %d", i, page.Items[i].RunningBalance.AmountCents, want)
+			}
+			if i > 0 && !page.Items[i-1].CreatedAt.Before(page.Items[i].CreatedAt) {
+				t.Errorf("same-day created_at order is not strict: %s then %s", page.Items[i-1].CreatedAt, page.Items[i].CreatedAt)
+			}
+		}
+	}
+}
+
+// T-006-B301 (M4–M7): a consumed request id conflicts before an invalid resend is validated.
+func TestLifecycleCommandReplayConflictPrecedesValidation(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	ctx := context.Background()
+	day := time.Now().UTC().Format("2006-01-02")
+	create := func(name string) uuid.UUID {
+		t.Helper()
+		receipt, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+			OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *receipt.AccountID
+	}
+	a, b := create("Replay source"), create("Replay destination")
+	var replayArchiveID uuid.UUID
+	account, err := service.GetAccount(ctx, p, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("opening", func(t *testing.T) {
+		request := uuid.New()
+		valid := OpeningCommand{RequestID: request, ExpectedRevision: account.Revision, Balance: Money{AmountCents: 10, Currency: "ARS"}, EffectiveOn: day}
+		if _, err := service.CreateOpening(ctx, p, a, valid, audit.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		valid.Balance.Currency = "EUR"
+		if _, err := service.CreateOpening(ctx, p, a, valid, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+			t.Fatalf("invalid replay error=%v; want conflict", err)
+		}
+	})
+	t.Run("transfer", func(t *testing.T) {
+		request := uuid.New()
+		valid := TransferCommand{RequestID: request, EffectiveOn: day, SourceAccountID: a, DestinationAccountID: b,
+			SourceAmount: Money{AmountCents: 1, Currency: "ARS"}, DestinationAmount: Money{AmountCents: 1, Currency: "ARS"}}
+		if _, err := service.CreateTransfer(ctx, p, valid, audit.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		valid.DestinationAmount.AmountCents = 0
+		if _, err := service.CreateTransfer(ctx, p, valid, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+			t.Fatalf("invalid replay error=%v; want conflict", err)
+		}
+	})
+	t.Run("account update", func(t *testing.T) {
+		fresh, err := service.GetAccount(ctx, p, a, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := uuid.New()
+		valid := AccountUpdateCommand{RequestID: request, ExpectedRevision: fresh.Revision, Name: ptrString("Replay renamed")}
+		if _, err := service.UpdateAccount(ctx, p, a, valid, audit.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		valid.Name = nil
+		if _, err := service.UpdateAccount(ctx, p, a, valid, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+			t.Fatalf("invalid replay error=%v; want conflict", err)
+		}
+	})
+	t.Run("archive", func(t *testing.T) {
+		replayArchiveID = create("Replay archive")
+		fresh, err := service.GetAccount(ctx, p, replayArchiveID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := uuid.New()
+		valid := RevisionCommand{RequestID: request, ExpectedRevision: fresh.Revision}
+		if _, err := service.ArchiveAccount(ctx, p, replayArchiveID, valid, audit.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		valid.ExpectedRevision = 0
+		if _, err := service.ArchiveAccount(ctx, p, replayArchiveID, valid, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+			t.Fatalf("invalid replay error=%v; want conflict", err)
+		}
+	})
+	t.Run("restore", func(t *testing.T) {
+		fresh, err := service.GetAccount(ctx, p, replayArchiveID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := uuid.New()
+		valid := RevisionCommand{RequestID: request, ExpectedRevision: fresh.Revision}
+		if _, err := service.RestoreAccount(ctx, p, replayArchiveID, valid, audit.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		valid.ExpectedRevision = 0
+		if _, err := service.RestoreAccount(ctx, p, replayArchiveID, valid, audit.Entry{}); !errors.Is(err, ErrCommandConflict) {
+			t.Fatalf("invalid replay error=%v; want conflict", err)
+		}
+	})
+}
+
+// T-006-B301 (M8): command revision limits fail as conflicts; transfer date and balance bounds stay enforced.
+func TestLifecycleRevisionAndTransferBounds(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	var location *time.Location
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		var err error
+		location, err = service.locations.LocationInTx(ctx, tx, p.TenantID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	localNow := service.clock.Now().In(location)
+	today := localNow.Format("2006-01-02")
+	create := func(name string, amount int64) uuid.UUID {
+		t.Helper()
+		created, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+			OpeningBalance: Money{AmountCents: amount, Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
+		if err != nil || created.AccountID == nil {
+			t.Fatalf("create %s: receipt=%+v err=%v", name, created, err)
+		}
+		return *created.AccountID
+	}
+	a, b := create("Revision source", 5), create("Revision destination", 0)
+	for _, revision := range []int64{MaxSafeAmount, MaxSafeAmount + 1} {
+		if _, err := service.CreateOpening(ctx, p, a, OpeningCommand{RequestID: uuid.New(), ExpectedRevision: revision, Balance: Money{AmountCents: 1, Currency: "ARS"}, EffectiveOn: today}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+			t.Errorf("opening revision %d error=%v; want conflict", revision, err)
+		}
+		if _, err := service.UpdateAccount(ctx, p, a, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: revision, Name: ptrString("too far")}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+			t.Errorf("PATCH revision %d error=%v; want conflict", revision, err)
+		}
+		for name, command := range map[string]func() error{
+			"archive": func() error {
+				_, err := service.ArchiveAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{})
+				return err
+			},
+			"restore": func() error {
+				_, err := service.RestoreAccount(ctx, p, a, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: revision}, audit.Entry{})
+				return err
+			},
+		} {
+			if err := command(); !errors.Is(err, ErrAccountInvalidState) {
+				t.Errorf("%s revision %d error=%v; want conflict", name, revision, err)
+			}
+		}
+	}
+	overflowSource := create("Transfer overflow source", -10)
+	maxAccount := create("Transfer maximum destination", MaxSafeAmount-5)
+	overflow := TransferCommand{RequestID: uuid.New(), EffectiveOn: today, SourceAccountID: overflowSource, DestinationAccountID: maxAccount,
+		SourceAmount: Money{AmountCents: 10, Currency: "ARS"}, DestinationAmount: Money{AmountCents: 10, Currency: "ARS"}}
+	beforeSource, err := service.GetAccount(ctx, p, overflowSource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeDestination, err := service.GetAccount(ctx, p, maxAccount, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateTransfer(ctx, p, overflow, audit.Entry{}); err == nil {
+		t.Fatal("transfer beyond MAX_SAFE balance succeeded")
+	} else {
+		var fields AccountFields
+		if !errors.As(err, &fields) || fields["destination_amount"] != "out_of_range" {
+			t.Fatalf("transfer overflow error=%v; want destination_amount out_of_range", err)
+		}
+	}
+	afterSource, err := service.GetAccount(ctx, p, overflowSource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterDestination, err := service.GetAccount(ctx, p, maxAccount, nil)
+	if err != nil || beforeSource.Balance.AmountCents != afterSource.Balance.AmountCents || beforeSource.Revision != afterSource.Revision ||
+		beforeDestination.Balance.AmountCents != afterDestination.Balance.AmountCents || beforeDestination.Revision != afterDestination.Revision {
+		t.Fatalf("failed overflow transfer changed state: before=%+v/%+v after=%+v/%+v err=%v", beforeSource, beforeDestination, afterSource, afterDestination, err)
+	}
+	dateBound := TransferCommand{RequestID: uuid.New(), EffectiveOn: localNow.AddDate(0, 0, -1).Format("2006-01-02"), SourceAccountID: a, DestinationAccountID: b,
+		SourceAmount: Money{AmountCents: 1, Currency: "ARS"}, DestinationAmount: Money{AmountCents: 1, Currency: "ARS"}}
+	if _, err := service.CreateTransfer(ctx, p, dateBound, audit.Entry{}); err == nil {
+		t.Fatal("transfer before account opening date succeeded")
+	} else {
+		var fields AccountFields
+		if !errors.As(err, &fields) || fields["effective_on"] != "before_opening" {
+			t.Fatalf("before-opening transfer error=%v; want effective_on before_opening", err)
+		}
+	}
+	dateBound.RequestID = uuid.New()
+	dateBound.EffectiveOn = localNow.AddDate(0, 0, 2).Format("2006-01-02")
+	if _, err := service.CreateTransfer(ctx, p, dateBound, audit.Entry{}); err == nil {
+		t.Fatal("transfer after tomorrow succeeded")
+	} else {
+		var fields AccountFields
+		if !errors.As(err, &fields) || fields["effective_on"] != "after_tomorrow" {
+			t.Fatalf("past-tomorrow transfer error=%v; want effective_on after_tomorrow", err)
+		}
+	}
+	dateBound.RequestID = uuid.New()
+	dateBound.EffectiveOn = localNow.AddDate(0, 0, 1).Format("2006-01-02")
+	if _, err := service.CreateTransfer(ctx, p, dateBound, audit.Entry{}); err != nil {
+		t.Fatalf("transfer on upper supported date boundary failed: %v", err)
+	}
+}
+
+// T-006-B301 (M8): attempting to advance a real MAX_SAFE account revision is a controlled invalid state.
+func TestAdvancingMaxSafeAccountRevisionReturnsInvalidState(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	day := time.Now().UTC().Format("2006-01-02")
+	create := func(name string) uuid.UUID {
+		t.Helper()
+		created, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+			OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+		if err != nil || created.AccountID == nil {
+			t.Fatalf("create %s: receipt=%+v err=%v", name, created, err)
+		}
+		return *created.AccountID
+	}
+	updateID, archiveID, restoreID := create("MAX_SAFE update"), create("MAX_SAFE archive"), create("MAX_SAFE restore")
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		for _, id := range []uuid.UUID{updateID, archiveID} {
+			if _, err := tx.Exec(ctx, `UPDATE app.money_accounts SET revision=$3 WHERE tenant_id=$1 AND id=$2`, p.TenantID, id, MaxSafeAmount); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE app.money_accounts SET archived_at=now(), revision=$3 WHERE tenant_id=$1 AND id=$2`, p.TenantID, restoreID, MaxSafeAmount)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateAccount(ctx, p, updateID, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: MaxSafeAmount, Name: ptrString("should not advance")}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+		t.Fatalf("MAX_SAFE PATCH error=%v; want invalid state", err)
+	}
+	if _, err := service.ArchiveAccount(ctx, p, archiveID, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: MaxSafeAmount}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+		t.Fatalf("MAX_SAFE archive error=%v; want invalid state", err)
+	}
+	if _, err := service.RestoreAccount(ctx, p, restoreID, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: MaxSafeAmount}, audit.Entry{}); !errors.Is(err, ErrAccountInvalidState) {
+		t.Fatalf("MAX_SAFE restore error=%v; want invalid state", err)
+	}
+}
+
+// T-006-B301 (M8): lifecycle commands reconcile a committed command when the first COMMIT result is uncertain.
+func TestLifecycleCommandsReconcileCommitUncertainty(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	ctx := context.Background()
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	day := time.Now().UTC().Format("2006-01-02")
+	create := func(name string, amount int64) uuid.UUID {
+		t.Helper()
+		result, err := service.CreateAccount(ctx, p, CreateAccountCommand{RequestID: uuid.New(), Name: name, Type: "bank", Currency: "ARS",
+			OpeningBalance: Money{AmountCents: amount, Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+		if err != nil || result.AccountID == nil {
+			t.Fatalf("create %s: receipt=%+v err=%v", name, result, err)
+		}
+		return *result.AccountID
+	}
+	assertReconciled := func(name string, run func(*uncertainOpeningRunner) error) {
+		t.Helper()
+		runner := &uncertainOpeningRunner{TxRunner: f.Runner}
+		if err := run(runner); err != nil || runner.calls != 2 {
+			t.Fatalf("%s uncertain commit: err=%v calls=%d; want receipt reconciliation", name, err, runner.calls)
+		}
+	}
+	openingID := create("Uncertain opening", 0)
+	openingAccount, _ := service.GetAccount(ctx, p, openingID, nil)
+	assertReconciled("opening", func(r *uncertainOpeningRunner) error {
+		_, err := openingService(f, r, audit.NewRecorder()).CreateOpening(ctx, p, openingID, OpeningCommand{RequestID: uuid.New(), ExpectedRevision: openingAccount.Revision,
+			Balance: Money{AmountCents: 5, Currency: "ARS"}, EffectiveOn: day}, audit.Entry{})
+		return err
+	})
+	updateID := create("Uncertain update", 0)
+	updateAccount, _ := service.GetAccount(ctx, p, updateID, nil)
+	assertReconciled("update", func(r *uncertainOpeningRunner) error {
+		_, err := openingService(f, r, audit.NewRecorder()).UpdateAccount(ctx, p, updateID, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: updateAccount.Revision,
+			Name: ptrString("Updated after uncertain commit")}, audit.Entry{})
+		return err
+	})
+	archiveID := create("Uncertain archive", 0)
+	archiveAccount, _ := service.GetAccount(ctx, p, archiveID, nil)
+	var archived CommandReceipt
+	assertReconciled("archive", func(r *uncertainOpeningRunner) error {
+		var err error
+		archived, err = openingService(f, r, audit.NewRecorder()).ArchiveAccount(ctx, p, archiveID, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: archiveAccount.Revision}, audit.Entry{})
+		return err
+	})
+	assertReconciled("restore", func(r *uncertainOpeningRunner) error {
+		_, err := openingService(f, r, audit.NewRecorder()).RestoreAccount(ctx, p, archiveID, RevisionCommand{RequestID: uuid.New(), ExpectedRevision: archived.AccountRevisions[0].Revision}, audit.Entry{})
+		return err
+	})
+	transferSource, transferDestination := create("Uncertain transfer source", 5), create("Uncertain transfer destination", 0)
+	assertReconciled("transfer", func(r *uncertainOpeningRunner) error {
+		_, err := openingService(f, r, audit.NewRecorder()).CreateTransfer(ctx, p, TransferCommand{RequestID: uuid.New(), EffectiveOn: day,
+			SourceAccountID: transferSource, DestinationAccountID: transferDestination, SourceAmount: Money{AmountCents: 1, Currency: "ARS"},
+			DestinationAmount: Money{AmountCents: 1, Currency: "ARS"}}, audit.Entry{})
+		return err
+	})
 }
 
 // T-006-B301 (M5, M7): an empty account can be archived and restored with an expected revision.
@@ -306,6 +657,55 @@ func TestAccountUpdateTypesAndCaseInsensitiveNameOccupancy(t *testing.T) {
 	}
 	if otherID == activeID {
 		t.Fatal("test accounts must be distinct")
+	}
+}
+
+// T-006-B301 (M5): an untouched default cash account may change type and currency before it has cash history.
+func TestUntouchedDefaultCashAccountCanChangeTypeAndCurrency(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	var id uuid.UUID
+	if err := f.Runner.InTenantTx(context.Background(), p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id FROM app.money_accounts WHERE tenant_id=$1 AND system_key='default_cash'`, p.TenantID).Scan(&id)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := service.UpdateAccount(context.Background(), p, id, AccountUpdateCommand{RequestID: uuid.New(), ExpectedRevision: 1,
+		Type: ptrType(AccountBank), Currency: ptrCurrency(CurrencyUSD)}, audit.Entry{})
+	if err != nil || len(updated.AccountRevisions) != 1 {
+		t.Fatalf("default cash update=%+v err=%v", updated, err)
+	}
+	account, err := service.GetAccount(context.Background(), p, id, nil)
+	if err != nil || account.Type != string(AccountBank) || account.Currency != string(CurrencyUSD) {
+		t.Fatalf("updated default account=%+v err=%v", account, err)
+	}
+}
+
+// T-006-B301 (M2): both account creation and a later opening report a negative current balance.
+func TestNegativeOpeningBalancesReturnWarning(t *testing.T) {
+	f := newCashScenario(t)
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	day := time.Now().UTC().Format("2006-01-02")
+	created, err := service.CreateAccount(context.Background(), p, CreateAccountCommand{RequestID: uuid.New(), Name: "Saldo inicial negativo", Type: "bank", Currency: "ARS",
+		OpeningBalance: Money{AmountCents: -100, Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+	if err != nil || !slices.Equal(created.Warnings, []string{"negative_balance"}) {
+		t.Fatalf("negative account opening=%+v err=%v", created, err)
+	}
+	second, err := service.CreateAccount(context.Background(), p, CreateAccountCommand{RequestID: uuid.New(), Name: "Apertura negativa posterior", Type: "bank", Currency: "ARS",
+		OpeningBalance: Money{Currency: "ARS"}, OpeningDate: day}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := service.GetAccount(context.Background(), p, *second.AccountID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening, err := service.CreateOpening(context.Background(), p, *second.AccountID, OpeningCommand{RequestID: uuid.New(), ExpectedRevision: account.Revision,
+		Balance: Money{AmountCents: -50, Currency: "ARS"}, EffectiveOn: day}, audit.Entry{})
+	if err != nil || !slices.Equal(opening.Warnings, []string{"negative_balance"}) {
+		t.Fatalf("negative later opening=%+v err=%v", opening, err)
 	}
 }
 
