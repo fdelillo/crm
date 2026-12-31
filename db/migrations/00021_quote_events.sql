@@ -2,7 +2,6 @@
 -- Quotes, commercial history (specs/005-presupuestos/data-model.md §3.8, plan §4.5, ADR-038, FR-015): one immutable row per
 -- commercial fact of a quote, with who did it, when and why. The discard and the cancellation write it now; the invalidation by
 -- currency, the revocation of a link and the approval with its void arrive with their phases and use the same closed vocabulary.
--- Version 00021 is left free on purpose: it belongs to phase 4 of the cash accounts of 006, which is merged before this one.
 --
 -- The reason of a retirement lives only here: never in the audit, in a log nor in a receipt (data-model §7).
 CREATE TABLE app.quote_events (

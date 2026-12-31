@@ -93,11 +93,10 @@ func TestQuoteEventsConstraints(t *testing.T) {
 	}
 }
 
-// T-005-B302 (005/data-model §8): migration 00022 on a database already migrated to the version before it keeps every quote and receipt
-// as they were and adds the empty history, forced under RLS; a quote that existed before can be retired afterwards. It applies with
-// 00021 absent, the number left free for the cash accounts. Down removes only the table. It is sequential on purpose: it moves the
+// T-005-B302 (005/data-model §8): migration 00021 on a database already migrated to the version before it keeps every quote and receipt
+// as they were and adds the empty history, forced under RLS; a quote that existed before can be retired afterwards. Down removes only the table. It is sequential on purpose: it moves the
 // whole database down and back.
-func TestMigration00022_OnAMigratedDatabase(t *testing.T) {
+func TestMigration00021_OnAMigratedDatabase(t *testing.T) {
 	ctx := context.Background()
 	migrationDB, err := sql.Open("pgx", pgtest.OwnerURL(t))
 	if err != nil {
@@ -122,19 +121,19 @@ func TestMigration00022_OnAMigratedDatabase(t *testing.T) {
 		})
 		return s
 	}
-	if _, err := provider.DownTo(ctx, 21); err != nil {
-		t.Fatalf("down to 00021: %v", err)
+	if _, err := provider.DownTo(ctx, 20); err != nil {
+		t.Fatalf("down to 00020: %v", err)
 	}
 	if tableExists(t, "app.quote_events") {
-		t.Fatal("app.quote_events exists before version 00022")
+		t.Fatal("app.quote_events exists before version 00021")
 	}
 	before := quotesOf()
-	results, err := provider.UpTo(ctx, 22)
+	results, err := provider.UpTo(ctx, 21)
 	if err != nil {
-		t.Fatalf("up to 00022: %v", err)
+		t.Fatalf("up to 00021: %v", err)
 	}
-	if len(results) != 1 || !strings.HasSuffix(results[0].Source.Path, "00022_quote_events.sql") {
-		t.Fatalf("applied %v, want only 00022", results)
+	if len(results) != 1 || !strings.HasSuffix(results[0].Source.Path, "00021_quote_events.sql") {
+		t.Fatalf("applied %v, want only 00021", results)
 	}
 	if after := quotesOf(); after != before {
 		t.Fatalf("the quotes changed with the migration:\n%s\nwant\n%s", after, before)
