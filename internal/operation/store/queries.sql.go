@@ -255,10 +255,9 @@ func (q *Queries) GetOperationValidity(ctx context.Context, arg GetOperationVali
 
 const listOperationOwnerCounts = `-- name: ListOperationOwnerCounts :many
 
-SELECT owner, count(*)::bigint AS operation_count
+SELECT DISTINCT owner, 1::bigint AS operation_count
 FROM app.operations
 WHERE tenant_id = $1
-GROUP BY owner
 ORDER BY owner
 `
 

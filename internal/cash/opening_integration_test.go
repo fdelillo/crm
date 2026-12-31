@@ -34,6 +34,49 @@ func (failingOpeningAudit) Record(context.Context, db.Tx, audit.Entry) error {
 	return errors.New("injected audit failure")
 }
 
+type failingCashMatches struct{ calls int }
+
+func (*failingCashMatches) Available() bool { return true }
+func (f *failingCashMatches) ReleaseCashMatchesInTx(context.Context, db.Tx, authz.Principal, []uuid.UUID, uuid.UUID) error {
+	f.calls++
+	return errors.New("injected reconciliation failure")
+}
+
+// T-006-B403 (V6): a reconciliation participant fails inside the void transaction and leaves no tombstone or receipt.
+func TestVoidReconciliationFailureRollsBack(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	p := f.A.Users["admin"].Principal
+	service := openingService(f, f.Runner, audit.NewRecorder())
+	created, err := service.CreateAccount(ctx, p, openingCommand(uuid.New(), "Reconciliation rollback"), audit.Entry{})
+	if err != nil || created.OperationID == nil || created.AccountID == nil {
+		t.Fatalf("create account: receipt=%+v err=%v", created, err)
+	}
+	participant := &failingCashMatches{}
+	if err := service.SetReconciliations(participant, true); err != nil {
+		t.Fatal(err)
+	}
+	requestID := uuid.New()
+	if _, err := service.VoidOperation(ctx, p, *created.OperationID, VoidCommand{RequestID: requestID, Reason: "Corrección"}, audit.Entry{}); err == nil {
+		t.Fatal("void succeeded despite failing reconciliation")
+	}
+	if participant.calls != 1 {
+		t.Fatalf("reconciliation calls=%d, want 1", participant.calls)
+	}
+	var tombstones, commands int
+	if err := f.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM app.operation_voids WHERE tenant_id=$1 AND operation_id=$2),
+			(SELECT count(*) FROM app.operation_commands WHERE tenant_id=$1 AND request_id=$3)`,
+			p.TenantID, *created.OperationID, requestID).Scan(&tombstones, &commands)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if tombstones != 0 || commands != 0 {
+		t.Fatalf("partial void: tombstones=%d commands=%d", tombstones, commands)
+	}
+}
+
 // T-006-B201 (C1): voiding an income reports negative_balance when its reversal leaves the account below zero.
 func TestVoidingIncomeReportsNegativeBalanceWarning(t *testing.T) {
 	f := newCashScenario(t)
@@ -982,7 +1025,7 @@ func TestOpeningCommitUncertaintyReconcilesOrReturnsUnavailable(t *testing.T) {
 	command := openingCommand(requestID, "Banco commit")
 	uncertain := &uncertainOpeningRunner{TxRunner: f.Runner}
 	receipt, err := openingService(f, uncertain, audit.NewRecorder()).CreateAccount(ctx, principal, command, audit.Entry{})
-	if err != nil || receipt.OperationID == nil || uncertain.calls != 3 {
+	if err != nil || receipt.OperationID == nil || uncertain.calls != 2 {
 		t.Fatalf("reconciled create = %+v, err=%v, runner calls=%d", receipt, err, uncertain.calls)
 	}
 

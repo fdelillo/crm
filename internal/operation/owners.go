@@ -79,7 +79,7 @@ type VoidReceipt struct {
 }
 
 // VoidOwner owns the complete route-dispatched void transaction for one owner.
-// Implementations must call participant ports in the same db.Tx and must not commit.
+// It coordinates one db.Tx; participant ports run inside that transaction and never commit it.
 type VoidOwner interface {
 	VoidOperation(context.Context, authz.Principal, uuid.UUID, VoidInput, audit.Entry) (VoidReceipt, error)
 }

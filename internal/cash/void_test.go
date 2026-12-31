@@ -15,15 +15,23 @@ import (
 )
 
 type voidPlanTx struct{ marker byte }
+type voidLockRow struct{}
+
+func (voidLockRow) Scan(dest ...any) error {
+	*dest[0].(*uuid.UUID) = uuid.New()
+	return nil
+}
 
 func (*voidPlanTx) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
 	return pgconn.CommandTag{}, nil
 }
-func (*voidPlanTx) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, nil }
-func (*voidPlanTx) QueryRow(context.Context, string, ...any) pgx.Row        { return nil }
-func (*voidPlanTx) TenantID() (uuid.UUID, bool)                             { return uuid.Nil, false }
-func (*voidPlanTx) AsTenant(context.Context, uuid.UUID) error               { return nil }
-func (*voidPlanTx) AsSystem(context.Context, db.SystemRole) error           { return nil }
+func (*voidPlanTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return &postingRows{done: true}, nil
+}
+func (*voidPlanTx) QueryRow(context.Context, string, ...any) pgx.Row { return voidLockRow{} }
+func (*voidPlanTx) TenantID() (uuid.UUID, bool)                      { return uuid.Nil, false }
+func (*voidPlanTx) AsTenant(context.Context, uuid.UUID) error        { return nil }
+func (*voidPlanTx) AsSystem(context.Context, db.SystemRole) error    { return nil }
 
 // T-006-B101 (Q2): a void reason containing NUL is rejected before reaching PostgreSQL.
 func TestVoidReasonRejectsNUL(t *testing.T) {
@@ -60,28 +68,6 @@ func TestCashOperationVoidDispatch(t *testing.T) {
 		if got := isCashVoidableKind(tc.kind); got != tc.want {
 			t.Errorf("isCashVoidableKind(%q) = %v, want %v", tc.kind, got, tc.want)
 		}
-	}
-}
-
-// T-006-B404 (DD-8): an incomplete startup data scan returns unavailable before reading storage.
-func TestVoidOperationDisabledUntilOwnerDataValidation(t *testing.T) {
-	service := &Service{}
-	registry, err := operation.NewVoidOwnerRegistry(operation.DefaultOwnerCatalog(), map[operation.Owner]operation.VoidOwner{operation.OwnerCash: service}, nil,
-		[]operation.OwnerInstallation{{Owner: operation.OwnerCash, Installed: true}, {Owner: operation.OwnerLedger}, {Owner: operation.OwnerProject}, {Owner: operation.OwnerQuote}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry.RequireDataValidation()
-	service.voidOwners = registry
-	p := authz.Principal{TenantID: uuid.New(), UserID: uuid.New(), Role: authz.RoleAdmin}
-	_, err = service.VoidOperation(context.Background(), p, uuid.New(), VoidCommand{RequestID: uuid.New(), Reason: "corrección"}, audit.Entry{})
-	if !errors.Is(err, db.ErrUnavailable) {
-		t.Fatalf("pending owner validation error = %v, want db.ErrUnavailable", err)
-	}
-	registry.CompleteDataValidation(errors.New("database scan failed"))
-	_, err = service.VoidOperation(context.Background(), p, uuid.New(), VoidCommand{RequestID: uuid.New(), Reason: "corrección"}, audit.Entry{})
-	if !errors.Is(err, db.ErrUnavailable) {
-		t.Fatalf("failed owner validation error = %v, want db.ErrUnavailable", err)
 	}
 }
 

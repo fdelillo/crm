@@ -1,10 +1,9 @@
 -- Operation tables are owned by this package; every lookup is tenant-scoped.
 
 -- name: ListOperationOwnerCounts :many
-SELECT owner, count(*)::bigint AS operation_count
+SELECT DISTINCT owner, 1::bigint AS operation_count
 FROM app.operations
 WHERE tenant_id = @tenant_id
-GROUP BY owner
 ORDER BY owner;
 
 -- name: CreateOperation :one

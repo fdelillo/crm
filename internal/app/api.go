@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"time"
 
@@ -60,22 +59,6 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 				})
 			if err != nil {
 				panic(err) // invalid owner wiring must fail before the API serves requests
-			}
-			registry.RequireDataValidation()
-			if err := operation.RequireReconciliations(false, operation.NeverInstalled{}); err != nil {
-				panic(err)
-			}
-			if companies != nil {
-				tenantIDs, err := companies.CompanyIDs(context.Background())
-				if err != nil {
-					logger.Error("void owner data validation unavailable; void dispatch remains disabled", "error", err)
-				} else if err := cashService.ValidateVoidOwnerData(context.Background(), tenantIDs, registry); err != nil {
-					logger.Error("void owner data validation failed; void dispatch remains disabled", "error", err)
-				} else {
-					registry.CompleteDataValidation(nil)
-				}
-			} else {
-				logger.Error("void owner data validation unavailable; void dispatch remains disabled", "error", "tenant service missing")
 			}
 			cashService.SetVoidOwnerRegistry(registry)
 		}
