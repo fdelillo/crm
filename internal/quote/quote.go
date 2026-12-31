@@ -34,6 +34,9 @@ var (
 	// ErrOutcomeUnknown maps to 503 service_unavailable: a COMMIT failed and the reconciliation, which waits for the project,
 	// could not prove a commit nor a rollback, so the same request id can be sent again (005/INV-18).
 	ErrOutcomeUnknown = errors.New("quote: the outcome of the commit is unknown")
+	// ErrHistoryIntegrity maps to 500: a fact of the history of a quote names a user the company does not have. The database does not
+	// allow it, so it is broken data and never the 404 of a quote that does exist (T-005-B305 AU-04).
+	ErrHistoryIntegrity = errors.New("quote: the history names a user that cannot be read")
 	// errApprovalNotDelivered maps to 500: every provider of an approval is installed but this build has no approval flow. A
 	// deployment like that is a wiring bug, never a success nor an approval with no debt (005/BR-06).
 	errApprovalNotDelivered = errors.New("quote: the approval providers are installed but the approval flow is not")
@@ -260,7 +263,8 @@ type CatalogReferences interface {
 }
 
 // Authors names the users of the company that did something to a quote, in the caller's transaction and in one read for all of them,
-// deactivated ones included. It gives names only, never an email (005/contracts 0.2.0, the Author of 004).
+// deactivated ones included. It gives names only, never an email (005/contracts 0.2.0, the Author of 004). An id it does not find makes
+// the whole read fail with db.ErrNotFound.
 type Authors interface {
 	AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error)
 }

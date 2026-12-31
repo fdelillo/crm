@@ -365,8 +365,10 @@ func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, row
 }
 
 // retirementsOf names who did each retirement, by quote, with one read of the users for all of them. With no retirement it reads
-// nothing. A user is never deleted, so an author with no name is a broken read, never an answer with a blank name.
-// T-005-B302 (005/FR-015, data-model §3.8)
+// nothing. A user is never deleted, so one that is missing is broken data: the provider says it with a "not found" of its own, which
+// here is ErrHistoryIntegrity and does not wrap it, because outside it would read as the 404 of a quote that does exist. Neither is
+// there an answer with a blank name. Any other error of the provider is given as it came (a provider that is down is the 503).
+// T-005-B302, T-005-B305 AU-04 (005/FR-015, data-model §3.8)
 func (s *Service) retirementsOf(ctx context.Context, tx db.Tx, tenantID uuid.UUID, events []store.AppQuoteEvent) (map[uuid.UUID]Retirement, error) {
 	if len(events) == 0 {
 		return nil, nil
@@ -378,14 +380,17 @@ func (s *Service) retirementsOf(ctx context.Context, tx db.Tx, tenantID uuid.UUI
 		}
 	}
 	names, err := s.d.Authors.AuthorNamesInTx(ctx, tx, tenantID, actors)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, ErrHistoryIntegrity
+	}
 	if err != nil {
 		return nil, fmt.Errorf("quote: author names: %w", err)
 	}
 	out := make(map[uuid.UUID]Retirement, len(events))
 	for _, e := range events {
-		name, ok := names[e.ActorUserID]
-		if !ok {
-			return nil, fmt.Errorf("quote: user %s of the history has no name", e.ActorUserID)
+		name := names[e.ActorUserID]
+		if name == "" {
+			return nil, fmt.Errorf("%w: %s", ErrHistoryIntegrity, e.ActorUserID)
 		}
 		out[e.QuoteID] = Retirement{EventID: e.ID, Kind: RetirementKind(e.Kind), Reason: textFrom(e.Reason), CreatedAt: e.CreatedAt,
 			Actor: Author{ID: e.ActorUserID, Name: name}}
