@@ -198,6 +198,97 @@ func (b replaceRequest) toReplacement() (Replacement, FieldErrors) {
 	return in, fields
 }
 
+// copyRequest is QuoteDuplicate: the title is the only optional member, and never null.
+type copyRequest struct {
+	RequestID               field[string] `json:"request_id"`
+	ExpectedRevision        field[int64]  `json:"expected_revision"`
+	ExpectedProjectRevision field[int64]  `json:"expected_project_revision"`
+	Title                   field[string] `json:"title"`
+}
+
+type plainCopyRequest copyRequest
+
+// UnmarshalJSON rejects a repeated member, like the other commands.
+func (b *copyRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainCopyRequest)(b))
+}
+
+// toNewCopy builds the command; fields is non-nil when a required member is absent or the request id is not a UUID.
+func (b copyRequest) toNewCopy() (NewCopy, FieldErrors) {
+	fields := FieldErrors{}
+	in := NewCopy{ExpectedRevision: b.ExpectedRevision.value, ExpectedProjectRevision: b.ExpectedProjectRevision.value}
+	if id := uuidMember(b.RequestID, "request_id", true, fields); id != nil {
+		in.RequestID = *id
+	}
+	if !b.ExpectedRevision.present {
+		fields["expected_revision"] = "required"
+	}
+	if !b.ExpectedProjectRevision.present {
+		fields["expected_project_revision"] = "required"
+	}
+	if b.Title.present {
+		in.Title = &b.Title.value
+	}
+	if len(fields) == 0 {
+		return in, nil
+	}
+	return in, fields
+}
+
+// discardRequest is QuoteDiscard: a null reason is the same as none; whether the quote needs one depends on its status.
+type discardRequest struct {
+	RequestID        field[string]    `json:"request_id"`
+	ExpectedRevision field[int64]     `json:"expected_revision"`
+	Reason           nullable[string] `json:"reason"`
+}
+
+type plainDiscardRequest discardRequest
+
+func (b *discardRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainDiscardRequest)(b))
+}
+
+func (b *discardRequest) toNewRetirement() (NewRetirement, FieldErrors) {
+	return newRetirementOf(b.RequestID, b.ExpectedRevision, b.Reason.ptr())
+}
+
+// cancelRequest is QuoteReasonCommand: its reason is never null (a 400), and an absent one is required.
+type cancelRequest struct {
+	RequestID        field[string] `json:"request_id"`
+	ExpectedRevision field[int64]  `json:"expected_revision"`
+	Reason           field[string] `json:"reason"`
+}
+
+type plainCancelRequest cancelRequest
+
+func (b *cancelRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainCancelRequest)(b))
+}
+
+func (b *cancelRequest) toNewRetirement() (NewRetirement, FieldErrors) {
+	var reason *string
+	if b.Reason.present {
+		reason = &b.Reason.value
+	}
+	return newRetirementOf(b.RequestID, b.ExpectedRevision, reason)
+}
+
+// newRetirementOf builds the command; fields is non-nil when a required member is absent or the request id is not a UUID.
+func newRetirementOf(requestID field[string], revision field[int64], reason *string) (NewRetirement, FieldErrors) {
+	fields := FieldErrors{}
+	in := NewRetirement{ExpectedRevision: revision.value, Reason: reason}
+	if id := uuidMember(requestID, "request_id", true, fields); id != nil {
+		in.RequestID = *id
+	}
+	if !revision.present {
+		fields["expected_revision"] = "required"
+	}
+	if len(fields) == 0 {
+		return in, nil
+	}
+	return in, fields
+}
+
 type itemJSON struct {
 	ID            uuid.UUID  `json:"id"`
 	CatalogItemID *uuid.UUID `json:"catalog_item_id"`

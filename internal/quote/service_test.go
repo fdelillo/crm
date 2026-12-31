@@ -64,9 +64,15 @@ func (noDefaults) CatalogItemsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUI
 	return nil, errors.New("not expected")
 }
 
+type noAuthors struct{}
+
+func (noAuthors) AuthorNamesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]string, error) {
+	return nil, errors.New("not expected")
+}
+
 func unitDeps(t *testing.T) Deps {
 	return Deps{Runner: noRunner{t}, Audit: audit.NewRecorder(), Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Projects: noProjects{}, Defaults: noDefaults{}, Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}
+		Projects: noProjects{}, Defaults: noDefaults{}, Authors: noAuthors{}, Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}
 }
 
 // A service with a missing collaborator is a bug of the startup: it does not start.
@@ -74,7 +80,8 @@ func TestNewServiceRefusesMissingDependencies(t *testing.T) {
 	for name, drop := range map[string]func(*Deps){
 		"runner": func(d *Deps) { d.Runner = nil }, "audit": func(d *Deps) { d.Audit = nil }, "clock": func(d *Deps) { d.Clock = nil },
 		"logger": func(d *Deps) { d.Logger = nil }, "projects": func(d *Deps) { d.Projects = nil }, "defaults": func(d *Deps) { d.Defaults = nil },
-		"ledger": func(d *Deps) { d.Ledger = nil }, "project approvals": func(d *Deps) { d.ProjectApprovals = nil },
+		"authors": func(d *Deps) { d.Authors = nil },
+		"ledger":  func(d *Deps) { d.Ledger = nil }, "project approvals": func(d *Deps) { d.ProjectApprovals = nil },
 		// T-005-B107 (005/CL-13, ADR-048, INV-23): projects whose guard of links does not read quotes.
 		"projects without the guard of quotes": func(d *Deps) { d.Projects = uncoveredProjects{} },
 	} {
@@ -92,8 +99,8 @@ func TestNewServiceRefusesMissingDependencies(t *testing.T) {
 }
 
 // T-005-B103, T-005-B105 (005/DD-8, ADR-041, INV-9): every use case checks its permissions before it opens a transaction, so a
-// role without them learns nothing of an id, real or invented. An Operator keeps quotes.manage and is refused only the approval and
-// its void; nobody without projects.manage gets anything.
+// role without them learns nothing of an id, real or invented. An Operator keeps quotes.manage and is refused only the
+// cancellation (T-005-B301), the approval and its void; nobody without projects.manage gets anything.
 func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 	s := NewService(unitDeps(t))
 	ctx := context.Background()
@@ -118,7 +125,20 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 			return err
 		},
 		"reject an invalid replacement": func(p authz.Principal) error {
-			return s.RejectInvalidReplace(ctx, p, uuid.New(), uuid.New(), FieldErrors{"title": "required"})
+			return s.RejectInvalidCommand(ctx, p, uuid.New(), uuid.New(), FieldErrors{"title": "required"})
+		},
+		"duplicate": func(p authz.Principal) error {
+			_, err := s.Duplicate(ctx, p, uuid.New(), NewCopy{RequestID: uuid.New(), ExpectedRevision: 1, ExpectedProjectRevision: 1}, RequestMeta{})
+			return err
+		},
+		"discard": func(p authz.Principal) error {
+			_, err := s.Discard(ctx, p, uuid.New(), NewRetirement{RequestID: uuid.New(), ExpectedRevision: 1}, RequestMeta{})
+			return err
+		},
+		"cancel": func(p authz.Principal) error {
+			reason := "Cliente equivocado"
+			_, err := s.Cancel(ctx, p, uuid.New(), NewRetirement{RequestID: uuid.New(), ExpectedRevision: 1, Reason: &reason}, RequestMeta{})
+			return err
 		},
 		"approve":       func(p authz.Principal) error { return s.Approve(ctx, p, uuid.New()) },
 		"void approval": func(p authz.Principal) error { return s.VoidApproval(ctx, p, uuid.New()) },
@@ -128,7 +148,7 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 			t.Errorf("%s without permissions = %v, want ErrForbidden", name, err)
 		}
 	}
-	for _, name := range []string{"approve", "void approval"} {
+	for _, name := range []string{"cancel", "approve", "void approval"} {
 		if err := calls[name](operator); !errors.Is(err, authz.ErrForbidden) {
 			t.Errorf("%s by an Operator = %v, want ErrForbidden", name, err)
 		}

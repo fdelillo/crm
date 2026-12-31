@@ -97,6 +97,9 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/projects/{projectId}/quotes":                                {401, 201, 201},
 	"GET /api/v1/quotes/{quoteId}":                                            {401, 200, 200},
 	"PUT /api/v1/quotes/{quoteId}":                                            {401, 200, 200},
+	"POST /api/v1/quotes/{quoteId}/duplicate":                                 {401, 201, 201},
+	"POST /api/v1/quotes/{quoteId}/discard":                                   {401, 200, 200},
+	"POST /api/v1/quotes/{quoteId}/cancel":                                    {401, 403, 200},
 	"POST /api/v1/quotes/{quoteId}/approve":                                   {401, 403, 409},
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             {401, 403, 409},
 	"GET /api/v1/parties":                                                     {401, 200, 200},
@@ -270,6 +273,13 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		own := createQuoteAs(t, f, f.A, "Propuesta propia")
 		path = strings.ReplaceAll(path, "{quoteId}", own.ID.String())
 		switch {
+		case strings.HasSuffix(key, "/duplicate"):
+			// T-005-B301 (005/P-2, DD-8): both roles copy and discard; only an administrator cancels.
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1,"expected_project_revision":1}`)
+		case strings.HasSuffix(key, "/discard"):
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1}`)
+		case strings.HasSuffix(key, "/cancel"):
+			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1,"reason":"Matriz de permisos"}`)
 		case strings.HasPrefix(key, "POST "):
 			body = []byte(`{}`)
 		case strings.HasPrefix(key, "PUT "):

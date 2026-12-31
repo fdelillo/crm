@@ -101,7 +101,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// The quotes of 005 read the projects and the defaults of the company in their own transaction. Approving needs the ledger of 007
 	// and phases 7 and 8 of 004: until they exist their providers are the unavailable ones, and the routes answer 409 (005/DD-1).
 	quotes := quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: projects, Defaults: configuration,
-		Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
+		Authors: users, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})

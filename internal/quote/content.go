@@ -214,7 +214,7 @@ func normalizeReplacement(in Replacement) (replacement, FieldErrors) {
 	if in.RequestID == uuid.Nil {
 		fields["request_id"] = "required"
 	}
-	if in.ExpectedRevision < 1 || in.ExpectedRevision > maxSafeInteger {
+	if !validRevision(in.ExpectedRevision) {
 		fields["expected_revision"] = "invalid_value"
 	}
 	if title, fs := normalizeNewQuote(NewQuote{RequestID: in.RequestID, Title: in.Title}); fs["title"] != "" {
@@ -268,24 +268,32 @@ func normalizeReplacement(in Replacement) (replacement, FieldErrors) {
 	if len(fields) > 0 {
 		return replacement{}, fields
 	}
-	out.Lines = make([]int64, len(c.Items))
+	if out.Lines, out.Amounts, fields = c.compute(); fields != nil {
+		return replacement{}, fields
+	}
+	return out, nil
+}
+
+// compute is the subtotal of each line and the totals of a content. The fields are those of the input that goes past the largest amount.
+func (c draftContent) compute() ([]int64, amounts, FieldErrors) {
+	fields := FieldErrors{}
+	lines := make([]int64, len(c.Items))
 	for i, item := range c.Items {
 		line, ok := lineSubtotal(lineInput{unit: item.Unit, quantity: item.Quantity, width: item.Width, height: item.Height, length: item.Length,
 			price: item.PriceCents})
 		if !ok {
 			fields["items."+strconv.Itoa(i)+".unit_price"] = "invalid_value"
 		}
-		out.Lines[i] = line
+		lines[i] = line
 	}
 	if len(fields) > 0 {
-		return replacement{}, fields
+		return nil, amounts{}, fields
 	}
-	totals, field := computeAmounts(out.Lines, c.Discount, c.vat())
+	totals, field := computeAmounts(lines, c.Discount, c.vat())
 	if field != "" {
-		return replacement{}, FieldErrors{field: "invalid_value"}
+		return nil, amounts{}, FieldErrors{field: "invalid_value"}
 	}
-	out.Amounts = totals
-	return out, nil
+	return lines, totals, nil
 }
 
 // normalizeDiscount checks the two kinds, which exclude each other: percent with 0..10000 basis points and no amount, amount with its

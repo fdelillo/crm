@@ -288,6 +288,18 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, 1, 10000, 'approval_offset', 0) RETURNING id`, tenantID, quote).Scan(&id)
 		return id, err
 	},
+	// T-005-B302 (005/data-model §3.8): the discard of a quote, with no reason because it was a draft.
+	"quote_events": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		_, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `WITH retired AS (UPDATE app.quotes SET stored_status = 'discarded', revision = revision + 1 WHERE tenant_id = $1 AND id = $2)
+			INSERT INTO app.quote_events (tenant_id, quote_id, kind, from_status, to_status, actor_user_id)
+			VALUES ($1, $2, 'discarded', 'draft', 'discarded', $3) RETURNING id`, tenantID, quote, userID).Scan(&id)
+		return id, err
+	},
 	"quote_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
 		project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
 		if err != nil {
