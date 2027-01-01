@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/ledger/store"
 	"github.com/fdelillo/crm/internal/operation"
@@ -67,7 +68,16 @@ type Service struct {
 	locations LocationReader
 	authors   AuthorReader
 	clock     clock.Clock
+	cash      CashPoster
 }
+
+// CashPoster is the ledger's transaction-bound dependency on cash. The cash module remains
+// the only writer of cash movements and account revisions.
+type CashPoster interface {
+	PostInTx(context.Context, db.Tx, authz.Principal, cash.Posting) (cash.PostingReceipt, error)
+}
+
+func (s *Service) SetCashPoster(poster CashPoster) { s.cash = poster }
 
 // VoidOperation intentionally fails closed for ledger-owned operations while the complete
 // ledger void coordinator is not installed (phase 1 tramo C). No tombstone or command is written.
@@ -178,7 +188,7 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input Op
 		}
 		if _, err := q.InsertEntry(ctx, store.InsertEntryParams{TenantID: p.TenantID, LedgerID: ledgerID, OperationID: draft.ID(),
 			LineNumber: 1, Kind: string(operation.KindPartyOpening), SourceID: opening.ID, SignedAmountCents: input.BalanceCents,
-			Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description)}); err != nil {
+			Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description), ProjectID: uuid.NullUUID{}}); err != nil {
 			return fmt.Errorf("ledger: insert opening entry: %w", db.MapError(err))
 		}
 		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: draft.ID(), ResourceID: opening.ID,

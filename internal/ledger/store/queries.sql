@@ -23,10 +23,48 @@ RETURNING id, tenant_id, operation_id, ledger_id, signed_balance_cents, currency
 
 -- name: InsertEntry :one
 INSERT INTO app.ledger_entries (tenant_id, ledger_id, operation_id, line_number, kind, source_id,
-    signed_amount_cents, currency, effective_on, description)
-VALUES (@tenant_id, @ledger_id, @operation_id, @line_number, @kind, @source_id, @signed_amount_cents, @currency, @effective_on, @description)
+    signed_amount_cents, currency, effective_on, description, project_id)
+VALUES (@tenant_id, @ledger_id, @operation_id, @line_number, @kind, @source_id, @signed_amount_cents, @currency, @effective_on, @description, @project_id)
 RETURNING id, tenant_id, ledger_id, operation_id, line_number, kind, source_id, signed_amount_cents,
-    currency, effective_on, description, created_at;
+    currency, effective_on, description, created_at, project_id;
+
+-- name: InsertCustomerReceipt :one
+INSERT INTO app.customer_receipts (tenant_id, operation_id, ledger_id, project_id, total_cents, currency, description, credit_confirmed)
+VALUES (@tenant_id, @operation_id, @ledger_id, @project_id, @total_cents, @currency, @description, @credit_confirmed)
+RETURNING id, tenant_id, operation_id, ledger_id, project_id, total_cents, currency, description, credit_confirmed, created_at;
+
+-- name: InsertSettlementPart :one
+INSERT INTO app.settlement_parts (tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency)
+VALUES (@tenant_id, @operation_id, @position, 'money_account', @account_id, @cash_movement_id,
+    @cash_amount_cents, @cash_currency, @settlement_amount_cents, @settlement_currency)
+RETURNING id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at;
+
+-- name: GetCustomerReceipt :one
+SELECT cr.id, cr.tenant_id, cr.operation_id, cr.ledger_id, pl.party_id, cr.project_id,
+    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at,
+    o.effective_on, o.created_at AS operation_created_at, o.actor_user_id,
+    ov.operation_id IS NOT NULL AS voided
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+JOIN app.operations o ON o.tenant_id = cr.tenant_id AND o.id = cr.operation_id
+LEFT JOIN app.operation_voids ov ON ov.tenant_id = cr.tenant_id AND ov.operation_id = cr.operation_id
+WHERE cr.tenant_id = @tenant_id AND cr.id = @id;
+
+-- name: ListSettlementParts :many
+SELECT id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at
+FROM app.settlement_parts
+WHERE tenant_id = @tenant_id AND operation_id = @operation_id
+ORDER BY position;
+
+-- name: GetCustomerLedgerBalance :one
+SELECT COALESCE(sum(e.signed_amount_cents), 0)::bigint AS balance_cents
+FROM app.ledger_entries e
+LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
+WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id AND e.currency = @currency
+    AND ov.operation_id IS NULL;
 
 -- name: ListOpeningsForLedger :many
 SELECT id, operation_id

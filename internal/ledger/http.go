@@ -29,6 +29,88 @@ type openingRequest struct {
 	ConfirmResidual bool   `json:"confirm_residual"`
 }
 
+type receiptRequest struct {
+	RequestID   uuid.UUID  `json:"request_id"`
+	CustomerID  uuid.UUID  `json:"customer_id"`
+	ProjectID   *uuid.UUID `json:"project_id"`
+	EffectiveOn string     `json:"effective_on"`
+	Amount      struct {
+		AmountCents int64  `json:"amount_cents"`
+		Currency    string `json:"currency"`
+	} `json:"amount"`
+	Description   string              `json:"description"`
+	Settlements   []settlementRequest `json:"settlements"`
+	ConfirmCredit bool                `json:"confirm_credit"`
+}
+type settlementRequest struct {
+	Medium     string    `json:"medium"`
+	AccountID  uuid.UUID `json:"account_id"`
+	CashAmount struct {
+		AmountCents int64  `json:"amount_cents"`
+		Currency    string `json:"currency"`
+	} `json:"cash_amount"`
+	SettlementAmount *struct {
+		AmountCents int64  `json:"amount_cents"`
+		Currency    string `json:"currency"`
+	} `json:"settlement_amount"`
+}
+
+func (r *receiptRequest) UnmarshalJSON(data []byte) error {
+	type plain receiptRequest
+	var wire plain
+	if err := httpx.DecodeStrict(data, &wire); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for _, key := range []string{"request_id", "customer_id", "effective_on", "amount", "description", "settlements"} {
+		if value, ok := raw[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return errors.New("required receipt field is missing or null")
+		}
+	}
+	if value, ok := raw["confirm_credit"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		return errors.New("confirm_credit cannot be null")
+	}
+	var money map[string]json.RawMessage
+	if err := json.Unmarshal(raw["amount"], &money); err != nil || money == nil {
+		return errors.New("amount must be a money object")
+	}
+	for _, key := range []string{"amount_cents", "currency"} {
+		if value, ok := money[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return errors.New("required money field is missing or null")
+		}
+	}
+	var parts []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["settlements"], &parts); err != nil {
+		return err
+	}
+	for _, part := range parts {
+		for _, key := range []string{"medium", "account_id", "cash_amount"} {
+			if value, ok := part[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return errors.New("required settlement field is missing or null")
+			}
+		}
+		if value, ok := part["settlement_amount"]; ok {
+			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return errors.New("settlement_amount cannot be null")
+			}
+			var m map[string]json.RawMessage
+			if json.Unmarshal(value, &m) != nil {
+				return errors.New("settlement_amount must be a money object")
+			}
+			for _, key := range []string{"amount_cents", "currency"} {
+				if v, ok := m[key]; !ok || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+					return errors.New("required money field is missing or null")
+				}
+			}
+		}
+	}
+	*r = receiptRequest(wire)
+	return nil
+}
+
 func (r *openingRequest) UnmarshalJSON(data []byte) error {
 	type wire struct {
 		RequestID       uuid.UUID       `json:"request_id"`
@@ -77,6 +159,66 @@ func (r *openingRequest) UnmarshalJSON(data []byte) error {
 }
 
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
+	r.With(authz.RequirePermission(authz.CustomerReceiptsCreate)).Post("/api/v1/customer-receipts", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var body receiptRequest
+		if err := httpx.DecodeJSON(w, req, &body); err != nil {
+			return
+		}
+		if body.RequestID == uuid.Nil {
+			httpx.ValidationError(w, req, map[string]string{"request_id": "invalid_value"})
+			return
+		}
+		if body.CustomerID == uuid.Nil {
+			httpx.ValidationError(w, req, map[string]string{"customer_id": "invalid_value"})
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		parts := make([]ReceiptPart, len(body.Settlements))
+		for i, item := range body.Settlements {
+			settled := item.CashAmount.AmountCents
+			if item.SettlementAmount != nil {
+				settled = item.SettlementAmount.AmountCents
+			}
+			settledCurrency := body.Amount.Currency
+			if item.SettlementAmount != nil {
+				settledCurrency = item.SettlementAmount.Currency
+			}
+			parts[i] = ReceiptPart{Medium: item.Medium, AccountID: item.AccountID, CashAmountCents: item.CashAmount.AmountCents, CashCurrency: item.CashAmount.Currency, SettlementAmountCents: settled, SettlementCurrency: settledCurrency, SettlementAmountProvided: item.SettlementAmount != nil}
+		}
+		result, err := service.CreateCustomerReceipt(req.Context(), principal, CustomerReceiptCommand{RequestID: body.RequestID, PartyID: body.CustomerID, ProjectID: body.ProjectID, TotalCents: body.Amount.AmountCents, Currency: body.Amount.Currency, EffectiveOn: body.EffectiveOn, Description: body.Description, ConfirmCredit: body.ConfirmCredit, Settlements: parts}, audit.Entry{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+		if err != nil {
+			writeReceiptError(w, req, logger, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	r.With(authz.RequirePermission(authz.BalancesView)).Get("/api/v1/customer-receipts/{receiptId}", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		id, err := uuid.Parse(chi.URLParam(req, "receiptId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		result, err := service.GetCustomerReceipt(req.Context(), principal.TenantID, id)
+		if err != nil {
+			writeReceiptError(w, req, logger, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
 	r.Get("/api/v1/parties/{partyId}/ledgers/{role}", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		role := party.Role(chi.URLParam(req, "role"))
@@ -250,6 +392,25 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(receipt)
 	})
+}
+
+func writeReceiptError(w http.ResponseWriter, req *http.Request, logger *slog.Logger, err error) {
+	var fields party.FieldErrors
+	switch {
+	case errors.As(err, &fields):
+		httpx.ValidationError(w, req, fields)
+	case errors.Is(err, ErrReceiptCreditConfirmation), errors.Is(err, ErrReceiptConflict), errors.Is(err, ErrRoleUnavailable):
+		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+	case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
+		httpx.WriteProblem(w, req, httpx.CodeNotFound)
+	case errors.Is(err, db.ErrUnavailable):
+		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+	default:
+		if logger != nil {
+			logger.ErrorContext(req.Context(), "customer receipt failed", "error", err)
+		}
+		httpx.WriteProblem(w, req, httpx.CodeInternal)
+	}
 }
 
 func canReadRoleLedger(userRole authz.Role, ledgerRole party.Role) bool {

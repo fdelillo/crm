@@ -112,6 +112,8 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            {401, 503, 503},
 	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    {401, 503, 503},
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  {401, 403, 503},
+	"GET /api/v1/customer-receipts/{receiptId}":                               {401, 503, 503},
+	"POST /api/v1/customer-receipts":                                          {401, 503, 503},
 	"PUT /api/v1/parties/{partyId}/roles/{role}":                              {401, 200, 200},
 	"DELETE /api/v1/parties/{partyId}/roles/{role}":                           {401, 204, 204},
 	"GET /api/v1/money-account-options":                                       {401, 200, 200},

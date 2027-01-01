@@ -9,6 +9,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -72,6 +73,67 @@ func TestOpeningRejectsNullAndDuplicateMoneyJSON(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != 400 {
 			t.Fatalf("body=%s status=%d response=%s, want malformed_request", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// T-007-B101 (R3–R6): a-account receipt payload validation rejects null money/confirmation,
+// amount ranges and inconsistent settlement totals before any service call.
+func TestCustomerReceiptHTTPValidatesNullAndRequiredFields(t *testing.T) {
+	base := `"request_id":"00000000-0000-0000-0000-000000000001","customer_id":"00000000-0000-0000-0000-000000000002","effective_on":"2026-12-31","amount":{"amount_cents":100,"currency":"ARS"},"description":"Payment","settlements":[{"medium":"money_account","account_id":"00000000-0000-0000-0000-000000000003","cash_amount":{"amount_cents":100,"currency":"ARS"}}]}`
+	for _, body := range []string{
+		`{` + base + `,"confirm_credit":null}`,
+		`{"request_id":null,` + base[len(`"request_id":"00000000-0000-0000-0000-000000000001",`):],
+		`{"request_id":"00000000-0000-0000-0000-000000000001","customer_id":"00000000-0000-0000-0000-000000000002","effective_on":"2026-12-31","amount":null,"description":"Payment","settlements":[]}`,
+		`{` + base + `,"settlements":[]}`,
+	} {
+		router := chi.NewRouter()
+		RegisterRoutes(router, nil, nil)
+		req := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(authz.WithPrincipal(context.Background(), authz.Principal{Role: authz.RoleAdmin}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("body=%s status=%d response=%s, want malformed_request", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestCustomerReceiptErrorsMapNotFoundAndRangeToHTTP(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "missing customer", err: db.ErrNotFound, want: 404},
+		{name: "out of range", err: party.FieldErrors{"total.amount_cents": "invalid_value"}, want: 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/customer-receipts", nil)
+			rec := httptest.NewRecorder()
+			writeReceiptError(rec, req, nil, tc.err)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestCustomerReceiptPermissionPrecedesJSONAndReceiptIDParsing(t *testing.T) {
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/api/v1/customer-receipts", "not json"},
+		{"GET", "/api/v1/customer-receipts/not-a-uuid", ""},
+	} {
+		router := chi.NewRouter()
+		RegisterRoutes(router, nil, nil)
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(authz.WithPrincipal(context.Background(), authz.Principal{Role: authz.Role("unprivileged")}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != 403 {
+			t.Fatalf("%s %s status=%d body=%s; want forbidden", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
 	}
 }

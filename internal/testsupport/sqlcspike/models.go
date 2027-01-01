@@ -99,6 +99,19 @@ type AppCategory struct {
 	UpdatedAt  time.Time
 }
 
+type AppCustomerReceipt struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	ProjectID       uuid.NullUUID
+	TotalCents      int64
+	Currency        string
+	Description     string
+	CreditConfirmed bool
+	CreatedAt       time.Time
+}
+
 type AppLedgerEntry struct {
 	ID                uuid.UUID
 	TenantID          uuid.UUID
@@ -112,6 +125,7 @@ type AppLedgerEntry struct {
 	EffectiveOn       pgtype.Date
 	Description       string
 	CreatedAt         time.Time
+	ProjectID         uuid.NullUUID
 }
 
 type AppLoginThrottle struct {
@@ -453,6 +467,21 @@ type AppSession struct {
 	RevokedReason pgtype.Text
 	Ip            *netip.Addr
 	UserAgent     pgtype.Text
+}
+
+type AppSettlementPart struct {
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	OperationID           uuid.UUID
+	Position              int16
+	Medium                string
+	AccountID             uuid.UUID
+	CashMovementID        uuid.UUID
+	CashAmountCents       int64
+	CashCurrency          string
+	SettlementAmountCents int64
+	SettlementCurrency    string
+	CreatedAt             time.Time
 }
 
 type AppStage struct {
