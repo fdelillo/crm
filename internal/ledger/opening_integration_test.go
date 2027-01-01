@@ -417,17 +417,20 @@ func TestVoidOpeningRejectsOutOfRangePrefixAndRollsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The second account is in USD: two accounts holding MAX in one currency would exceed the currency total.
 	accounts := make([]uuid.UUID, 2)
+	currencies := []string{"ARS", "USD"}
+	cashAmounts := []int64{MaxSafeAmountCents, 100}
 	for i := range accounts {
-		account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Prefix safe account %d", i+1), Type: "bank", Currency: "ARS",
-			OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: receiptDay}, audit.Entry{})
+		account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Prefix safe account %d", i+1), Type: "bank", Currency: currencies[i],
+			OpeningBalance: cash.Money{Currency: currencies[i]}, OpeningDate: receiptDay}, audit.Entry{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		accounts[i] = *account.AccountID
 		if _, err := service.CreateCustomerReceipt(ctx, admin, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: MaxSafeAmountCents,
 			Currency: "ARS", EffectiveOn: receiptDay, Description: fmt.Sprintf("Safe receipt %d", i+1), ConfirmCredit: true,
-			Settlements: []ReceiptPart{{Medium: "money_account", AccountID: accounts[i], CashAmountCents: MaxSafeAmountCents, CashCurrency: "ARS",
+			Settlements: []ReceiptPart{{Medium: "money_account", AccountID: accounts[i], CashAmountCents: cashAmounts[i], CashCurrency: currencies[i],
 				SettlementAmountCents: MaxSafeAmountCents, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{}); err != nil {
 			t.Fatalf("create safe receipt %d: %v", i+1, err)
 		}
@@ -451,8 +454,8 @@ func TestVoidOpeningRejectsOutOfRangePrefixAndRollsBack(t *testing.T) {
 	}
 	for i, accountID := range accounts {
 		account, err := cashService.GetAccount(ctx, admin, accountID, nil)
-		if err != nil || account.Balance.AmountCents != MaxSafeAmountCents {
-			t.Fatalf("account %d after rejected void=%+v err=%v; want unchanged MAX", i+1, account, err)
+		if err != nil || account.Balance.AmountCents != cashAmounts[i] {
+			t.Fatalf("account %d after rejected void=%+v err=%v; want the received amount", i+1, account, err)
 		}
 	}
 	if _, err := service.Summary(ctx, admin.TenantID, customer.ID, party.RoleCustomer, nil); err != nil {
