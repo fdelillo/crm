@@ -16,11 +16,12 @@ import (
 
 // Sentinels of the use cases. http.go maps each one to its status and code (plan 9.3).
 var (
-	ErrNotFound         = errors.New("settings: not found")                          // 404, also for another company or a deleted row
-	ErrNameTaken        = errors.New("settings: name taken")                         // 409 name_taken
-	ErrPipelineRule     = errors.New("settings: pipeline rule violated")             // 409 invalid_state
-	ErrSystemCategory   = errors.New("settings: system category cannot be archived") // 409 invalid_state
-	ErrMalformedChanges = errors.New("settings: malformed changes")                  // 400 malformed_request
+	ErrNotFound              = errors.New("settings: not found")                          // 404, also for another company or a deleted row
+	ErrNameTaken             = errors.New("settings: name taken")                         // 409 name_taken
+	ErrPipelineRule          = errors.New("settings: pipeline rule violated")             // 409 invalid_state
+	ErrSystemCategory        = errors.New("settings: system category cannot be archived") // 409 invalid_state
+	ErrSystemCategoryMissing = errors.New("settings: required system category is missing")
+	ErrMalformedChanges      = errors.New("settings: malformed changes") // 400 malformed_request
 	// ErrStageInUse: a project is in the stage right now, so it cannot be retired or change its type (004/DD-3, 409 invalid_state).
 	ErrStageInUse = errors.New("settings: stage in use by a project")
 	// ErrTenantSettingsMissing: the company has no tenant_settings row, 002/INV-1 is broken (500 internal and the

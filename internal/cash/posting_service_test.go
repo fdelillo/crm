@@ -137,6 +137,9 @@ func (c postingCategories) CategoriesInTx(_ context.Context, _ db.Tx, _ uuid.UUI
 func (postingCategories) LockCategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error) {
 	panic("PostInTx must not lock categories")
 }
+func (c postingCategories) SystemCategoryInTx(context.Context, db.Tx, uuid.UUID, settings.SystemKey) (settings.Category, error) {
+	return c.category, nil
+}
 
 func postingFixture(t *testing.T, owner operation.Owner, kind operation.Kind) (*Service, *postingTx, authz.Principal, operation.OperationDraft) {
 	t.Helper()

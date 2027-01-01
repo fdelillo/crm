@@ -318,7 +318,7 @@ func (f *Scenario) Snapshot(t testing.TB, id uuid.UUID) map[string]string {
 	t.Helper()
 	result := map[string]string{}
 	require(t, f.Runner.InTenantTx(context.Background(), id, func(ctx context.Context, tx db.Tx) error {
-		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events"} {
+		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events", "money_accounts", "cash_movements", "operations", "operation_commands", "party_ledgers", "ledger_entries", "customer_receipts", "settlement_parts"} {
 			col := "tenant_id"
 			if table == "tenants" {
 				col = "id"

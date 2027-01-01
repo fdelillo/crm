@@ -17,10 +17,10 @@ import (
 // expectedTables is the list of tables of schema app. Every spec that adds a table adds it here (and
 // to fixture.CompanyInserters): a table nobody declared makes this test fail (data-model.md §6).
 var expectedTables = []string{
-	"audit_log", "cash_books", "cash_cost_allocations", "cash_movements", "cash_openings", "catalog_items", "categories", "ledger_entries", "login_throttles", "money_accounts",
+	"audit_log", "cash_books", "cash_cost_allocations", "cash_movements", "cash_openings", "catalog_items", "categories", "customer_receipts", "ledger_entries", "login_throttles", "money_accounts",
 	"operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_ledgers", "party_openings", "party_phones", "party_roles", "project_attachments",
 	"project_counters", "project_currency_changes", "project_notes", "project_stage_changes", "projects", "quote_commands", "quote_counters",
-	"quote_events", "quote_items", "quote_payment_terms", "quotes", "sessions", "stages", "tenant_settings", "tenants",
+	"quote_events", "quote_items", "quote_payment_terms", "quotes", "sessions", "settlement_parts", "stages", "tenant_settings", "tenants",
 	"user_tokens", "users",
 }
 
@@ -246,7 +246,7 @@ func TestCatalog_ImmutableAndUndeletableTables(t *testing.T) {
 		}
 	}
 	for _, role := range []string{"crm_tenant", company} {
-		for _, table := range []string{"app.party_ledgers", "app.ledger_entries", "app.party_openings"} {
+		for _, table := range []string{"app.party_ledgers", "app.ledger_entries", "app.party_openings", "app.customer_receipts", "app.settlement_parts"} {
 			for _, priv := range []string{"UPDATE", "DELETE", "TRUNCATE"} {
 				var has bool
 				if err := pool.QueryRow(context.Background(), `SELECT has_table_privilege($1, $2, $3)`, role, table, priv).Scan(&has); err != nil {

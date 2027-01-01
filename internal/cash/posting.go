@@ -56,7 +56,7 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 		return PostingReceipt{}, ErrInvalidPosting
 	}
 	wantOwner, wantKind, rule, ok := postingRule(posting.Classification)
-	if !ok || posting.Owner != wantOwner || posting.Kind != wantKind || len(posting.Movements) != rule.count || posting.EffectiveOn.IsZero() {
+	if !ok || posting.Owner != wantOwner || posting.Kind != wantKind || !postingMovementCountAllowed(posting.Classification, len(posting.Movements)) || posting.EffectiveOn.IsZero() {
 		return PostingReceipt{}, ErrInvalidPosting
 	}
 	if err := lockCashBook(ctx, tx, p.TenantID, true); err != nil {
@@ -133,6 +133,17 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 			return PostingReceipt{}, err
 		}
 	}
+	if posting.Classification == "customer_receipt" {
+		for _, movement := range posting.Movements {
+			floor, err := s.openingFloorInTx(ctx, tx, p.TenantID, accountByID[movement.AccountID])
+			if err != nil {
+				return PostingReceipt{}, err
+			}
+			if floor != nil && posting.EffectiveOn.Before(*floor) {
+				return PostingReceipt{}, AccountFields{"effective_on": "before_opening"}
+			}
+		}
+	}
 	existing, err := q.ListCashMovementsForOperation(ctx, store.ListCashMovementsForOperationParams{TenantID: p.TenantID, OperationID: posting.Operation.ID()})
 	if err != nil {
 		return PostingReceipt{}, fmt.Errorf("cash: check existing post: %w", db.MapError(err))
@@ -192,6 +203,20 @@ func (s *Service) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, pos
 	return PostingReceipt{MovementIDs: ids, AccountRevisions: revisions, Balances: current}, nil
 }
 
+// SystemCategoryInTx exposes the settings port needed by a financial owner to prepare a
+// cash posting. The posting itself remains responsible for validating the resolved category.
+func (s *Service) SystemCategoryInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, key settings.SystemKey) (settings.Category, error) {
+	return s.categories.SystemCategoryInTx(ctx, tx, tenantID, key)
+}
+
+func postingMovementCountAllowed(classification string, count int) bool {
+	if classification == "customer_receipt" {
+		return count >= 1 && count <= 20
+	}
+	_, _, rule, ok := postingRule(classification)
+	return ok && count == rule.count
+}
+
 type postingRuleValue struct {
 	owner     operation.Owner
 	kind      operation.Kind
@@ -210,7 +235,7 @@ func postingRule(classification string) (operation.Owner, operation.Kind, postin
 	case "internal_transfer":
 		r.owner, r.kind, r.category, r.count = operation.OwnerCash, operation.KindTransfer, "none", 2
 	case "customer_receipt":
-		r.owner, r.kind, r.direction, r.category = operation.OwnerLedger, operation.KindCustomerReceipt, DirectionIn, "customer_receipts"
+		r.owner, r.kind, r.direction, r.category, r.count = operation.OwnerLedger, operation.KindCustomerReceipt, DirectionIn, "customer_receipts", 0
 	case "supplier_payment":
 		r.owner, r.kind, r.direction, r.category = operation.OwnerLedger, operation.KindSupplierPayment, DirectionOut, "supplier_payments"
 	case "cash_purchase":

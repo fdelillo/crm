@@ -117,6 +117,7 @@ type AuthorReader interface {
 type CategoryReader interface {
 	CategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
 	LockCategoriesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]settings.Category, error)
+	SystemCategoryInTx(context.Context, db.Tx, uuid.UUID, settings.SystemKey) (settings.Category, error)
 }
 
 type PartyLabel = references.PartyLabel
