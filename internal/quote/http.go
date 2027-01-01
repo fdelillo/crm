@@ -498,9 +498,13 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_, _ = w.Write(body)
 }
 
+// unusableLogoDetail is for both roles: only an administrator can change the logo (contract 0.2.1).
+const unusableLogoDetail = "El logo de la empresa está dañado o no se puede usar en el PDF. Un Administrador tiene que reemplazarlo o quitarlo en los datos de la empresa."
+
 // writeError answers the error of a use case and reports whether there was one. Every refusal of state is the same 409
 // invalid_state; a provider that is installed and fails, or an outcome that cannot be told, is the recoverable 503; what it does
-// not recognize goes to httpx.WriteDBError, like the other modules. It never shows the cause.
+// not recognize goes to httpx.WriteDBError, like the other modules. It never shows the cause. A logo that cannot be used is a 422 that
+// says who can solve it, because trying again does not.
 func writeError(w http.ResponseWriter, req *http.Request, err error, logger *slog.Logger) bool {
 	if err == nil {
 		return false
@@ -509,6 +513,8 @@ func writeError(w http.ResponseWriter, req *http.Request, err error, logger *slo
 	switch {
 	case errors.As(err, &fields):
 		httpx.ValidationError(w, req, fields)
+	case errors.Is(err, ErrUnreadableLogo):
+		httpx.ValidationError(w, req, FieldErrors{"logo": "invalid_value"}, httpx.WithDetail(unusableLogoDetail))
 	case errors.Is(err, authz.ErrForbidden):
 		httpx.WriteProblem(w, req, httpx.CodeForbidden)
 	case errors.Is(err, ErrNotFound):

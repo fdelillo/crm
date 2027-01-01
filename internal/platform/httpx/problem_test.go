@@ -146,6 +146,25 @@ func TestValidationErrorSorted(t *testing.T) {
 	}
 }
 
+// A validation error may say what to do about it; without one, the response has no detail (ADR-009).
+func TestValidationErrorWithDetail(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	for _, c := range []struct {
+		options []ProblemOption
+		want    any
+	}{{[]ProblemOption{WithDetail("Reemplazá el logo")}, "Reemplazá el logo"}, {nil, nil}} {
+		w := httptest.NewRecorder()
+		ValidationError(w, r, map[string]string{"logo": "invalid_value"}, c.options...)
+		if err := contract.Default(t).CheckSchema("ValidationProblem", w.Body.Bytes()); err != nil {
+			t.Fatalf("validation problem violates contract: %v", err)
+		}
+		var p map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || p["detail"] != c.want {
+			t.Errorf("detail = %v, want %v (%v)", p["detail"], c.want, err)
+		}
+	}
+}
+
 func TestWriteDBError(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

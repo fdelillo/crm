@@ -153,27 +153,63 @@ func TestQuotesHTTPPreviewAfterADamagedLogo(t *testing.T) {
 	a.json("admin", "POST", "/api/v1/quotes/"+q.ID.String()+"/preview", `{"expected_revision":2}`, 200)
 }
 
-// T-005-B402 (ADR-011 note of 2027-01-01, 005/plan §4.3): a logo with too many scans that was saved before its upload counted them gives
-// the recoverable 503 in the preview, which works again once an administrator uploads another; the upload of such a file is the 422.
-func TestQuotesHTTPPreviewWithASavedLogoOfTooManyScans(t *testing.T) {
+// T-005-B403 (ADR-011 note of 2027-01-01, 005/plan §4.3, §9, contract 0.2.1): a logo that was saved before its upload checked it and cannot
+// be used gives the 422 of the logo, which says what an administrator has to do, for both roles and saving nothing. The preview works
+// again once the logo is replaced or removed. The upload refuses each of those files.
+func TestQuotesHTTPPreviewWithASavedLogoThatCannotBeUsed(t *testing.T) {
 	a := newProjectsAPI(t)
 	q := createQuoteAs(t, a.f, a.f.A, "Propuesta")
 	writeContent(t, a.f, a.f.A, q)
-	heavy := filefixture.JPEGWithScans(64, 64, 101)
-	if err := a.f.Storage.Put(context.Background(), a.f.A.LogoKey, bytes.NewReader(heavy), int64(len(heavy)), "image/jpeg"); err != nil {
-		t.Fatal(err)
-	}
 	preview := "/api/v1/quotes/" + q.ID.String() + "/preview"
-	if got := problemCode(t, a.json("operator", "POST", preview, `{"expected_revision":2}`, 503)); got != "service_unavailable" {
-		t.Errorf("preview: %s", got)
-	}
 	upload := func(data []byte, want int) *httptest.ResponseRecorder {
 		body, ct := logoMultipart(t, data, "file")
 		return a.raw("admin", "PUT", "/api/v1/tenant/logo", ct, body, "", want)
 	}
-	if got := problemCode(t, upload(heavy, 422)); got != "validation_failed:file/invalid_value" {
-		t.Errorf("upload: %s", got)
+	for name, c := range map[string]struct {
+		contentType string
+		data        []byte
+		status      int
+		upload      string
+	}{
+		"cut PNG":                   {"image/png", a.f.A.Logo[:len(a.f.A.Logo)-12], 422, "validation_failed:file/invalid_value"},
+		"JPEG with too many scans":  {"image/jpeg", filefixture.JPEGWithScans(64, 64, 101), 422, "validation_failed:file/invalid_value"},
+		"file that is not an image": {"image/png", []byte("not an image"), 415, "unsupported_media_type"},
+	} {
+		if err := a.f.Storage.Put(context.Background(), a.f.A.LogoKey, bytes.NewReader(c.data), int64(len(c.data)), c.contentType); err != nil {
+			t.Fatal(err)
+		}
+		before := a.f.Snapshot(t, a.f.A.ID)
+		for _, who := range []string{"admin", "operator"} {
+			rec := a.json(who, "POST", preview, `{"expected_revision":2}`, 422)
+			if got := problemCode(t, rec); got != "validation_failed:logo/invalid_value" {
+				t.Errorf("%s, %s: %s", name, who, got)
+			}
+			if got := decodeInto[struct{ Detail string }](t, rec.Body.Bytes()).Detail; !strings.Contains(got, "Administrador") || !strings.Contains(got, "logo") {
+				t.Errorf("%s, %s: detail = %q", name, who, got)
+			}
+			if rec.Header().Get("Retry-After") != "" {
+				t.Errorf("%s, %s: it asks to try again", name, who)
+			}
+		}
+		assertUnchanged(t, a.f, a.f.A.ID, before)
+		if got := problemCode(t, upload(c.data, c.status)); got != c.upload {
+			t.Errorf("%s: upload: %s", name, got)
+		}
 	}
 	upload(filefixture.ProgressiveJPEG(), 200)
+	a.json("operator", "POST", preview, `{"expected_revision":2}`, 200)
+}
+
+// T-005-B403 (005/plan §4.3): removing the logo that cannot be used is the other way out, and the document goes without one.
+func TestQuotesHTTPPreviewAfterRemovingALogoThatCannotBeUsed(t *testing.T) {
+	a := newProjectsAPI(t)
+	q := createQuoteAs(t, a.f, a.f.A, "Propuesta")
+	writeContent(t, a.f, a.f.A, q)
+	preview, cut := "/api/v1/quotes/"+q.ID.String()+"/preview", a.f.A.Logo[:len(a.f.A.Logo)-12]
+	if err := a.f.Storage.Put(context.Background(), a.f.A.LogoKey, bytes.NewReader(cut), int64(len(cut)), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	a.json("operator", "POST", preview, `{"expected_revision":2}`, 422)
+	a.json("admin", "DELETE", "/api/v1/tenant/logo", "", 204)
 	a.json("operator", "POST", preview, `{"expected_revision":2}`, 200)
 }
