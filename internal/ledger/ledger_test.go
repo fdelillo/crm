@@ -2,10 +2,13 @@ package ledger
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/google/uuid"
+	"time"
 )
 
 // T-007-B101 (R2–R5, INV-5/14/17): opening and settlement validation reject invalid signed/ranged facts.
@@ -29,6 +32,54 @@ func TestValidateOpening(t *testing.T) {
 			got := ValidateOpening(tc.role, tc.cents, tc.currency)
 			if !errors.Is(got, tc.wantErr) {
 				t.Fatalf("ValidateOpening() error = %v, want %v", got, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRequestIDCollisionIsRecognizedOnlyForCommandUniqueness(t *testing.T) {
+	if !isRequestIDCollision(&db.ConstraintError{Constraint: "operation_commands_request_key", Err: db.ErrUniqueViolation}) {
+		t.Fatal("operation command request collision was not recognized")
+	}
+	if isRequestIDCollision(&db.ConstraintError{Constraint: "party_ledgers_party_role_currency_key", Err: db.ErrUniqueViolation}) {
+		t.Fatal("unrelated unique violation was treated as request collision")
+	}
+}
+
+// T-007-B101 (R2/R13/R14, INV-17): opening command validation retains the role eligibility and local-date rules.
+func TestValidateOpeningInput(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.FixedZone("UTC-3", -3*60*60))
+	base := OpeningCommand{RequestID: uuid.New(), PartyID: uuid.New(), Role: party.RoleCustomer, BalanceCents: -500,
+		Currency: "ARS", EffectiveOn: "2026-12-31", Description: "Residual previo", ConfirmResidual: true}
+	active := party.RoleReference{PartyID: base.PartyID, Role: base.Role, RoleActive: true}
+	tests := []struct {
+		name  string
+		input OpeningCommand
+		ref   party.RoleReference
+		field string
+	}{
+		{"valid customer", base, active, ""},
+		{"employee rejected by role", func() OpeningCommand { v := base; v.Role = party.RoleEmployee; return v }(), party.RoleReference{PartyID: base.PartyID, Role: party.RoleEmployee, RoleActive: true}, "role"},
+		{"inactive role", base, party.RoleReference{PartyID: base.PartyID}, "role"},
+		{"future local date", func() OpeningCommand { v := base; v.EffectiveOn = "2027-01-01"; return v }(), active, "effective_on"},
+		{"residual not confirmed", func() OpeningCommand { v := base; v.ConfirmResidual = false; return v }(), active, "confirm_residual"},
+		{"zero balance", func() OpeningCommand { v := base; v.BalanceCents = 0; return v }(), active, "balance.amount_cents"},
+		{"invalid description", func() OpeningCommand { v := base; v.Description = "\x00"; return v }(), active, "description"},
+		{"description exactly at limit", func() OpeningCommand { v := base; v.Description = strings.Repeat("x", 2000); return v }(), active, ""},
+		{"description beyond limit before trimming", func() OpeningCommand {
+			v := base
+			v.Description = strings.Repeat(" ", 10) + strings.Repeat("x", 2000)
+			return v
+		}(), active, "description"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := validateOpeningInput(tc.input, tc.ref, now)
+			if tc.field == "" && got != nil {
+				t.Fatalf("validation = %#v, want valid", got)
+			}
+			if tc.field != "" && got[tc.field] == "" {
+				t.Fatalf("validation = %#v, want field %q", got, tc.field)
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
+	"github.com/fdelillo/crm/internal/ledger"
 	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -22,7 +23,17 @@ import (
 // BuildAPIRouter is the composition root for the API served by crm serve.
 // Isolation tests walk this exact router (ADR-002, T-B801): new routes belong here.
 // Rate limits, middleware order and registrations are preserved from serve.go.
-func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, quotes *quote.Service, c clock.Clock, logger *slog.Logger, cashServices ...*cash.Service) chi.Router {
+func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, quotes *quote.Service, c clock.Clock, logger *slog.Logger, services ...any) chi.Router {
+	var cashService *cash.Service
+	var ledgerService *ledger.Service
+	for _, service := range services {
+		switch typed := service.(type) {
+		case *cash.Service:
+			cashService = typed
+		case *ledger.Service:
+			ledgerService = typed
+		}
+	}
 	api := NewAPIRouter()
 	industrytemplate.RegisterRoutes(api)
 	// DD-49: besides the quota per IP, signups share a global one (30 + 1 per minute).
@@ -43,26 +54,23 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 	RegisterPartyRoutes(api, users, parties, logger)
 	RegisterProjectRoutes(api, users, projects, logger)
 	RegisterQuoteRoutes(api, users, quotes, logger)
-	var cashService *cash.Service
-	if len(cashServices) > 0 {
-		cashService = cashServices[0]
-	}
-	if len(cashServices) > 0 {
-		if cashService != nil {
-			registry, err := operation.NewVoidOwnerRegistry(operation.DefaultOwnerCatalog(),
-				map[operation.Owner]operation.VoidOwner{operation.OwnerCash: cashService}, nil,
-				[]operation.OwnerInstallation{
-					{Owner: operation.OwnerCash, Installed: true},
-					{Owner: operation.OwnerLedger}, // 007 is NeverInstalled in this build; no ledger data may be present.
-					{Owner: operation.OwnerProject},
-					{Owner: operation.OwnerQuote},
-				})
-			if err != nil {
-				panic(err) // invalid owner wiring must fail before the API serves requests
-			}
-			cashService.SetVoidOwnerRegistry(registry)
+	if cashService != nil {
+		owners := map[operation.Owner]operation.VoidOwner{operation.OwnerCash: cashService}
+		if ledgerService != nil {
+			owners[operation.OwnerLedger] = ledgerService
 		}
-		RegisterCashRoutes(api, users, cashService, logger)
+		registry, err := operation.NewVoidOwnerRegistry(operation.DefaultOwnerCatalog(), owners, nil,
+			[]operation.OwnerInstallation{
+				{Owner: operation.OwnerCash, Installed: true},
+				{Owner: operation.OwnerLedger, Installed: ledgerService != nil},
+				{Owner: operation.OwnerProject}, {Owner: operation.OwnerQuote},
+			})
+		if err != nil {
+			panic(err)
+		}
+		cashService.SetVoidOwnerRegistry(registry)
 	}
+	RegisterCashRoutes(api, users, cashService, logger)
+	RegisterLedgerRoutes(api, users, ledgerService, logger)
 	return api
 }

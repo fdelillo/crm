@@ -15,6 +15,7 @@ var (
 	ErrInvalidOpening    = errors.New("ledger: invalid opening balance")
 	ErrInvalidSettlement = errors.New("ledger: invalid settlement")
 	ErrInvalidLedger     = errors.New("ledger: invalid or out-of-range ledger entries")
+	ErrLedgerTooLarge    = errors.New("ledger: history exceeds the supported read limit")
 )
 
 // Settlement keeps the cash amount and the account-ledger amount as separately reported values.

@@ -48,3 +48,12 @@ func NewService(runner db.TxRunner, recorder audit.Recorder, balances RoleBalanc
 	}
 	return &Service{runner: runner, audit: recorder, balances: balances, usage: usage, clock: c, logger: logger}
 }
+
+// SetRoleBalances installs the 007 ledger after the party reader has been created; the
+// ledger uses party as its reference lock provider while party delegates balance checks back.
+func (s *Service) SetRoleBalances(balances RoleBalances) {
+	if s == nil || balances == nil {
+		panic("party: invalid role balances provider")
+	}
+	s.balances = balances
+}

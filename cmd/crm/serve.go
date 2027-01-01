@@ -13,6 +13,7 @@ import (
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/identity/emails"
+	"github.com/fdelillo/crm/internal/ledger"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -91,6 +92,8 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// exists before the services that ask it (004/DD-3, DD-5).
 	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
+	ledgerService := ledger.NewService(runner, recorder, parties, companies, c)
+	parties.SetRoleBalances(ledgerService)
 	// The guard of links of the projects is the one of the quotes of 005: a change of currency recodes their drafts in the same
 	// transaction, and quote does not start with a guard that does not read them (005/DD-16, ADR-048). It is built before the
 	// projects because it runs inside their transactions; it never calls them back.
@@ -105,8 +108,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})
-	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, quotes, c, logger, cashService)
-
+	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, quotes, c, logger, cashService, ledgerService)
 	root := app.NewRootHandler(app.RootDeps{
 		API:       api,
 		Liveness:  app.LivenessHandler(),

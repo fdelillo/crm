@@ -99,6 +99,21 @@ type AppCategory struct {
 	UpdatedAt  time.Time
 }
 
+type AppLedgerEntry struct {
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	LedgerID          uuid.UUID
+	OperationID       uuid.UUID
+	LineNumber        int16
+	Kind              string
+	SourceID          uuid.UUID
+	SignedAmountCents int64
+	Currency          string
+	EffectiveOn       pgtype.Date
+	Description       string
+	CreatedAt         time.Time
+}
+
 type AppLoginThrottle struct {
 	EmailHmac     []byte
 	FailedCount   int32
@@ -188,6 +203,28 @@ type AppParty struct {
 	ArchivedAt  *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type AppPartyLedger struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	PartyID   uuid.UUID
+	Role      string
+	Currency  string
+	CreatedAt time.Time
+}
+
+type AppPartyOpening struct {
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	OperationID        uuid.UUID
+	LedgerID           uuid.UUID
+	SignedBalanceCents int64
+	Currency           string
+	EffectiveOn        pgtype.Date
+	Description        string
+	ResidualConfirmed  bool
+	CreatedAt          time.Time
 }
 
 type AppPartyPhone struct {

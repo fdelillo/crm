@@ -1,0 +1,225 @@
+package ledger
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/httpx"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+type openingRequest struct {
+	RequestID uuid.UUID `json:"request_id"`
+	Balance   struct {
+		AmountCents int64  `json:"amount_cents"`
+		Currency    string `json:"currency"`
+	} `json:"balance"`
+	EffectiveOn     string `json:"effective_on"`
+	Description     string `json:"description"`
+	ConfirmResidual bool   `json:"confirm_residual"`
+}
+
+func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
+	r.Get("/api/v1/parties/{partyId}/ledgers/{role}", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		role := party.Role(chi.URLParam(req, "role"))
+		switch role {
+		case party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner:
+		default:
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		if !canReadRoleLedger(principal.Role, role) {
+			httpx.WriteProblem(w, req, httpx.CodeForbidden)
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		var asOf *time.Time
+		if raw := req.URL.Query().Get("as_of"); raw != "" {
+			parsed, parseErr := time.Parse("2006-01-02", raw)
+			if parseErr != nil {
+				httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+				return
+			}
+			asOf = &parsed
+		}
+		result, err := service.Summary(req.Context(), principal.TenantID, partyID, role, asOf)
+		if err != nil {
+			writeLedgerError(w, req, logger, "read party ledger summary", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	r.Get("/api/v1/parties/{partyId}/ledgers/{role}/entries", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		role := party.Role(chi.URLParam(req, "role"))
+		switch role {
+		case party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner:
+		default:
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		if !canReadRoleLedger(principal.Role, role) {
+			httpx.WriteProblem(w, req, httpx.CodeForbidden)
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		query := req.URL.Query()
+		filter := EntryFilter{Currency: query.Get("currency"), Status: query.Get("status"), Limit: 20}
+		if filter.Status == "" {
+			filter.Status = "all"
+		}
+		if filter.Currency != "ARS" && filter.Currency != "USD" || filter.Status != "all" && filter.Status != "active" && filter.Status != "voided" {
+			httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+			return
+		}
+		for key, target := range map[string]**time.Time{"from": &filter.From, "to": &filter.To} {
+			if raw := query.Get(key); raw != "" {
+				parsed, parseErr := time.Parse("2006-01-02", raw)
+				if parseErr != nil {
+					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+					return
+				}
+				*target = &parsed
+			}
+		}
+		for key, target := range map[string]*int{"limit": &filter.Limit, "offset": &filter.Offset} {
+			if raw := query.Get(key); raw != "" {
+				parsed, parseErr := strconv.Atoi(raw)
+				if parseErr != nil {
+					httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+					return
+				}
+				*target = parsed
+			}
+		}
+		if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || filter.Offset > 1_000_000 {
+			httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+			return
+		}
+		if raw := query.Get("project_id"); raw != "" {
+			if role != party.RoleCustomer {
+				httpx.ValidationError(w, req, map[string]string{"project_id": "invalid_value"})
+				return
+			}
+			id, parseErr := uuid.Parse(raw)
+			if parseErr != nil {
+				httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
+				return
+			}
+			filter.ProjectID = &id
+		}
+		result, err := service.Entries(req.Context(), principal.TenantID, partyID, role, filter)
+		if err != nil {
+			writeLedgerError(w, req, logger, "list party ledger entries", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	r.With(authz.RequirePermission(authz.PartyFinancesManage)).Post("/api/v1/parties/{partyId}/ledgers/{role}/openings", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		role := party.Role(chi.URLParam(req, "role"))
+		switch role {
+		case party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner:
+		default:
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		var body openingRequest
+		if err := httpx.DecodeJSON(w, req, &body); err != nil {
+			return
+		}
+		if body.RequestID == uuid.Nil {
+			httpx.ValidationError(w, req, map[string]string{"request_id": "invalid_value"})
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		receipt, err := service.CreateOpening(req.Context(), principal, OpeningCommand{RequestID: body.RequestID, PartyID: partyID,
+			Role: role, BalanceCents: body.Balance.AmountCents, Currency: body.Balance.Currency, EffectiveOn: body.EffectiveOn,
+			Description: body.Description, ConfirmResidual: body.ConfirmResidual}, audit.Entry{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+		if err != nil {
+			var fields party.FieldErrors
+			switch {
+			case errors.As(err, &fields):
+				httpx.ValidationError(w, req, fields)
+			case errors.Is(err, ErrInvalidCommand):
+				httpx.ValidationError(w, req, map[string]string{"request_id": "invalid_value"})
+			case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrOpeningConflict):
+				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+			case errors.Is(err, db.ErrNotFound):
+				httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			case errors.Is(err, db.ErrUnavailable):
+				httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			default:
+				if logger != nil {
+					logger.ErrorContext(req.Context(), "create party opening failed", "error", err)
+				}
+				httpx.WriteProblem(w, req, httpx.CodeInternal)
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(receipt)
+	})
+}
+
+func canReadRoleLedger(userRole authz.Role, ledgerRole party.Role) bool {
+	permission := authz.PartyFinancesManage
+	if ledgerRole == party.RoleCustomer {
+		permission = authz.BalancesView
+	}
+	return authz.Can(userRole, permission)
+}
+
+func writeLedgerError(w http.ResponseWriter, req *http.Request, logger *slog.Logger, action string, err error) {
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		httpx.WriteProblem(w, req, httpx.CodeNotFound)
+	case errors.Is(err, db.ErrUnavailable):
+		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+	default:
+		if logger != nil {
+			logger.ErrorContext(req.Context(), action, "error", err)
+		}
+		httpx.WriteProblem(w, req, httpx.CodeInternal)
+	}
+}

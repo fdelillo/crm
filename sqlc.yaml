@@ -149,9 +149,43 @@ sql:
         sql_package: pgx/v5
         overrides: *overrides
 
-  - name: quote
+  - name: ledger
     engine: postgresql
     schema: db/migrations
+    queries: internal/ledger/store
+    gen:
+      go:
+        package: store
+        out: internal/ledger/store
+        sql_package: pgx/v5
+        overrides: *overrides
+
+  - name: quote
+    engine: postgresql
+    # Quote's SQL surface intentionally stops before 007: its query models must not absorb
+    # unrelated ledger tables. Keep this migration list explicit when adding quote schema.
+    schema:
+      - db/migrations/00001_schemas.sql
+      - db/migrations/00002_tenant_functions.sql
+      - db/migrations/00003_tenants.sql
+      - db/migrations/00004_users.sql
+      - db/migrations/00005_sessions_user_tokens.sql
+      - db/migrations/00006_outbox_messages.sql
+      - db/migrations/00007_audit_log.sql
+      - db/migrations/00008_login_throttles.sql
+      - db/migrations/00009_readiness_schema_version.sql
+      - db/migrations/00010_company_configuration.sql
+      - db/migrations/00011_parties.sql
+      - db/migrations/00012_projects.sql
+      - db/migrations/00013_project_currency_changes.sql
+      - db/migrations/00014_project_notes.sql
+      - db/migrations/00015_project_attachments.sql
+      - db/migrations/00016_cash_accounts.sql
+      - db/migrations/00017_quotes.sql
+      - db/migrations/00018_direct_cash_movements.sql
+      - db/migrations/00019_quote_items_and_payment_terms.sql
+      - db/migrations/00020_cash_lifecycle_commands.sql
+      - db/migrations/00021_quote_events.sql
     queries: internal/quote/store
     gen:
       go:
