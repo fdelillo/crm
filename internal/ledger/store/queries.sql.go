@@ -45,27 +45,6 @@ func (q *Queries) EnsureLedger(ctx context.Context, arg EnsureLedgerParams) (App
 	return i, err
 }
 
-const getCustomerLedgerBalance = `-- name: GetCustomerLedgerBalance :one
-SELECT COALESCE(sum(e.signed_amount_cents), 0)::bigint AS balance_cents
-FROM app.ledger_entries e
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
-WHERE e.tenant_id = $1 AND e.ledger_id = $2 AND e.currency = $3
-    AND ov.operation_id IS NULL
-`
-
-type GetCustomerLedgerBalanceParams struct {
-	TenantID uuid.UUID
-	LedgerID uuid.UUID
-	Currency string
-}
-
-func (q *Queries) GetCustomerLedgerBalance(ctx context.Context, arg GetCustomerLedgerBalanceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, getCustomerLedgerBalance, arg.TenantID, arg.LedgerID, arg.Currency)
-	var balance_cents int64
-	err := row.Scan(&balance_cents)
-	return balance_cents, err
-}
-
 const getCustomerReceipt = `-- name: GetCustomerReceipt :one
 SELECT cr.id, cr.tenant_id, cr.operation_id, cr.ledger_id, pl.party_id, cr.project_id,
     cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at
@@ -168,6 +147,36 @@ func (q *Queries) GetPartyRole(ctx context.Context, arg GetPartyRoleParams) (Get
 	row := q.db.QueryRow(ctx, getPartyRole, arg.TenantID, arg.PartyID, arg.Role)
 	var i GetPartyRoleRow
 	err := row.Scan(&i.PartyID, &i.Role, &i.RemovedAt)
+	return i, err
+}
+
+const getVoidReferenceByOperation = `-- name: GetVoidReferenceByOperation :one
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.party_openings po
+JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
+WHERE po.tenant_id = $1 AND po.operation_id = $2
+UNION ALL
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+WHERE cr.tenant_id = $1 AND cr.operation_id = $2
+`
+
+type GetVoidReferenceByOperationParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+type GetVoidReferenceByOperationRow struct {
+	PartyID  uuid.UUID
+	Role     string
+	LedgerID uuid.UUID
+}
+
+func (q *Queries) GetVoidReferenceByOperation(ctx context.Context, arg GetVoidReferenceByOperationParams) (GetVoidReferenceByOperationRow, error) {
+	row := q.db.QueryRow(ctx, getVoidReferenceByOperation, arg.TenantID, arg.OperationID)
+	var i GetVoidReferenceByOperationRow
+	err := row.Scan(&i.PartyID, &i.Role, &i.LedgerID)
 	return i, err
 }
 
@@ -363,6 +372,44 @@ func (q *Queries) InsertSettlementPart(ctx context.Context, arg InsertSettlement
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listLedgerBalanceEntries = `-- name: ListLedgerBalanceEntries :many
+SELECT operation_id, signed_amount_cents
+FROM app.ledger_entries
+WHERE tenant_id = $1 AND ledger_id = $2 AND currency = $3
+ORDER BY effective_on, created_at, id
+`
+
+type ListLedgerBalanceEntriesParams struct {
+	TenantID uuid.UUID
+	LedgerID uuid.UUID
+	Currency string
+}
+
+type ListLedgerBalanceEntriesRow struct {
+	OperationID       uuid.UUID
+	SignedAmountCents int64
+}
+
+func (q *Queries) ListLedgerBalanceEntries(ctx context.Context, arg ListLedgerBalanceEntriesParams) ([]ListLedgerBalanceEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listLedgerBalanceEntries, arg.TenantID, arg.LedgerID, arg.Currency)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLedgerBalanceEntriesRow
+	for rows.Next() {
+		var i ListLedgerBalanceEntriesRow
+		if err := rows.Scan(&i.OperationID, &i.SignedAmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLedgerEntries = `-- name: ListLedgerEntries :many

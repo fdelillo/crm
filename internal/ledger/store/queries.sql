@@ -48,6 +48,17 @@ FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
 WHERE cr.tenant_id = @tenant_id AND cr.id = @id;
 
+-- name: GetVoidReferenceByOperation :one
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.party_openings po
+JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
+WHERE po.tenant_id = @tenant_id AND po.operation_id = @operation_id
+UNION ALL
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id;
+
 -- name: ListSettlementParts :many
 SELECT id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
     cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at
@@ -55,12 +66,11 @@ FROM app.settlement_parts
 WHERE tenant_id = @tenant_id AND operation_id = @operation_id
 ORDER BY position;
 
--- name: GetCustomerLedgerBalance :one
-SELECT COALESCE(sum(e.signed_amount_cents), 0)::bigint AS balance_cents
-FROM app.ledger_entries e
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
-WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id AND e.currency = @currency
-    AND ov.operation_id IS NULL;
+-- name: ListLedgerBalanceEntries :many
+SELECT operation_id, signed_amount_cents
+FROM app.ledger_entries
+WHERE tenant_id = @tenant_id AND ledger_id = @ledger_id AND currency = @currency
+ORDER BY effective_on, created_at, id;
 
 -- name: ListOpeningsForLedger :many
 SELECT id, operation_id
