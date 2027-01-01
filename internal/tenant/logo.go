@@ -16,6 +16,7 @@ import (
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/jpegscan"
 	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/tenant/store"
 	"github.com/google/uuid"
@@ -69,7 +70,10 @@ func validateLogo(data []byte) (contentType, ext string, err error) {
 		return "", "", ErrLogoInvalidImage
 	}
 	// Then the whole image, at most LogoMaxSide per side: a cut or damaged logo cannot be drawn, and every preview of the company would
-	// fail until somebody replaced it (005/plan §4.3).
+	// fail until somebody replaced it (005/plan §4.3). The scans of a JPEG are counted before, because they multiply the time it takes.
+	if err := jpegscan.Check(data); err != nil {
+		return "", "", ErrLogoInvalidImage
+	}
 	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
 		return "", "", ErrLogoInvalidImage
 	}

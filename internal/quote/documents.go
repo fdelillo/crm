@@ -29,8 +29,8 @@ var (
 	// ErrDocumentTooLarge is a document past MaxDocumentBytes or MaxDocumentPages. It is never cut to fit: the preview answers it as
 	// the 422 of its content.
 	ErrDocumentTooLarge = errors.New("quote: the document is past its limits")
-	// ErrUnreadableLogo is a logo whose image cannot be decoded. The company has a logo, so the document is not made without it: it is
-	// the recoverable 503, until the logo is replaced (005/plan §4.3).
+	// ErrUnreadableLogo is a logo whose image cannot be decoded, or a JPEG with too many scans to try. The company has a logo, so the
+	// document is not made without it: it is the recoverable 503, until the logo is replaced (005/plan §4.3).
 	ErrUnreadableLogo = errors.New("quote: the logo of the company cannot be decoded")
 )
 

@@ -480,7 +480,7 @@ Metadatos EXIF en el servidor:
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **Guardar los bytes validados sin modificarlos; no depender de que el cliente quite EXIF** | El backend no cambia los bytes (el usuario lo pidió); desde el 2027-01-01 la imagen se decodifica al subirla solo para rechazar una dañada, después de validar las dimensiones con el encabezado, y el resultado se descarta | Un cliente que no sea la SPA podría subir un JPEG con EXIF (ubicación, orientación) | **Elegida** (riesgo aceptado R-13 del plan; la SPA siempre vuelve a codificar, DD-F21) |
+| **Guardar los bytes validados sin modificarlos; no depender de que el cliente quite EXIF** | El backend no cambia los bytes (el usuario lo pidió); desde el 2027-01-01 la imagen se decodifica al subirla solo para rechazar una dañada, después de validar las dimensiones con el encabezado y de rechazar un JPEG con más de 100 pasadas (marcadores `SOS`; nota 2027-01-01 de ADR-011), y el resultado se descarta | Un cliente que no sea la SPA podría subir un JPEG con EXIF (ubicación, orientación) | **Elegida** (riesgo aceptado R-13 del plan; la SPA siempre vuelve a codificar, DD-F21) |
 | Quitar los segmentos EXIF en Go sin decodificar | Sin GPS en el bucket | Se pierde la orientación sin aplicarla (la foto queda de costado); código de parseo de JPEG propio | Descartada |
 | Decodificar y volver a codificar en Go | Limpieza total | Pérdida de calidad; cambia el comportamiento del backend; más CPU y memoria por subida que solo comprobar la imagen | Descartada |
 

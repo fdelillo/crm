@@ -5,11 +5,13 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/google/uuid"
 )
@@ -149,4 +151,29 @@ func TestQuotesHTTPPreviewAfterADamagedLogo(t *testing.T) {
 		t.Errorf("objects = %s, want %s", got, objects)
 	}
 	a.json("admin", "POST", "/api/v1/quotes/"+q.ID.String()+"/preview", `{"expected_revision":2}`, 200)
+}
+
+// T-005-B402 (ADR-011 note of 2027-01-01, 005/plan §4.3): a logo with too many scans that was saved before its upload counted them gives
+// the recoverable 503 in the preview, which works again once an administrator uploads another; the upload of such a file is the 422.
+func TestQuotesHTTPPreviewWithASavedLogoOfTooManyScans(t *testing.T) {
+	a := newProjectsAPI(t)
+	q := createQuoteAs(t, a.f, a.f.A, "Propuesta")
+	writeContent(t, a.f, a.f.A, q)
+	heavy := filefixture.JPEGWithScans(64, 64, 101)
+	if err := a.f.Storage.Put(context.Background(), a.f.A.LogoKey, bytes.NewReader(heavy), int64(len(heavy)), "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	preview := "/api/v1/quotes/" + q.ID.String() + "/preview"
+	if got := problemCode(t, a.json("operator", "POST", preview, `{"expected_revision":2}`, 503)); got != "service_unavailable" {
+		t.Errorf("preview: %s", got)
+	}
+	upload := func(data []byte, want int) *httptest.ResponseRecorder {
+		body, ct := logoMultipart(t, data, "file")
+		return a.raw("admin", "PUT", "/api/v1/tenant/logo", ct, body, "", want)
+	}
+	if got := problemCode(t, upload(heavy, 422)); got != "validation_failed:file/invalid_value" {
+		t.Errorf("upload: %s", got)
+	}
+	upload(filefixture.ProgressiveJPEG(), 200)
+	a.json("operator", "POST", preview, `{"expected_revision":2}`, 200)
 }
