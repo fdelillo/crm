@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/db/migrations"
+	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/ledger"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
@@ -66,6 +69,25 @@ func TestMigration00022_DownRefusesLedgerData(t *testing.T) {
 	if before == 0 {
 		t.Fatal("fixture seeded no ledger")
 	}
+	// Migration 00023 has its own guard: drop the receipt facts so that the rollback reaches 00022.
+	super := pgtest.SuperuserPool(t)
+	for _, query := range []string{
+		`DELETE FROM app.settlement_parts WHERE tenant_id=$1`,
+		`DELETE FROM app.cash_movements WHERE tenant_id=$1 AND classification='customer_receipt'`,
+		`DELETE FROM app.ledger_entries WHERE tenant_id=$1 AND kind='customer_receipt'`,
+		`DELETE FROM app.customer_receipts WHERE tenant_id=$1`,
+		`DELETE FROM app.operation_commands WHERE tenant_id=$1 AND command_kind='customer.receipt.create'`,
+		`DELETE FROM app.operations WHERE tenant_id=$1 AND owner='ledger' AND kind='customer_receipt'`,
+	} {
+		if _, err := super.Exec(ctx, query, c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		if _, err := provider.Up(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	_, err = provider.DownTo(ctx, 21)
 	if err == nil || !strings.Contains(err.Error(), "cannot roll back migration 00022") {
 		t.Fatalf("down = %v; want the ledger guard", err)
@@ -111,9 +133,9 @@ func TestMigration00023_DownRefusesReceiptFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := e2e.NewWithSeeder(t, pgtest.AppPool(t), app.NewTemplateSeeder(settings.NewTemplateSeeder(clock.Real{}), cash.Seeder{}))
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Migration guard receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Migration guard receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +145,7 @@ func TestMigration00023_DownRefusesReceiptFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Migration guard account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Migration guard account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +167,7 @@ func TestMigration00023_DownRefusesReceiptFacts(t *testing.T) {
 			`DELETE FROM app.operation_commands WHERE tenant_id=$1 AND operation_id=$2`,
 			`DELETE FROM app.audit_log WHERE tenant_id=$1 AND target_id=$2`,
 			`DELETE FROM app.operations WHERE tenant_id=$1 AND id=$2`,
+			`DELETE FROM app.party_ledgers WHERE tenant_id=$1 AND $2::uuid IS NOT NULL`,
 		} {
 			if _, err := super.Exec(context.Background(), query, admin.Principal.TenantID, created.OperationID); err != nil {
 				t.Error(err)
@@ -169,4 +192,10 @@ func TestMigration00023_DownRefusesReceiptFacts(t *testing.T) {
 	if !forced(t, "app.customer_receipts") || !forced(t, "app.settlement_parts") || !forced(t, "app.ledger_entries") || !forced(t, "app.operations") {
 		t.Fatal("RLS FORCE was not restored after rejected Down 00023")
 	}
+}
+
+// receiptEmail returns a contact address: a party needs a phone or an email.
+func receiptEmail() *string {
+	email := uuid.NewString() + "@example.test"
+	return &email
 }

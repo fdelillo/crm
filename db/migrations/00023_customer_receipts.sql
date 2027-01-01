@@ -26,7 +26,9 @@ ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_target_chk 
 );
 
 CREATE TABLE app.customer_receipts (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL,
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
     ledger_id uuid NOT NULL, project_id uuid, total_cents bigint NOT NULL, currency text NOT NULL,
     description text NOT NULL, credit_confirmed boolean NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT customer_receipts_pkey PRIMARY KEY (id),
@@ -44,7 +46,9 @@ CREATE INDEX customer_receipts_ledger_history_idx ON app.customer_receipts (tena
 CREATE INDEX customer_receipts_project_idx ON app.customer_receipts (tenant_id, project_id) WHERE project_id IS NOT NULL;
 
 CREATE TABLE app.settlement_parts (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL,
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
     position smallint NOT NULL, medium text NOT NULL, account_id uuid NOT NULL, cash_movement_id uuid NOT NULL,
     cash_amount_cents bigint NOT NULL, cash_currency text NOT NULL, settlement_amount_cents bigint NOT NULL,
     settlement_currency text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
@@ -114,12 +118,11 @@ DROP INDEX app.ledger_entries_project_history_idx;
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_project_kind_chk;
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_project_fk;
 ALTER TABLE app.ledger_entries DROP COLUMN project_id;
-ALTER TABLE app.ledger_entries ADD CONSTRAINT ledger_entries_kind_chk CHECK (kind IN ('party_opening', 'customer_receipt'));
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_kind_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk CHECK (command_kind IN (
     'money_account.create', 'money_account.update', 'money_account.archive', 'money_account.restore',
     'operation.void', 'cash.income.create', 'cash.expense.create', 'cash.transfer.create', 'cash.opening.create',
-    'party.opening.create'
+    'party.opening.create', 'customer.receipt.create'
 ));
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_target_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_target_chk CHECK (

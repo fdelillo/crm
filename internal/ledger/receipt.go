@@ -159,11 +159,11 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 			return fields
 		}
 		q := store.New(tx)
-		ledgerRow, err := q.EnsureLedger(ctx, store.EnsureLedgerParams{TenantID: p.TenantID, PartyID: input.PartyID, Role: string(party.RoleCustomer), Currency: input.Currency})
+		ledgerID, err := customerLedgerID(ctx, q, p.TenantID, input.PartyID, input.Currency)
 		if err != nil {
-			return db.MapError(err)
+			return err
 		}
-		balance, err := q.GetCustomerLedgerBalance(ctx, store.GetCustomerLedgerBalanceParams{TenantID: p.TenantID, LedgerID: ledgerRow.ID, Currency: input.Currency})
+		balance, err := q.GetCustomerLedgerBalance(ctx, store.GetCustomerLedgerBalanceParams{TenantID: p.TenantID, LedgerID: ledgerID, Currency: input.Currency})
 		if err != nil {
 			return db.MapError(err)
 		}
@@ -181,11 +181,11 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		if err != nil {
 			return err
 		}
-		row, err := q.InsertCustomerReceipt(ctx, store.InsertCustomerReceiptParams{TenantID: p.TenantID, OperationID: draft.ID(), LedgerID: ledgerRow.ID, TotalCents: input.TotalCents, Currency: input.Currency, Description: strings.TrimSpace(input.Description), CreditConfirmed: input.ConfirmCredit})
+		row, err := q.InsertCustomerReceipt(ctx, store.InsertCustomerReceiptParams{TenantID: p.TenantID, OperationID: draft.ID(), LedgerID: ledgerID, TotalCents: input.TotalCents, Currency: input.Currency, Description: strings.TrimSpace(input.Description), CreditConfirmed: input.ConfirmCredit})
 		if err != nil {
 			return db.MapError(err)
 		}
-		if _, err := q.InsertEntry(ctx, store.InsertEntryParams{TenantID: p.TenantID, LedgerID: ledgerRow.ID, OperationID: draft.ID(), LineNumber: 1, Kind: string(operation.KindCustomerReceipt), SourceID: row.ID, SignedAmountCents: -input.TotalCents, Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description)}); err != nil {
+		if _, err := q.InsertEntry(ctx, store.InsertEntryParams{TenantID: p.TenantID, LedgerID: ledgerID, OperationID: draft.ID(), LineNumber: 1, Kind: string(operation.KindCustomerReceipt), SourceID: row.ID, SignedAmountCents: -input.TotalCents, Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description)}); err != nil {
 			return db.MapError(err)
 		}
 		movements := make([]cash.PostingMovement, len(input.Settlements))
@@ -220,7 +220,7 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		if err := ops.RecordCommandInTx(ctx, tx, p.TenantID, operation.Command{RequestID: input.RequestID, ActorID: p.UserID, Kind: "customer.receipt.create", TargetType: "customer_receipt", TargetID: row.ID, OperationID: uuid.NullUUID{UUID: draft.ID(), Valid: true}, FingerprintVersion: fingerprint.Version, Fingerprint: fingerprint.Sum[:], Receipt: encoded}); err != nil {
 			return db.MapError(err)
 		}
-		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "customer_receipt_created", "customer_receipt", &row.ID
+		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "customer_receipt.created", "customer_receipt", &row.ID
 		meta.Data = map[string]any{"party_id": input.PartyID, "operation_id": draft.ID(), "currency": input.Currency}
 		return s.audit.Record(ctx, tx, meta)
 	})
@@ -238,6 +238,25 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		return CommandReceipt{}, err
 	}
 	return receipt, nil
+}
+
+// customerLedgerID returns the customer's ledger in one currency, creating it on first use.
+// The caller holds the party role lock, which serializes the creation.
+func customerLedgerID(ctx context.Context, q *store.Queries, tenantID, partyID uuid.UUID, currency string) (uuid.UUID, error) {
+	ledgers, err := q.ListLedgersForParty(ctx, store.ListLedgersForPartyParams{TenantID: tenantID, PartyID: partyID, Role: string(party.RoleCustomer)})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("ledger: find party ledger: %w", db.MapError(err))
+	}
+	for _, row := range ledgers {
+		if row.Currency == currency {
+			return row.ID, nil
+		}
+	}
+	row, err := q.EnsureLedger(ctx, store.EnsureLedgerParams{TenantID: tenantID, PartyID: partyID, Role: string(party.RoleCustomer), Currency: currency})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("ledger: create party ledger: %w", db.MapError(err))
+	}
+	return row.ID, nil
 }
 
 func (s *Service) reconcileCustomerReceiptCommand(ctx context.Context, p authz.Principal, input CustomerReceiptCommand, fingerprint operation.CommandFingerprint) (CommandReceipt, bool, error) {
@@ -357,12 +376,12 @@ func (s *Service) GetCustomerReceipt(ctx context.Context, tenantID, receiptID uu
 			return operation.ErrIntegrity
 		}
 		authors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{opRef.ActorID})
-		if err != nil {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return db.MapError(err)
 		}
 		author, ok := authors[opRef.ActorID]
 		if !ok || strings.TrimSpace(author.Name) == "" {
-			return db.ErrNotFound
+			return operation.ErrIntegrity
 		}
 		accountSnapshots, err := (cash.Reader{}).AccountsInTx(ctx, tx, tenantID, true)
 		if err != nil {
@@ -375,19 +394,19 @@ func (s *Service) GetCustomerReceipt(ctx context.Context, tenantID, receiptID uu
 		result = CustomerReceipt{ID: row.ID, OperationID: row.OperationID, PartyID: row.PartyID, ProjectID: nullUUIDPointer(row.ProjectID), Total: SignedMoney{AmountCents: row.TotalCents, Currency: row.Currency}, EffectiveOn: opRef.EffectiveOn.Format("2006-01-02"), Description: row.Description, Author: ReceiptAuthor{ID: opRef.ActorID, Name: author.Name}, CreatedAt: opRef.CreatedAt, Settlements: make([]ReceiptSettlement, 0, len(parts))}
 		if opRef.Void != nil {
 			voidAuthors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{opRef.Void.ActorID})
-			if err != nil {
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
 				return db.MapError(err)
 			}
 			voidAuthor, ok := voidAuthors[opRef.Void.ActorID]
 			if !ok || strings.TrimSpace(voidAuthor.Name) == "" {
-				return db.ErrNotFound
+				return operation.ErrIntegrity
 			}
 			result.Void = &ReceiptVoid{ID: opRef.Void.ID, Reason: opRef.Void.Reason, Author: ReceiptAuthor{ID: opRef.Void.ActorID, Name: voidAuthor.Name}, CreatedAt: opRef.Void.CreatedAt}
 		}
 		for _, part := range parts {
 			account, ok := accounts[part.AccountID]
 			if !ok {
-				return db.ErrNotFound
+				return operation.ErrIntegrity
 			}
 			result.Settlements = append(result.Settlements, ReceiptSettlement{ID: part.ID, Medium: part.Medium, Account: ReceiptAccount{ID: account.ID, Name: account.Name, Type: string(account.Type), Currency: string(account.Currency)}, Cash: SignedMoney{AmountCents: part.CashAmountCents, Currency: part.CashCurrency}, Settled: SignedMoney{AmountCents: part.SettlementAmountCents, Currency: part.SettlementCurrency}})
 		}

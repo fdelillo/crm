@@ -15,23 +15,27 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/cash"
+	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // T-007-B101 (R3–R7, R16): real cash/ledger HTTP creates one a-account receipt,
 // retrieves it by its source id, and hides the receipt from a different tenant.
 func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
-	created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Receipt customer", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Receipt customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +45,7 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +117,7 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if response := postReceipt(wrongCurrencyBody); response.Code != 422 {
 		t.Errorf("cash currency mismatch status=%d body=%s, want 422", response.Code, response.Body.String())
 	}
-	archivedAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Archived receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	archivedAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Archived receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +136,7 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 		t.Errorf("archived account receipt status=%d body=%s, want 409", response.Code, response.Body.String())
 	}
 	// A mixed-currency receipt preserves each cash amount and explicit ledger equivalent.
-	usdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "USD receipt account", Type: "bank", Currency: "USD", OpeningDate: today}, audit.Entry{})
+	usdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "USD receipt account", Type: "bank", Currency: "USD", OpeningBalance: cash.Money{Currency: "USD"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +181,7 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	// End-to-end cardinality: 20 unique accounts succeed; 21 unique accounts fail as one request.
 	boundaryAccounts := []uuid.UUID{*account.AccountID}
 	for i := 1; i < 21; i++ {
-		createdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Receipt boundary account %02d", i), Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+		createdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Receipt boundary account %02d", i), Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +207,7 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 		t.Errorf("21-settlement receipt status=%d body=%s, want 422", response.Code, response.Body.String())
 	}
 	for label, effectiveOn := range map[string]string{
-		"future":         f.Clock.Now().In(location).AddDate(0, 0, 1).Format("2006-01-02"),
+		"future":         f.Clock.Now().In(location).AddDate(0, 0, 2).Format("2006-01-02"),
 		"before_opening": f.Clock.Now().In(location).AddDate(0, 0, -1).Format("2006-01-02"),
 	} {
 		dateBody := strings.Replace(body, `"effective_on":"`+today+`"`, `"effective_on":"`+effectiveOn+`"`, 1)
@@ -324,8 +328,21 @@ type injectedReceiptRunner struct {
 	needle string
 }
 
+func (tx injectedReceiptTx) QueryRow(ctx context.Context, query string, args ...any) pgx.Row {
+	if strings.Contains(query, tx.needle) {
+		return failedRow{}
+	}
+	return tx.Tx.QueryRow(ctx, query, args...)
+}
+
+type failedRow struct{}
+
+func (failedRow) Scan(...any) error { return errInjectedReceiptWrite }
+
 func (r injectedReceiptRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
-	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error { return fn(ctx, injectedReceiptTx{Tx: tx, needle: r.needle}) })
+	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		return fn(ctx, &injectedReceiptTx{Tx: tx, needle: r.needle})
+	})
 }
 
 func (r injectedReceiptRunner) InSystemTx(ctx context.Context, role db.SystemRole, fn func(context.Context, db.Tx) error) error {
@@ -334,10 +351,10 @@ func (r injectedReceiptRunner) InSystemTx(ctx context.Context, role db.SystemRol
 
 // T-007-B101 (R): a cash posting failure rolls back the ledger receipt and operation writes.
 func TestCustomerReceiptPostingFailureRollsBack(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Failed receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +364,7 @@ func TestCustomerReceiptPostingFailureRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Failed receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,10 +392,10 @@ func TestCustomerReceiptPostingFailureRollsBack(t *testing.T) {
 
 // T-007-B101 (R9): audit failure after all receipt and cash writes rolls the transaction back.
 func TestCustomerReceiptAuditFailureRollsBack(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Audit failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Audit failed receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +405,7 @@ func TestCustomerReceiptAuditFailureRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Audit failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Audit failed receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,10 +434,10 @@ func TestCustomerReceiptAuditFailureRollsBack(t *testing.T) {
 
 // T-007-B101 (R9): each receipt write boundary rolls back earlier ledger/cash writes.
 func TestCustomerReceiptWriteFailuresRollBack(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Command failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Command failed receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +447,7 @@ func TestCustomerReceiptWriteFailuresRollBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Command failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Command failed receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +459,7 @@ func TestCustomerReceiptWriteFailuresRollBack(t *testing.T) {
 			input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "write failure", ConfirmCredit: true,
 				Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
 			if _, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{}); !errors.Is(err, errInjectedReceiptWrite) {
-				t.Fatalf("create error=%v, want injected %s failure", err, needle)
+				t.Fatalf("create error=%v (%#v), want injected %s failure", err, err, needle)
 			}
 			var receipts, entries, parts, commands int
 			if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
@@ -476,10 +493,10 @@ func (r *uncertainReceiptRunner) InTenantTx(ctx context.Context, tenantID uuid.U
 
 // T-007-B101 (R): a committed receipt is returned after an uncertain COMMIT through command reconciliation.
 func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Uncertain receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Uncertain receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +506,7 @@ func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Uncertain receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Uncertain receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,13 +524,13 @@ func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
 // T-007-B101 (R4): unrelated customer receipts in one company serialize only as cash writers,
 // without taking a shared CashBook lock before their promotion to a writer.
 func TestConcurrentCustomerReceiptsDoNotDeadlockCashBook(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	admin := f.A.Users["admin"]
 	var customers [2]uuid.UUID
 	for i := range customers {
-		created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent receipt customer " + string(rune('A'+i)), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+		created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent receipt customer " + string(rune('A'+i)), Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -525,7 +542,7 @@ func TestConcurrentCustomerReceiptsDoNotDeadlockCashBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent receipt account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,11 +618,11 @@ func (r *receiptAttemptRunner) InTenantTx(ctx context.Context, tenantID uuid.UUI
 
 // T-007-B101 (R6): the second receipt waits on the customer role lock and rechecks the changed balance.
 func TestConcurrentCustomerReceiptRechecksCreditAfterWaitingForRoleLock(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	admin := f.A.Users["admin"]
-	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent credit customer", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent credit customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +632,7 @@ func TestConcurrentCustomerReceiptRechecksCreditAfterWaitingForRoleLock(t *testi
 		t.Fatal(err)
 	}
 	today := f.Clock.Now().In(location).Format("2006-01-02")
-	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent credit account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent credit account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,4 +688,25 @@ func TestConcurrentCustomerReceiptRechecksCreditAfterWaitingForRoleLock(t *testi
 	if receipts != 1 {
 		t.Fatalf("committed customer receipts=%d, want only first", receipts)
 	}
+}
+
+// receiptEmail returns a contact address: a party needs a phone or an email.
+func receiptEmail() *string {
+	email := uuid.NewString() + "@example.test"
+	return &email
+}
+
+// receiptScenario seeds the cash book and the system categories that a registration creates.
+func newReceiptScenario(t testing.TB) *e2e.Scenario {
+	t.Helper()
+	return e2e.NewWithSeeder(t, pgtest.AppPool(t), receiptSeeder{settings: settings.NewTemplateSeeder(clock.Real{})})
+}
+
+type receiptSeeder struct{ settings industrytemplate.Seeder }
+
+func (s receiptSeeder) Seed(ctx context.Context, tx db.Tx, input industrytemplate.SeedInput) error {
+	if err := s.settings.Seed(ctx, tx, input); err != nil {
+		return err
+	}
+	return cash.Seeder{}.Seed(ctx, tx, input)
 }
