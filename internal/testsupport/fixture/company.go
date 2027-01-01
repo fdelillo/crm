@@ -3,6 +3,7 @@ package fixture
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -230,6 +231,44 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, $3, -100, 'ARS', current_date, 'Fixture opening', true) RETURNING id`, tenantID, operationID, ledgerID).Scan(&id)
 		return id, err
 	},
+	"customer_receipts": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		var partyID, ledgerID, operationID, accountID, receiptID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id,name,search_name,kind) VALUES ($1,'Fixture receipt customer','fixture receipt customer','person') RETURNING id`, tenantID).Scan(&partyID); err != nil {
+			return uuid.Nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO app.party_roles (tenant_id,party_id,role) VALUES ($1,$2,'customer')`, tenantID, partyID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id,party_id,role,currency) VALUES ($1,$2,'customer','ARS') RETURNING id`, tenantID, partyID).Scan(&ledgerID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','customer_receipt',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.customer_receipts (tenant_id,operation_id,ledger_id,total_cents,currency,description,credit_confirmed) VALUES ($1,$2,$3,100,'ARS','Fixture receipt',false) RETURNING id`, tenantID, operationID, ledgerID).Scan(&receiptID); err != nil {
+			return uuid.Nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO app.ledger_entries (tenant_id,ledger_id,operation_id,line_number,kind,source_id,signed_amount_cents,currency,effective_on,description) VALUES ($1,$2,$3,1,'customer_receipt',$4,-100,'ARS',current_date,'Fixture receipt')`, tenantID, ledgerID, operationID, receiptID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO app.money_accounts (tenant_id,name,type,currency,opening_date,created_by) VALUES ($1,'Fixture receipt cash','cash','ARS',current_date,$2) RETURNING id`, tenantID, userID).Scan(&accountID); err != nil {
+			return uuid.Nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO app.cash_movements (tenant_id,operation_id,account_id,line_number,direction,amount_cents,amount_currency,effective_on,classification,party_id,description) VALUES ($1,$2,$3,1,'in',100,'ARS',current_date,'customer_receipt',$4,'Fixture receipt')`, tenantID, operationID, accountID, partyID); err != nil {
+			return uuid.Nil, err
+		}
+		return receiptID, nil
+	},
+	"settlement_parts": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		var operationID, accountID, movementID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT cr.operation_id,cm.account_id,cm.id FROM app.customer_receipts cr JOIN app.cash_movements cm ON cm.tenant_id=cr.tenant_id AND cm.operation_id=cr.operation_id WHERE cr.tenant_id=$1 ORDER BY cr.created_at DESC LIMIT 1`, tenantID).Scan(&operationID, &accountID, &movementID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, err
+		}
+		// Acting for another company, row security hides its receipt: the insert is still attempted so that it is rejected.
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO app.settlement_parts (tenant_id,operation_id,position,medium,account_id,cash_movement_id,cash_amount_cents,cash_currency,settlement_amount_cents,settlement_currency) VALUES ($1,$2,1,'money_account',$3,$4,100,'ARS',100,'ARS') RETURNING id`, tenantID, operationID, accountID, movementID).Scan(&id)
+		return id, err
+	},
 	"party_phones": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
 		var partyID uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
@@ -409,7 +448,7 @@ func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Compan
 	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
-		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings") {
+		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings" || name == "customer_receipts" || name == "settlement_parts") {
 			continue
 		}
 		if name != "tenants" && name != "users" {
@@ -434,6 +473,11 @@ func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Compan
 	order = moveBefore(order, "party_ledgers", "ledger_entries")
 	order = moveBefore(order, "operations", "ledger_entries")
 	order = moveBefore(order, "operations", "party_openings")
+	order = moveBefore(order, "party_ledgers", "customer_receipts")
+	order = moveBefore(order, "operations", "customer_receipts")
+	order = moveBefore(order, "money_accounts", "customer_receipts")
+	order = moveBefore(order, "customer_receipts", "settlement_parts")
+	order = moveBefore(order, "operations", "settlement_parts")
 	for _, name := range order {
 		id, err := CompanyInserters[name](ctx, tx, c.ID, c.UserID)
 		if err != nil {

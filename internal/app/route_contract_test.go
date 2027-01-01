@@ -27,8 +27,6 @@ var pendingOperations = map[string]string{
 	"POST /api/v1/quotes/{quoteId}/revoke-link":                     "5",
 	"GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf": "5",
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/statement-query": "5",
-	"POST /api/v1/customer-receipts":                                "1",
-	"GET /api/v1/customer-receipts/{receiptId}":                     "5",
 	"GET /api/v1/customer-receipts/{receiptId}/document":            "5",
 	"POST /api/v1/purchases":                                        "2",
 	"GET /api/v1/purchases":                                         "2",

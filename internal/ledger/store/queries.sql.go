@@ -45,6 +45,73 @@ func (q *Queries) EnsureLedger(ctx context.Context, arg EnsureLedgerParams) (App
 	return i, err
 }
 
+const getCustomerLedgerBalance = `-- name: GetCustomerLedgerBalance :one
+SELECT COALESCE(sum(e.signed_amount_cents), 0)::bigint AS balance_cents
+FROM app.ledger_entries e
+LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
+WHERE e.tenant_id = $1 AND e.ledger_id = $2 AND e.currency = $3
+    AND ov.operation_id IS NULL
+`
+
+type GetCustomerLedgerBalanceParams struct {
+	TenantID uuid.UUID
+	LedgerID uuid.UUID
+	Currency string
+}
+
+func (q *Queries) GetCustomerLedgerBalance(ctx context.Context, arg GetCustomerLedgerBalanceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getCustomerLedgerBalance, arg.TenantID, arg.LedgerID, arg.Currency)
+	var balance_cents int64
+	err := row.Scan(&balance_cents)
+	return balance_cents, err
+}
+
+const getCustomerReceipt = `-- name: GetCustomerReceipt :one
+SELECT cr.id, cr.tenant_id, cr.operation_id, cr.ledger_id, pl.party_id, cr.project_id,
+    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+WHERE cr.tenant_id = $1 AND cr.id = $2
+`
+
+type GetCustomerReceiptParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetCustomerReceiptRow struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	PartyID         uuid.UUID
+	ProjectID       uuid.NullUUID
+	TotalCents      int64
+	Currency        string
+	Description     string
+	CreditConfirmed bool
+	CreatedAt       time.Time
+}
+
+func (q *Queries) GetCustomerReceipt(ctx context.Context, arg GetCustomerReceiptParams) (GetCustomerReceiptRow, error) {
+	row := q.db.QueryRow(ctx, getCustomerReceipt, arg.TenantID, arg.ID)
+	var i GetCustomerReceiptRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.LedgerID,
+		&i.PartyID,
+		&i.ProjectID,
+		&i.TotalCents,
+		&i.Currency,
+		&i.Description,
+		&i.CreditConfirmed,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getOpeningByEntrySource = `-- name: GetOpeningByEntrySource :one
 SELECT id, operation_id, signed_balance_cents, currency, effective_on, description
 FROM app.party_openings
@@ -104,12 +171,56 @@ func (q *Queries) GetPartyRole(ctx context.Context, arg GetPartyRoleParams) (Get
 	return i, err
 }
 
+const insertCustomerReceipt = `-- name: InsertCustomerReceipt :one
+INSERT INTO app.customer_receipts (tenant_id, operation_id, ledger_id, project_id, total_cents, currency, description, credit_confirmed)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, tenant_id, operation_id, ledger_id, project_id, total_cents, currency, description, credit_confirmed, created_at
+`
+
+type InsertCustomerReceiptParams struct {
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	ProjectID       uuid.NullUUID
+	TotalCents      int64
+	Currency        string
+	Description     string
+	CreditConfirmed bool
+}
+
+func (q *Queries) InsertCustomerReceipt(ctx context.Context, arg InsertCustomerReceiptParams) (AppCustomerReceipt, error) {
+	row := q.db.QueryRow(ctx, insertCustomerReceipt,
+		arg.TenantID,
+		arg.OperationID,
+		arg.LedgerID,
+		arg.ProjectID,
+		arg.TotalCents,
+		arg.Currency,
+		arg.Description,
+		arg.CreditConfirmed,
+	)
+	var i AppCustomerReceipt
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.LedgerID,
+		&i.ProjectID,
+		&i.TotalCents,
+		&i.Currency,
+		&i.Description,
+		&i.CreditConfirmed,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO app.ledger_entries (tenant_id, ledger_id, operation_id, line_number, kind, source_id,
-    signed_amount_cents, currency, effective_on, description)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    signed_amount_cents, currency, effective_on, description, project_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, tenant_id, ledger_id, operation_id, line_number, kind, source_id, signed_amount_cents,
-    currency, effective_on, description, created_at
+    currency, effective_on, description, created_at, project_id
 `
 
 type InsertEntryParams struct {
@@ -123,6 +234,7 @@ type InsertEntryParams struct {
 	Currency          string
 	EffectiveOn       pgtype.Date
 	Description       string
+	ProjectID         uuid.NullUUID
 }
 
 func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (AppLedgerEntry, error) {
@@ -137,6 +249,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (AppLe
 		arg.Currency,
 		arg.EffectiveOn,
 		arg.Description,
+		arg.ProjectID,
 	)
 	var i AppLedgerEntry
 	err := row.Scan(
@@ -152,6 +265,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (AppLe
 		&i.EffectiveOn,
 		&i.Description,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -200,6 +314,57 @@ func (q *Queries) InsertOpening(ctx context.Context, arg InsertOpeningParams) (A
 	return i, err
 }
 
+const insertSettlementPart = `-- name: InsertSettlementPart :one
+INSERT INTO app.settlement_parts (tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency)
+VALUES ($1, $2, $3, 'money_account', $4, $5,
+    $6, $7, $8, $9)
+RETURNING id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at
+`
+
+type InsertSettlementPartParams struct {
+	TenantID              uuid.UUID
+	OperationID           uuid.UUID
+	Position              int16
+	AccountID             uuid.UUID
+	CashMovementID        uuid.UUID
+	CashAmountCents       int64
+	CashCurrency          string
+	SettlementAmountCents int64
+	SettlementCurrency    string
+}
+
+func (q *Queries) InsertSettlementPart(ctx context.Context, arg InsertSettlementPartParams) (AppSettlementPart, error) {
+	row := q.db.QueryRow(ctx, insertSettlementPart,
+		arg.TenantID,
+		arg.OperationID,
+		arg.Position,
+		arg.AccountID,
+		arg.CashMovementID,
+		arg.CashAmountCents,
+		arg.CashCurrency,
+		arg.SettlementAmountCents,
+		arg.SettlementCurrency,
+	)
+	var i AppSettlementPart
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.Position,
+		&i.Medium,
+		&i.AccountID,
+		&i.CashMovementID,
+		&i.CashAmountCents,
+		&i.CashCurrency,
+		&i.SettlementAmountCents,
+		&i.SettlementCurrency,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listLedgerEntries = `-- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
     e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
@@ -214,15 +379,30 @@ type ListLedgerEntriesParams struct {
 	LedgerID uuid.UUID
 }
 
-func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]AppLedgerEntry, error) {
+type ListLedgerEntriesRow struct {
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	LedgerID          uuid.UUID
+	OperationID       uuid.UUID
+	LineNumber        int16
+	Kind              string
+	SourceID          uuid.UUID
+	SignedAmountCents int64
+	Currency          string
+	EffectiveOn       pgtype.Date
+	Description       string
+	CreatedAt         time.Time
+}
+
+func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]ListLedgerEntriesRow, error) {
 	rows, err := q.db.Query(ctx, listLedgerEntries, arg.TenantID, arg.LedgerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AppLedgerEntry
+	var items []ListLedgerEntriesRow
 	for rows.Next() {
-		var i AppLedgerEntry
+		var i ListLedgerEntriesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
@@ -367,6 +547,52 @@ func (q *Queries) ListOpeningsForLedger(ctx context.Context, arg ListOpeningsFor
 	for rows.Next() {
 		var i ListOpeningsForLedgerRow
 		if err := rows.Scan(&i.ID, &i.OperationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettlementParts = `-- name: ListSettlementParts :many
+SELECT id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
+    cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at
+FROM app.settlement_parts
+WHERE tenant_id = $1 AND operation_id = $2
+ORDER BY position
+`
+
+type ListSettlementPartsParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+func (q *Queries) ListSettlementParts(ctx context.Context, arg ListSettlementPartsParams) ([]AppSettlementPart, error) {
+	rows, err := q.db.Query(ctx, listSettlementParts, arg.TenantID, arg.OperationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppSettlementPart
+	for rows.Next() {
+		var i AppSettlementPart
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OperationID,
+			&i.Position,
+			&i.Medium,
+			&i.AccountID,
+			&i.CashMovementID,
+			&i.CashAmountCents,
+			&i.CashCurrency,
+			&i.SettlementAmountCents,
+			&i.SettlementCurrency,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
