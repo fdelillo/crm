@@ -7,6 +7,10 @@ ALTER TABLE app.operations ADD CONSTRAINT operations_owner_kind_chk CHECK (
     OR (owner = 'ledger' AND kind IN ('party_opening', 'customer_receipt'))
 );
 
+ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_target_chk;
+ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_target_chk CHECK (
+    target_type IN ('money_account', 'operation', 'party')
+);
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_kind_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk CHECK (command_kind IN (
     'money_account.create', 'money_account.update', 'money_account.archive', 'money_account.restore',
@@ -97,6 +101,12 @@ CREATE POLICY tenant_isolation ON app.party_openings FOR ALL TO PUBLIC
 -- DELETE grant is added: openings and entries are append-only and operation_voids is the tombstone.
 
 -- +goose Down
+-- The owner is subject to FORCE RLS: lift it so that the guard sees every company's rows.
+ALTER TABLE app.party_openings NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.ledger_entries NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.party_ledgers NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.operations NO FORCE ROW LEVEL SECURITY;
+-- +goose StatementBegin
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM app.party_openings)
@@ -107,6 +117,8 @@ BEGIN
     END IF;
 END;
 $$;
+-- +goose StatementEnd
+ALTER TABLE app.operations FORCE ROW LEVEL SECURITY;
 DROP TABLE app.party_openings;
 DROP TABLE app.ledger_entries;
 DROP TABLE app.party_ledgers;
@@ -119,4 +131,8 @@ ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk CH
     command_kind IN ('money_account.create', 'money_account.update', 'money_account.archive',
         'money_account.restore', 'operation.void', 'cash.income.create', 'cash.expense.create',
         'cash.transfer.create', 'cash.opening.create')
+);
+ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_target_chk;
+ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_target_chk CHECK (
+    target_type IN ('money_account', 'operation')
 );

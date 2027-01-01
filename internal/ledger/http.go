@@ -56,6 +56,13 @@ func (r *openingRequest) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(rawMoney.AmountCents), []byte("null")) || bytes.Equal(bytes.TrimSpace(rawMoney.Currency), []byte("null")) {
 		return errors.New("opening money fields cannot be null")
 	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if raw, present := members["confirm_residual"]; present && string(raw) == "null" {
+		return errors.New("confirm_residual cannot be null")
+	}
 	var moneyAmount int64
 	var moneyCurrency string
 	if err := json.Unmarshal(rawMoney.AmountCents, &moneyAmount); err != nil && len(rawMoney.AmountCents) != 0 {
@@ -72,11 +79,6 @@ func (r *openingRequest) UnmarshalJSON(data []byte) error {
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Get("/api/v1/parties/{partyId}/ledgers/{role}", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
-		if err != nil {
-			httpx.WriteProblem(w, req, httpx.CodeNotFound)
-			return
-		}
 		role := party.Role(chi.URLParam(req, "role"))
 		switch role {
 		case party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner:
@@ -87,6 +89,11 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		principal, _ := authz.PrincipalFrom(req.Context())
 		if !canReadRoleLedger(principal.Role, role) {
 			httpx.WriteProblem(w, req, httpx.CodeForbidden)
+			return
+		}
+		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
 			return
 		}
 		if service == nil {
@@ -112,11 +119,6 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	})
 	r.Get("/api/v1/parties/{partyId}/ledgers/{role}/entries", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
-		if err != nil {
-			httpx.WriteProblem(w, req, httpx.CodeNotFound)
-			return
-		}
 		role := party.Role(chi.URLParam(req, "role"))
 		switch role {
 		case party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner:
@@ -127,6 +129,11 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		principal, _ := authz.PrincipalFrom(req.Context())
 		if !canReadRoleLedger(principal.Role, role) {
 			httpx.WriteProblem(w, req, httpx.CodeForbidden)
+			return
+		}
+		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
 			return
 		}
 		if service == nil {
@@ -227,7 +234,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 			case errors.Is(err, ErrRoleUnavailable):
 				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
-			case errors.Is(err, db.ErrNotFound):
+			case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
 				httpx.WriteProblem(w, req, httpx.CodeNotFound)
 			case errors.Is(err, db.ErrUnavailable):
 				httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
@@ -255,7 +262,7 @@ func canReadRoleLedger(userRole authz.Role, ledgerRole party.Role) bool {
 
 func writeLedgerError(w http.ResponseWriter, req *http.Request, logger *slog.Logger, action string, err error) {
 	switch {
-	case errors.Is(err, db.ErrNotFound):
+	case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
 	case errors.Is(err, db.ErrUnavailable), errors.Is(err, ErrLedgerTooLarge):
 		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)

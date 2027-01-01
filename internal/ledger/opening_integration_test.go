@@ -233,6 +233,7 @@ func TestOpeningCommitUncertaintyReconcilesAndRemainsRecoverable(t *testing.T) {
 	}
 	unknownInput := input
 	unknownInput.RequestID = uuid.New()
+	unknownInput.Currency = "USD" // the ARS book already has its opening
 	unknownRunner := &uncertainOpeningRunner{TxRunner: f.Runner, failReconcile: true}
 	unknownService := NewService(unknownRunner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
 	if _, err := unknownService.CreateOpening(ctx, admin, unknownInput, audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
