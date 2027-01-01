@@ -22,8 +22,10 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/objectstore"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/quote/pdf"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
@@ -85,6 +87,14 @@ func (userNames) AuthorNamesInTx(ctx context.Context, tx db.Tx, tenantID uuid.UU
 		}
 	}
 	return names, nil
+}
+
+// testCompany is the identity of the company of these tests, with no logo. The real one, with its logo and its storage, is tested in
+// tenant, which quote does not import, and through the router.
+type testCompany struct{}
+
+func (testCompany) BrandingDocument(context.Context, authz.Principal) (references.DocumentBranding, error) {
+	return references.DocumentBranding{Company: references.DocumentContact{Name: "Empresa"}, Location: time.UTC}, nil
 }
 
 // noStorage is the object store of a project service that never uploads a file in these tests.
@@ -195,7 +205,7 @@ func newEnv(t *testing.T, opts ...func(*quote.Deps)) *env {
 		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(rec, clk), Storage: noStorage{}}
 	projects := project.NewService(projectDeps)
 	deps := quote.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Projects: projects, Defaults: configuration,
-		Authors: userNames{}, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
+		Authors: userNames{}, Customers: parties, Company: testCompany{}, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
 	for _, o := range opts {
 		o(&deps)
 	}

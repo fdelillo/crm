@@ -100,6 +100,7 @@ var isolationPermissions = map[string][3]int{
 	"POST /api/v1/quotes/{quoteId}/duplicate":                                 {401, 201, 201},
 	"POST /api/v1/quotes/{quoteId}/discard":                                   {401, 200, 200},
 	"POST /api/v1/quotes/{quoteId}/cancel":                                    {401, 403, 200},
+	"POST /api/v1/quotes/{quoteId}/preview":                                   {401, 200, 200},
 	"POST /api/v1/quotes/{quoteId}/approve":                                   {401, 403, 409},
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             {401, 403, 409},
 	"GET /api/v1/parties":                                                     {401, 200, 200},
@@ -292,6 +293,10 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1}`)
 		case strings.HasSuffix(key, "/cancel"):
 			body = []byte(`{"request_id":"` + uuid.NewString() + `","expected_revision":1,"reason":"Matriz de permisos"}`)
+		case strings.HasSuffix(key, "/preview"):
+			// T-005-B403 (005/DD-8): both roles preview a draft, which needs an item and a total to be a document.
+			writeContent(t, f, f.A, own)
+			body = []byte(`{"expected_revision":2}`)
 		case strings.HasPrefix(key, "POST "):
 			body = []byte(`{}`)
 		case strings.HasPrefix(key, "PUT "):

@@ -69,7 +69,7 @@ Los totales del editor se muestran mientras se edita con la misma aritmética en
 | Enlace | “Enlace activo” · “Enlace revocado” | `link.status` |
 | Número | PR-0001 | `number` tal como llega |
 | Ítem | Descripción, Unidad, Cantidad, Ancho (m), Alto (m), Largo (m), Precio unitario, Subtotal | Unidades de 002: Unidad, m², Metro lineal, Hora, Otra ({etiqueta}) |
-| IVA | Sin IVA · 0 % · 10,5 % · 21 % | “Sin IVA” muestra solo total; las demás, neto/IVA/total. Informativo |
+| IVA | Sin IVA · 0 % · 10,5 % · 21 % | “Sin IVA” muestra solo total o, si hay descuento, subtotal, descuento y total, nunca neto ni IVA; las demás, neto/IVA/total, con subtotal y descuento si lo hay. Informativo |
 | Descuento | Sin descuento · Porcentaje · Importe | Siempre antes del IVA |
 | Validez | “Válido por {n} días” / “Vence el {fecha}” | `validity_days`; `document.valid_until` inclusive |
 | Condiciones comerciales | Condiciones | Texto libre (`terms`) |
@@ -469,7 +469,7 @@ FormDialog “Agregar ítem” / “Editar ítem”, con dos caminos arriba: **D
 
 ### 14.5 C-46 Totales, C-47 Descuento e IVA
 
-C-46 es una lista de definiciones: Subtotal; Descuento (si hay) con su porcentaje; Neto (si hay IVA); IVA con alícuota (si no es “Sin IVA”); **Total** destacado con moneda. “Sin IVA” muestra solo Total, como el PDF. Descuento por porcentaje con hasta dos decimales (0,01 % = 1 punto base, 0–100 %); por importe en la moneda {del presupuesto}; si supera el subtotal: “El descuento no puede superar el subtotal.” antes de guardar.
+C-46 es una lista de definiciones: Subtotal (si hay descuento); Descuento (si hay) con su porcentaje; Neto (si hay IVA); IVA con alícuota (si no es “Sin IVA”); **Total** destacado con moneda. “Sin IVA” muestra solo Total o, si hay descuento, Subtotal, Descuento y Total, nunca Neto ni IVA, como el PDF. Descuento por porcentaje con hasta dos decimales (0,01 % = 1 punto base, 0–100 %); por importe en la moneda {del presupuesto}; si supera el subtotal: “El descuento no puede superar el subtotal.” antes de guardar.
 
 ### 14.6 C-48 Condiciones de pago (P-4 A)
 

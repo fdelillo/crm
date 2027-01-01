@@ -77,7 +77,7 @@ En todas: primer envío fija históricamente el cliente; cancelación/anulación
 - **B**: cantidades/medidas con 2 decimales y hasta 50 ítems, resto igual a A. Carga más limitada, menor precisión en medidas.
 - **C**: precisión de 6 decimales y hasta 300 ítems, resto igual a A. Mayor alcance, requiere revisar límite de cuerpo, memoria, PDF y objetivo de latencia.
 
-Los borradores nuevos empiezan sin descuento, sin IVA y sin condiciones estructuradas de pago. IVA informativo distingue *sin IVA*, 0 %, 10,5 % y 21 %: sin IVA muestra solo total; las otras opciones muestran neto/IVA/total. Catálogo aporta copia editable, nunca una referencia viva al precio; si falta precio o está en otra moneda, se pide precio final. La ayuda de conversión es transitoria y guarda solo el precio resultante, nunca tipo de cambio.
+Los borradores nuevos empiezan sin descuento, sin IVA y sin condiciones estructuradas de pago. IVA informativo distingue *sin IVA*, 0 %, 10,5 % y 21 %: sin IVA muestra solo total o, si hay descuento, subtotal, descuento y total, nunca neto ni IVA; las otras opciones muestran neto/IVA/total, con subtotal y descuento si lo hay (precisado el 2027-01-01). Catálogo aporta copia editable, nunca una referencia viva al precio; si falta precio o está en otra moneda, se pide precio final. La ayuda de conversión es transitoria y guarda solo el precio resultante, nunca tipo de cambio.
 
 #### P-4 — ¿Cómo se precargan cuotas y qué ocurre al anular la aprobación?
 
@@ -160,13 +160,15 @@ Medición propuesta: SC-001 se verifica con cinco ítems y un usuario representa
 
 **Historia propuesta**: Como Operador o Administrador quiero elegir IVA informativo para explicar neto, impuesto y total al cliente.
 
-**Prueba independiente propuesta**: el mismo borrador muestra solo total con sin IVA y desglose con 0 %, 10,5 % y 21 %; una alícuota ajena se rechaza sin cambiarlo.
+**Prueba independiente propuesta**: el mismo borrador muestra solo total con sin IVA (con descuento, también subtotal y descuento) y desglose con 0 %, 10,5 % y 21 %; una alícuota ajena se rechaza sin cambiarlo.
 
 **Escenarios de aceptación**:
 
 1. **Dado** un presupuesto, **cuando** se elige alícuota de IVA (0 %, 10,5 %, 21 % o
    "sin IVA"), **entonces** se muestran neto, IVA y total.
-2. **Dado** un presupuesto "sin IVA", **entonces** el PDF solo muestra el total.
+2. **Dado** un presupuesto "sin IVA" y sin descuento, **entonces** el PDF solo muestra
+   el total; con descuento, porcentual o por importe, muestra subtotal, descuento y
+   total, sin líneas de neto ni de IVA.
 
 ### Historia 3: PDF y envío por WhatsApp (Prioridad: P1)
 

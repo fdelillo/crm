@@ -102,8 +102,8 @@ func TestCapabilities(t *testing.T) {
 		archived bool
 		want     Capabilities
 	}{
-		{operator, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true}},
-		{admin, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Cancel: true}},
+		{operator, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true}},
+		{admin, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true, Cancel: true}},
 		{operator, StatusSent, false, Capabilities{Duplicate: true, Discard: true}},
 		{admin, StatusSent, false, Capabilities{Duplicate: true, Discard: true, Cancel: true}},
 		{operator, StatusDiscarded, false, Capabilities{Duplicate: true}},

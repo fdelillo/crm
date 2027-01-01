@@ -127,16 +127,19 @@ func observableStatus(stored string, v *validity, now time.Time) Status {
 
 // capabilities is what the caller can do with a quote. Each action is on only when its operation is delivered, the role allows
 // it, the status admits it and so does the project: both roles edit a draft, copy a quote that is not approved and discard a draft or a
-// sent one, always in an active project; only an administrator cancels, also in an archived one. It says the same as the commands,
-// which check it again under their locks. The PDF, the emission and the link arrive with their phases. Approving and voiding stay off
+// sent one, always in an active project; only an administrator cancels, also in an archived one. Both preview a draft of an active
+// project; one with no items or with a total of zero keeps the capability and is refused with its fields, like the form that lacks
+// them. It says the same as the commands, which check it again under their locks. The emission, its PDF and the link arrive with their
+// phases. Approving and voiding stay off
 // while their providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10, ui.md §9).
-// T-005-B204, T-005-B302 (005/FR-012, FR-015, FR-017, P-2, DD-8)
+// T-005-B204, T-005-B302, T-005-B404 (005/FR-005, FR-012, FR-015, FR-017, P-2, DD-8)
 func (s *Service) capabilities(p authz.Principal, row store.AppQuote, projectArchived bool) Capabilities {
 	active := canManage(p) && !projectArchived
 	return Capabilities{
 		Edit:      active && row.StoredStatus == string(StatusDraft),
 		Duplicate: active && canBeCopied(row.StoredStatus),
 		Discard:   active && canBeRetired(row.StoredStatus),
+		Preview:   active && row.StoredStatus == string(StatusDraft),
 		Cancel:    canCancel(p) && canBeRetired(row.StoredStatus),
 	}
 }

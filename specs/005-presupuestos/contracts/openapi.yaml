@@ -1030,7 +1030,8 @@ components:
                 - 1050
                 - 2100
       description: >-
-        none muestra solo total; rate 0, 1050 o 2100 muestra neto/IVA/total. Informativo, no comprobante
+        none muestra solo total o, si hay descuento, subtotal, descuento y total, nunca neto ni IVA; rate 0,
+        1050 o 2100 muestra neto/IVA/total, con subtotal y descuento si lo hay. Informativo, no comprobante
         fiscal.
     QuoteItemInput:
       type: object
