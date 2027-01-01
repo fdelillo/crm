@@ -111,7 +111,8 @@ type Discount struct {
 	Amount      *Money // amount only
 }
 
-// VAT is the VAT of a quote: none shows only the total, rate shows the net and the VAT (005/DD-4).
+// VAT is the VAT of a quote: with none a document never shows a net nor a VAT, with a rate (0 % included) it shows both. The discount, if
+// there is one, is shown in both cases (005/US-2, DD-4).
 type VAT struct {
 	Kind        string // none | rate
 	BasisPoints *int   // rate only: 0, 1050 or 2100

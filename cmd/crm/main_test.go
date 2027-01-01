@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -59,6 +60,7 @@ func TestRun_Usage(t *testing.T) {
 		{"migrate unknown direction", []string{"migrate", "sideways"}},
 		{"tenants without subcommand", []string{"tenants"}},
 		{"tenants unknown subcommand", []string{"tenants", "nope"}},
+		{"licenses with stray arguments", []string{"licenses", "extra"}},
 		{"serve with stray arguments", []string{"serve", "extra"}},
 		{"serve with unknown flag", []string{"serve", "-nope"}},
 	}
@@ -71,6 +73,36 @@ func TestRun_Usage(t *testing.T) {
 				t.Fatalf("run(%v) = %v, want a *usageError", tt.args, err)
 			}
 		})
+	}
+}
+
+// T-005-B402 (ADR-040): whoever receives only the binary gets from it the notices of what it carries to write PDFs: the license of the
+// fonts and the one of each library, with the versions of go.mod. It needs no configuration.
+func TestRun_LicensesPrintsTheNotices(t *testing.T) {
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"licenses"}, mapEnv(nil), &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"SIL OPEN FONT LICENSE Version 1.1", "The Noto Project Authors",
+		"The MIT License (MIT)\n\nCopyright (c) 2015 signintech",
+		"## github.com/phpdave11/gofpdi", "## github.com/pkg/errors", "Dave Cheney",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the notices do not say %q", want)
+		}
+	}
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range []string{"github.com/signintech/gopdf", "github.com/phpdave11/gofpdi", "github.com/pkg/errors"} {
+		_, after, found := strings.Cut(string(mod), module+" ")
+		version, _, _ := strings.Cut(after, "\n")
+		version, _, _ = strings.Cut(version, " ")
+		if !found || !strings.Contains(out.String(), "| `"+module+"` | "+version+" |") {
+			t.Errorf("the notices do not name %s %q, the version of go.mod", module, version)
+		}
 	}
 }
 

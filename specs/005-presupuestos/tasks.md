@@ -6,7 +6,7 @@
 
 ### Puerta de entrada y estado
 
-B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Las fases 2 (B201–B206, PR #162) y 3 (B301–B306, PR #165 y #166) también están ejecutadas y en main. Ninguna otra tarea está cerrada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Las fases 2 (B201–B206, PR #162), 3 (B301–B306, PR #165 y #166) y 4 (B401–B404, PR #169) también están ejecutadas y en main. Ninguna otra tarea está cerrada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
 Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, (PA-1/PA-2 decididas el 2026-12-28). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
@@ -189,8 +189,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 **Dependencias**: ADR-040, versión y archivo tipográfico aprobados; verificar licencias/pin antes de añadirlos. Si 007 (ADR-047) incorporó ya gopdf, reutilizar ese pin y su revisión de dependencias.
 **Objetivo**: preview legible desde snapshot tipado, sin emisión.
 **Prueba independiente**: cinco ítems, logo, acentos, medidas y totales coherentes.
+**Estado**: B401–B404 ejecutadas y en main (PR #169, sin migración).
 
-- [ ] **T-005-B401 [T]** — Red del renderer real. Trazabilidad: US-2/3.1/3.8, FR-005/018, P-3, ADR-040, INV-4/5.
+- [x] **T-005-B401 [T]** — Red del renderer real. Trazabilidad: US-2/3.1/3.8, FR-005/018, P-3, ADR-040, INV-4/5. Ejecutada en el PR #169.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -202,9 +203,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Salida 15 MiB−1/15 MiB/15 MiB+1 y 99/100/101 páginas | Hasta cada tope aceptado; exceso 422 sin estado, sin truncar. Límites independientes de 50 ítems; cubrir textos/60 condiciones/logo/saltos. No HTML ni recursos remotos. |
 
 **Green**: extracción textual más render e inspección visual de fixtures; bytes volátiles no son la única prueba. **Refactor**: dominio separado del layout y materialización de branding fuera de tx.
-- [ ] **T-005-B402** — Implementar adaptador gopdf y fuente estática licenciada, avisos/procedencia/pin y revisión de dependencias transitivas. Aplicar ADR-026 al incorporar dependencia; no instalar durante diseño. Nuevo proveedor tenant de branding sin publicar keys (mismas referencias).
-- [ ] **T-005-B403 [T]** — Red HTTP: ambos roles, id ajeno/revisión vieja/archivado/draft vacío/estado enviado; PDF y headers contratados. Ningún Put/document/link/sent ni auditoría de envío, tampoco tras error de render (US-3.1, FR-005, INV-1/8/15).
-- [ ] **T-005-B404** — Implementar preview y snapshot efímero sin conexión retenida durante render o lectura de logo (mismas referencias).
+- [x] **T-005-B402** — Implementar adaptador gopdf y fuente estática licenciada, avisos/procedencia/pin y revisión de dependencias transitivas. Aplicar ADR-026 al incorporar dependencia; no instalar durante diseño. Nuevo proveedor tenant de branding sin publicar keys (mismas referencias). Ejecutada en el PR #169.
+- [x] **T-005-B403 [T]** — Red HTTP: ambos roles, id ajeno/revisión vieja/archivado/draft vacío/estado enviado; PDF y headers contratados. Ningún Put/document/link/sent ni auditoría de envío, tampoco tras error de render (US-3.1, FR-005, INV-1/8/15). Ejecutada en el PR #169.
+- [x] **T-005-B404** — Implementar preview y snapshot efímero sin conexión retenida durante render o lectura de logo (mismas referencias). Ejecutada en el PR #169.
 
 **Checkpoint**: make check + Redocly + code-reviewer, licencias/pin e inspección visual documentados. SC-002 completo todavía pendiente de publicación.
 

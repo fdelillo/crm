@@ -20,5 +20,5 @@ func Regular() []byte { return regular }
 // Bold is NotoSans-Bold.ttf. The caller must not modify it.
 func Bold() []byte { return bold }
 
-// License is the text of the license, which travels inside every binary that carries the fonts.
+// License is the text of the license of the fonts. A binary only carries it if it uses this function: crm does, in `crm licenses`.
 func License() string { return license }

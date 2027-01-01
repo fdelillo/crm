@@ -266,6 +266,9 @@ Son dos mecanismos:
 
 - **Migraciones** (`db/migrations/`, goose embebido en el binario): `crm migrate up|down|status`,
   siempre con `DATABASE_MIGRATION_URL` (rol `crm_owner`), como paso de despliegue.
+- **Avisos de terceros**: `crm licenses` imprime los avisos y licencias de lo que el binario lleva
+  para generar PDF ([`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) y la licencia de Noto Sans).
+  No necesita configuración.
 
 Los roles son globales al clúster: **un clúster de PostgreSQL por entorno**, y los respaldos
 necesitan también los roles (`pg_dumpall --roles-only`) o un backup físico del clúster.

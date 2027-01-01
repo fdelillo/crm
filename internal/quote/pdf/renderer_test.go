@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/google/uuid"
 )
 
@@ -327,6 +329,34 @@ func TestRenderLogos(t *testing.T) {
 			}
 			checkLayout(t, readPDF(t, out.Data))
 		})
+	}
+}
+
+// T-005-B402 (ADR-011 note of 2027-01-01, 001/R-24): a logo saved before its upload counted the scans may have thousands of them, which
+// would keep a processor busy for many seconds in each preview. It is an unreadable logo, known before its pixels are decoded; an
+// ordinary progressive one is drawn.
+func TestRenderRefusesALogoWithTooManyScans(t *testing.T) {
+	jpeg := func(data []byte) *references.DocumentLogo {
+		return &references.DocumentLogo{ContentType: "image/jpeg", Data: data}
+	}
+	for name, data := range map[string][]byte{"ordinary progressive": filefixture.ProgressiveJPEG(), "100 scans": filefixture.JPEGWithScans(64, 64, 100)} {
+		s := fixture()
+		s.Logo = jpeg(data)
+		if out := render(t, s); bytes.Count(out.Data, []byte("/Subtype /Image")) != 1 {
+			t.Errorf("%s: the logo is not in the document", name)
+		}
+	}
+	s := fixture()
+	s.Logo = jpeg(filefixture.JPEGWithScans(2000, 2000, 101))
+	if out, err := New().Render(context.Background(), s); !errors.Is(err, quote.ErrUnreadableLogo) || out.Data != nil {
+		t.Errorf("101 scans: %d bytes, %v", len(out.Data), err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := prepareLogo(*s.Logo)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; !errors.Is(err, quote.ErrUnreadableLogo) || used > 1<<20 {
+		t.Errorf("101 scans: %d bytes used, %v; its pixels must not be decoded", used, err)
 	}
 }
 

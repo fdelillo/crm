@@ -472,7 +472,7 @@ Cómo se lee:
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **`r.MultipartReader()` + exactamente una parte `file`, leída con un tope de `LogoMaxBytes + 1` bytes en memoria** | Sin archivos temporales; control exacto de qué partes se aceptan; saber que se superó el límite cuesta leer un byte de más; los bytes quedan en memoria para validar (firma, `image.DecodeConfig`) y subir a S3 con tamaño conocido | Hasta ~2 MiB por subida concurrente en memoria (irrelevante a la escala S-3) | **Elegida** |
+| **`r.MultipartReader()` + exactamente una parte `file`, leída con un tope de `LogoMaxBytes + 1` bytes en memoria** | Sin archivos temporales; control exacto de qué partes se aceptan; saber que se superó el límite cuesta leer un byte de más; los bytes quedan en memoria para validar (firma, `image.DecodeConfig` y, desde el 2027-01-01, decodificación completa) y subir a S3 con tamaño conocido | Hasta ~2 MiB por subida concurrente en memoria (irrelevante a la escala S-3) | **Elegida** |
 | `r.ParseMultipartForm(maxMemory)` | Una llamada | Guarda en disco temporal lo que supera `maxMemory`; acepta partes extra sin avisar; más difícil de acotar con precisión | Descartada |
 | *Streaming* directo a S3 mientras se valida | Sin buffer | La validación de tipo y dimensiones necesita el principio del archivo antes de decidir; complica el orden "validar antes de guardar" (ADR-011) | Descartada |
 
@@ -480,9 +480,9 @@ Metadatos EXIF en el servidor:
 
 | Opción | A favor | En contra | Veredicto |
 |---|---|---|---|
-| **Guardar los bytes validados sin modificarlos; no depender de que el cliente quite EXIF** | El backend no cambia (el usuario lo pidió); no se decodifica la imagen completa en el servidor | Un cliente que no sea la SPA podría subir un JPEG con EXIF (ubicación, orientación) | **Elegida** (riesgo aceptado R-13 del plan; la SPA siempre vuelve a codificar, DD-F21) |
+| **Guardar los bytes validados sin modificarlos; no depender de que el cliente quite EXIF** | El backend no cambia los bytes (el usuario lo pidió); desde el 2027-01-01 la imagen se decodifica al subirla solo para rechazar una dañada, después de validar las dimensiones con el encabezado y de rechazar un JPEG con más de 100 pasadas (marcadores `SOS`; nota 2027-01-01 de ADR-011), y el resultado se descarta | Un cliente que no sea la SPA podría subir un JPEG con EXIF (ubicación, orientación) | **Elegida** (riesgo aceptado R-13 del plan; la SPA siempre vuelve a codificar, DD-F21) |
 | Quitar los segmentos EXIF en Go sin decodificar | Sin GPS en el bucket | Se pierde la orientación sin aplicarla (la foto queda de costado); código de parseo de JPEG propio | Descartada |
-| Decodificar y volver a codificar en Go | Limpieza total | Decodificar imágenes en el servidor es superficie de DoS; pérdida de calidad; cambia el comportamiento del backend | Descartada |
+| Decodificar y volver a codificar en Go | Limpieza total | Pérdida de calidad; cambia el comportamiento del backend; más CPU y memoria por subida que solo comprobar la imagen | Descartada |
 
 ## R-25 IP del cliente detrás de proxies (`X-Forwarded-For`) → DD-32
 

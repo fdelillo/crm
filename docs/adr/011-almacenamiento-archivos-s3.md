@@ -61,6 +61,26 @@
 >    propia en GHCR, o SeaweedFS/Garage); la decisión de este ADR (S3 compatible, bucket privado,
 >    subida vía backend, `minio-go`) no depende de eso.
 
+> **Nota 2027-01-01 (precisa la validación del logo; aprobada por el usuario el 2027-01-01; no
+> cambia el texto de la decisión)**, por un logo dañado que se aceptaba al subirlo y dejaba en `503`
+> la vista previa de todos los presupuestos de la empresa (005):
+>
+> 1. **El logo se decodifica completo al subirlo**, después de validar las dimensiones con el
+>    encabezado, solo para comprobar que la imagen está sana; el resultado se descarta y los bytes se
+>    guardan sin modificar. Para el logo, esto reemplaza el "sin decodificar la imagen" de la sección
+>    Decisión. Una imagen cortada o dañada es `422`, `file`, `invalid_value`.
+> 2. **Tope de 100 pasadas en un JPEG**: antes de decodificar se cuentan sus marcadores de inicio de
+>    pasada (`SOS`) y se rechaza con más de 100. Un JPEG progresivo de unos 140 KB con 10.000 pasadas
+>    ocupa unos 17 s de CPU, y el contexto del pedido no interrumpe a `image.Decode`. Los progresivos
+>    comunes, de unas 10 pasadas, se aceptan. El mismo tope corre al generar el PDF, porque puede haber
+>    logos guardados antes de esta nota: ahí el logo cuenta como ilegible y la vista previa responde
+>    `503` hasta que un Administrador lo reemplace o lo quite.
+> 3. **Memoria**: con 2000×2000 px, decodificar usa unos 32 MB para un PNG de 16 bits por canal y hasta
+>    unos 96 MB para un JPEG progresivo en CMYK (medido con Go 1.27).
+>
+> Los adjuntos de 004 siguen validándose solo con el encabezado. No se crea un ADR nuevo porque el
+> almacenamiento, el bucket privado, la subida vía backend y la validación antes de guardar no cambian.
+
 ## Contexto
 
 La constitución fija almacenamiento compatible con S3 para logos, adjuntos y PDFs. En 001 se sube

@@ -1,5 +1,5 @@
 // Command crm is the single binary of the CRM: the HTTP server (`serve`), the database
-// migrations (`migrate`) and operational commands (`tenants`).
+// migrations (`migrate`), operational commands (`tenants`) and the third-party notices (`licenses`).
 package main
 
 import (
@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 	_ "time/tzdata" // embeds the IANA zone database so zones resolve in minimal images (DD-27)
+
+	"github.com/fdelillo/crm"
 )
 
 const usageText = `Usage: crm <command> [arguments]
@@ -20,6 +22,7 @@ Commands:
   serve                        start the HTTP server
   migrate up|down|status       run the embedded database migrations (uses DATABASE_MIGRATION_URL)
   tenants reprovision-roles    recreate the PostgreSQL role of every company (operations)
+  licenses                     print the third-party notices and licenses
 
 Configuration comes from environment variables; see .env.example.
 `
@@ -72,6 +75,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runMigrate(ctx, args[1:], e)
 	case "tenants":
 		return runTenants(ctx, args[1:], e)
+	case "licenses":
+		if len(args) > 1 {
+			return usagef("licenses takes no arguments")
+		}
+		_, err := io.WriteString(stdout, crm.Notices())
+		return err
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usageText)
 		return nil

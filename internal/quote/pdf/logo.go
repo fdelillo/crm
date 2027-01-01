@@ -9,6 +9,7 @@ import (
 	_ "image/jpeg" // the logos are JPEG or PNG
 	"image/png"
 
+	"github.com/fdelillo/crm/internal/platform/jpegscan"
 	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/quote"
 )
@@ -31,6 +32,10 @@ func prepareLogo(logo references.DocumentLogo) (logoImage, error) {
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxLogoPixels {
 		return logoImage{}, fmt.Errorf("%w: %d × %d pixels", quote.ErrUnreadableLogo, cfg.Width, cfg.Height)
+	}
+	// The upload refuses such a file too, but a logo may have been saved before it did.
+	if err := jpegscan.Check(logo.Data); err != nil {
+		return logoImage{}, fmt.Errorf("%w: %w", quote.ErrUnreadableLogo, err)
 	}
 	img, format, err := image.Decode(bytes.NewReader(logo.Data))
 	if err != nil {
