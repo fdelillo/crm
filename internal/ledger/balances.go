@@ -14,6 +14,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+func validateLedgerPrefixesInTx(ctx context.Context, tx db.Tx, tenantID, ledgerID uuid.UUID) error {
+	rows, err := store.New(tx).ListLedgerEntriesForValidation(ctx, store.ListLedgerEntriesForValidationParams{TenantID: tenantID, LedgerID: ledgerID})
+	if err != nil {
+		return db.MapError(err)
+	}
+	operationIDs := make([]uuid.UUID, len(rows))
+	entries := make([]Entry, len(rows))
+	for i, row := range rows {
+		operationIDs[i] = row.OperationID
+		entries[i] = Entry{Currency: row.Currency, SignedCents: row.SignedAmountCents}
+	}
+	validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, tenantID, operationIDs)
+	if err != nil {
+		return db.MapError(err)
+	}
+	voided := make(map[uuid.UUID]bool, len(validity))
+	for _, item := range validity {
+		voided[item.OperationID] = item.Voided
+	}
+	for i := range entries {
+		entries[i].Voided = voided[operationIDs[i]]
+	}
+	_, err = BalancesByCurrency(entries)
+	return err
+}
+
 // SignedMoney is the contract representation of one currency amount.
 type SignedMoney struct {
 	AmountCents int64  `json:"amount_cents"`

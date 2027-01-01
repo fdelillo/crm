@@ -163,9 +163,9 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		if err != nil {
 			return err
 		}
-		balance, err := q.GetCustomerLedgerBalance(ctx, store.GetCustomerLedgerBalanceParams{TenantID: p.TenantID, LedgerID: ledgerID, Currency: input.Currency})
+		balance, err := customerLedgerBalanceInTx(ctx, tx, p.TenantID, ledgerID, input.Currency)
 		if err != nil {
-			return db.MapError(err)
+			return err
 		}
 		if !receiptBalanceWithinRange(balance, input.TotalCents) {
 			return party.FieldErrors{"total.amount_cents": "invalid_value"}
@@ -187,6 +187,12 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		}
 		if _, err := q.InsertEntry(ctx, store.InsertEntryParams{TenantID: p.TenantID, LedgerID: ledgerID, OperationID: draft.ID(), LineNumber: 1, Kind: string(operation.KindCustomerReceipt), SourceID: row.ID, SignedAmountCents: -input.TotalCents, Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description)}); err != nil {
 			return db.MapError(err)
+		}
+		if err := validateLedgerPrefixesInTx(ctx, tx, p.TenantID, ledgerID); err != nil {
+			if errors.Is(err, ErrInvalidLedger) {
+				return party.FieldErrors{"total.amount_cents": "invalid_value"}
+			}
+			return fmt.Errorf("ledger: validate customer receipt prefixes: %w", err)
 		}
 		movements := make([]cash.PostingMovement, len(input.Settlements))
 		for i, part := range input.Settlements {
@@ -238,6 +244,40 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		return CommandReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func customerLedgerBalanceInTx(ctx context.Context, tx db.Tx, tenantID, ledgerID uuid.UUID, currency string) (int64, error) {
+	rows, err := store.New(tx).ListLedgerBalanceEntries(ctx, store.ListLedgerBalanceEntriesParams{TenantID: tenantID, LedgerID: ledgerID, Currency: currency})
+	if err != nil {
+		return 0, fmt.Errorf("ledger: read balance entries: %w", db.MapError(err))
+	}
+	operationIDs := make([]uuid.UUID, len(rows))
+	entries := make([]Entry, len(rows))
+	for i, row := range rows {
+		operationIDs[i] = row.OperationID
+		entries[i] = Entry{Currency: currency, SignedCents: row.SignedAmountCents}
+	}
+	validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, tenantID, operationIDs)
+	if err != nil {
+		return 0, fmt.Errorf("ledger: read balance operation validity: %w", db.MapError(err))
+	}
+	voided := make(map[uuid.UUID]bool, len(validity))
+	for _, item := range validity {
+		voided[item.OperationID] = item.Voided
+	}
+	for i := range entries {
+		entries[i].Voided = voided[operationIDs[i]]
+	}
+	balances, err := BalancesByCurrency(entries)
+	if err != nil {
+		return 0, fmt.Errorf("ledger: balance prefix is invalid: %w", err)
+	}
+	for _, balance := range balances {
+		if balance.Currency == currency {
+			return balance.AmountCents, nil
+		}
+	}
+	return 0, nil
 }
 
 // customerLedgerID returns the customer's ledger in one currency, creating it on first use.

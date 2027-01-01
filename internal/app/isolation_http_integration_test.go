@@ -1213,25 +1213,30 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				postBody := func(customer uuid.UUID) []byte {
-					return jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": customer.String(), "effective_on": today, "amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "description": "A cuenta", "confirm_credit": true, "settlements": []any{map[string]any{"medium": "money_account", "account_id": account.AccountID.String(), "cash_amount": map[string]any{"amount_cents": 100, "currency": "ARS"}}}})
+				foreignAccount := createIsolationCashAccount(t, f, cashService, f.B, "Receipt foreign isolation")
+				postBody := func(customer, accountID uuid.UUID) []byte {
+					return jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": customer.String(), "effective_on": today, "amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "description": "A cuenta", "confirm_credit": true, "settlements": []any{map[string]any{"medium": "money_account", "account_id": accountID.String(), "cash_amount": map[string]any{"amount_cents": 100, "currency": "ARS"}}}})
 				}
 				// The parties and the account are setup: compare against the state after creating them.
 				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 				// The read case also needs a receipt, so the creation names its method instead of using the case's.
-				create := func(customer uuid.UUID, want int) *httptest.ResponseRecorder {
-					return isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, "POST", "/api/v1/customer-receipts", "application/json", postBody(customer), "", want, checkResponse)
+				create := func(customer, accountID uuid.UUID, want int) *httptest.ResponseRecorder {
+					return isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, "POST", "/api/v1/customer-receipts", "application/json", postBody(customer, accountID), "", want, checkResponse)
 				}
 				var command ledger.CommandReceipt
 				if isolationCases[key] == "receipt_create" {
-					create(foreign.ID, 404)
+					create(foreign.ID, *account.AccountID, 404)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
-					ownRec := create(own.ID, 201)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					create(own.ID, *foreignAccount.AccountID, 404)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					ownRec := create(own.ID, *account.AccountID, 201)
 					if err := json.Unmarshal(ownRec.Body.Bytes(), &command); err != nil {
 						t.Fatal(err)
 					}
 				} else {
-					ownRec := create(own.ID, 201)
+					ownRec := create(own.ID, *account.AccountID, 201)
 					if err := json.Unmarshal(ownRec.Body.Bytes(), &command); err != nil {
 						t.Fatal(err)
 					}

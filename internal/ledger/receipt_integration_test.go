@@ -15,6 +15,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/cash"
+	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
@@ -221,6 +222,16 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 			t.Errorf("%s effective_on POST status=%d body=%s, want 422", label, dateResponse.Code, dateResponse.Body.String())
 		}
 	}
+	tomorrowBody := strings.Replace(body, `"effective_on":"`+today+`"`, `"effective_on":"`+f.Clock.Now().In(location).AddDate(0, 0, 1).Format("2006-01-02")+`"`, 1)
+	tomorrowBody = strings.Replace(tomorrowBody, requestID.String(), uuid.NewString(), 1)
+	tomorrowRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(tomorrowBody))
+	tomorrowRequest.Header.Set("Content-Type", "application/json")
+	tomorrowRequest = tomorrowRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+	tomorrowResponse := httptest.NewRecorder()
+	router.ServeHTTP(tomorrowResponse, tomorrowRequest)
+	if tomorrowResponse.Code != 201 {
+		t.Errorf("tomorrow effective_on POST status=%d body=%s, want 201", tomorrowResponse.Code, tomorrowResponse.Body.String())
+	}
 	post := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(body))
 	post.Header.Set("Content-Type", "application/json")
 	post = post.WithContext(authz.WithPrincipal(ctx, admin.Principal))
@@ -278,6 +289,14 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if got.Code != 200 || !strings.Contains(got.Body.String(), `"customer_id":"`+created.ID.String()+`"`) || !strings.Contains(got.Body.String(), `"settlements"`) || strings.Contains(got.Body.String(), `"position"`) {
 		t.Fatalf("GET status=%d body=%s", got.Code, got.Body.String())
 	}
+	service.authors = missingReceiptAuthors{}
+	missingAuthor := httptest.NewRecorder()
+	missingAuthorRequest := httptest.NewRequest("GET", "/api/v1/customer-receipts/"+receipt.ResourceID.String(), nil)
+	missingAuthorRequest = missingAuthorRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+	router.ServeHTTP(missingAuthor, missingAuthorRequest)
+	if missingAuthor.Code != 500 {
+		t.Fatalf("missing receipt author GET status=%d body=%s, want 500", missingAuthor.Code, missingAuthor.Body.String())
+	}
 	foreign := httptest.NewRequest("GET", "/api/v1/customer-receipts/"+receipt.ResourceID.String(), nil)
 	foreign = foreign.WithContext(authz.WithPrincipal(ctx, f.B.Users["admin"].Principal))
 	notFound := httptest.NewRecorder()
@@ -285,6 +304,50 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if notFound.Code != 404 {
 		t.Fatalf("foreign GET status=%d body=%s, want 404", notFound.Code, notFound.Body.String())
 	}
+}
+
+// T-007-B101 (DD-2): an operational prefix-read failure stays unavailable and rolls back receipt writes.
+func TestCustomerReceiptPrefixReadFailurePropagatesUnavailable(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Prefix failure receipt customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Prefix failure account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(prefixReadFailureRunner{TxRunner: f.Runner}, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	_, err = service.CreateCustomerReceipt(ctx, admin, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today,
+		Description: "Prefix read failure", ConfirmCredit: true, Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100,
+			CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
+	if !errors.Is(err, db.ErrUnavailable) {
+		t.Fatalf("receipt prefix read error=%v, want db.ErrUnavailable rather than validation error", err)
+	}
+	var receipts int
+	if err := f.Runner.InTenantTx(ctx, admin.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.customer_receipts WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)`, admin.TenantID, customer.ID).Scan(&receipts)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipts != 0 {
+		t.Fatalf("failed prefix read persisted %d receipt(s), want none", receipts)
+	}
+}
+
+type missingReceiptAuthors struct{}
+
+func (missingReceiptAuthors) AuthorsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]identity.AuthorReference, error) {
+	return map[uuid.UUID]identity.AuthorReference{}, nil
 }
 
 type uncertainReceiptRunner struct {

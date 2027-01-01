@@ -319,13 +319,17 @@ func (f *Scenario) Snapshot(t testing.TB, id uuid.UUID) map[string]string {
 	t.Helper()
 	result := map[string]string{}
 	require(t, f.Runner.InTenantTx(context.Background(), id, func(ctx context.Context, tx db.Tx) error {
-		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events", "money_accounts", "cash_movements", "operations", "operation_commands", "party_ledgers", "ledger_entries", "customer_receipts", "settlement_parts"} {
+		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events", "cash_books", "money_accounts", "cash_openings", "cash_movements", "cash_cost_allocations", "operations", "operation_voids", "operation_commands", "party_ledgers", "party_openings", "ledger_entries", "customer_receipts", "settlement_parts"} {
 			col := "tenant_id"
+			order := "id"
 			if table == "tenants" {
 				col = "id"
 			}
+			if table == "cash_books" {
+				order = "tenant_id"
+			}
 			var value string
-			if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY id), '[]'::jsonb)::text FROM app.%s r WHERE %s=$1`, table, col), id).Scan(&value); err != nil {
+			if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY %s), '[]'::jsonb)::text FROM app.%s r WHERE %s=$1`, order, table, col), id).Scan(&value); err != nil {
 				return err
 			}
 			result[table] = value

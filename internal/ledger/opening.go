@@ -70,6 +70,7 @@ type Service struct {
 	authors   AuthorReader
 	clock     clock.Clock
 	cash      CashPoster
+	cashVoid  CashVoidParticipant
 }
 
 // CashPoster is the ledger's transaction-bound dependency on cash. The cash module remains
@@ -79,13 +80,16 @@ type CashPoster interface {
 	SystemCategoryInTx(context.Context, db.Tx, uuid.UUID, settings.SystemKey) (settings.Category, error)
 }
 
+// CashVoidParticipant applies the cash-owned part of a ledger operation void in the caller's transaction.
+type CashVoidParticipant interface {
+	PrepareVoidInTx(context.Context, db.Tx, authz.Principal, operation.OperationReference) (*cash.CashVoidPlan, error)
+	ValidateVoidInTx(context.Context, db.Tx, authz.Principal, *cash.CashVoidPlan) error
+	ApplyVoidInTx(context.Context, db.Tx, authz.Principal, *cash.CashVoidPlan, *operation.VoidToken, audit.Entry) (cash.VoidApplyResult, error)
+}
+
 func (s *Service) SetCashPoster(poster CashPoster) { s.cash = poster }
 
-// VoidOperation intentionally fails closed for ledger-owned operations while the complete
-// ledger void coordinator is not installed (phase 1 tramo C). No tombstone or command is written.
-func (s *Service) VoidOperation(context.Context, authz.Principal, uuid.UUID, operation.VoidInput, audit.Entry) (operation.VoidReceipt, error) {
-	return operation.VoidReceipt{}, db.ErrUnavailable
-}
+func (s *Service) SetCashVoidParticipant(participant CashVoidParticipant) { s.cashVoid = participant }
 
 func NewService(runner db.TxRunner, recorder audit.Recorder, roles RoleLocker, locations LocationReader, authors AuthorReader, c clock.Clock) *Service {
 	if runner == nil || recorder == nil || roles == nil || locations == nil || authors == nil || c == nil {
@@ -178,6 +182,9 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input Op
 				return ErrOpeningConflict
 			}
 		}
+		if err := validateLedgerPrefixesInTx(ctx, tx, p.TenantID, ledgerID); err != nil {
+			return fmt.Errorf("ledger: existing opening prefixes are invalid: %w", err)
+		}
 		draft, err := ops.CreateInTx(ctx, tx, p.TenantID, operation.OwnerLedger, operation.KindPartyOpening, date, p.UserID)
 		if err != nil {
 			return fmt.Errorf("ledger: create operation: %w", err)
@@ -192,6 +199,12 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input Op
 			LineNumber: 1, Kind: string(operation.KindPartyOpening), SourceID: opening.ID, SignedAmountCents: input.BalanceCents,
 			Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description), ProjectID: uuid.NullUUID{}}); err != nil {
 			return fmt.Errorf("ledger: insert opening entry: %w", db.MapError(err))
+		}
+		if err := validateLedgerPrefixesInTx(ctx, tx, p.TenantID, ledgerID); err != nil {
+			if errors.Is(err, ErrInvalidLedger) {
+				return party.FieldErrors{"balance.amount_cents": "invalid_value"}
+			}
+			return fmt.Errorf("ledger: validate opening prefixes: %w", err)
 		}
 		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: draft.ID(), ResourceID: opening.ID,
 			RelatedResourceIDs: []uuid.UUID{}, Warnings: []string{}}
