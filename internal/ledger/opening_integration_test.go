@@ -19,8 +19,6 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/settings"
-	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
-	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,7 +27,7 @@ import (
 
 // T-007-B101 (R2/R13/R17, Q3/Q5/Q6/Q7): opening is tenant-scoped, residual-only, replay-safe and derives role balances.
 func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "opening@example.test"
@@ -104,7 +102,7 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 		t.Fatalf("supplier summary=%+v err=%v", supplierSummary, err)
 	}
 	if _, err := service.VoidOperation(ctx, admin, first.OperationID, operationVoidInput(), audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
-		t.Fatalf("void error=%v, want fail-closed unavailable", err)
+		t.Fatalf("void error=%v, want unavailable because the cash void participant is not installed", err)
 	}
 	otherEmail := "second-opening@example.test"
 	other, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Second opening customer", Email: &otherEmail, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
@@ -145,7 +143,7 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 
 // T-007-B102 (R8/R9): the installed ledger owner voids openings and a-account receipts atomically with cash.
 func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
 	email := "ledger-void@example.test"
@@ -175,7 +173,7 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	voidOpening := operation.VoidInput{RequestID: uuid.New(), Reason: "Opening corrected"}
+	voidOpening := operation.VoidInput{RequestID: uuid.New(), Reason: "Error de PIN: corregir apertura"}
 	if _, err := service.VoidOperation(ctx, admin.Principal, opening.OperationID, voidOpening, audit.Entry{}); err != nil {
 		t.Fatalf("void opening: %v", err)
 	}
@@ -207,12 +205,8 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 	if err != nil || accountBeforeVoid.Balance.AmountCents != 100 {
 		t.Fatalf("cash after failed void = %+v, %v; want 100", accountBeforeVoid, err)
 	}
-	var expenseCategory settings.Category
-	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
-		var err error
-		expenseCategory, err = cashService.SystemCategoryInTx(ctx, tx, admin.Principal.TenantID, settings.SystemKey("supplier_payments"))
-		return err
-	}); err != nil {
+	expenseCategory, err := f.Settings.CreateCategory(ctx, admin.Principal, "General expense", settings.CategoryType("expense"), settings.RequestMeta{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cashService.CreateExpense(ctx, admin.Principal, cash.DirectMovementCommand{RequestID: uuid.New(), EffectiveOn: day, AccountID: *account.AccountID,
@@ -226,12 +220,25 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 	if _, err := cashService.ArchiveAccount(ctx, admin.Principal, *account.AccountID, cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: accountBeforeArchive.Revision}, audit.Entry{}); err != nil {
 		t.Fatal(err)
 	}
-	voidReceipt, err := service.VoidOperation(ctx, admin.Principal, receipt.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: "Receipt reversed"}, audit.Entry{})
+	voidReason := "token: 123"
+	voidReceipt, err := service.VoidOperation(ctx, admin.Principal, receipt.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: voidReason}, audit.Entry{})
 	if err != nil {
 		t.Fatalf("void receipt: %v", err)
 	}
-	if len(voidReceipt.Warnings) != 1 || voidReceipt.Warnings[0] != "account_restored" {
-		t.Fatalf("void receipt warnings=%v, want account_restored", voidReceipt.Warnings)
+	if len(voidReceipt.Warnings) != 2 || voidReceipt.Warnings[0] != "account_restored" || voidReceipt.Warnings[1] != "negative_balance" {
+		t.Fatalf("void receipt warnings=%v, want account_restored and negative_balance", voidReceipt.Warnings)
+	}
+	var auditRows, reasonRows int
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='operation.voided' AND target_id=$2`, admin.Principal.TenantID, receipt.OperationID).Scan(&auditRows); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='operation.voided' AND target_id=$2 AND data ? 'reason'`, admin.Principal.TenantID, receipt.OperationID).Scan(&reasonRows)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if auditRows != 1 || reasonRows != 0 {
+		t.Fatalf("void audit rows=%d with reason=%d; want owner/kind audit without user reason %q", auditRows, reasonRows, voidReason)
 	}
 	balances, err := service.Summary(ctx, admin.Principal.TenantID, created.ID, party.RoleCustomer, nil)
 	if err != nil || len(balances.Balances) != 2 || balances.Balances[0].Balance.AmountCents != 0 {
@@ -243,9 +250,98 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 	}
 }
 
+// T-007-B102 (R8): a mixed-currency receipt void revises every cash account exactly once.
+func TestLedgerVoidCoordinatesMixedCurrencyCustomerReceipt(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Mixed void customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	service.SetCashVoidParticipant(cashService)
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	accountIDs := make([]uuid.UUID, 0, 20)
+	for i := 0; i < 20; i++ {
+		currency := "USD"
+		if i%2 == 0 {
+			currency = "ARS"
+		}
+		account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Mixed void %s %02d", currency, i+1), Type: "bank", Currency: currency,
+			OpeningBalance: cash.Money{Currency: currency}, OpeningDate: today}, audit.Entry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		accountIDs = append(accountIDs, *account.AccountID)
+	}
+	createAndVoid := func(total int64, parts []ReceiptPart, label string) {
+		t.Helper()
+		receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID,
+			TotalCents: total, Currency: "USD", EffectiveOn: today, Description: label, ConfirmCredit: true, Settlements: parts}, audit.Entry{})
+		if err != nil {
+			t.Fatalf("create %s: %v", label, err)
+		}
+		beforeVoid := make(map[uuid.UUID]cash.MoneyAccount, len(parts))
+		for _, part := range parts {
+			state, err := cashService.GetAccount(ctx, admin.Principal, part.AccountID, nil)
+			if err != nil {
+				t.Fatalf("get %s account %s before void: %v", label, part.AccountID, err)
+			}
+			beforeVoid[part.AccountID] = state
+		}
+		voided, err := service.VoidOperation(ctx, admin.Principal, receipt.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: label + " correction"}, audit.Entry{})
+		if err != nil {
+			t.Fatalf("void %s: %v", label, err)
+		}
+		if len(voided.AccountRevisions) != len(parts) {
+			t.Fatalf("%s account revisions=%+v, want %d", label, voided.AccountRevisions, len(parts))
+		}
+		seen := make(map[uuid.UUID]struct{}, len(voided.AccountRevisions))
+		for _, revision := range voided.AccountRevisions {
+			before, ok := beforeVoid[revision.AccountID]
+			if !ok {
+				t.Fatalf("%s returned unexpected account revision %+v", label, revision)
+			}
+			if _, duplicate := seen[revision.AccountID]; duplicate {
+				t.Fatalf("%s returned duplicate account revision for %s: %+v", label, revision.AccountID, voided.AccountRevisions)
+			}
+			seen[revision.AccountID] = struct{}{}
+			state, err := cashService.GetAccount(ctx, admin.Principal, revision.AccountID, nil)
+			if err != nil || state.ActivityRevision != before.ActivityRevision+1 || revision.ActivityRevision != state.ActivityRevision || state.Balance.AmountCents != 0 {
+				t.Fatalf("%s account %s after void=%+v revision=%+v err=%v; want one void activity revision and zero balance", label, revision.AccountID, state, revision, err)
+			}
+		}
+		if len(seen) != len(parts) {
+			t.Fatalf("%s revised %d distinct accounts, want %d", label, len(seen), len(parts))
+		}
+	}
+	createAndVoid(100, []ReceiptPart{{Medium: "money_account", AccountID: accountIDs[0], CashAmountCents: 1000, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "USD", SettlementAmountProvided: true}}, "one-account receipt")
+	parts := make([]ReceiptPart, 0, 20)
+	for i, id := range accountIDs {
+		currency, cashAmount := "USD", int64(15)
+		if i%2 == 0 {
+			currency, cashAmount = "ARS", 1500
+		}
+		parts = append(parts, ReceiptPart{Medium: "money_account", AccountID: id, CashAmountCents: cashAmount, CashCurrency: currency,
+			SettlementAmountCents: 15, SettlementCurrency: "USD", SettlementAmountProvided: true})
+	}
+	createAndVoid(300, parts, "twenty-account receipt")
+	page, err := service.Entries(ctx, admin.Principal.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "USD", Status: "all", Limit: 20})
+	if err != nil || len(page.Items) != 2 || page.Items[0].Void == nil || page.Items[1].Void == nil {
+		t.Fatalf("receipt ledger history=%+v err=%v; want both receipt revisions voided", page, err)
+	}
+}
+
 // T-007-B102 (DD-2/R2/R8): a retroactive opening cannot make a chronological ledger prefix exceed the safe range.
 func TestOpeningRejectsOutOfRangeChronologicalPrefixAfterReceipt(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
 	email := "opening-prefix@example.test"
@@ -296,13 +392,12 @@ func TestOpeningRejectsOutOfRangeChronologicalPrefixAfterReceipt(t *testing.T) {
 	}
 }
 
-// T-007-B102 (DD-2/R8): an opening void that breaks any chronological prefix rolls back every effect.
+// T-007-B102 (DD-2/R8): voiding an opening that breaks a later ledger prefix rolls back every effect.
 func TestVoidOpeningRejectsOutOfRangePrefixAndRollsBack(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
-	email := "void-opening-prefix@example.test"
-	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Void opening prefix customer", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Void opening prefix customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,9 +460,128 @@ func TestVoidOpeningRejectsOutOfRangePrefixAndRollsBack(t *testing.T) {
 	}
 }
 
+// T-007-B102 (R2/R8): prefix validation reads the 20,002nd entry and rolls back unsafe writes.
+func TestOpeningRejectsUnsafePrefixAfterTwentyThousandOneEntries(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Large prefix customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location)
+	oldDate, todayDate := today.AddDate(0, 0, -1).Format("2006-01-02"), today.Format("2006-01-02")
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service.SetCashPoster(cashService)
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Large prefix account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: oldDate}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 1, Currency: "ARS", EffectiveOn: oldDate,
+		Description: "Large prefix source receipt", ConfirmCredit: true, Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 1, CashCurrency: "ARS", SettlementAmountCents: 1, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ledgerID uuid.UUID
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		ledgerRow, err := tx.Query(ctx, `SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2 AND role='customer' AND currency='ARS'`, admin.Principal.TenantID, customer.ID)
+		if err != nil {
+			return err
+		}
+		if !ledgerRow.Next() {
+			ledgerRow.Close()
+			return errors.New("ARS ledger not found")
+		}
+		if err := ledgerRow.Scan(&ledgerID); err != nil {
+			ledgerRow.Close()
+			return err
+		}
+		ledgerRow.Close()
+		_, err = tx.Exec(ctx, `INSERT INTO app.ledger_entries (tenant_id, ledger_id, operation_id, line_number, kind, source_id, signed_amount_cents, currency, effective_on, description)
+SELECT $1, $2, $3, n::smallint, 'customer_receipt', $4, 1, 'ARS', $5::date, 'bulk prefix fixture'
+FROM generate_series(2, 20001) AS n`, admin.Principal.TenantID, ledgerID, receipt.OperationID, receipt.ResourceID, oldDate)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.CreateOpening(ctx, admin.Principal, OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer,
+		BalanceCents: MaxSafeAmountCents, Currency: "ARS", EffectiveOn: todayDate, Description: "must roll back", ConfirmResidual: true}, audit.Entry{})
+	var fields party.FieldErrors
+	if !errors.As(err, &fields) || fields["balance.amount_cents"] != "invalid_value" {
+		t.Fatalf("opening after 20,001 entries error=%v fields=%v, want unsafe prefix validation", err, fields)
+	}
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		var rows, openings int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.ledger_entries WHERE tenant_id=$1 AND ledger_id=$2`, admin.Principal.TenantID, ledgerID).Scan(&rows); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.party_openings WHERE tenant_id=$1 AND ledger_id=$2`, admin.Principal.TenantID, ledgerID).Scan(&openings); err != nil {
+			return err
+		}
+		if rows != 20001 || openings != 0 {
+			t.Fatalf("after rejected opening entries=%d openings=%d, want 20001/0", rows, openings)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// T-007-B102 (DD-2/R8): an opening void checks chronological prefixes per currency.
+func TestVoidOpeningKeepsChronologicalPrefixesWithinEachCurrency(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Void opening prefix customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location)
+	early := today.AddDate(0, 0, -3).Format("2006-01-02")
+	receiptDay := today.AddDate(0, 0, -2).Format("2006-01-02")
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	service.SetCashVoidParticipant(cashService)
+	opening, err := service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer,
+		BalanceCents: MaxSafeAmountCents, Currency: "ARS", EffectiveOn: early, Description: "Maximum ARS opening", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Prefix safe account %d", i+1), Type: "bank", Currency: "ARS",
+			OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: receiptDay}, audit.Entry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.CreateCustomerReceipt(ctx, admin, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 1,
+			Currency: "USD", EffectiveOn: receiptDay, Description: fmt.Sprintf("Small USD receipt %d", i+1), ConfirmCredit: true,
+			Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 1, CashCurrency: "ARS",
+				SettlementAmountCents: 1, SettlementCurrency: "USD", SettlementAmountProvided: true}}}, audit.Entry{}); err != nil {
+			t.Fatalf("create USD receipt %d: %v", i+1, err)
+		}
+	}
+	if _, err := service.VoidOperation(ctx, admin, opening.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: "Correct maximum opening"}, audit.Entry{}); err != nil {
+		t.Fatalf("void maximum ARS opening after small USD receipts: %v", err)
+	}
+	summary, err := service.Summary(ctx, admin.TenantID, customer.ID, party.RoleCustomer, nil)
+	if err != nil || len(summary.Balances) != 2 || summary.Balances[0].Balance.AmountCents != 0 || summary.Balances[1].Balance.AmountCents != -2 {
+		t.Fatalf("ledger after opening void=%+v err=%v; want ARS 0 and USD -2", summary, err)
+	}
+}
+
 // T-007-B102 (DD-2): a failed prefix read is an operational error, distinct from an invalid prefix.
 func TestOpeningPrefixReadFailurePropagatesUnavailable(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "opening-prefix-read@example.test"
@@ -387,8 +601,17 @@ func TestOpeningPrefixReadFailurePropagatesUnavailable(t *testing.T) {
 		t.Fatalf("opening prefix read error=%v, want db.ErrUnavailable rather than validation error", err)
 	}
 	summary, err := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock).Summary(ctx, admin.TenantID, created.ID, party.RoleCustomer, nil)
-	if err != nil || len(summary.Balances) != 0 {
-		t.Fatalf("summary after failed prefix read=%+v err=%v; want no persisted opening", summary, err)
+	if err != nil || len(summary.Balances) != 2 || summary.Balances[0].Balance.AmountCents != 0 || summary.Balances[1].Balance.AmountCents != 0 {
+		t.Fatalf("summary after failed prefix read=%+v err=%v; want ARS/USD zero balances and no persisted opening", summary, err)
+	}
+	var openings int
+	if err := f.Runner.InTenantTx(ctx, admin.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.party_openings WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)`, admin.TenantID, created.ID).Scan(&openings)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if openings != 0 {
+		t.Fatalf("failed prefix write left %d opening rows, want none", openings)
 	}
 }
 
@@ -426,7 +649,7 @@ func (tx prefixReadFailureTx) Query(ctx context.Context, sql string, args ...any
 
 // T-007-B101 (R2/R9): an opening after a prior receipt is accepted when every chronological prefix stays safe.
 func TestOpeningAfterReceiptHTTPKeepsOneCashBook(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
 	email := "opening-after-receipt@example.test"
@@ -495,7 +718,7 @@ func (r *rollbackUncertainVoidRunner) InTenantTx(ctx context.Context, tenantID u
 
 // T-007-B102 (R9): an uncertain rolled-back void returns 503 and leaves both books active.
 func TestLedgerVoidUncertainRollbackReturnsUnavailable(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
 	email := "void-rollback@example.test"
@@ -527,7 +750,7 @@ func TestLedgerVoidUncertainRollbackReturnsUnavailable(t *testing.T) {
 }
 
 func TestOpeningOnRetiredRoleReturnsUnavailable(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "retired-opening@example.test"
@@ -549,7 +772,7 @@ func TestOpeningOnRetiredRoleReturnsUnavailable(t *testing.T) {
 }
 
 func TestEmployeeOpeningIsRejectedWithoutLedgerEffects(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "employee-opening@example.test"
@@ -602,7 +825,7 @@ func (r *uncertainOpeningRunner) InTenantTx(ctx context.Context, tenantID uuid.U
 }
 
 func TestOpeningCommitUncertaintyReconcilesAndRemainsRecoverable(t *testing.T) {
-	f := e2e.New(t, pgtest.AppPool(t))
+	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "opening-commit@example.test"

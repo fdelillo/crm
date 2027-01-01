@@ -474,6 +474,67 @@ func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesPa
 	return items, nil
 }
 
+const listLedgerEntriesForValidation = `-- name: ListLedgerEntriesForValidation :many
+SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
+FROM app.ledger_entries e
+WHERE e.tenant_id = $1 AND e.ledger_id = $2
+ORDER BY e.effective_on, e.created_at, e.id
+`
+
+type ListLedgerEntriesForValidationParams struct {
+	TenantID uuid.UUID
+	LedgerID uuid.UUID
+}
+
+type ListLedgerEntriesForValidationRow struct {
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	LedgerID          uuid.UUID
+	OperationID       uuid.UUID
+	LineNumber        int16
+	Kind              string
+	SourceID          uuid.UUID
+	SignedAmountCents int64
+	Currency          string
+	EffectiveOn       pgtype.Date
+	Description       string
+	CreatedAt         time.Time
+}
+
+func (q *Queries) ListLedgerEntriesForValidation(ctx context.Context, arg ListLedgerEntriesForValidationParams) ([]ListLedgerEntriesForValidationRow, error) {
+	rows, err := q.db.Query(ctx, listLedgerEntriesForValidation, arg.TenantID, arg.LedgerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLedgerEntriesForValidationRow
+	for rows.Next() {
+		var i ListLedgerEntriesForValidationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.LedgerID,
+			&i.OperationID,
+			&i.LineNumber,
+			&i.Kind,
+			&i.SourceID,
+			&i.SignedAmountCents,
+			&i.Currency,
+			&i.EffectiveOn,
+			&i.Description,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLedgersForParty = `-- name: ListLedgersForParty :many
 SELECT id, tenant_id, party_id, role, currency, created_at
 FROM app.party_ledgers

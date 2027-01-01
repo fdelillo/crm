@@ -107,14 +107,12 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 			return err
 		}
 		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "operation.voided", "operation", &operationID
-		meta.Data = map[string]any{"reason": input.Reason, "owner": "ledger"}
+		meta.Data = map[string]any{"owner": "ledger", "kind": string(op.Kind)}
 		if err := s.audit.Record(ctx, tx, meta); err != nil {
 			return fmt.Errorf("ledger: audit operation void: %w", err)
 		}
 		receipt.AccountRevisions = applied.AccountRevisions
-		if len(applied.RestoredAccountIDs) != 0 {
-			receipt.Warnings = append(receipt.Warnings, "account_restored")
-		}
+		receipt.Warnings = append(receipt.Warnings, applied.Warnings...)
 		if len(applied.AccountRevisions) != 0 {
 			id := applied.AccountRevisions[0].AccountID
 			receipt.AccountID = &id

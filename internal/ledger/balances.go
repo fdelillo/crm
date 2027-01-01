@@ -15,12 +15,9 @@ import (
 )
 
 func validateLedgerPrefixesInTx(ctx context.Context, tx db.Tx, tenantID, ledgerID uuid.UUID) error {
-	rows, err := store.New(tx).ListLedgerEntries(ctx, store.ListLedgerEntriesParams{TenantID: tenantID, LedgerID: ledgerID})
+	rows, err := store.New(tx).ListLedgerEntriesForValidation(ctx, store.ListLedgerEntriesForValidationParams{TenantID: tenantID, LedgerID: ledgerID})
 	if err != nil {
 		return db.MapError(err)
-	}
-	if len(rows) > 20000 {
-		return ErrLedgerTooLarge
 	}
 	operationIDs := make([]uuid.UUID, len(rows))
 	entries := make([]Entry, len(rows))

@@ -86,6 +86,13 @@ WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id
 ORDER BY e.effective_on, e.created_at, e.id
 LIMIT 20001;
 
+-- name: ListLedgerEntriesForValidation :many
+SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
+FROM app.ledger_entries e
+WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id
+ORDER BY e.effective_on, e.created_at, e.id;
+
 -- name: ListLedgersForParty :many
 SELECT id, tenant_id, party_id, role, currency, created_at
 FROM app.party_ledgers
