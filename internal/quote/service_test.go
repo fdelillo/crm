@@ -12,6 +12,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/quote/store"
 	"github.com/fdelillo/crm/internal/settings"
@@ -70,9 +71,32 @@ func (noAuthors) AuthorNamesInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID)
 	return nil, errors.New("not expected")
 }
 
+func (noDefaults) LabelsInTx(context.Context, db.Tx, uuid.UUID) (settings.Labels, error) {
+	return settings.Labels{}, errors.New("not expected")
+}
+
+type noCustomers struct{}
+
+func (noCustomers) DocumentContactInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (references.DocumentContact, error) {
+	return references.DocumentContact{}, errors.New("not expected")
+}
+
+type noCompany struct{}
+
+func (noCompany) BrandingDocument(context.Context, authz.Principal) (references.DocumentBranding, error) {
+	return references.DocumentBranding{}, errors.New("not expected")
+}
+
+type noRenderer struct{}
+
+func (noRenderer) Render(context.Context, DocumentSnapshot) (RenderedPDF, error) {
+	return RenderedPDF{}, errors.New("not expected")
+}
+
 func unitDeps(t *testing.T) Deps {
 	return Deps{Runner: noRunner{t}, Audit: audit.NewRecorder(), Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Projects: noProjects{}, Defaults: noDefaults{}, Authors: noAuthors{}, Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}
+		Projects: noProjects{}, Defaults: noDefaults{}, Authors: noAuthors{},
+		Customers: noCustomers{}, Company: noCompany{}, Renderer: noRenderer{}, Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}
 }
 
 // A service with a missing collaborator is a bug of the startup: it does not start.
@@ -80,8 +104,9 @@ func TestNewServiceRefusesMissingDependencies(t *testing.T) {
 	for name, drop := range map[string]func(*Deps){
 		"runner": func(d *Deps) { d.Runner = nil }, "audit": func(d *Deps) { d.Audit = nil }, "clock": func(d *Deps) { d.Clock = nil },
 		"logger": func(d *Deps) { d.Logger = nil }, "projects": func(d *Deps) { d.Projects = nil }, "defaults": func(d *Deps) { d.Defaults = nil },
-		"authors": func(d *Deps) { d.Authors = nil },
-		"ledger":  func(d *Deps) { d.Ledger = nil }, "project approvals": func(d *Deps) { d.ProjectApprovals = nil },
+		"authors": func(d *Deps) { d.Authors = nil }, "customers": func(d *Deps) { d.Customers = nil }, "company": func(d *Deps) { d.Company = nil },
+		"renderer": func(d *Deps) { d.Renderer = nil },
+		"ledger":   func(d *Deps) { d.Ledger = nil }, "project approvals": func(d *Deps) { d.ProjectApprovals = nil },
 		// T-005-B107 (005/CL-13, ADR-048, INV-23): projects whose guard of links does not read quotes.
 		"projects without the guard of quotes": func(d *Deps) { d.Projects = uncoveredProjects{} },
 	} {
@@ -131,6 +156,7 @@ func TestUseCasesCheckPermissionsBeforeAnyLookup(t *testing.T) {
 			_, err := s.Duplicate(ctx, p, uuid.New(), NewCopy{RequestID: uuid.New(), ExpectedRevision: 1, ExpectedProjectRevision: 1}, RequestMeta{})
 			return err
 		},
+		"preview": func(p authz.Principal) error { _, err := s.Preview(ctx, p, uuid.New(), 1); return err },
 		"discard": func(p authz.Principal) error {
 			_, err := s.Discard(ctx, p, uuid.New(), NewRetirement{RequestID: uuid.New(), ExpectedRevision: 1}, RequestMeta{})
 			return err

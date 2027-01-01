@@ -40,6 +40,16 @@ linters:
               desc: OpenAPI libraries belong only in internal/testsupport/contract
             - pkg: github.com/pb33f/libopenapi-validator
               desc: OpenAPI libraries belong only in internal/testsupport/contract
+        # The PDF library stays behind quote.DocumentRenderer: only its adapter knows it (ADR-040).
+        pdf-library-only-in-the-document-renderer:
+          files:
+            - $all
+            - "!**/internal/quote/pdf/**"
+          deny:
+            - pkg: github.com/signintech/gopdf
+              desc: the PDF library belongs only in internal/quote/pdf, behind quote.DocumentRenderer (ADR-040)
+            - pkg: github.com/phpdave11/gofpdi
+              desc: the PDF library belongs only in internal/quote/pdf, behind quote.DocumentRenderer (ADR-040)
         # platform/* is technical: it imports no domain module and not authz (plan §4.1).
         platform-has-no-domain:
           files:

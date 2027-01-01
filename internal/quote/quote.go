@@ -253,13 +253,15 @@ type Projects interface {
 	CoversLinksOf(src project.LinkSource) bool
 }
 
-// CatalogReferences is what quotes read from the configuration of 002, in the caller's transaction, with no lock and before the
-// project is locked: the defaults a new quote copies, and the catalog items a replacement names as the origin of its lines, archived
+// CatalogReferences is what quotes read from the configuration of 002, in the caller's transaction, with no lock and, in a command,
+// before the project is locked: the defaults a new quote copies, and the catalog items a replacement names as the origin of its lines, archived
 // or not (an id that is not the company's is not in the result). Neither is read again later: the copies never change when the
 // configuration does (005/DD-3, INV-4, EXIST-5).
 type CatalogReferences interface {
 	QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.QuoteDefaults, error)
 	CatalogItemsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) ([]settings.CatalogItem, error)
+	// LabelsInTx are the names the company gives to its projects, customers and quotes: a document is titled with them (002/P-3).
+	LabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (settings.Labels, error)
 }
 
 // Authors names the users of the company that did something to a quote, in the caller's transaction and in one read for all of them,
@@ -325,6 +327,9 @@ type Deps struct {
 	Projects         Projects
 	Defaults         CatalogReferences
 	Authors          Authors
+	Customers        CustomerDocuments
+	Company          CompanyDocuments
+	Renderer         DocumentRenderer
 	Ledger           ApprovalLedger
 	ProjectApprovals ProjectApprovals
 }
@@ -337,7 +342,7 @@ type Service struct {
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
 func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Projects == nil || d.Defaults == nil ||
-		d.Authors == nil || d.Ledger == nil || d.ProjectApprovals == nil {
+		d.Authors == nil || d.Customers == nil || d.Company == nil || d.Renderer == nil || d.Ledger == nil || d.ProjectApprovals == nil {
 		panic("quote: invalid service dependencies")
 	}
 	// T-005-B108 (005/DD-16, ADR-048, INV-23): drafts exist from the first quote, so the projects have to recode them in every

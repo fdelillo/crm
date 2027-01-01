@@ -32,6 +32,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/password"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/quote/pdf"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/google/uuid"
@@ -102,7 +103,7 @@ func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.See
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,
 		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: links, Storage: storage})
 	f.Quotes = quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: f.Projects, Defaults: f.Settings,
-		Authors: users, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
+		Authors: users, Customers: f.Parties, Company: companies, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")
 	f.B = f.company(t, "B", color.NRGBA{B: 239, A: 255}, "20123456786", "America/Montevideo")
 	return f

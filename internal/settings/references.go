@@ -95,6 +95,17 @@ func (s *Service) QuoteDefaultsInTx(ctx context.Context, tx db.Tx, tenantID uuid
 	return quoteDefaultsFromRow(row), nil
 }
 
+// LabelsInTx reads the custom names of the company in the caller's transaction, with no lock: the documents of the quotes are titled
+// with them (002/P-3: the PDF uses them from 005).
+// T-005-B402 (002/DD-10, 005/FR-005)
+func (s *Service) LabelsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID) (Labels, error) {
+	row, err := readTenantSettings(ctx, store.New(tx), tenantID)
+	if err != nil {
+		return Labels{}, err
+	}
+	return labelsFromRow(row), nil
+}
+
 // CatalogItemsInTx reads the catalog items with the given ids, archived or not, in the caller's transaction and with no lock: a
 // quote reads the origins of its lines before it locks its project, and never again after it (005/DD-3, EXIST-5). An id that is not
 // a catalog item of the company is not in the result: the caller decides what that means. Nothing is copied from them: the lines

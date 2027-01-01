@@ -152,3 +152,35 @@ func TestCatalogItemsInTxForQuotes(t *testing.T) {
 		t.Fatalf("archived item = %+v", b)
 	}
 }
+
+// T-005-B402 (002/DD-10, 005/FR-005): the custom names another module titles its documents with are the ones of the company, with the
+// default ones until it changes them.
+func TestLabelsInTxAreTheOnesOfTheCompany(t *testing.T) {
+	e, other := newStagesEnv(t), newStagesEnv(t)
+	read := func(e *stagesEnv) (got settings.Labels) {
+		t.Helper()
+		if err := e.inTx(func(ctx context.Context, tx db.Tx) (err error) {
+			got, err = e.svc.LabelsInTx(ctx, tx, e.co.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	defaults := read(e)
+	if defaults.Quote.Singular != "Presupuesto" || defaults.Project.Singular == "" || defaults.Customer.Singular == "" {
+		t.Fatalf("default names = %+v", defaults)
+	}
+	want := settings.Labels{Project: settings.EntityLabel{Singular: "Obra", Plural: "Obras", Gender: "feminine"},
+		Customer: settings.EntityLabel{Singular: "Comitente", Plural: "Comitentes", Gender: "masculine"},
+		Quote:    settings.EntityLabel{Singular: "Cotización", Plural: "Cotizaciones", Gender: "feminine"}}
+	if _, err := e.svc.ReplaceLabels(context.Background(), e.co.Admin, want, e.meta); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(e); got != want {
+		t.Fatalf("names = %+v, want %+v", got, want)
+	}
+	if got := read(other); got != defaults {
+		t.Fatalf("names of another company = %+v", got)
+	}
+}

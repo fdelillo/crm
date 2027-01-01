@@ -25,6 +25,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/password"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/quote/pdf"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/tenant"
 	"github.com/fdelillo/crm/web"
@@ -101,10 +102,11 @@ func runServe(ctx context.Context, args []string, e env) error {
 	projectLinks := app.NewProjectLinks(quoteLinks, cash.NewProjectLinks())
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: projectLinks, Storage: storage})
-	// The quotes of 005 read the projects and the defaults of the company in their own transaction. Approving needs the ledger of 007
+	// The quotes of 005 read the projects, the customers and the configuration of the company in their own transaction, and its logo
+	// outside of it to render a PDF. Approving needs the ledger of 007
 	// and phases 7 and 8 of 004: until they exist their providers are the unavailable ones, and the routes answer 409 (005/DD-1).
 	quotes := quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: projects, Defaults: configuration,
-		Authors: users, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
+		Authors: users, Customers: parties, Company: companies, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})

@@ -235,6 +235,17 @@ func (b copyRequest) toNewCopy() (NewCopy, FieldErrors) {
 	return in, fields
 }
 
+// revisionRequest is QuoteRevisionRequest, the body of a preview: no request id, because nothing is saved.
+type revisionRequest struct {
+	ExpectedRevision field[int64] `json:"expected_revision"`
+}
+
+type plainRevisionRequest revisionRequest
+
+func (b *revisionRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainRevisionRequest)(b))
+}
+
 // discardRequest is QuoteDiscard: a null reason is the same as none; whether the quote needs one depends on its status.
 type discardRequest struct {
 	RequestID        field[string]    `json:"request_id"`

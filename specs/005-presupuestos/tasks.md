@@ -6,7 +6,7 @@
 
 ### Puerta de entrada y estado
 
-B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Ninguna otra tarea está ejecutada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Las fases 2 (B201–B206, PR #162) y 3 (B301–B306, PR #165 y #166) también están ejecutadas y en main. Ninguna otra tarea está cerrada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
 Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, (PA-1/PA-2 decididas el 2026-12-28). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
@@ -114,8 +114,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Objetivo**: editar un draft completo con catálogo, medidas, descuento, IVA y condiciones de pago.
 **Prueba independiente**: tres líneas de unidad, m² y metro lineal con total calculado por servidor.
+**Estado**: B201–B206 ejecutadas y en main (PR #162, migración `00019_quote_items_and_payment_terms.sql`).
 
-- [ ] **T-005-B201 [T]** — Red de reglas puras. Trazabilidad: US-1.2–1.8/2, FR-002/003/004/010, P-3, DD-3/4, ADR-029, INV-3/4.
+- [x] **T-005-B201 [T]** — Red de reglas puras. Trazabilidad: US-1.2–1.8/2, FR-002/003/004/010, P-3, DD-3/4, ADR-029, INV-3/4. Ejecutada en el PR #162.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -129,8 +130,8 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Acumulado o neto+IVA mayor a MAX_SAFE, 49/50/51 ítems | 422 por rango/exceso; 49 y 50 válidos si caben en el cuerpo. |
 
 **Green**: enteros exactos con salidas Money seguras. **Refactor**: una calculadora compartida por casos de uso/PDF.
-- [ ] **T-005-B202** — Implementar cantidades escaladas, cálculo y constraints propios, sin float ni librería decimal para dinero (mismas referencias).
-- [ ] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia/recibo. Trazabilidad: US-1/1.10, FR-012/013, BR-02/04, DD-2/16, INV-3/4/14/18/24, INV-20 de 007.
+- [x] **T-005-B202** — Implementar cantidades escaladas, cálculo y constraints propios, sin float ni librería decimal para dinero (mismas referencias). Ejecutada en el PR #162.
+- [x] **T-005-B203 [T]** — Red de PUT/catálogo/concurrencia/recibo. Trazabilidad: US-1/1.10, FR-012/013, BR-02/04, DD-2/16, INV-3/4/14/18/24, INV-20 de 007. Ejecutada en el PR #162.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -149,9 +150,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | PUT con la revisión anterior a un cambio de moneda | 409: el cambio de moneda avanzó la revisión del borrador. |
 
 **Green**: agregado consistente bajo lock y recibo atómico con el contenido. **Refactor**: distinguir nueva selección de conservar copia; no locks superiores tardíos; una sola ruta de recibo/reconciliación compartida con los demás comandos.
-- [ ] **T-005-B204** — Implementar PUT con request_id y recibo replace en quote_commands, reconciliación esperando el Project, errores por campo/índice y referencias de settings dentro de la tx correspondiente; extender el proveedor de vínculos de B108 a quote_items y al descuento por importe en la misma transacción (mismas referencias).
-- [ ] **T-005-B205 [T]** — Red de condiciones. Texto libre con "50%" no produce cuotas. Lista vacía o 1..60 condiciones; cada porcentaje 1..10000 y suma 10000. Fechas fijas válidas; offsets 0/3650 válidos, 3651 inválido. Delivery offset sin entrega requiere fecha al aprobar, sin inventar hoy. PUT completo exige campo; null da 400 y vacío significa sin condiciones (US-4.3, FR-016, P-4, INV-4/11).
-- [ ] **T-005-B206** — Implementar condiciones estructuradas y texto separados, sin crear plan de project antes de aprobar (mismas referencias).
+- [x] **T-005-B204** — Implementar PUT con request_id y recibo replace en quote_commands, reconciliación esperando el Project, errores por campo/índice y referencias de settings dentro de la tx correspondiente; extender el proveedor de vínculos de B108 a quote_items y al descuento por importe en la misma transacción (mismas referencias). Ejecutada en el PR #162.
+- [x] **T-005-B205 [T]** — Red de condiciones. Texto libre con "50%" no produce cuotas. Lista vacía o 1..60 condiciones; cada porcentaje 1..10000 y suma 10000. Fechas fijas válidas; offsets 0/3650 válidos, 3651 inválido. Delivery offset sin entrega requiere fecha al aprobar, sin inventar hoy. PUT completo exige campo; null da 400 y vacío significa sin condiciones (US-4.3, FR-016, P-4, INV-4/11). Ejecutada en el PR #162.
+- [x] **T-005-B206** — Implementar condiciones estructuradas y texto separados, sin crear plan de project antes de aprobar (mismas referencias). Ejecutada en el PR #162.
 
 **Checkpoint**: make check + Redocly + code-reviewer. Tabla de cálculos exacta, catálogo sin cambios retroactivos y PUT reconciliable.
 
@@ -159,8 +160,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Objetivo**: duplicar/retirar y extender a los estados de retiro el proveedor de vínculos instalado en B108.
 **Prueba independiente**: nueva alternativa con número/fecha propios, cancelación con causa y cambio de moneda que recodifica borradores y respeta descartados/cancelados.
+**Estado**: B301–B306 ejecutadas y en main (PR #165 y #166, migración `00021_quote_events.sql`). El vencimiento de un enviado se conecta en la fase 5.
 
-- [ ] **T-005-B301 [T]** — Red de estados/fechas/replays. Trazabilidad: US-1.9/4.1/4.8/4.9, FR-001/009/012/015, P-2, ADR-038, INV-2/14/17/18.
+- [x] **T-005-B301 [T]** — Red de estados/fechas/replays. Trazabilidad: US-1.9/4.1/4.8/4.9, FR-001/009/012/015, P-2, ADR-038, INV-2/14/17/18. Ejecutada en el PR #165; el vencimiento quedó probado como regla pura y se conecta en la fase 5, cuando exista `quote_documents`.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -176,9 +178,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | COMMIT incierto de duplicar, descartar o cancelar, con la misma barrera de B101 | Reconciliación esperando el Project del origen; el Quote duplicado nunca es la fila esperada. |
 
 **Green**: conservar historia y causa sin movimientos implícitos. **Refactor**: estado derivado fuera del almacenamiento.
-- [ ] **T-005-B302** — Implementar duplicación/contador/comandos y eventos de descarte/cancelación, sin DELETE ni fechas reutilizadas (mismas referencias).
-- [ ] **T-005-B303 [T]** — Red de vínculos con los estados de retiro (el proveedor real existe desde B108). Trazabilidad: US-4.8/4.9, 004 P-3/DD-5, DD-6/16, ADR-048, INV-6/7/24. Casos: borradores descartados o cancelados conservan moneda y revisión, no se auditan y no hacen fallar el cambio (no son aprobables y duplicarlos ya recodifica, DD-6); cambio de cliente con descartados/cancelados que nunca se enviaron, permitido; duplicado confirmado antes del cambio, recodificado como cualquier borrador; duplicado posterior, nace en la moneda nueva; sent/approved siguen siendo error (CL-11) hasta B503/B703; error del proveedor instalado se propaga y revierte project/quote. Si al implementar ya existe otro proveedor de vínculos en main y B108 no compuso el adaptador: casos del adaptador de ADR-048 (OR de estados, primer error propagado sin degradar, cobertura unión, cambio de moneda delegado y resultados combinados, misma tx, sin locks superiores). Los hechos financieros reales se completan en B703.
-- [ ] **T-005-B304** — Extender el proveedor de B108 a descartados/cancelados según B303 y, si corresponde, componer el adaptador de ADR-048 en app. Mantener capacidades ausentes explícitas, nunca fallback vacío por error (mismas referencias).
+- [x] **T-005-B302** — Implementar duplicación/contador/comandos y eventos de descarte/cancelación, sin DELETE ni fechas reutilizadas (mismas referencias). Ejecutada en el PR #165.
+- [x] **T-005-B303 [T]** — Red de vínculos con los estados de retiro (el proveedor real existe desde B108). Trazabilidad: US-4.8/4.9, 004 P-3/DD-5, DD-6/16, ADR-048, INV-6/7/24. Casos: borradores descartados o cancelados conservan moneda y revisión, no se auditan y no hacen fallar el cambio (no son aprobables y duplicarlos ya recodifica, DD-6); cambio de cliente con descartados/cancelados que nunca se enviaron, permitido; duplicado confirmado antes del cambio, recodificado como cualquier borrador; duplicado posterior, nace en la moneda nueva; sent/approved siguen siendo error (CL-11) hasta B503/B703; error del proveedor instalado se propaga y revierte project/quote. Si al implementar ya existe otro proveedor de vínculos en main y B108 no compuso el adaptador: casos del adaptador de ADR-048 (OR de estados, primer error propagado sin degradar, cobertura unión, cambio de moneda delegado y resultados combinados, misma tx, sin locks superiores). Los hechos financieros reales se completan en B703. Ejecutada en el PR #165.
+- [x] **T-005-B304** — Extender el proveedor de B108 a descartados/cancelados según B303 y, si corresponde, componer el adaptador de ADR-048 en app. Mantener capacidades ausentes explícitas, nunca fallback vacío por error (mismas referencias). Ejecutada en el PR #165.
 
 **Checkpoint**: make check + Redocly + code-reviewer. B503 completa el comportamiento con enviados reales; esta fase no certifica aún T-004-B202/B502 ni aprobación.
 
@@ -381,7 +383,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Fase 1 (PR #155)**: no cambia comportamiento. En esa fase last_retirement y approval son siempre null y no hay nombre que resolver. Solo sube la versión del contrato que carga contract.Documents a 0.2.0. Si el PR se mergea antes que este cambio, nada se rompe: ninguna respuesta de fase 1 ejercita esos esquemas con valor.
 
-- [ ] **T-005-B305 [T]** (fase 3, antes de su checkpoint) — Red del autor del retiro. Trazabilidad: US-1.9/4.1, FR-001/009/012/017, contrato 0.2.0 QuoteRetirement.actor, INV-9.
+- [x] **T-005-B305 [T]** (fase 3, antes de su checkpoint) — Red del autor del retiro. Trazabilidad: US-1.9/4.1, FR-001/009/012/017, contrato 0.2.0 QuoteRetirement.actor, INV-9. Ejecutada en los PR #165 (AU-01) y #166 (AU-02 a AU-05); AU-10, AU-11 y AU-12 siguen en sus fases.
 
 | Caso | Entrada / condición | Resultado esperado |
 |---|---|---|
@@ -395,7 +397,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | AU-12 (fase 8, con B801) | Anular una aprobación | last_retirement de tipo approval_voided con actor = quien anuló |
 
   **Green**: actor resuelto en la misma tx de lectura, por lote, sin JOIN de quote/store con users. **Refactor**: un solo resolvedor de autores para quote, lista y QuoteResult.
-- [ ] **T-005-B306** (fase 3) — Implementar la resolución por lote con el puerto de autores de identity (AuthorsInTx, el que ya consume 006) compuesto en app; DTO actor y contrato 0.2.0 registrado. Los otros tipos de retiro reutilizan este resolvedor sin tarea propia; cada uno se prueba con su caso: AU-10 (link_revoked) dentro de B501 y AU-11 (currency_invalidated) dentro de B503, en la fase 5, y AU-12 (approval_voided) dentro de B801, en la fase 8.
+- [x] **T-005-B306** (fase 3) — Implementar la resolución por lote con el puerto de autores de identity (AuthorsInTx, el que ya consume 006) compuesto en app; DTO actor y contrato 0.2.0 registrado. Los otros tipos de retiro reutilizan este resolvedor sin tarea propia; cada uno se prueba con su caso: AU-10 (link_revoked) dentro de B501 y AU-11 (currency_invalidated) dentro de B503, en la fase 5, y AU-12 (approval_voided) dentro de B801, en la fase 8. Ejecutada en el PR #165.
 - [ ] **T-005-B705 [T]** (fase 7, antes de su checkpoint bloqueante) — Red del autor de la aprobación. Trazabilidad: US-4.2, FR-007/017, contrato 0.2.0 QuoteApprovalMetadata.approver.
 
 | Caso | Entrada / condición | Resultado esperado |

@@ -11,10 +11,12 @@ import (
 )
 
 // CommercialReference is what the commercial modules (the quotes of 005, and the ledger of 007 when it exists) read of a project
-// inside their own transaction: its identity, customer, currency, revision, archive and origin. It carries nothing else of the
-// project, and no amount (004/plan §7, 005/plan §7).
+// inside their own transaction: its identity (with the number and the name their documents show), customer, currency, revision, archive
+// and origin. It carries nothing else of the project, and no amount (004/plan §7, 005/plan §7, 005/data-model §3.5).
 type CommercialReference struct {
 	ID         uuid.UUID
+	Number     string // P-0001
+	Name       string
 	CustomerID uuid.UUID
 	Currency   string
 	Revision   int64
@@ -59,6 +61,6 @@ func (s *Service) CommercialProjectInTx(ctx context.Context, tx db.Tx, p authz.P
 }
 
 func commercialReferenceOf(row store.AppProject) CommercialReference {
-	return CommercialReference{ID: row.ID, CustomerID: row.CustomerID, Currency: row.Currency, Revision: row.Revision,
+	return CommercialReference{ID: row.ID, Number: formatNumber(row.Number), Name: row.Name, CustomerID: row.CustomerID, Currency: row.Currency, Revision: row.Revision,
 		Archived: row.ArchivedAt != nil, Origin: row.Origin}
 }

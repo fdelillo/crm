@@ -150,6 +150,7 @@ var isolationCases = map[string]string{
 	"POST /api/v1/quotes/{quoteId}/duplicate":                                 "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/discard":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/cancel":                                    "foreign_quote_id",
+	"POST /api/v1/quotes/{quoteId}/preview":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/approve":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             "foreign_quote_id",
 	"GET /api/v1/parties":                                                     "party_list",
