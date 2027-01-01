@@ -196,7 +196,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 |---|---|
 | Empresa con/sin logo y datos opcionales; customer con otros roles sensibles | Solo identidad/contacto permitido; sin costos, margen, saldos, reference pay u otros roles. |
 | ñ/acentos/ARS/USD/m², textos largos y 50 ítems dentro de cuerpo | Sin caracteres perdidos, recorte, solapamiento ni líneas ausentes; páginas/totales correctos. |
-| none, IVA 0/10,5/21 y descuento | none solo total; rates con desglose exacto de la calculadora. |
+| none, IVA 0/10,5/21 y descuento | none sin descuento, solo total; none con descuento porcentual o por importe, subtotal, descuento y total, sin neto ni IVA; rates con desglose exacto de la calculadora. |
 | Preview y validez 1/365 en zona de empresa | Marca de borrador y fechas candidatas; ninguna emisión registrada. |
 | Logo reemplazado durante Get, S3 caído o render fallido | Error recuperable apropiado; no esconder logo existente como ausente. |
 | Salida 15 MiB−1/15 MiB/15 MiB+1 y 99/100/101 páginas | Hasta cada tope aceptado; exceso 422 sin estado, sin truncar. Límites independientes de 50 ítems; cubrir textos/60 condiciones/logo/saltos. No HTML ni recursos remotos. |

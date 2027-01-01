@@ -78,23 +78,27 @@ func TestRenderWithOnlyTheRequiredData(t *testing.T) {
 	}
 }
 
-// T-005-B401 (005/US-2, P-3): with no VAT only the total; with a rate, 0 % included, the breakdown of the calculator.
+// T-005-B401 (005/US-2, P-3): with no VAT only the total, or the subtotal, the discount and the total when there is a discount, never a net
+// nor a VAT; with a rate, 0 % included, the breakdown of the calculator.
 func TestRenderTotals(t *testing.T) {
 	rate := func(bp int) quote.VAT { return quote.VAT{Kind: "rate", BasisPoints: &bp} }
 	totals := func(subtotal, discount, net, vat, total int64) quote.Totals {
 		return quote.Totals{Subtotal: money(subtotal), Discount: money(discount), Net: money(net), VAT: money(vat), Total: money(total)}
 	}
-	percent, amount := quote.Discount{Kind: "percent", BasisPoints: ptr(1)}, quote.Discount{Kind: "amount", Amount: ptr(money(50000))}
+	half, percent, amount := quote.Discount{Kind: "percent", BasisPoints: ptr(5000)}, quote.Discount{Kind: "percent", BasisPoints: ptr(1)}, quote.Discount{Kind: "amount", Amount: ptr(money(50000))}
 	for name, c := range map[string]struct {
 		vat      quote.VAT
 		discount *quote.Discount
 		totals   quote.Totals
 		want     string
 	}{
-		"no VAT":              {quote.VAT{Kind: "none"}, nil, totals(100000, 0, 100000, 0, 100000), "Total ARS 1.000,00"},
-		"no VAT and discount": {quote.VAT{Kind: "none"}, &amount, totals(100000, 50000, 50000, 0, 50000), "Total ARS 500,00"},
-		"0 %":                 {rate(0), nil, totals(100000, 0, 100000, 0, 100000), "Neto ARS 1.000,00 IVA 0 % ARS 0,00 Total ARS 1.000,00"},
-		"10.5 %":              {rate(1050), nil, totals(100001, 0, 100001, 10500, 110501), "Neto ARS 1.000,01 IVA 10,5 % ARS 105,00 Total ARS 1.105,01"},
+		"no VAT": {quote.VAT{Kind: "none"}, nil, totals(100000, 0, 100000, 0, 100000), "Total ARS 1.000,00"},
+		"no VAT and percent": {quote.VAT{Kind: "none"}, &half, totals(100001, 50001, 50000, 0, 50000),
+			"Subtotal ARS 1.000,01 Descuento (50 %) − ARS 500,01 Total ARS 500,00"},
+		"no VAT and amount": {quote.VAT{Kind: "none"}, &amount, totals(100000, 50000, 50000, 0, 50000),
+			"Subtotal ARS 1.000,00 Descuento − ARS 500,00 Total ARS 500,00"},
+		"0 %":    {rate(0), nil, totals(100000, 0, 100000, 0, 100000), "Neto ARS 1.000,00 IVA 0 % ARS 0,00 Total ARS 1.000,00"},
+		"10.5 %": {rate(1050), nil, totals(100001, 0, 100001, 10500, 110501), "Neto ARS 1.000,01 IVA 10,5 % ARS 105,00 Total ARS 1.105,01"},
 		"21 % and percent": {rate(2100), &percent, totals(100000, 10, 99990, 20998, 120988),
 			"Subtotal ARS 1.000,00 Descuento (0,01 %) − ARS 0,10 Neto ARS 999,90 IVA 21 % ARS 209,98 Total ARS 1.209,88"},
 		"21 % and amount": {rate(2100), &amount, totals(100000, 50000, 50000, 10500, 60500),

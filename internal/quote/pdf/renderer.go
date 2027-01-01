@@ -169,8 +169,8 @@ func writeItems(p *page, s quote.DocumentSnapshot) {
 	}
 }
 
-// writeTotals writes the amounts the server computed. With no VAT the document shows only the total; with a rate, even of 0 %, it
-// shows the net, the VAT and the total, and the discount when there is one (005/US-2, P-3).
+// writeTotals writes the amounts the server computed: the subtotal and the discount when there is a discount, the net and the VAT when
+// there is a rate, even of 0 %, and always the total. With no VAT there is never a net nor a VAT (005/US-2, P-3).
 func writeTotals(p *page, s quote.DocumentSnapshot) {
 	type total struct {
 		label  string
@@ -178,14 +178,14 @@ func writeTotals(p *page, s quote.DocumentSnapshot) {
 		style  style
 	}
 	var rows []total
-	if s.VAT.Kind == "rate" && s.VAT.BasisPoints != nil {
-		if s.Discount != nil {
-			label := "Descuento"
-			if s.Discount.Kind == "percent" && s.Discount.BasisPoints != nil {
-				label += " (" + formatPercent(*s.Discount.BasisPoints) + ")"
-			}
-			rows = append(rows, total{"Subtotal", formatMoney(s.Totals.Subtotal), body}, total{label, "− " + formatMoney(s.Totals.Discount), body})
+	if s.Discount != nil {
+		label := "Descuento"
+		if s.Discount.Kind == "percent" && s.Discount.BasisPoints != nil {
+			label += " (" + formatPercent(*s.Discount.BasisPoints) + ")"
 		}
+		rows = append(rows, total{"Subtotal", formatMoney(s.Totals.Subtotal), body}, total{label, "− " + formatMoney(s.Totals.Discount), body})
+	}
+	if s.VAT.Kind == "rate" && s.VAT.BasisPoints != nil {
 		rows = append(rows, total{"Neto", formatMoney(s.Totals.Net), body}, total{"IVA " + formatPercent(*s.VAT.BasisPoints), formatMoney(s.Totals.VAT), body})
 	}
 	rows = append(rows, total{"Total", formatMoney(s.Totals.Total), style{bold, 12, false}})
