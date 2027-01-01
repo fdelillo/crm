@@ -1208,29 +1208,34 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				today := f.Clock.Now().In(loc).Format("2006-01-02")
-				account, err := cashService.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Receipt isolation account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+				account, err := cashService.CreateAccount(context.Background(), f.A.Users["admin"].Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Receipt isolation account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
 				if err != nil {
 					t.Fatal(err)
 				}
 				postBody := func(customer uuid.UUID) []byte {
 					return jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": customer.String(), "effective_on": today, "amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "description": "A cuenta", "confirm_credit": true, "settlements": []any{map[string]any{"medium": "money_account", "account_id": account.AccountID.String(), "cash_amount": map[string]any{"amount_cents": 100, "currency": "ARS"}}}})
 				}
+				// The parties and the account are setup: compare against the state after creating them.
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				// The read case also needs a receipt, so the creation names its method instead of using the case's.
+				create := func(customer uuid.UUID, want int) *httptest.ResponseRecorder {
+					return isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, "POST", "/api/v1/customer-receipts", "application/json", postBody(customer), "", want, checkResponse)
+				}
 				var command ledger.CommandReceipt
 				if isolationCases[key] == "receipt_create" {
-					call("/api/v1/customer-receipts", "application/json", postBody(foreign.ID), "", 404)
+					create(foreign.ID, 404)
 					assertUnchanged(t, f, f.B.ID, bBefore, counts)
-					ownRec := call("/api/v1/customer-receipts", "application/json", postBody(own.ID), "", 201)
+					ownRec := create(own.ID, 201)
 					if err := json.Unmarshal(ownRec.Body.Bytes(), &command); err != nil {
 						t.Fatal(err)
 					}
 				} else {
-					ownRec := call("/api/v1/customer-receipts", "application/json", postBody(own.ID), "", 201)
+					ownRec := create(own.ID, 201)
 					if err := json.Unmarshal(ownRec.Body.Bytes(), &command); err != nil {
 						t.Fatal(err)
 					}
 					call("/api/v1/customer-receipts/"+command.ResourceID.String(), "", nil, "", 200)
-					foreignReq := isolationRequest(t, h, context.Background(), f.B.Users["admin"].Cookie, "GET", "/api/v1/customer-receipts/"+command.ResourceID.String(), "", nil, "", 404)
-					_ = foreignReq
+					isolationRequest(t, h, context.Background(), f.B.Users["admin"].Cookie, "GET", "/api/v1/customer-receipts/"+command.ResourceID.String(), "", nil, "", 404)
 				}
 				assertChanged(t, f, f.A.ID, aBefore, "operations", "customer_receipts", "ledger_entries", "settlement_parts", "cash_movements", "operation_commands", "audit_log")
 				assertUnchanged(t, f, f.B.ID, bBefore, counts)

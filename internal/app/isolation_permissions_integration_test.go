@@ -393,6 +393,14 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 					path = strings.ReplaceAll(path, "{operationId}", own.OperationID.String())
 					path = strings.ReplaceAll(path, "{attachmentId}", uuid.NewString())
 				}
+				// A well-formed request reaches the service, which this matrix leaves out.
+				path = strings.ReplaceAll(path, "{receiptId}", uuid.NewString())
+				if key == "POST /api/v1/customer-receipts" {
+					part := map[string]any{"medium": "money_account", "account_id": uuid.NewString(), "cash_amount": map[string]any{"amount_cents": 1, "currency": "ARS"}}
+					ct, body = "application/json", jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": uuid.NewString(),
+						"effective_on": time.Now().UTC().Format("2006-01-02"), "amount": map[string]any{"amount_cents": 1, "currency": "ARS"},
+						"description": "Permission", "confirm_credit": true, "settlements": []any{part}})
+				}
 				method := strings.SplitN(key, " ", 2)[0]
 				var cookie *http.Cookie
 				if actor != "anonymous" {
