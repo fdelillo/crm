@@ -63,9 +63,14 @@ func validateLogo(data []byte) (contentType, ext string, err error) {
 	default:
 		return "", "", ErrLogoUnsupportedType
 	}
-	// DecodeConfig reads only metadata: never allocate or decode the image's pixels.
+	// The header goes first: an image whose sides are past the limit is never decoded, whatever it says it holds.
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > LogoMaxSide || cfg.Height > LogoMaxSide {
+		return "", "", ErrLogoInvalidImage
+	}
+	// Then the whole image, at most LogoMaxSide per side: a cut or damaged logo cannot be drawn, and every preview of the company would
+	// fail until somebody replaced it (005/plan §4.3).
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
 		return "", "", ErrLogoInvalidImage
 	}
 	return contentType, ext, nil

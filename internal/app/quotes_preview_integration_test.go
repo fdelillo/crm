@@ -132,3 +132,21 @@ func TestQuotesHTTPPreviewWithoutItsLogo(t *testing.T) {
 	}
 	assertUnchanged(t, a.f, a.f.A.ID, before)
 }
+
+// T-005-B402, T-005-B403 (005/plan §4.3, 001/INV-24): a damaged logo is the 422 of the file when it is uploaded and the company keeps the
+// logo it had, so the preview of its drafts goes on working.
+func TestQuotesHTTPPreviewAfterADamagedLogo(t *testing.T) {
+	a := newProjectsAPI(t)
+	q := createQuoteAs(t, a.f, a.f.A, "Propuesta")
+	writeContent(t, a.f, a.f.A, q)
+	before, objects := a.f.Snapshot(t, a.f.A.ID), strings.Join(a.f.Storage.Keys(), " ")
+	data, ct := logoMultipart(t, a.f.A.Logo[:len(a.f.A.Logo)-12], "file")
+	if got := problemCode(t, a.raw("admin", "PUT", "/api/v1/tenant/logo", ct, data, "", 422)); got != "validation_failed:file/invalid_value" {
+		t.Errorf("damaged logo: %s", got)
+	}
+	assertUnchanged(t, a.f, a.f.A.ID, before)
+	if got := strings.Join(a.f.Storage.Keys(), " "); got != objects {
+		t.Errorf("objects = %s, want %s", got, objects)
+	}
+	a.json("admin", "POST", "/api/v1/quotes/"+q.ID.String()+"/preview", `{"expected_revision":2}`, 200)
+}

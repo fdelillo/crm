@@ -225,6 +225,11 @@ func TestLogoServiceValidation(t *testing.T) {
 	binary.BigEndian.PutUint32(huge[16:], 50000)
 	binary.BigEndian.PutUint32(huge[20:], 50000)
 	binary.BigEndian.PutUint32(huge[29:], crc32.ChecksumIEEE(huge[12:29]))
+	// T-005-B402 (005/plan §4.3): a header that is right with an image that is not whole would leave every document of the company with no
+	// logo to draw, so the whole image is read before it is saved.
+	whole, photo := pngLogo(t, 300, 200, 0), jpegLogo(t, true)
+	damaged := bytes.Clone(whole)
+	damaged[len(damaged)-20] ^= 0xff // inside the compressed pixels
 	for _, tc := range []struct {
 		name string
 		data []byte
@@ -236,7 +241,12 @@ func TestLogoServiceValidation(t *testing.T) {
 		{"SVG", []byte(`<svg/>`), tenant.ErrLogoUnsupportedType},
 		{"2001 side", pngLogo(t, 2001, 10, 0), tenant.ErrLogoInvalidImage},
 		{"huge header", huge, tenant.ErrLogoInvalidImage},
-		{"truncated", []byte("\x89PNG\r\n\x1a\n"), tenant.ErrLogoInvalidImage},
+		{"only the signature", []byte("\x89PNG\r\n\x1a\n"), tenant.ErrLogoInvalidImage},
+		{"PNG with only its header", whole[:33], tenant.ErrLogoInvalidImage},
+		{"PNG cut in its pixels", whole[:len(whole)/2], tenant.ErrLogoInvalidImage},
+		{"PNG without its end", whole[:len(whole)-12], tenant.ErrLogoInvalidImage},
+		{"PNG with a damaged byte", damaged, tenant.ErrLogoInvalidImage},
+		{"JPEG cut in its pixels", photo[:len(photo)-4], tenant.ErrLogoInvalidImage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n := len(f.puts)

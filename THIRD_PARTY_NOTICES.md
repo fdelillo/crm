@@ -1,7 +1,8 @@
 # Avisos de terceros
 
 Componentes de terceros que viajan dentro del binario de `crm` para generar los PDF (ADR-040), con su licencia completa. Las
-versiones exactas están en `go.mod` y `go.sum`.
+versiones exactas están en `go.mod` y `go.sum`. El binario los lleva adentro: `crm licenses` imprime este archivo y la licencia de las
+fuentes.
 
 | Componente | Versión | Licencia | Uso |
 |---|---|---|---|
