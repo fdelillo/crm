@@ -24,17 +24,28 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 	f := e2e.New(t, pgtest.AppPool(t))
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
-	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening customer", Roles: []party.Role{party.RoleCustomer, party.RoleSupplier}}, party.RequestMeta{})
+	email := "opening@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening customer", Email: &email, Roles: []party.Role{party.RoleCustomer, party.RoleSupplier}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Clock)
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
 	f.Parties.SetRoleBalances(service)
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := f.Clock.Now().In(location).Format("2006-01-02")
 	input := OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleCustomer, BalanceCents: 12345,
-		Currency: "ARS", EffectiveOn: time.Now().UTC().Format("2006-01-02"), Description: "Residual informado", ConfirmResidual: true}
+		Currency: "ARS", EffectiveOn: day, Description: "Residual informado", ConfirmResidual: true}
 	first, err := service.CreateOpening(ctx, admin, input, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	second := input
+	second.RequestID = uuid.New()
+	if _, err := service.CreateOpening(ctx, admin, second, audit.Entry{}); !errors.Is(err, ErrOpeningConflict) {
+		t.Fatalf("second current opening error=%v, want conflict", err)
 	}
 	replay, err := service.CreateOpening(ctx, admin, input, audit.Entry{})
 	if err != nil || replay.RequestID != first.RequestID || replay.OperationID != first.OperationID || replay.ResourceID != first.ResourceID {
@@ -87,7 +98,8 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 	if _, err := service.VoidOperation(ctx, admin, first.OperationID, operationVoidInput(), audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
 		t.Fatalf("void error=%v, want fail-closed unavailable", err)
 	}
-	other, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Second opening customer", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	otherEmail := "second-opening@example.test"
+	other, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Second opening customer", Email: &otherEmail, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +113,7 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 			defer wg.Done()
 			<-start
 			_, err := service.CreateOpening(ctx, admin, OpeningCommand{RequestID: requestID, PartyID: partyID, Role: party.RoleCustomer,
-				BalanceCents: 777, Currency: "USD", EffectiveOn: time.Now().UTC().Format("2006-01-02"), Description: "idempotent collision", ConfirmResidual: true}, audit.Entry{})
+				BalanceCents: 777, Currency: "USD", EffectiveOn: day, Description: "idempotent collision", ConfirmResidual: true}, audit.Entry{})
 			results <- err
 		}(partyID)
 	}
@@ -120,6 +132,115 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 	}
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("concurrent command outcomes success=%d conflict=%d, want one each", successes, conflicts)
+	}
+}
+
+func TestOpeningOnRetiredRoleReturnsUnavailable(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "retired-opening@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Retired opening role", Email: &email,
+		Roles: []party.Role{party.RoleCustomer, party.RoleSupplier}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(service)
+	if err := f.Parties.RemoveRole(ctx, admin, created.ID, party.RoleCustomer, party.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleCustomer,
+		BalanceCents: 1, Currency: "ARS", EffectiveOn: f.Clock.Now().Format("2006-01-02"), Description: "retired", ConfirmResidual: true}, audit.Entry{})
+	if !errors.Is(err, ErrRoleUnavailable) {
+		t.Fatalf("retired role opening error=%v, want unavailable", err)
+	}
+}
+
+func TestEmployeeOpeningIsRejectedWithoutLedgerEffects(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "employee-opening@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening employee", Email: &email, Roles: []party.Role{party.RoleEmployee}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	input := OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleEmployee, BalanceCents: 100,
+		Currency: "ARS", EffectiveOn: f.Clock.Now().Format("2006-01-02"), Description: "not allowed", ConfirmResidual: true}
+	var fields party.FieldErrors
+	if _, err := service.CreateOpening(ctx, admin, input, audit.Entry{}); !errors.As(err, &fields) || fields["role"] != "invalid_value" {
+		t.Fatalf("employee opening err=%v fields=%v, want role invalid_value", err, fields)
+	}
+	var ledgers, openings, entries, operations, commands, audits int
+	err = f.Runner.InTenantTx(ctx, admin.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2),
+			(SELECT count(*) FROM app.party_openings WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)),
+			(SELECT count(*) FROM app.ledger_entries WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)),
+			(SELECT count(*) FROM app.operations WHERE tenant_id=$1 AND owner='ledger'),
+			(SELECT count(*) FROM app.operation_commands WHERE tenant_id=$1 AND command_kind='party.opening.create'),
+			(SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='party.opening_created')`, admin.TenantID, created.ID).
+			Scan(&ledgers, &openings, &entries, &operations, &commands, &audits)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ledgers|openings|entries|operations|commands|audits != 0 {
+		t.Fatalf("rejected employee opening left facts: ledgers=%d openings=%d entries=%d operations=%d commands=%d audits=%d", ledgers, openings, entries, operations, commands, audits)
+	}
+}
+
+type uncertainOpeningRunner struct {
+	db.TxRunner
+	calls         int
+	failReconcile bool
+}
+
+func (r *uncertainOpeningRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	r.calls++
+	if r.calls > 1 && r.failReconcile {
+		return db.ErrUnavailable
+	}
+	err := r.TxRunner.InTenantTx(ctx, tenantID, fn)
+	if r.calls == 1 && err == nil {
+		return db.ErrUnavailable
+	}
+	return err
+}
+
+func TestOpeningCommitUncertaintyReconcilesAndRemainsRecoverable(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "opening-commit@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Commit opening", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleCustomer, BalanceCents: 123,
+		Currency: "ARS", EffectiveOn: f.Clock.Now().In(location).Format("2006-01-02"), Description: "commit uncertain", ConfirmResidual: true}
+	runner := &uncertainOpeningRunner{TxRunner: f.Runner}
+	service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	receipt, err := service.CreateOpening(ctx, admin, input, audit.Entry{})
+	if err != nil || runner.calls != 2 || receipt.RequestID != input.RequestID {
+		t.Fatalf("uncertain opening receipt=%+v err=%v calls=%d", receipt, err, runner.calls)
+	}
+	unknownInput := input
+	unknownInput.RequestID = uuid.New()
+	unknownRunner := &uncertainOpeningRunner{TxRunner: f.Runner, failReconcile: true}
+	unknownService := NewService(unknownRunner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	if _, err := unknownService.CreateOpening(ctx, admin, unknownInput, audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
+		t.Fatalf("unproved commit err=%v, want unavailable", err)
+	}
+	replayed, err := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock).CreateOpening(ctx, admin, unknownInput, audit.Entry{})
+	if err != nil || replayed.RequestID != unknownInput.RequestID {
+		t.Fatalf("replay after unknown commit receipt=%+v err=%v", replayed, err)
 	}
 }
 

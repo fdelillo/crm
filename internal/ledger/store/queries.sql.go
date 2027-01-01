@@ -104,27 +104,6 @@ func (q *Queries) GetPartyRole(ctx context.Context, arg GetPartyRoleParams) (Get
 	return i, err
 }
 
-const hasActiveOpening = `-- name: HasActiveOpening :one
-SELECT EXISTS (
-    SELECT 1 FROM app.party_openings po
-    LEFT JOIN app.operation_voids ov ON ov.tenant_id = po.tenant_id AND ov.operation_id = po.operation_id
-    WHERE po.tenant_id = $1 AND po.ledger_id = $2 AND po.currency = $3 AND ov.id IS NULL
-)
-`
-
-type HasActiveOpeningParams struct {
-	TenantID uuid.UUID
-	LedgerID uuid.UUID
-	Currency string
-}
-
-func (q *Queries) HasActiveOpening(ctx context.Context, arg HasActiveOpeningParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasActiveOpening, arg.TenantID, arg.LedgerID, arg.Currency)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO app.ledger_entries (tenant_id, ledger_id, operation_id, line_number, kind, source_id,
     signed_amount_cents, currency, effective_on, description)
@@ -223,11 +202,8 @@ func (q *Queries) InsertOpening(ctx context.Context, arg InsertOpeningParams) (A
 
 const listLedgerEntries = `-- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
-    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at,
-    CASE WHEN ov.id IS NULL THEN false ELSE true END AS voided, o.actor_user_id
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
 FROM app.ledger_entries e
-JOIN app.operations o ON o.tenant_id = e.tenant_id AND o.id = e.operation_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
 WHERE e.tenant_id = $1 AND e.ledger_id = $2
 ORDER BY e.effective_on, e.created_at, e.id
 LIMIT 20001
@@ -238,32 +214,15 @@ type ListLedgerEntriesParams struct {
 	LedgerID uuid.UUID
 }
 
-type ListLedgerEntriesRow struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	LedgerID          uuid.UUID
-	OperationID       uuid.UUID
-	LineNumber        int16
-	Kind              string
-	SourceID          uuid.UUID
-	SignedAmountCents int64
-	Currency          string
-	EffectiveOn       pgtype.Date
-	Description       string
-	CreatedAt         time.Time
-	Voided            bool
-	ActorUserID       uuid.UUID
-}
-
-func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]ListLedgerEntriesRow, error) {
+func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]AppLedgerEntry, error) {
 	rows, err := q.db.Query(ctx, listLedgerEntries, arg.TenantID, arg.LedgerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListLedgerEntriesRow
+	var items []AppLedgerEntry
 	for rows.Next() {
-		var i ListLedgerEntriesRow
+		var i AppLedgerEntry
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
@@ -277,8 +236,6 @@ func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesPa
 			&i.EffectiveOn,
 			&i.Description,
 			&i.CreatedAt,
-			&i.Voided,
-			&i.ActorUserID,
 		); err != nil {
 			return nil, err
 		}
@@ -335,10 +292,8 @@ SELECT po.id, po.operation_id, abs(po.signed_balance_cents)::bigint AS amount_ce
     po.currency, po.effective_on, po.created_at
 FROM app.party_openings po
 JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = po.tenant_id AND ov.operation_id = po.operation_id
-JOIN app.operations o ON o.tenant_id = po.tenant_id AND o.id = po.operation_id
 WHERE po.tenant_id = $1 AND po.ledger_id = $2 AND pl.role = 'supplier'
-    AND po.signed_balance_cents < 0 AND ov.id IS NULL AND ($3::date IS NULL OR po.effective_on <= $3::date)
+    AND po.signed_balance_cents < 0 AND ($3::date IS NULL OR po.effective_on <= $3::date)
 ORDER BY po.currency
 `
 
@@ -374,6 +329,44 @@ func (q *Queries) ListOpeningPayables(ctx context.Context, arg ListOpeningPayabl
 			&i.EffectiveOn,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpeningsForLedger = `-- name: ListOpeningsForLedger :many
+SELECT id, operation_id
+FROM app.party_openings
+WHERE tenant_id = $1 AND ledger_id = $2 AND currency = $3
+ORDER BY created_at, id
+`
+
+type ListOpeningsForLedgerParams struct {
+	TenantID uuid.UUID
+	LedgerID uuid.UUID
+	Currency string
+}
+
+type ListOpeningsForLedgerRow struct {
+	ID          uuid.UUID
+	OperationID uuid.UUID
+}
+
+func (q *Queries) ListOpeningsForLedger(ctx context.Context, arg ListOpeningsForLedgerParams) ([]ListOpeningsForLedgerRow, error) {
+	rows, err := q.db.Query(ctx, listOpeningsForLedger, arg.TenantID, arg.LedgerID, arg.Currency)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpeningsForLedgerRow
+	for rows.Next() {
+		var i ListOpeningsForLedgerRow
+		if err := rows.Scan(&i.ID, &i.OperationID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

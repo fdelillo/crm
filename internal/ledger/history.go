@@ -2,11 +2,10 @@ package ledger
 
 import (
 	"context"
-	"fmt"
 	"time"
 
-	identitystore "github.com/fdelillo/crm/internal/identity/store"
 	"github.com/fdelillo/crm/internal/ledger/store"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/google/uuid"
@@ -30,6 +29,18 @@ type EntryView struct {
 	RunningBalance SignedMoney `json:"running_balance"`
 }
 
+type EntryAuthor struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type EntryVoid struct {
+	ID        uuid.UUID   `json:"id"`
+	Reason    string      `json:"reason"`
+	Author    EntryAuthor `json:"author"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
 type EntryPage struct {
 	Items          []EntryView `json:"items"`
 	HasMore        bool        `json:"has_more"`
@@ -51,14 +62,14 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 	result := EntryPage{Items: []EntryView{}}
 	err := s.runner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
 		q := store.New(tx)
-		if _, err := q.GetPartyRole(ctx, store.GetPartyRoleParams{TenantID: tenantID, PartyID: partyID, Role: string(role)}); err != nil {
+		if _, err := s.roles.LockRoleReferenceInTx(ctx, tx, tenantID, partyID, role); err != nil {
 			return db.MapError(err)
 		}
 		ledgers, err := q.ListLedgersForParty(ctx, store.ListLedgersForPartyParams{TenantID: tenantID, PartyID: partyID, Role: string(role)})
 		if err != nil {
 			return db.MapError(err)
 		}
-		var rows []store.ListLedgerEntriesRow
+		var rows []store.AppLedgerEntry
 		for _, ledgerRow := range ledgers {
 			if ledgerRow.Currency != filter.Currency {
 				continue
@@ -68,21 +79,36 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 				return db.MapError(err)
 			}
 			rows = append(rows, entries...)
+			if len(rows) > 20000 {
+				return ErrLedgerTooLarge
+			}
 		}
-		if len(rows) > 20000 {
-			return fmt.Errorf("ledger history exceeds supported projection")
+		refs, err := (operation.Operations{}).ReferencesInTx(ctx, tx, tenantID, operationIDs(rows))
+		if err != nil {
+			return db.MapError(err)
 		}
 		balance := int64(0)
 		visible := make([]EntryView, 0, len(rows))
 		ids := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
-			if !row.Voided {
+			ref, ok := refs[row.OperationID]
+			if !ok {
+				return operation.ErrIntegrity
+			}
+			voided := ref.Void != nil
+			if !voided {
+				if _, err := BalancesByCurrency([]Entry{{Currency: filter.Currency, SignedCents: balance}, {Currency: row.Currency, SignedCents: row.SignedAmountCents}}); err != nil {
+					return ErrInvalidLedger
+				}
 				balance += row.SignedAmountCents
 			}
-			if row.ActorUserID != uuid.Nil {
-				ids = append(ids, row.ActorUserID)
+			if ref.ActorID != uuid.Nil {
+				ids = append(ids, ref.ActorID)
 			}
-			if filter.Status == "active" && row.Voided || filter.Status == "voided" && !row.Voided {
+			if ref.Void != nil && ref.Void.ActorID != uuid.Nil {
+				ids = append(ids, ref.Void.ActorID)
+			}
+			if filter.Status == "active" && voided || filter.Status == "voided" && !voided {
 				continue
 			}
 			if filter.From != nil && row.EffectiveOn.Time.Before(*filter.From) || filter.To != nil && row.EffectiveOn.Time.After(*filter.To) {
@@ -90,24 +116,25 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 			}
 			item := EntryView{ID: row.ID, OperationID: row.OperationID, Kind: row.Kind, SourceID: row.SourceID, EffectiveOn: row.EffectiveOn.Time.Format("2006-01-02"), CreatedAt: row.CreatedAt,
 				Description: row.Description, Amount: SignedMoney{AmountCents: row.SignedAmountCents, Currency: row.Currency}, RunningBalance: SignedMoney{AmountCents: balance, Currency: row.Currency}}
-			item.Author.ID = row.ActorUserID
+			if voided {
+				item.Void = EntryVoid{ID: ref.Void.ID, Reason: ref.Void.Reason, Author: EntryAuthor{ID: ref.Void.ActorID}, CreatedAt: ref.Void.CreatedAt}
+			}
+			item.Author.ID = ref.ActorID
 			visible = append(visible, item)
 		}
 		if filter.ProjectID != nil {
 			visible = []EntryView{}
 		}
-		names, err := identitystore.New(tx).GetAuthors(ctx, identitystore.GetAuthorsParams{TenantID: tenantID, Ids: ids})
+		authors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, ids)
 		if err != nil {
 			return db.MapError(err)
 		}
-		byID := map[uuid.UUID]string{}
-		for _, author := range names {
-			if author.Name.Valid {
-				byID[author.ID] = author.Name.String
-			}
-		}
 		for i := range visible {
-			visible[i].Author.Name = byID[visible[i].Author.ID]
+			visible[i].Author.Name = authors[visible[i].Author.ID].Name
+			if void, ok := visible[i].Void.(EntryVoid); ok {
+				void.Author.Name = authors[void.Author.ID].Name
+				visible[i].Void = void
+			}
 		}
 		result.CurrentBalance = SignedMoney{AmountCents: balance, Currency: filter.Currency}
 		start := filter.Offset
@@ -123,4 +150,12 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 		return nil
 	})
 	return result, err
+}
+
+func operationIDs(rows []store.AppLedgerEntry) []uuid.UUID {
+	ids := make([]uuid.UUID, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].OperationID
+	}
+	return ids
 }

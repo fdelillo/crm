@@ -75,7 +75,7 @@ func TestVoidOwnerLookupRetriesAfterTransientFailure(t *testing.T) {
 	runner := &failFirstVoidLookupRunner{TxRunner: f.Runner, fail: true, blockFirst: release, firstEntered: entered}
 	service := cash.NewService(runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
 		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service, nil)
 	root := app.NewRootHandler(app.RootDeps{API: api, Liveness: app.LivenessHandler(),
 		Readiness: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
 		SPA:       http.NotFoundHandler()}, nil)
@@ -163,7 +163,7 @@ func requireCashLifecycleState(t *testing.T, f *e2e.Scenario, tenantID uuid.UUID
 func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service, nil)
 
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
@@ -204,7 +204,7 @@ func TestCashAccountOptionsHTTPShapeForBothRoles(t *testing.T) {
 func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service, nil)
 
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
@@ -302,7 +302,7 @@ func TestCashOpeningLifecycleHTTPAndReplay(t *testing.T) {
 func TestCashRoutesAuthorizeResolveOwnershipAndGuardLaterPhases(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service, nil)
 
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
@@ -525,7 +525,7 @@ func TestDirectIncomeLifecycleHTTP(t *testing.T) {
 	f := newCashScenario(t)
 	service := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
 		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, service, nil)
 	server := isolationRoot(t, f, api)
 	server.Client.Jar = nil
 	var accountID, categoryID uuid.UUID

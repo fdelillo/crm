@@ -92,7 +92,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// exists before the services that ask it (004/DD-3, DD-5).
 	configuration := settings.NewService(runner, recorder, project.Usage{}, c, logger)
 	parties := party.NewService(runner, recorder, party.NoLedgers{}, project.Usage{}, c, logger)
-	ledgerService := ledger.NewService(runner, recorder, parties, companies, c)
+	ledgerService := ledger.NewService(runner, recorder, parties, companies, users, c)
 	parties.SetRoleBalances(ledgerService)
 	// The guard of links of the projects is the one of the quotes of 005: a change of currency recodes their drafts in the same
 	// transaction, and quote does not start with a guard that does not read them (005/DD-16, ADR-048). It is built before the

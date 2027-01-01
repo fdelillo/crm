@@ -32,8 +32,8 @@ func TestWritePartyErrorMap(t *testing.T) {
 		{"party not found", fmt.Errorf("get: %w", ErrNotFound), 404, "not_found"},
 		{"untranslated db not found", fmt.Errorf("get: %w", db.ErrNotFound), 404, "not_found"},
 		{"last role", fmt.Errorf("remove: %w", ErrLastRole), 409, "invalid_state"},
-		// 003/DD-16: with NoLedgers it cannot happen, and spec 007 adds the 409; until then it is a bug, not a client error.
-		{"role with balance", &RoleHasBalanceError{Role: RoleSupplier, Balances: []Balance{{AmountCents: 100, Currency: "ARS"}}}, 500, "internal"},
+		// 007: role removal with balance is a conflict with no balance details exposed.
+		{"role with balance", &RoleHasBalanceError{Role: RoleSupplier, Balances: []Balance{{AmountCents: 100, Currency: "ARS"}}}, 409, "invalid_state"},
 		{"db privilege", fmt.Errorf("get: %w", db.ErrPrivilege), 500, "internal"},
 		{"db unavailable", fmt.Errorf("get: %w", db.ErrUnavailable), 503, "service_unavailable"},
 		{"unique violation that the service should have caught", &db.ConstraintError{Constraint: "party_phones_normalized_number_key", Err: db.ErrUniqueViolation}, 500, "internal"},
@@ -58,6 +58,14 @@ func TestWritePartyErrorMap(t *testing.T) {
 	}
 	if writePartyError(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), nil, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))) {
 		t.Fatal("writePartyError answered a nil error")
+	}
+}
+
+func TestRolePermissionPrecedesInvalidPartyID(t *testing.T) {
+	rec := serve(partyRouter(authz.RoleOperator), "PUT", "/api/v1/parties/not-a-uuid/roles/employee", `{"reference_pay":null}`)
+	code, _ := problemFields(t, rec)
+	if rec.Code != 403 || code != "forbidden" {
+		t.Fatalf("status=%d code=%s body=%s, want forbidden before id/body", rec.Code, code, rec.Body.String())
 	}
 }
 

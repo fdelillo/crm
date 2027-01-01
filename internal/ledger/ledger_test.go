@@ -51,30 +51,27 @@ func TestValidateOpeningInput(t *testing.T) {
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.FixedZone("UTC-3", -3*60*60))
 	base := OpeningCommand{RequestID: uuid.New(), PartyID: uuid.New(), Role: party.RoleCustomer, BalanceCents: -500,
 		Currency: "ARS", EffectiveOn: "2026-12-31", Description: "Residual previo", ConfirmResidual: true}
-	active := party.RoleReference{PartyID: base.PartyID, Role: base.Role, RoleActive: true}
 	tests := []struct {
 		name  string
 		input OpeningCommand
-		ref   party.RoleReference
 		field string
 	}{
-		{"valid customer", base, active, ""},
-		{"employee rejected by role", func() OpeningCommand { v := base; v.Role = party.RoleEmployee; return v }(), party.RoleReference{PartyID: base.PartyID, Role: party.RoleEmployee, RoleActive: true}, "role"},
-		{"inactive role", base, party.RoleReference{PartyID: base.PartyID}, "role"},
-		{"future local date", func() OpeningCommand { v := base; v.EffectiveOn = "2027-01-01"; return v }(), active, "effective_on"},
-		{"residual not confirmed", func() OpeningCommand { v := base; v.ConfirmResidual = false; return v }(), active, "confirm_residual"},
-		{"zero balance", func() OpeningCommand { v := base; v.BalanceCents = 0; return v }(), active, "balance.amount_cents"},
-		{"invalid description", func() OpeningCommand { v := base; v.Description = "\x00"; return v }(), active, "description"},
-		{"description exactly at limit", func() OpeningCommand { v := base; v.Description = strings.Repeat("x", 2000); return v }(), active, ""},
+		{"valid customer", base, ""},
+		{"employee rejected by role", func() OpeningCommand { v := base; v.Role = party.RoleEmployee; return v }(), "role"},
+		{"future local date", func() OpeningCommand { v := base; v.EffectiveOn = "2027-01-01"; return v }(), "effective_on"},
+		{"residual not confirmed", func() OpeningCommand { v := base; v.ConfirmResidual = false; return v }(), "confirm_residual"},
+		{"zero balance", func() OpeningCommand { v := base; v.BalanceCents = 0; return v }(), "balance.amount_cents"},
+		{"invalid description", func() OpeningCommand { v := base; v.Description = "\x00"; return v }(), "description"},
+		{"description exactly at limit", func() OpeningCommand { v := base; v.Description = strings.Repeat("x", 2000); return v }(), ""},
 		{"description beyond limit before trimming", func() OpeningCommand {
 			v := base
 			v.Description = strings.Repeat(" ", 10) + strings.Repeat("x", 2000)
 			return v
-		}(), active, "description"},
+		}(), "description"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := validateOpeningInput(tc.input, tc.ref, now)
+			got := validateOpeningInput(tc.input, now)
 			if tc.field == "" && got != nil {
 				t.Fatalf("validation = %#v, want valid", got)
 			}

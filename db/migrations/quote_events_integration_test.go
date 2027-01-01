@@ -42,7 +42,7 @@ func TestQuoteEventsSchemaAndTenantPrivileges(t *testing.T) {
 // reason, which only the discard of a draft and the automatic facts may omit; and no reference to another company.
 func TestQuoteEventsConstraints(t *testing.T) {
 	t.Parallel()
-	a, b := fixture.NewCompany(t, pgtest.AppPool(t)), fixture.NewCompany(t, pgtest.AppPool(t))
+	a, b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t)), fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, a)
 	var quoteA uuid.UUID
 	if err := tx.QueryRow(context.Background(), `SELECT id FROM app.quotes ORDER BY id LIMIT 1`).Scan(&quoteA); err != nil {
@@ -112,7 +112,7 @@ func TestMigration00021_OnAMigratedDatabase(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	quotesOf := func() string {
 		var s string
 		asCompany(t, c, func(ctx context.Context, tx pgx.Tx) {

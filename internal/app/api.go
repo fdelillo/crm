@@ -23,17 +23,7 @@ import (
 // BuildAPIRouter is the composition root for the API served by crm serve.
 // Isolation tests walk this exact router (ADR-002, T-B801): new routes belong here.
 // Rate limits, middleware order and registrations are preserved from serve.go.
-func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, quotes *quote.Service, c clock.Clock, logger *slog.Logger, services ...any) chi.Router {
-	var cashService *cash.Service
-	var ledgerService *ledger.Service
-	for _, service := range services {
-		switch typed := service.(type) {
-		case *cash.Service:
-			cashService = typed
-		case *ledger.Service:
-			ledgerService = typed
-		}
-	}
+func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, quotes *quote.Service, c clock.Clock, logger *slog.Logger, cashService *cash.Service, ledgerService *ledger.Service) chi.Router {
 	api := NewAPIRouter()
 	industrytemplate.RegisterRoutes(api)
 	// DD-49: besides the quota per IP, signups share a global one (30 + 1 per minute).

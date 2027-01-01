@@ -50,10 +50,19 @@ var operationsOf005 = []string{
 	"sendQuote", "downloadQuotePDF", "getQuoteShare", "revokeQuoteLink", "approveQuote", "voidQuoteApproval", "downloadPublicQuotePDF",
 }
 
+var operationsOf007 = []string{
+	"getPartyLedger", "listLedgerEntries", "createPartyOpening", "queryPartyStatement", "createCustomerReceipt",
+	"getCustomerReceipt", "getCustomerReceiptDocument", "createPurchase", "listPurchases", "getPurchase",
+	"listPurchaseApplications", "createCashPurchase", "createSupplierPayment", "suggestSupplierPayment",
+	"createSupplierCreditApplication", "suggestSupplierCreditApplication", "createEmployeeCharge", "createEmployeePayment",
+	"createEmployeeDirectPayment", "createPartnerContribution", "createPartnerWithdrawal", "getLedgerOperation",
+	"listLedgerOperationApplications",
+}
+
 // T-003-B201 (003/DD-13): Load reads every document of Documents; each one passes ValidateDocument.
 func TestLoadReadsEveryDocument(t *testing.T) {
-	if len(Documents) != 6 {
-		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003, 004, 005 and 006", Documents)
+	if len(Documents) != 7 {
+		t.Fatalf("Documents=%v, want the contracts of 001, 002, 003, 004, 005, 006 and 007", Documents)
 	}
 	v, err := Load()
 	if err != nil {
@@ -364,6 +373,7 @@ func TestOperationsAreTheUnionOfAllContracts(t *testing.T) {
 	want = append(want, operationsOf004...)
 	want = append(want, operationsOf006...)
 	want = append(want, operationsOf005...)
+	want = append(want, operationsOf007...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

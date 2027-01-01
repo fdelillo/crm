@@ -109,6 +109,9 @@ var isolationPermissions = map[string][3]int{
 	"PATCH /api/v1/parties/{partyId}":                                         {401, 200, 200},
 	"POST /api/v1/parties/{partyId}/archive":                                  {401, 403, 200},
 	"POST /api/v1/parties/{partyId}/restore":                                  {401, 403, 200},
+	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            {401, 503, 503},
+	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    {401, 503, 503},
+	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  {401, 403, 503},
 	"PUT /api/v1/parties/{partyId}/roles/{role}":                              {401, 200, 200},
 	"DELETE /api/v1/parties/{partyId}/roles/{role}":                           {401, 204, 204},
 	"GET /api/v1/money-account-options":                                       {401, 200, 200},
@@ -222,6 +225,13 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 		case strings.HasPrefix(key, "PUT "):
 			body = []byte(`{}`)
 		}
+	case "ledger_read", "ledger_entries", "ledger_opening":
+		path = strings.ReplaceAll(path, "{partyId}", uuid.NewString())
+		path = strings.ReplaceAll(path, "{role}", "customer")
+		if isolationCases[key] == "ledger_opening" {
+			body = jsonBody(map[string]any{"request_id": uuid.NewString(), "balance": map[string]any{"amount_cents": 100, "currency": "ARS"},
+				"effective_on": time.Now().UTC().Format("2006-01-02"), "description": "Test", "confirm_residual": true})
+		}
 	case "project_list", "project_unavailable":
 	case "project_create":
 		// A customer of the company, so both users get their 201.
@@ -332,7 +342,7 @@ func stringPointer(value string) *string { return &value }
 
 // T-B802 (FR-007): anonymous, operator and administrator outcomes for every endpoint are the literal declared ones.
 func TestIsolationPermissionMatrix(t *testing.T) {
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, discardLogger(), (*cash.Service)(nil))
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, discardLogger(), (*cash.Service)(nil), nil)
 	routeCoverage(t, api)
 	for key := range isolationCases {
 		if _, ok := isolationPermissions[key]; !ok {
@@ -361,7 +371,7 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
 					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 				}
-				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, nil)
 				h := isolationRoot(t, f, api)
 				if key == "POST /api/v1/users/invitations" {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites

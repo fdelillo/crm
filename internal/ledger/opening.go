@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/ledger/store"
 	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
@@ -55,11 +56,16 @@ type LocationReader interface {
 	LocationInTx(context.Context, db.Tx, uuid.UUID) (*time.Location, error)
 }
 
+type AuthorReader interface {
+	AuthorsInTx(context.Context, db.Tx, uuid.UUID, []uuid.UUID) (map[uuid.UUID]identity.AuthorReference, error)
+}
+
 type Service struct {
 	runner    db.TxRunner
 	audit     audit.Recorder
 	roles     RoleLocker
 	locations LocationReader
+	authors   AuthorReader
 	clock     clock.Clock
 }
 
@@ -69,11 +75,11 @@ func (s *Service) VoidOperation(context.Context, authz.Principal, uuid.UUID, ope
 	return operation.VoidReceipt{}, db.ErrUnavailable
 }
 
-func NewService(runner db.TxRunner, recorder audit.Recorder, roles RoleLocker, locations LocationReader, c clock.Clock) *Service {
-	if runner == nil || recorder == nil || roles == nil || locations == nil || c == nil {
+func NewService(runner db.TxRunner, recorder audit.Recorder, roles RoleLocker, locations LocationReader, authors AuthorReader, c clock.Clock) *Service {
+	if runner == nil || recorder == nil || roles == nil || locations == nil || authors == nil || c == nil {
 		panic("ledger: invalid service dependencies")
 	}
-	return &Service{runner: runner, audit: recorder, roles: roles, locations: locations, clock: c}
+	return &Service{runner: runner, audit: recorder, roles: roles, locations: locations, authors: authors, clock: c}
 }
 
 func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input OpeningCommand, meta audit.Entry) (CommandReceipt, error) {
@@ -113,11 +119,14 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input Op
 		if mapped := db.MapError(err); !errors.Is(mapped, db.ErrNotFound) {
 			return fmt.Errorf("ledger: find prior command: %w", mapped)
 		}
+		if !ref.RoleActive || ref.Archived {
+			return ErrRoleUnavailable
+		}
 		location, err := s.locations.LocationInTx(ctx, tx, p.TenantID)
 		if err != nil {
 			return fmt.Errorf("ledger: tenant location: %w", err)
 		}
-		if fields := validateOpeningInput(input, ref, s.clock.Now().In(location)); len(fields) != 0 {
+		if fields := validateOpeningInput(input, s.clock.Now().In(location)); len(fields) != 0 {
 			return fields
 		}
 		date, _ := time.Parse("2006-01-02", input.EffectiveOn)
@@ -140,12 +149,22 @@ func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input Op
 			}
 			ledgerID = row.ID
 		}
-		active, err := q.HasActiveOpening(ctx, store.HasActiveOpeningParams{TenantID: p.TenantID, LedgerID: ledgerID, Currency: input.Currency})
+		openings, err := q.ListOpeningsForLedger(ctx, store.ListOpeningsForLedgerParams{TenantID: p.TenantID, LedgerID: ledgerID, Currency: input.Currency})
 		if err != nil {
 			return fmt.Errorf("ledger: check current opening: %w", db.MapError(err))
 		}
-		if active {
-			return ErrOpeningConflict
+		openingIDs := make([]uuid.UUID, len(openings))
+		for i := range openings {
+			openingIDs[i] = openings[i].OperationID
+		}
+		validity, err := ops.ValidityInTx(ctx, tx, p.TenantID, openingIDs)
+		if err != nil {
+			return fmt.Errorf("ledger: read opening validity: %w", db.MapError(err))
+		}
+		for _, item := range validity {
+			if !item.Voided {
+				return ErrOpeningConflict
+			}
 		}
 		draft, err := ops.CreateInTx(ctx, tx, p.TenantID, operation.OwnerLedger, operation.KindPartyOpening, date, p.UserID)
 		if err != nil {
@@ -232,12 +251,9 @@ func (s *Service) reconcileOpeningCommand(ctx context.Context, p authz.Principal
 	return receipt, receipt.RequestID != uuid.Nil, nil
 }
 
-func validateOpeningInput(input OpeningCommand, ref party.RoleReference, now time.Time) party.FieldErrors {
+func validateOpeningInput(input OpeningCommand, now time.Time) party.FieldErrors {
 	fields := party.FieldErrors{}
 	if input.Role != party.RoleCustomer && input.Role != party.RoleSupplier {
-		fields["role"] = "invalid_value"
-	}
-	if !ref.RoleActive || ref.Archived {
 		fields["role"] = "invalid_value"
 	}
 	if input.BalanceCents == 0 || input.BalanceCents < -MaxSafeAmountCents || input.BalanceCents > MaxSafeAmountCents {

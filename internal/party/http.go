@@ -719,6 +719,11 @@ func writePartyError(w http.ResponseWriter, req *http.Request, err error, logger
 	case errors.Is(err, ErrLastRole), errors.Is(err, ErrRoleInUse):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	default:
+		var hasBalance *RoleHasBalanceError
+		if errors.As(err, &hasBalance) {
+			httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+			break
+		}
 		httpx.WriteDBError(w, req, err, logger)
 	}
 	return true

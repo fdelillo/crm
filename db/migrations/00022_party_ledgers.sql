@@ -97,6 +97,16 @@ CREATE POLICY tenant_isolation ON app.party_openings FOR ALL TO PUBLIC
 -- DELETE grant is added: openings and entries are append-only and operation_voids is the tombstone.
 
 -- +goose Down
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM app.party_openings)
+       OR EXISTS (SELECT 1 FROM app.ledger_entries)
+       OR EXISTS (SELECT 1 FROM app.party_ledgers)
+       OR EXISTS (SELECT 1 FROM app.operations WHERE owner = 'ledger') THEN
+        RAISE EXCEPTION 'cannot roll back migration 00022 while party ledger data exists';
+    END IF;
+END;
+$$;
 DROP TABLE app.party_openings;
 DROP TABLE app.ledger_entries;
 DROP TABLE app.party_ledgers;

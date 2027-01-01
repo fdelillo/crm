@@ -26,6 +26,26 @@ var pendingOperations = map[string]string{
 	"GET /api/v1/quotes/{quoteId}/share":                            "5",
 	"POST /api/v1/quotes/{quoteId}/revoke-link":                     "5",
 	"GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf": "5",
+	"POST /api/v1/parties/{partyId}/ledgers/{role}/statement-query": "5",
+	"POST /api/v1/customer-receipts":                                "1",
+	"GET /api/v1/customer-receipts/{receiptId}":                     "5",
+	"GET /api/v1/customer-receipts/{receiptId}/document":            "5",
+	"POST /api/v1/purchases":                                        "2",
+	"GET /api/v1/purchases":                                         "2",
+	"GET /api/v1/purchases/{purchaseId}":                            "2",
+	"GET /api/v1/purchases/{purchaseId}/payments":                   "2",
+	"POST /api/v1/cash-purchases":                                   "2",
+	"POST /api/v1/supplier-payments":                                "2",
+	"POST /api/v1/supplier-payments/suggestion-query":               "2",
+	"POST /api/v1/supplier-credit-applications":                     "2",
+	"POST /api/v1/supplier-credit-applications/suggestion-query":    "2",
+	"POST /api/v1/employee-charges":                                 "3",
+	"POST /api/v1/employee-payments":                                "3",
+	"POST /api/v1/employee-direct-payments":                         "3",
+	"POST /api/v1/partner-contributions":                            "3",
+	"POST /api/v1/partner-withdrawals":                              "3",
+	"GET /api/v1/ledger-operations/{operationId}":                   "1",
+	"GET /api/v1/ledger-operations/{operationId}/applications":      "2",
 }
 
 // contractRouteProblems compares the declared operations with the routes the router implements.
@@ -139,7 +159,7 @@ func TestSixthContractRoutesAreRegistered(t *testing.T) {
 			declared[op.Method+" /api/v1"+op.Path] = true
 		}
 	}
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
 	seen := map[string]bool{}
 	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		key := method + " " + route
@@ -173,7 +193,7 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 		declared[op.Method+" /api/v1"+op.Path] = op.ID
 	}
 	named := 0
-	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
 	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		name, ok := project.OperationName(method, route)
 		ownRoute := strings.HasPrefix(route, "/api/v1/projects") && !strings.HasSuffix(route, "/quotes") // the quotes of a project are 005's
@@ -199,12 +219,16 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 // phase 3 (T-005-B302), and pendingOperations names the other six with their phase.
 func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
+	pending := 0
 	for _, op := range contract.Default(t).Operations() {
 		if op.Document == contract.Documents[5] {
 			declared++
+			if _, ok := pendingOperations[op.Method+" /api/v1"+op.Path]; ok {
+				pending++
+			}
 		}
 	}
-	if declared != 15 || len(pendingOperations) != 6 {
-		t.Errorf("005 declares %d operations with %d pending, want 15 with 6", declared, len(pendingOperations))
+	if declared != 15 || pending != 6 {
+		t.Errorf("005 declares %d operations with %d pending, want 15 with 6", declared, pending)
 	}
 }

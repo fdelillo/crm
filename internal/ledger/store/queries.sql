@@ -28,20 +28,16 @@ VALUES (@tenant_id, @ledger_id, @operation_id, @line_number, @kind, @source_id, 
 RETURNING id, tenant_id, ledger_id, operation_id, line_number, kind, source_id, signed_amount_cents,
     currency, effective_on, description, created_at;
 
--- name: HasActiveOpening :one
-SELECT EXISTS (
-    SELECT 1 FROM app.party_openings po
-    LEFT JOIN app.operation_voids ov ON ov.tenant_id = po.tenant_id AND ov.operation_id = po.operation_id
-    WHERE po.tenant_id = @tenant_id AND po.ledger_id = @ledger_id AND po.currency = @currency AND ov.id IS NULL
-);
+-- name: ListOpeningsForLedger :many
+SELECT id, operation_id
+FROM app.party_openings
+WHERE tenant_id = @tenant_id AND ledger_id = @ledger_id AND currency = @currency
+ORDER BY created_at, id;
 
 -- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
-    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at,
-    CASE WHEN ov.id IS NULL THEN false ELSE true END AS voided, o.actor_user_id
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
 FROM app.ledger_entries e
-JOIN app.operations o ON o.tenant_id = e.tenant_id AND o.id = e.operation_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = e.tenant_id AND ov.operation_id = e.operation_id
 WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id
 ORDER BY e.effective_on, e.created_at, e.id
 LIMIT 20001;
@@ -62,8 +58,6 @@ SELECT po.id, po.operation_id, abs(po.signed_balance_cents)::bigint AS amount_ce
     po.currency, po.effective_on, po.created_at
 FROM app.party_openings po
 JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = po.tenant_id AND ov.operation_id = po.operation_id
-JOIN app.operations o ON o.tenant_id = po.tenant_id AND o.id = po.operation_id
 WHERE po.tenant_id = @tenant_id AND po.ledger_id = @ledger_id AND pl.role = 'supplier'
-    AND po.signed_balance_cents < 0 AND ov.id IS NULL AND (@as_of::date IS NULL OR po.effective_on <= @as_of::date)
+    AND po.signed_balance_cents < 0 AND (@as_of::date IS NULL OR po.effective_on <= @as_of::date)
 ORDER BY po.currency;

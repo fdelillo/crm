@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -39,5 +40,56 @@ func TestOpeningWithoutRequestIDReturnsValidationProblem(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"request_id"`) {
 		t.Fatalf("status=%d body=%s, want 422 with request_id validation error", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOpeningPermissionPrecedesPartyIDAndJSON(t *testing.T) {
+	router := chi.NewRouter()
+	RegisterRoutes(router, nil, nil)
+	req := httptest.NewRequest("POST", "/api/v1/parties/not-a-uuid/ledgers/customer/openings", strings.NewReader("not json"))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(authz.WithPrincipal(context.Background(), authz.Principal{Role: authz.RoleOperator}))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Fatalf("status=%d body=%s, want forbidden before invalid id/body", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOpeningRejectsNullAndDuplicateMoneyJSON(t *testing.T) {
+	base := `"request_id":"00000000-0000-0000-0000-000000000001","effective_on":"2026-12-31","description":"Residual","confirm_residual":true`
+	for _, body := range []string{
+		`{` + base + `,"balance":null}`,
+		`{` + base + `,"balance":{"amount_cents":100,"amount_cents":200,"currency":"ARS"}}`,
+		`{` + base + `,"balance":{"amount_cents":null,"currency":"ARS"}}`,
+	} {
+		router := chi.NewRouter()
+		RegisterRoutes(router, nil, nil)
+		req := httptest.NewRequest("POST", "/api/v1/parties/00000000-0000-0000-0000-000000000001/ledgers/customer/openings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(authz.WithPrincipal(context.Background(), authz.Principal{Role: authz.RoleAdmin}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("body=%s status=%d response=%s, want malformed_request", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestSummaryJSONFieldsFollowRoleContract(t *testing.T) {
+	for _, tc := range []struct {
+		role        party.Role
+		wantOpening bool
+	}{
+		{party.RoleCustomer, false}, {party.RoleSupplier, true}, {party.RoleEmployee, true}, {party.RolePartner, false},
+	} {
+		body, err := json.Marshal(LedgerSummary{Role: tc.role, Balances: []LedgerBalance{}, OpeningPayables: []OpeningPayable{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Contains(string(body), `"opening_payables"`)
+		if got != tc.wantOpening {
+			t.Errorf("role=%s JSON=%s opening_payables=%t, want %t", tc.role, body, got, tc.wantOpening)
+		}
 	}
 }

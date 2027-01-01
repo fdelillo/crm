@@ -94,7 +94,7 @@ func newUnavailableAPI(t *testing.T) *unavailableAPI {
 	projects := project.NewService(project.Deps{Runner: module, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: logger, Pipeline: f.Settings,
 		Customers: f.Parties, Locations: f.Companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{},
 		Links: project.NoCommercialLinks{}, Storage: f.Storage})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, f.Companies, f.Settings, f.Parties, projects, nil, f.Clock, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, f.Companies, f.Settings, f.Parties, projects, nil, f.Clock, logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))
 	return &unavailableAPI{t: t, f: f, h: root, logs: logs, sessions: sessions, module: module, contract: contract.Default(t)}
@@ -334,7 +334,7 @@ func TestProjectAttachmentDownloadCutAfterTheHeadersIsClientCanceled(t *testing.
 	f := setup.f
 	a := &unavailableAPI{t: t, f: f, logs: &bytes.Buffer{}}
 	logger := slog.New(slog.NewJSONHandler(a.logs, nil))
-	h := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, logger),
+	h := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, true, nil))
 

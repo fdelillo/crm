@@ -68,7 +68,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 
 // T-B801: every route of the API router has a declared isolation case and matches the OpenAPI paths.
 func TestIsolationRouteCoverage(t *testing.T) {
-	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil), nil))
 }
 
 // Expectations are declared independently of both the router and the contract.
@@ -169,6 +169,9 @@ var isolationCases = map[string]string{
 	"POST /api/v1/operations/{operationId}/void":                              "cash_void",
 	"PATCH /api/v1/money-accounts/{accountId}":                                "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/opening":                         "cash_account_guard",
+	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            "ledger_read",
+	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    "ledger_entries",
+	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  "ledger_opening",
 	"POST /api/v1/money-accounts/{accountId}/archive":                         "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/restore":                         "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/cash-count-preview":              "cash_account_guard",
@@ -522,7 +525,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			t.Error("sentinel_checks and state_checks must both be positive")
 		}
 	})
-	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil), nil))
 	keys := make([]string, 0, len(isolationCases))
 	for k := range isolationCases {
 		keys = append(keys, k)
@@ -532,7 +535,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, nil)
 
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
@@ -1168,6 +1171,20 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				assertSessionCompany(t, f, rec, f.B.ID, counts)
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
 				assertChanged(t, f, f.B.ID, bBefore, "users", "sessions", "user_tokens", "audit_log")
+			case "ledger_read", "ledger_entries", "ledger_opening":
+				// The route-only matrix is built without the 007 provider. It must fail closed
+				// after permission/JSON handling and leave both tenants untouched.
+				path = strings.ReplaceAll(strings.ReplaceAll(path, "{partyId}", uuid.NewString()), "{role}", "customer")
+				ct := ""
+				var payload []byte
+				if isolationCases[key] == "ledger_opening" {
+					ct, payload = "application/json", jsonBody(map[string]any{"request_id": uuid.NewString(),
+						"balance":      map[string]any{"amount_cents": 100, "currency": "ARS"},
+						"effective_on": time.Now().UTC().Format("2006-01-02"), "description": "Test", "confirm_residual": true})
+				}
+				call(path, ct, payload, "", http.StatusServiceUnavailable)
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
 			default:
 				t.Fatalf("unimplemented isolation case for %s", key)
 			}
@@ -1191,7 +1208,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, nil)
 
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]

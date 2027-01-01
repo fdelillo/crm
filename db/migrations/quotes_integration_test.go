@@ -110,7 +110,7 @@ func TestQuotesSchemaAndTenantPrivileges(t *testing.T) {
 func TestQuoteConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newQuoteRefs(t, tx, c, 1)
 	user := refs.userID
@@ -208,8 +208,8 @@ func TestQuoteConstraints(t *testing.T) {
 func TestQuoteTenantIsolationWithCheck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := fixture.NewCompany(t, pgtest.AppPool(t))
-	b := fixture.NewCompany(t, pgtest.AppPool(t))
+	a := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setupB := beginAs(t, b)
 	refsB := newQuoteRefs(t, setupB, b, 7)
 	if err := setupB.Commit(ctx); err != nil {

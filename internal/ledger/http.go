@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -26,6 +27,46 @@ type openingRequest struct {
 	EffectiveOn     string `json:"effective_on"`
 	Description     string `json:"description"`
 	ConfirmResidual bool   `json:"confirm_residual"`
+}
+
+func (r *openingRequest) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		RequestID       uuid.UUID       `json:"request_id"`
+		Balance         json.RawMessage `json:"balance"`
+		EffectiveOn     string          `json:"effective_on"`
+		Description     string          `json:"description"`
+		ConfirmResidual bool            `json:"confirm_residual"`
+	}
+	var value wire
+	if err := httpx.DecodeStrict(data, &value); err != nil {
+		return err
+	}
+	trimmed := bytes.TrimSpace(value.Balance)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return errors.New("opening balance must be an object")
+	}
+	type balance struct {
+		AmountCents json.RawMessage `json:"amount_cents"`
+		Currency    json.RawMessage `json:"currency"`
+	}
+	var rawMoney balance
+	if err := httpx.DecodeStrict(trimmed, &rawMoney); err != nil {
+		return err
+	}
+	if bytes.Equal(bytes.TrimSpace(rawMoney.AmountCents), []byte("null")) || bytes.Equal(bytes.TrimSpace(rawMoney.Currency), []byte("null")) {
+		return errors.New("opening money fields cannot be null")
+	}
+	var moneyAmount int64
+	var moneyCurrency string
+	if err := json.Unmarshal(rawMoney.AmountCents, &moneyAmount); err != nil && len(rawMoney.AmountCents) != 0 {
+		return err
+	}
+	if err := json.Unmarshal(rawMoney.Currency, &moneyCurrency); err != nil && len(rawMoney.Currency) != 0 {
+		return err
+	}
+	r.RequestID, r.EffectiveOn, r.Description, r.ConfirmResidual = value.RequestID, value.EffectiveOn, value.Description, value.ConfirmResidual
+	r.Balance.AmountCents, r.Balance.Currency = moneyAmount, moneyCurrency
+	return nil
 }
 
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
@@ -184,6 +225,8 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				httpx.ValidationError(w, req, map[string]string{"request_id": "invalid_value"})
 			case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrOpeningConflict):
 				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
+			case errors.Is(err, ErrRoleUnavailable):
+				httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 			case errors.Is(err, db.ErrNotFound):
 				httpx.WriteProblem(w, req, httpx.CodeNotFound)
 			case errors.Is(err, db.ErrUnavailable):
@@ -214,7 +257,7 @@ func writeLedgerError(w http.ResponseWriter, req *http.Request, logger *slog.Log
 	switch {
 	case errors.Is(err, db.ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
-	case errors.Is(err, db.ErrUnavailable):
+	case errors.Is(err, db.ErrUnavailable), errors.Is(err, ErrLedgerTooLarge):
 		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
 	default:
 		if logger != nil {

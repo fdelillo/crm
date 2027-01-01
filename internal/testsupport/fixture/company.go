@@ -381,6 +381,17 @@ type Company struct {
 // NewCompany provisions a company role and inserts one row in every company table, each insert made as
 // the company's own role (so the data is what RLS would let the application write). It commits.
 func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
+	return newCompany(t, pool, true)
+}
+
+// NewCompanyWithoutLedgerData provisions a company with one row in each non-ledger table.
+// Migration tests use it when they need to roll schema 007 back without inventing cleanup
+// behavior for append-only ledger facts.
+func NewCompanyWithoutLedgerData(t testing.TB, pool *pgxpool.Pool) Company {
+	return newCompany(t, pool, false)
+}
+
+func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Company {
 	t.Helper()
 	ctx := context.Background()
 	c := Company{ID: uuid.New(), Rows: map[string]uuid.UUID{}}
@@ -398,6 +409,9 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
+		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings") {
+			continue
+		}
 		if name != "tenants" && name != "users" {
 			rest = append(rest, name)
 		}
