@@ -49,6 +49,32 @@ type CustomerReference struct {
 	RoleActive bool // the customer role has not been removed
 }
 
+// RoleReference reports whether a party and one of its roles are available for a new
+// financial command. The locks are retained by the caller's transaction.
+type RoleReference struct {
+	PartyID    uuid.UUID
+	Role       Role
+	Archived   bool
+	RoleActive bool
+}
+
+// LockRoleReferenceInTx takes the party then role mutex in the project/ledger lock order.
+// It returns archived/removed state instead of rejecting it so callers can resolve an
+// idempotent replay before deciding whether a new command is allowed.
+func (s *Service) LockRoleReferenceInTx(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role Role) (RoleReference, error) {
+	q := store.New(tx)
+	partyRow, err := q.LockParty(ctx, store.LockPartyParams{TenantID: tenantID, ID: partyID})
+	if err != nil {
+		return RoleReference{}, partyReadError("lock", err)
+	}
+	roleRow, err := q.LockPartyRole(ctx, store.LockPartyRoleParams{TenantID: tenantID, PartyID: partyID, Role: string(role)})
+	if err != nil {
+		return RoleReference{}, partyReadError("lock role of", err)
+	}
+	return RoleReference{PartyID: partyRow.ID, Role: role, Archived: partyRow.ArchivedAt != nil,
+		RoleActive: roleRow.RemovedAt == nil}, nil
+}
+
 // ErrCustomerUnavailable means the party exists in the company and is or was a customer, but it is archived or its
 // customer role was removed: it cannot be given to new work. It maps to 409 invalid_state (004/plan §9).
 var ErrCustomerUnavailable = errors.New("party: customer archived or without an active customer role")

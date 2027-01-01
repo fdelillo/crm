@@ -193,6 +193,43 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, 'customer') RETURNING id`, tenantID, partyID).Scan(&id)
 		return id, err
 	},
+	"party_ledgers": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
+		id, _, err := insertPartyLedger(ctx, tx, tenantID, "customer", "ARS")
+		return id, err
+	},
+	"ledger_entries": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		ledgerID, _, err := insertPartyLedger(ctx, tx, tenantID, "customer", "ARS")
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'ledger', 'party_opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.ledger_entries
+			(tenant_id, ledger_id, operation_id, line_number, kind, source_id, signed_amount_cents, currency, effective_on, description)
+			VALUES ($1, $2, $3, 1, 'party_opening', $4, 100, 'ARS', current_date, 'Fixture opening') RETURNING id`,
+			tenantID, ledgerID, operationID, uuid.New()).Scan(&id)
+		return id, err
+	},
+	"party_openings": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		ledgerID, _, err := insertPartyLedger(ctx, tx, tenantID, "supplier", "ARS")
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var operationID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id, owner, kind, effective_on, actor_user_id)
+			VALUES ($1, 'ledger', 'party_opening', current_date, $2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.party_openings
+			(tenant_id, operation_id, ledger_id, signed_balance_cents, currency, effective_on, description, residual_confirmed)
+			VALUES ($1, $2, $3, -100, 'ARS', current_date, 'Fixture opening', true) RETURNING id`, tenantID, operationID, ledgerID).Scan(&id)
+		return id, err
+	},
 	"party_phones": func(ctx context.Context, tx pgx.Tx, tenantID, _ uuid.UUID) (uuid.UUID, error) {
 		var partyID uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
@@ -344,6 +381,17 @@ type Company struct {
 // NewCompany provisions a company role and inserts one row in every company table, each insert made as
 // the company's own role (so the data is what RLS would let the application write). It commits.
 func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
+	return newCompany(t, pool, true)
+}
+
+// NewCompanyWithoutLedgerData provisions a company with one row in each non-ledger table.
+// Migration tests use it when they need to roll schema 007 back without inventing cleanup
+// behavior for append-only ledger facts.
+func NewCompanyWithoutLedgerData(t testing.TB, pool *pgxpool.Pool) Company {
+	return newCompany(t, pool, false)
+}
+
+func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Company {
 	t.Helper()
 	ctx := context.Background()
 	c := Company{ID: uuid.New(), Rows: map[string]uuid.UUID{}}
@@ -361,6 +409,9 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
+		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings") {
+			continue
+		}
 		if name != "tenants" && name != "users" {
 			rest = append(rest, name)
 		}
@@ -379,6 +430,10 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	order = moveBefore(order, "operation_commands", "operation_voids")
 	order = moveBefore(order, "operations", "operation_commands")
 	order = moveBefore(order, "operations", "operation_voids")
+	order = moveBefore(order, "party_roles", "party_ledgers")
+	order = moveBefore(order, "party_ledgers", "ledger_entries")
+	order = moveBefore(order, "operations", "ledger_entries")
+	order = moveBefore(order, "operations", "party_openings")
 	for _, name := range order {
 		id, err := CompanyInserters[name](ctx, tx, c.ID, c.UserID)
 		if err != nil {
@@ -403,6 +458,19 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func insertPartyLedger(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, role, currency string) (ledgerID, partyID uuid.UUID, err error) {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id, name, search_name, kind)
+		VALUES ($1, 'Fixture ledger party ' || gen_random_uuid()::text, 'fixture ledger party', 'person') RETURNING id`, tenantID).Scan(&partyID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO app.party_roles (tenant_id, party_id, role) VALUES ($1, $2, $3)`, tenantID, partyID, role); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id, party_id, role, currency)
+		VALUES ($1, $2, $3, $4) RETURNING id`, tenantID, partyID, role, currency).Scan(&ledgerID)
+	return ledgerID, partyID, err
 }
 
 func moveBefore(order []string, first, next string) []string {

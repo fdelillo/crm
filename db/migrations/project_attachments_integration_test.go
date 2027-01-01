@@ -25,7 +25,7 @@ func attachmentKeyOf(tenantID, projectID uuid.UUID) string {
 func TestProjectAttachmentsAreWellFormed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newProjectRefs(t, tx, c)
 	var projectID uuid.UUID
@@ -78,7 +78,7 @@ func TestProjectAttachmentsAreWellFormed(t *testing.T) {
 func TestProjectAttachmentsOnlyRetirementColumnsChange(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newProjectRefs(t, tx, c)
 	var projectID, id uuid.UUID
@@ -120,8 +120,8 @@ func TestProjectAttachmentsOnlyRetirementColumnsChange(t *testing.T) {
 func TestProjectAttachmentsAreIsolatedPerCompany(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := fixture.NewCompany(t, pgtest.AppPool(t))
-	b := fixture.NewCompany(t, pgtest.AppPool(t))
+	a := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setupB := beginAs(t, b)
 	refsB := newProjectRefs(t, setupB, b)
 	var projectB uuid.UUID

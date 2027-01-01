@@ -31,7 +31,7 @@ var (
 	// T-003-B102, plan §5.1: replaceable contacts have no UPDATE. T-004-B101, data-model §5: the stage history is append-only; so is the currency history (T-004-B202) and the notes (T-004-B301).
 	// T-005-B101 (005/data-model §5): the receipts of the quotes are append-only. T-005-B206: a payment term is never updated, the
 	// replacement of a draft writes the list again. T-005-B302 (005/data-model §3.8, §5): the commercial history is append-only.
-	tablesWithoutCompanyUpdate = []string{"audit_log", "cash_cost_allocations", "cash_movements", "cash_openings", "operation_commands", "operation_voids", "operations", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes", "quote_commands", "quote_events", "quote_payment_terms"}
+	tablesWithoutCompanyUpdate = []string{"audit_log", "cash_cost_allocations", "cash_movements", "cash_openings", "ledger_entries", "operation_commands", "operation_voids", "operations", "party_ledgers", "party_openings", "party_phones", "project_currency_changes", "project_notes", "project_stage_changes", "quote_commands", "quote_events", "quote_payment_terms"}
 	// T-003-B102, plan §5.1: replaceable contacts may be deleted. T-005-B202, T-005-B206 (005/data-model §5): so may the items and
 	// payment terms of a draft, which its replacement writes again under the lock of the quote.
 	tablesWithCompanyDelete = []string{"party_phones", "quote_items", "quote_payment_terms"}

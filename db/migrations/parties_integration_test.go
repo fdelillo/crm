@@ -22,7 +22,7 @@ import (
 func TestPartiesSchemaAndTenantPrivileges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	company := fixture.NewCompany(t, pgtest.AppPool(t))
+	company := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx, err := pgtest.AppPool(t).Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestPartyUpdateColumnPrivilegesAreExact(t *testing.T) {
 func TestPartyRoleTargetKeyColumnsAreImmutable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	company := fixture.NewCompany(t, pgtest.AppPool(t))
+	company := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx, err := pgtest.AppPool(t).Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -152,9 +152,9 @@ func TestPartyRoleTargetKeyColumnsAreImmutable(t *testing.T) {
 func TestPartyConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	company := fixture.NewCompany(t, pgtest.AppPool(t))
+	company := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	partyID := company.Rows["parties"]
-	otherTenantPartyID := fixture.NewCompany(t, pgtest.AppPool(t)).Rows["parties"]
+	otherTenantPartyID := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t)).Rows["parties"]
 	var otherPartyID uuid.UUID
 	fixtureTx, err := pgtest.AppPool(t).Begin(ctx)
 	if err != nil {
@@ -296,8 +296,8 @@ func sqlArgs(sql string, args []any) []any {
 func TestPartyTenantIsolationWithCheck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	companyA := fixture.NewCompany(t, pgtest.AppPool(t))
-	companyB := fixture.NewCompany(t, pgtest.AppPool(t))
+	companyA := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	companyB := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	for _, tc := range []struct {
 		name, table string
 	}{

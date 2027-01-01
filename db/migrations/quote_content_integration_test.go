@@ -105,7 +105,7 @@ func TestQuoteContentSchemaAndTenantPrivileges(t *testing.T) {
 func TestQuoteContentConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newQuoteRefs(t, tx, c, 31)
 	var catalogItem uuid.UUID
@@ -217,8 +217,8 @@ func TestQuoteContentConstraints(t *testing.T) {
 func TestQuoteContentTenantIsolation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := fixture.NewCompany(t, pgtest.AppPool(t))
-	b := fixture.NewCompany(t, pgtest.AppPool(t))
+	a := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setupB := beginAs(t, b)
 	refsB := newQuoteRefs(t, setupB, b, 41)
 	var catalogB uuid.UUID
@@ -285,7 +285,7 @@ func TestMigration00019_OnAMigratedDatabase(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	quotesOf := func() string {
 		var s string
 		asCompany(t, c, func(ctx context.Context, tx pgx.Tx) {

@@ -22,7 +22,7 @@ func withQuoteAuthors(a *projectsAPI, authors quote.Authors) *projectsAPI {
 	f := a.f
 	quotes := quote.NewService(quote.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Projects: f.Projects, Defaults: f.Settings,
 		Authors: authors, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, quotes, f.Clock, f.Logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, quotes, f.Clock, f.Logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
 	return &projectsAPI{&stagesAPI{t: a.t, f: f, h: root}}

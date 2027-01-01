@@ -62,7 +62,7 @@ func beginAs(t *testing.T, c fixture.Company) pgx.Tx {
 func TestProjectsSchemaAndTenantPrivileges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newProjectRefs(t, tx, c)
 	var projectID uuid.UUID
@@ -145,13 +145,13 @@ func TestProjectUpdateColumnPrivilegesAreExact(t *testing.T) {
 func TestProjectConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setup := beginAs(t, c)
 	refs := newProjectRefs(t, setup, c)
 	if err := setup.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	other := fixture.NewCompany(t, pgtest.AppPool(t))
+	other := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	otherTx := beginAs(t, other)
 	otherRefs := newProjectRefs(t, otherTx, other)
 	if err := otherTx.Commit(ctx); err != nil {
@@ -237,7 +237,7 @@ func TestProjectConstraints(t *testing.T) {
 func TestProjectStageChangeConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newProjectRefs(t, tx, c)
 	var projectID uuid.UUID
@@ -279,8 +279,8 @@ func TestProjectStageChangeConstraints(t *testing.T) {
 func TestProjectTenantIsolationWithCheck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := fixture.NewCompany(t, pgtest.AppPool(t))
-	b := fixture.NewCompany(t, pgtest.AppPool(t))
+	a := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setupB := beginAs(t, b)
 	refsB := newProjectRefs(t, setupB, b)
 	var projectB uuid.UUID

@@ -36,7 +36,7 @@ type projectsAPI struct{ *stagesAPI }
 func newProjectsAPI(t *testing.T) *projectsAPI {
 	t.Helper()
 	f := e2e.New(t, pgtest.AppPool(t))
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
 	return &projectsAPI{&stagesAPI{t: t, f: f, h: root}}
@@ -284,7 +284,7 @@ func TestProjectsHTTPInstalledProviderIsNeverReportedUnavailableNorZero(t *testi
 	f := e2e.New(t, pgtest.AppPool(t))
 	svc := project.NewService(project.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Pipeline: f.Settings,
 		Customers: f.Parties, Locations: f.Companies, Finance: installedProvider{}, Costs: installedProvider{}, Links: installedLinks{}, Storage: f.Storage})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, nil, f.Clock, f.Logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, svc, nil, f.Clock, f.Logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(f.Logger, true, nil))
 	a := &projectsAPI{&stagesAPI{t: t, f: f, h: root}}

@@ -53,7 +53,7 @@ func newProjectsLogAPI(t *testing.T, logger *slog.Logger, adjust ...func(*projec
 		a(&deps)
 	}
 	projects := project.NewService(deps)
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, parties, projects, nil, c, logger),
+	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(users, companies, configuration, parties, projects, nil, c, logger, nil, nil),
 		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
 		app.NewCommonMiddleware(logger, false, nil))
 	return func() configurationClient {

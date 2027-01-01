@@ -17,7 +17,7 @@ import (
 func TestProjectCurrencyChangesAreAppendOnlyAndWellFormed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := fixture.NewCompany(t, pgtest.AppPool(t))
+	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	tx := beginAs(t, c)
 	refs := newProjectRefs(t, tx, c)
 	var projectID uuid.UUID
@@ -61,8 +61,8 @@ func TestProjectCurrencyChangesAreAppendOnlyAndWellFormed(t *testing.T) {
 func TestProjectCurrencyChangesAreIsolatedPerCompany(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := fixture.NewCompany(t, pgtest.AppPool(t))
-	b := fixture.NewCompany(t, pgtest.AppPool(t))
+	a := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
 	setupB := beginAs(t, b)
 	refsB := newProjectRefs(t, setupB, b)
 	var projectB uuid.UUID

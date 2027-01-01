@@ -17,8 +17,8 @@ import (
 // expectedTables is the list of tables of schema app. Every spec that adds a table adds it here (and
 // to fixture.CompanyInserters): a table nobody declared makes this test fail (data-model.md §6).
 var expectedTables = []string{
-	"audit_log", "cash_books", "cash_cost_allocations", "cash_movements", "cash_openings", "catalog_items", "categories", "login_throttles", "money_accounts",
-	"operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_phones", "party_roles", "project_attachments",
+	"audit_log", "cash_books", "cash_cost_allocations", "cash_movements", "cash_openings", "catalog_items", "categories", "ledger_entries", "login_throttles", "money_accounts",
+	"operation_commands", "operation_voids", "operations", "outbox_messages", "parties", "party_ledgers", "party_openings", "party_phones", "party_roles", "project_attachments",
 	"project_counters", "project_currency_changes", "project_notes", "project_stage_changes", "projects", "quote_commands", "quote_counters",
 	"quote_events", "quote_items", "quote_payment_terms", "quotes", "sessions", "stages", "tenant_settings", "tenants",
 	"user_tokens", "users",
@@ -242,6 +242,25 @@ func TestCatalog_ImmutableAndUndeletableTables(t *testing.T) {
 			}
 			if has {
 				t.Errorf("%s can DELETE from %s", role, table)
+			}
+		}
+	}
+	for _, role := range []string{"crm_tenant", company} {
+		for _, table := range []string{"app.party_ledgers", "app.ledger_entries", "app.party_openings"} {
+			for _, priv := range []string{"UPDATE", "DELETE", "TRUNCATE"} {
+				var has bool
+				if err := pool.QueryRow(context.Background(), `SELECT has_table_privilege($1, $2, $3)`, role, table, priv).Scan(&has); err != nil {
+					t.Fatal(err)
+				}
+				if has {
+					t.Errorf("%s has forbidden %s on %s", role, priv, table)
+				}
+			}
+			for _, priv := range []string{"SELECT", "INSERT"} {
+				var has bool
+				if err := pool.QueryRow(context.Background(), `SELECT has_table_privilege($1, $2, $3)`, role, table, priv).Scan(&has); err != nil || !has {
+					t.Errorf("%s lacks %s on %s (err %v)", role, priv, table, err)
+				}
 			}
 		}
 	}

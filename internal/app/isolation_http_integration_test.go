@@ -21,6 +21,7 @@ import (
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
+	"github.com/fdelillo/crm/internal/ledger"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -68,7 +69,7 @@ func routeCoverage(t *testing.T, api chi.Router) int {
 
 // T-B801: every route of the API router has a declared isolation case and matches the OpenAPI paths.
 func TestIsolationRouteCoverage(t *testing.T) {
-	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil), nil))
 }
 
 // Expectations are declared independently of both the router and the contract.
@@ -169,6 +170,9 @@ var isolationCases = map[string]string{
 	"POST /api/v1/operations/{operationId}/void":                              "cash_void",
 	"PATCH /api/v1/money-accounts/{accountId}":                                "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/opening":                         "cash_account_guard",
+	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            "ledger_read",
+	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    "ledger_entries",
+	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  "ledger_opening",
 	"POST /api/v1/money-accounts/{accountId}/archive":                         "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/restore":                         "cash_account_guard",
 	"POST /api/v1/money-accounts/{accountId}/cash-count-preview":              "cash_account_guard",
@@ -522,7 +526,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 			t.Error("sentinel_checks and state_checks must both be positive")
 		}
 	})
-	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil)))
+	total = routeCoverage(t, app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), (*cash.Service)(nil), nil))
 	keys := make([]string, 0, len(isolationCases))
 	for k := range isolationCases {
 		keys = append(keys, k)
@@ -532,7 +536,8 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+			ledgerService := ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, ledgerService)
 
 			h := isolationRoot(t, f, api)
 			parts := strings.SplitN(key, " ", 2)
@@ -1168,6 +1173,31 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				assertSessionCompany(t, f, rec, f.B.ID, counts)
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
 				assertChanged(t, f, f.B.ID, bBefore, "users", "sessions", "user_tokens", "audit_log")
+			case "ledger_read", "ledger_entries", "ledger_opening":
+				own := createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901")
+				foreign := createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8901")
+				// A ledger summary carries both currencies by contract, so a currency code is not a sentinel here.
+				foreignCompany.Details.BaseCurrency = f.B.Details.Name
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				ownPath := strings.ReplaceAll(strings.ReplaceAll(path, "{partyId}", own.ID.String()), "{role}", "customer")
+				foreignPath := strings.ReplaceAll(strings.ReplaceAll(path, "{partyId}", foreign.ID.String()), "{role}", "customer")
+				ct, want := "", http.StatusOK
+				payload := func() []byte { return nil }
+				if isolationCases[key] == "ledger_entries" {
+					ownPath, foreignPath = ownPath+"?currency=ARS", foreignPath+"?currency=ARS"
+				}
+				if isolationCases[key] == "ledger_opening" {
+					ct, want = "application/json", http.StatusCreated
+					payload = func() []byte {
+						return jsonBody(map[string]any{"request_id": uuid.NewString(),
+							"balance":      map[string]any{"amount_cents": 100, "currency": f.A.Details.BaseCurrency},
+							"effective_on": time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02"), "description": "Test", "confirm_residual": true})
+					}
+				}
+				call(foreignPath, ct, payload(), "", http.StatusNotFound)
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				call(ownPath, ct, payload(), "", want)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
 			default:
 				t.Fatalf("unimplemented isolation case for %s", key)
 			}
@@ -1191,7 +1221,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 		t.Run("operator/"+key, func(t *testing.T) {
 			f := newCashScenario(t)
 			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService)
+			api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, nil)
 
 			h := isolationRoot(t, f, api)
 			path := strings.SplitN(key, " ", 2)[1]
