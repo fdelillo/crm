@@ -68,13 +68,9 @@ func (q *Queries) GetCustomerLedgerBalance(ctx context.Context, arg GetCustomerL
 
 const getCustomerReceipt = `-- name: GetCustomerReceipt :one
 SELECT cr.id, cr.tenant_id, cr.operation_id, cr.ledger_id, pl.party_id, cr.project_id,
-    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at,
-    o.effective_on, o.created_at AS operation_created_at, o.actor_user_id,
-    ov.operation_id IS NOT NULL AS voided
+    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
-JOIN app.operations o ON o.tenant_id = cr.tenant_id AND o.id = cr.operation_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = cr.tenant_id AND ov.operation_id = cr.operation_id
 WHERE cr.tenant_id = $1 AND cr.id = $2
 `
 
@@ -84,21 +80,17 @@ type GetCustomerReceiptParams struct {
 }
 
 type GetCustomerReceiptRow struct {
-	ID                 uuid.UUID
-	TenantID           uuid.UUID
-	OperationID        uuid.UUID
-	LedgerID           uuid.UUID
-	PartyID            uuid.UUID
-	ProjectID          uuid.NullUUID
-	TotalCents         int64
-	Currency           string
-	Description        string
-	CreditConfirmed    bool
-	CreatedAt          time.Time
-	EffectiveOn        pgtype.Date
-	OperationCreatedAt time.Time
-	ActorUserID        uuid.UUID
-	Voided             interface{}
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	PartyID         uuid.UUID
+	ProjectID       uuid.NullUUID
+	TotalCents      int64
+	Currency        string
+	Description     string
+	CreditConfirmed bool
+	CreatedAt       time.Time
 }
 
 func (q *Queries) GetCustomerReceipt(ctx context.Context, arg GetCustomerReceiptParams) (GetCustomerReceiptRow, error) {
@@ -116,10 +108,6 @@ func (q *Queries) GetCustomerReceipt(ctx context.Context, arg GetCustomerReceipt
 		&i.Description,
 		&i.CreditConfirmed,
 		&i.CreatedAt,
-		&i.EffectiveOn,
-		&i.OperationCreatedAt,
-		&i.ActorUserID,
-		&i.Voided,
 	)
 	return i, err
 }

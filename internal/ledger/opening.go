@@ -19,6 +19,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -75,6 +76,7 @@ type Service struct {
 // the only writer of cash movements and account revisions.
 type CashPoster interface {
 	PostInTx(context.Context, db.Tx, authz.Principal, cash.Posting) (cash.PostingReceipt, error)
+	SystemCategoryInTx(context.Context, db.Tx, uuid.UUID, settings.SystemKey) (settings.Category, error)
 }
 
 func (s *Service) SetCashPoster(poster CashPoster) { s.cash = poster }

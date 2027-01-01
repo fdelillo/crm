@@ -10,6 +10,24 @@ import (
 	"github.com/google/uuid"
 )
 
+// SystemCategoryInTx reads one active system category by its immutable key. Callers may use
+// the returned id in the same transaction without locking the category: system categories
+// cannot be archived and their key/type are immutable.
+func (s *Service) SystemCategoryInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, key SystemKey) (Category, error) {
+	rows, err := store.New(tx).ListCategories(ctx, store.ListCategoriesParams{
+		TenantID: tenantID, IncludeArchived: false,
+	})
+	if err != nil {
+		return Category{}, fmt.Errorf("settings: list system category: %w", db.MapError(err))
+	}
+	for _, row := range rows {
+		if row.SystemKey.Valid && row.SystemKey.String == string(key) {
+			return categoryFromRow(row), nil
+		}
+	}
+	return Category{}, ErrSystemCategoryMissing
+}
+
 // StageReference is a pipeline stage as another module reads it: a snapshot of its current values, whether it is
 // still in the pipeline (Active) or was retired logically. It carries no store type.
 type StageReference struct {

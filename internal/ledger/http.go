@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
+	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
@@ -399,11 +400,11 @@ func writeReceiptError(w http.ResponseWriter, req *http.Request, logger *slog.Lo
 	switch {
 	case errors.As(err, &fields):
 		httpx.ValidationError(w, req, fields)
-	case errors.Is(err, ErrReceiptCreditConfirmation), errors.Is(err, ErrReceiptConflict), errors.Is(err, ErrRoleUnavailable):
+	case errors.Is(err, ErrReceiptCreditConfirmation), errors.Is(err, ErrReceiptConflict), errors.Is(err, ErrRoleUnavailable), errors.Is(err, cash.ErrMovementInvalidState):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
-	case errors.Is(err, db.ErrUnavailable):
+	case errors.Is(err, db.ErrUnavailable), errors.Is(err, ErrProjectReceiptUnavailable):
 		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
 	default:
 		if logger != nil {

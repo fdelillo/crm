@@ -5,8 +5,11 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,10 +17,12 @@ import (
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
+	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // T-007-B101 (R3–R7, R16): real cash/ledger HTTP creates one a-account receipt,
@@ -44,8 +49,16 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	service.SetCashPoster(cashService)
 	router := chi.NewRouter()
 	RegisterRoutes(router, service, nil)
+	postReceipt := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
 	requestID := uuid.New()
-	body := `{"request_id":"` + requestID.String() + `","customer_id":"` + created.ID.String() + `","effective_on":"` + today + `","amount":{"amount_cents":1200,"currency":"ARS"},"description":"Cobro a cuenta","settlements":[{"medium":"money_account","account_id":"` + account.AccountID.String() + `","cash_amount":{"amount_cents":1200,"currency":"ARS"}}]}`
+	body := `{"request_id":"` + requestID.String() + `","customer_id":"` + created.ID.String() + `","effective_on":"` + today + `","amount":{"amount_cents":1200,"currency":"ARS"},"description":"Cobro a cuenta","confirm_credit":true,"settlements":[{"medium":"money_account","account_id":"` + account.AccountID.String() + `","cash_amount":{"amount_cents":1200,"currency":"ARS"}}]}`
 	missingCustomerBody := strings.Replace(body, created.ID.String(), uuid.New().String(), 1)
 	missingCustomerRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(missingCustomerBody))
 	missingCustomerRequest.Header.Set("Content-Type", "application/json")
@@ -65,6 +78,145 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if outOfRangeResponse.Code != 422 {
 		t.Fatalf("out-of-range POST status=%d body=%s, want 422", outOfRangeResponse.Code, outOfRangeResponse.Body.String())
 	}
+	unconfirmedBody := strings.Replace(body, `"confirm_credit":true,`, "", 1)
+	unconfirmedBody = strings.Replace(unconfirmedBody, requestID.String(), uuid.NewString(), 1)
+	unconfirmedRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(unconfirmedBody))
+	unconfirmedRequest.Header.Set("Content-Type", "application/json")
+	unconfirmedRequest = unconfirmedRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+	unconfirmedResponse := httptest.NewRecorder()
+	router.ServeHTTP(unconfirmedResponse, unconfirmedRequest)
+	if unconfirmedResponse.Code != 409 {
+		t.Fatalf("unconfirmed credit POST status=%d body=%s, want 409", unconfirmedResponse.Code, unconfirmedResponse.Body.String())
+	}
+	positionBody := strings.Replace(body, `"medium":"money_account"`, `"position":1,"medium":"money_account"`, 1)
+	positionBody = strings.Replace(positionBody, requestID.String(), uuid.NewString(), 1)
+	positionRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(positionBody))
+	positionRequest.Header.Set("Content-Type", "application/json")
+	positionRequest = positionRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+	positionResponse := httptest.NewRecorder()
+	router.ServeHTTP(positionResponse, positionRequest)
+	if positionResponse.Code != 400 {
+		t.Fatalf("position field POST status=%d body=%s, want 400", positionResponse.Code, positionResponse.Body.String())
+	}
+	projectBody := strings.Replace(body, `"confirm_credit":true`, `"confirm_credit":true,"project_id":"`+uuid.NewString()+`"`, 1)
+	projectBody = strings.Replace(projectBody, requestID.String(), uuid.NewString(), 1)
+	projectRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(projectBody))
+	projectRequest.Header.Set("Content-Type", "application/json")
+	projectRequest = projectRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+	projectResponse := httptest.NewRecorder()
+	router.ServeHTTP(projectResponse, projectRequest)
+	if projectResponse.Code != 503 {
+		t.Fatalf("project receipt POST status=%d body=%s, want 503", projectResponse.Code, projectResponse.Body.String())
+	}
+	wrongCurrencyBody := strings.Replace(body, `"cash_amount":{"amount_cents":1200,"currency":"ARS"}`, `"cash_amount":{"amount_cents":1200,"currency":"USD"},"settlement_amount":{"amount_cents":1200,"currency":"ARS"}`, 1)
+	wrongCurrencyBody = strings.Replace(wrongCurrencyBody, requestID.String(), uuid.NewString(), 1)
+	if response := postReceipt(wrongCurrencyBody); response.Code != 422 {
+		t.Errorf("cash currency mismatch status=%d body=%s, want 422", response.Code, response.Body.String())
+	}
+	archivedAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Archived receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archivedRevision int64
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT revision FROM app.money_accounts WHERE tenant_id=$1 AND id=$2`, admin.Principal.TenantID, archivedAccount.AccountID).Scan(&archivedRevision)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cashService.ArchiveAccount(ctx, admin.Principal, *archivedAccount.AccountID, cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: archivedRevision}, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	archivedBody := strings.Replace(body, account.AccountID.String(), archivedAccount.AccountID.String(), 1)
+	archivedBody = strings.Replace(archivedBody, requestID.String(), uuid.NewString(), 1)
+	if response := postReceipt(archivedBody); response.Code != 409 {
+		t.Errorf("archived account receipt status=%d body=%s, want 409", response.Code, response.Body.String())
+	}
+	// A mixed-currency receipt preserves each cash amount and explicit ledger equivalent.
+	usdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "USD receipt account", Type: "bank", Currency: "USD", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixedBody := `{"request_id":"` + uuid.NewString() + `","customer_id":"` + created.ID.String() + `","effective_on":"` + today + `","amount":{"amount_cents":1100,"currency":"USD"},"description":"Mixed currency receipt","confirm_credit":true,"settlements":[{"medium":"money_account","account_id":"` + account.AccountID.String() + `","cash_amount":{"amount_cents":10000,"currency":"ARS"},"settlement_amount":{"amount_cents":1000,"currency":"USD"}},{"medium":"money_account","account_id":"` + usdAccount.AccountID.String() + `","cash_amount":{"amount_cents":100,"currency":"USD"},"settlement_amount":{"amount_cents":100,"currency":"USD"}}]}`
+	mixedResponse := postReceipt(mixedBody)
+	if mixedResponse.Code != 201 {
+		t.Fatalf("mixed-currency receipt status=%d body=%s, want 201", mixedResponse.Code, mixedResponse.Body.String())
+	}
+	var mixedCommand CommandReceipt
+	if err := json.Unmarshal(mixedResponse.Body.Bytes(), &mixedCommand); err != nil {
+		t.Fatal(err)
+	}
+	type settlementFact struct {
+		AccountID       uuid.UUID
+		CashAmount      int64
+		CashCurrency    string
+		SettledAmount   int64
+		SettledCurrency string
+	}
+	var mixedFacts []settlementFact
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT account_id, cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency
+			FROM app.settlement_parts WHERE tenant_id=$1 AND operation_id=$2 ORDER BY position`, admin.Principal.TenantID, mixedCommand.OperationID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var fact settlementFact
+			if err := rows.Scan(&fact.AccountID, &fact.CashAmount, &fact.CashCurrency, &fact.SettledAmount, &fact.SettledCurrency); err != nil {
+				return err
+			}
+			mixedFacts = append(mixedFacts, fact)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(mixedFacts) != 2 || mixedFacts[0] != (settlementFact{AccountID: *account.AccountID, CashAmount: 10000, CashCurrency: "ARS", SettledAmount: 1000, SettledCurrency: "USD"}) || mixedFacts[1] != (settlementFact{AccountID: *usdAccount.AccountID, CashAmount: 100, CashCurrency: "USD", SettledAmount: 100, SettledCurrency: "USD"}) {
+		t.Fatalf("persisted mixed settlement facts = %+v", mixedFacts)
+	}
+	// End-to-end cardinality: 20 unique accounts succeed; 21 unique accounts fail as one request.
+	boundaryAccounts := []uuid.UUID{*account.AccountID}
+	for i := 1; i < 21; i++ {
+		createdAccount, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: fmt.Sprintf("Receipt boundary account %02d", i), Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		boundaryAccounts = append(boundaryAccounts, *createdAccount.AccountID)
+	}
+	boundaryBody := func(count int) string {
+		var settlements strings.Builder
+		settlements.WriteByte('[')
+		for i := 0; i < count; i++ {
+			if i > 0 {
+				settlements.WriteByte(',')
+			}
+			fmt.Fprintf(&settlements, `{"medium":"money_account","account_id":"%s","cash_amount":{"amount_cents":1,"currency":"ARS"}}`, boundaryAccounts[i])
+		}
+		settlements.WriteByte(']')
+		return fmt.Sprintf(`{"request_id":"%s","customer_id":"%s","effective_on":"%s","amount":{"amount_cents":%d,"currency":"ARS"},"description":"Cardinality receipt","confirm_credit":true,"settlements":%s}`,
+			uuid.NewString(), created.ID, today, count, settlements.String())
+	}
+	if response := postReceipt(boundaryBody(20)); response.Code != 201 {
+		t.Errorf("20-settlement receipt status=%d body=%s, want 201", response.Code, response.Body.String())
+	}
+	if response := postReceipt(boundaryBody(21)); response.Code != 422 {
+		t.Errorf("21-settlement receipt status=%d body=%s, want 422", response.Code, response.Body.String())
+	}
+	for label, effectiveOn := range map[string]string{
+		"future":         f.Clock.Now().In(location).AddDate(0, 0, 1).Format("2006-01-02"),
+		"before_opening": f.Clock.Now().In(location).AddDate(0, 0, -1).Format("2006-01-02"),
+	} {
+		dateBody := strings.Replace(body, `"effective_on":"`+today+`"`, `"effective_on":"`+effectiveOn+`"`, 1)
+		dateBody = strings.Replace(dateBody, requestID.String(), uuid.NewString(), 1)
+		dateRequest := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(dateBody))
+		dateRequest.Header.Set("Content-Type", "application/json")
+		dateRequest = dateRequest.WithContext(authz.WithPrincipal(ctx, admin.Principal))
+		dateResponse := httptest.NewRecorder()
+		router.ServeHTTP(dateResponse, dateRequest)
+		if dateResponse.Code != 422 {
+			t.Errorf("%s effective_on POST status=%d body=%s, want 422", label, dateResponse.Code, dateResponse.Body.String())
+		}
+	}
 	post := httptest.NewRequest("POST", "/api/v1/customer-receipts", strings.NewReader(body))
 	post.Header.Set("Content-Type", "application/json")
 	post = post.WithContext(authz.WithPrincipal(ctx, admin.Principal))
@@ -83,6 +235,9 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if replay.Code != 201 {
 		t.Fatalf("matching replay status=%d body=%s, want original receipt", replay.Code, replay.Body.String())
 	}
+	if !strings.Contains(replay.Body.String(), `"customer_credit"`) {
+		t.Fatalf("matching replay omitted customer_credit warning: %s", replay.Body.String())
+	}
 	service.SetCashPoster(cashService)
 	// Reuse the committed request id with an unsupported medium. Idempotency lookup must
 	// classify the changed command as a conflict before semantic medium validation.
@@ -99,11 +254,24 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(createdResponse.Body.Bytes(), &receipt); err != nil {
 		t.Fatal(err)
 	}
+	var categoryKey string
+	var auditHasTotal bool
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT c.system_key FROM app.cash_movements m JOIN app.categories c ON c.tenant_id=m.tenant_id AND c.id=m.category_id WHERE m.tenant_id=$1 AND m.operation_id=$2`, admin.Principal.TenantID, receipt.OperationID).Scan(&categoryKey); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT data ? 'total_cents' FROM app.audit_log WHERE tenant_id=$1 AND target_type='customer_receipt' AND target_id=$2`, admin.Principal.TenantID, receipt.ResourceID).Scan(&auditHasTotal)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if categoryKey != "customer_receipts" || auditHasTotal {
+		t.Fatalf("receipt category=%q auditHasTotal=%v; want customer_receipts and no total_cents", categoryKey, auditHasTotal)
+	}
 	get := httptest.NewRequest("GET", "/api/v1/customer-receipts/"+receipt.ResourceID.String(), nil)
 	get = get.WithContext(authz.WithPrincipal(ctx, admin.Principal))
 	got := httptest.NewRecorder()
 	router.ServeHTTP(got, get)
-	if got.Code != 200 || !strings.Contains(got.Body.String(), `"customer_id":"`+created.ID.String()+`"`) || !strings.Contains(got.Body.String(), `"settlements"`) {
+	if got.Code != 200 || !strings.Contains(got.Body.String(), `"customer_id":"`+created.ID.String()+`"`) || !strings.Contains(got.Body.String(), `"settlements"`) || strings.Contains(got.Body.String(), `"position"`) {
 		t.Fatalf("GET status=%d body=%s", got.Code, got.Body.String())
 	}
 	foreign := httptest.NewRequest("GET", "/api/v1/customer-receipts/"+receipt.ResourceID.String(), nil)
@@ -112,5 +280,395 @@ func TestCustomerReceiptHTTPIsolationAndRoundTrip(t *testing.T) {
 	router.ServeHTTP(notFound, foreign)
 	if notFound.Code != 404 {
 		t.Fatalf("foreign GET status=%d body=%s, want 404", notFound.Code, notFound.Body.String())
+	}
+}
+
+type uncertainReceiptRunner struct {
+	db.TxRunner
+	calls         int
+	failReconcile bool
+}
+
+var errInjectedReceiptPosting = errors.New("injected receipt posting failure")
+
+type failingReceiptPoster struct{ CashPoster }
+
+func (p failingReceiptPoster) PostInTx(context.Context, db.Tx, authz.Principal, cash.Posting) (cash.PostingReceipt, error) {
+	return cash.PostingReceipt{}, errInjectedReceiptPosting
+}
+
+var errInjectedReceiptAudit = errors.New("injected receipt audit failure")
+
+type failingReceiptAudit struct{}
+
+func (failingReceiptAudit) Record(context.Context, db.Tx, audit.Entry) error {
+	return errInjectedReceiptAudit
+}
+
+var errInjectedReceiptWrite = errors.New("injected receipt write failure")
+
+type injectedReceiptTx struct {
+	db.Tx
+	needle string
+}
+
+func (tx injectedReceiptTx) Exec(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(query, tx.needle) {
+		return pgconn.CommandTag{}, errInjectedReceiptWrite
+	}
+	return tx.Tx.Exec(ctx, query, args...)
+}
+
+type injectedReceiptRunner struct {
+	db.TxRunner
+	needle string
+}
+
+func (r injectedReceiptRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error { return fn(ctx, injectedReceiptTx{Tx: tx, needle: r.needle}) })
+}
+
+func (r injectedReceiptRunner) InSystemTx(ctx context.Context, role db.SystemRole, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InSystemTx(ctx, role, fn)
+}
+
+// T-007-B101 (R): a cash posting failure rolls back the ledger receipt and operation writes.
+func TestCustomerReceiptPostingFailureRollsBack(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(failingReceiptPoster{CashPoster: cashService})
+	input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "posting failure", ConfirmCredit: true,
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
+	if _, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{}); !errors.Is(err, errInjectedReceiptPosting) {
+		t.Fatalf("create error=%v, want injected cash failure", err)
+	}
+	var receipts, entries, commands int
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM app.customer_receipts WHERE tenant_id=$1),
+			(SELECT count(*) FROM app.ledger_entries WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)),
+			(SELECT count(*) FROM app.operation_commands WHERE tenant_id=$1 AND request_id=$3)`, admin.Principal.TenantID, customer.ID, input.RequestID).
+			Scan(&receipts, &entries, &commands)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipts != 0 || entries != 0 || commands != 0 {
+		t.Fatalf("posting failure left receipt facts: receipts=%d entries=%d commands=%d", receipts, entries, commands)
+	}
+}
+
+// T-007-B101 (R9): audit failure after all receipt and cash writes rolls the transaction back.
+func TestCustomerReceiptAuditFailureRollsBack(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Audit failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Audit failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, failingReceiptAudit{}, f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "audit failure", ConfirmCredit: true,
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
+	if _, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{}); !errors.Is(err, errInjectedReceiptAudit) {
+		t.Fatalf("create error=%v, want injected audit failure", err)
+	}
+	var receipts, movements, parts, commands int
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM app.customer_receipts WHERE tenant_id=$1),
+			(SELECT count(*) FROM app.cash_movements WHERE tenant_id=$1 AND account_id=$2),
+			(SELECT count(*) FROM app.settlement_parts WHERE tenant_id=$1),
+			(SELECT count(*) FROM app.operation_commands WHERE tenant_id=$1 AND request_id=$3)`, admin.Principal.TenantID, *account.AccountID, input.RequestID).
+			Scan(&receipts, &movements, &parts, &commands)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipts != 0 || movements != 0 || parts != 0 || commands != 0 {
+		t.Fatalf("audit failure left receipt facts: receipts=%d movements=%d parts=%d commands=%d", receipts, movements, parts, commands)
+	}
+}
+
+// T-007-B101 (R9): each receipt write boundary rolls back earlier ledger/cash writes.
+func TestCustomerReceiptWriteFailuresRollBack(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Command failed receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Command failed receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{"INSERT INTO app.customer_receipts", "INSERT INTO app.ledger_entries", "INSERT INTO app.cash_movements", "INSERT INTO app.settlement_parts", "INSERT INTO app.operation_commands"} {
+		t.Run(needle, func(t *testing.T) {
+			runner := injectedReceiptRunner{TxRunner: f.Runner, needle: needle}
+			service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+			service.SetCashPoster(cashService)
+			input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "write failure", ConfirmCredit: true,
+				Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
+			if _, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{}); !errors.Is(err, errInjectedReceiptWrite) {
+				t.Fatalf("create error=%v, want injected %s failure", err, needle)
+			}
+			var receipts, entries, parts, commands int
+			if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+				return tx.QueryRow(ctx, `SELECT
+					(SELECT count(*) FROM app.customer_receipts WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)),
+					(SELECT count(*) FROM app.ledger_entries WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2) AND kind='customer_receipt'),
+					(SELECT count(*) FROM app.settlement_parts WHERE tenant_id=$1 AND operation_id IN (SELECT id FROM app.operations WHERE tenant_id=$1 AND owner='ledger' AND kind='customer_receipt')),
+					(SELECT count(*) FROM app.operation_commands WHERE tenant_id=$1 AND request_id=$3)`, admin.Principal.TenantID, customer.ID, input.RequestID).
+					Scan(&receipts, &entries, &parts, &commands)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if receipts != 0 || entries != 0 || parts != 0 || commands != 0 {
+				t.Fatalf("%s failure left facts: receipts=%d entries=%d parts=%d commands=%d", needle, receipts, entries, parts, commands)
+			}
+		})
+	}
+}
+
+func (r *uncertainReceiptRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	r.calls++
+	if r.calls > 1 && r.failReconcile {
+		return db.ErrUnavailable
+	}
+	err := r.TxRunner.InTenantTx(ctx, tenantID, fn)
+	if r.calls == 1 && err == nil {
+		return db.ErrUnavailable
+	}
+	return err
+}
+
+// T-007-B101 (R): a committed receipt is returned after an uncertain COMMIT through command reconciliation.
+func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Uncertain receipt", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Uncertain receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &uncertainReceiptRunner{TxRunner: f.Runner}
+	service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "uncertain commit", ConfirmCredit: true,
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
+	receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{})
+	if err != nil || runner.calls != 2 || receipt.RequestID != input.RequestID {
+		t.Fatalf("uncertain receipt=%+v err=%v calls=%d", receipt, err, runner.calls)
+	}
+}
+
+// T-007-B101 (R4): unrelated customer receipts in one company serialize only as cash writers,
+// without taking a shared CashBook lock before their promotion to a writer.
+func TestConcurrentCustomerReceiptsDoNotDeadlockCashBook(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	admin := f.A.Users["admin"]
+	var customers [2]uuid.UUID
+	for i := range customers {
+		created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent receipt customer " + string(rune('A'+i)), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		customers[i] = created.ID
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent receipt account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(cashService)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, len(customers))
+	for _, customerID := range customers {
+		wg.Add(1)
+		go func(customerID uuid.UUID) {
+			defer wg.Done()
+			<-start
+			_, err := service.CreateCustomerReceipt(ctx, admin.Principal, CustomerReceiptCommand{
+				RequestID: uuid.New(), PartyID: customerID, TotalCents: 500, Currency: "ARS", EffectiveOn: today,
+				Description: "Concurrent receipt", ConfirmCredit: true,
+				Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 500, CashCurrency: "ARS", SettlementAmountCents: 500, SettlementCurrency: "ARS"}},
+			}, audit.Entry{})
+			errs <- err
+		}(customerID)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent customer receipt: %v", err)
+		}
+	}
+}
+
+type firstReceiptGate struct {
+	CashPoster
+	entered chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	first   bool
+}
+
+func (g *firstReceiptGate) PostInTx(ctx context.Context, tx db.Tx, p authz.Principal, posting cash.Posting) (cash.PostingReceipt, error) {
+	g.mu.Lock()
+	gate := !g.first
+	g.first = true
+	g.mu.Unlock()
+	if gate {
+		close(g.entered)
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return cash.PostingReceipt{}, ctx.Err()
+		}
+	}
+	return g.CashPoster.PostInTx(ctx, tx, p, posting)
+}
+
+type receiptAttemptRunner struct {
+	db.TxRunner
+	started chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+func (r *receiptAttemptRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	r.mu.Lock()
+	r.calls++
+	call := r.calls
+	r.mu.Unlock()
+	if call == 2 {
+		close(r.started)
+	}
+	return r.TxRunner.InTenantTx(ctx, tenantID, fn)
+}
+
+// T-007-B101 (R6): the second receipt waits on the customer role lock and rechecks the changed balance.
+func TestConcurrentCustomerReceiptRechecksCreditAfterWaitingForRoleLock(t *testing.T) {
+	f := e2e.New(t, pgtest.AppPool(t))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	admin := f.A.Users["admin"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Concurrent credit customer", Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Concurrent credit account", Type: "bank", Currency: "ARS", OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &firstReceiptGate{CashPoster: cashService, entered: make(chan struct{}), release: make(chan struct{})}
+	runner := &receiptAttemptRunner{TxRunner: f.Runner, started: make(chan struct{})}
+	service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashPoster(gate)
+	input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 500, Currency: "ARS", EffectiveOn: today, Description: "first confirmed credit", ConfirmCredit: true,
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 500, CashCurrency: "ARS", SettlementAmountCents: 500, SettlementCurrency: "ARS"}}}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{})
+		firstDone <- err
+	}()
+	select {
+	case <-gate.entered:
+	case <-ctx.Done():
+		t.Fatal("first receipt did not reach cash posting gate")
+	}
+	second := input
+	second.RequestID = uuid.New()
+	second.ConfirmCredit = false
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := service.CreateCustomerReceipt(ctx, admin.Principal, second, audit.Entry{})
+		secondDone <- err
+	}()
+	select {
+	case <-runner.started:
+	case <-ctx.Done():
+		close(gate.release)
+		t.Fatal("second receipt transaction did not start")
+	}
+	select {
+	case err := <-secondDone:
+		close(gate.release)
+		t.Fatalf("second receipt finished before first released its role lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(gate.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first receipt: %v", err)
+	}
+	if err := <-secondDone; !errors.Is(err, ErrReceiptCreditConfirmation) {
+		t.Fatalf("second receipt error=%v, want credit confirmation after refreshed balance", err)
+	}
+	var receipts int
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM app.customer_receipts WHERE tenant_id=$1 AND ledger_id IN (SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2)`, admin.Principal.TenantID, customer.ID).Scan(&receipts)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipts != 1 {
+		t.Fatalf("committed customer receipts=%d, want only first", receipts)
 	}
 }

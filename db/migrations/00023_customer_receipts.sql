@@ -74,8 +74,15 @@ CREATE POLICY tenant_isolation ON app.settlement_parts FOR ALL TO PUBLIC
 
 -- +goose Down
 ALTER TABLE app.customer_receipts NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.customer_receipts DISABLE ROW LEVEL SECURITY;
 ALTER TABLE app.settlement_parts NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.settlement_parts DISABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ledger_entries NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.ledger_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE app.operations NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.operations DISABLE ROW LEVEL SECURITY;
+ALTER TABLE app.operation_commands NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.operation_commands DISABLE ROW LEVEL SECURITY;
 -- +goose StatementBegin
 DO $$
 BEGIN
@@ -88,9 +95,16 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+ALTER TABLE app.customer_receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.customer_receipts FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.settlement_parts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.settlement_parts FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.ledger_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ledger_entries FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.operations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.operations FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.operation_commands ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.operation_commands FORCE ROW LEVEL SECURITY;
 DROP TABLE app.settlement_parts;
 DROP TABLE app.customer_receipts;
 ALTER TABLE app.cash_movements DROP CONSTRAINT cash_movements_receipt_fk_key;
@@ -100,6 +114,7 @@ DROP INDEX app.ledger_entries_project_history_idx;
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_project_kind_chk;
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_project_fk;
 ALTER TABLE app.ledger_entries DROP COLUMN project_id;
+ALTER TABLE app.ledger_entries ADD CONSTRAINT ledger_entries_kind_chk CHECK (kind IN ('party_opening', 'customer_receipt'));
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_kind_chk;
 ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_kind_chk CHECK (command_kind IN (
     'money_account.create', 'money_account.update', 'money_account.archive', 'money_account.restore',

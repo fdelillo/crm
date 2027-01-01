@@ -43,13 +43,9 @@ RETURNING id, tenant_id, operation_id, position, medium, account_id, cash_moveme
 
 -- name: GetCustomerReceipt :one
 SELECT cr.id, cr.tenant_id, cr.operation_id, cr.ledger_id, pl.party_id, cr.project_id,
-    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at,
-    o.effective_on, o.created_at AS operation_created_at, o.actor_user_id,
-    ov.operation_id IS NOT NULL AS voided
+    cr.total_cents, cr.currency, cr.description, cr.credit_confirmed, cr.created_at
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
-JOIN app.operations o ON o.tenant_id = cr.tenant_id AND o.id = cr.operation_id
-LEFT JOIN app.operation_voids ov ON ov.tenant_id = cr.tenant_id AND ov.operation_id = cr.operation_id
 WHERE cr.tenant_id = @tenant_id AND cr.id = @id;
 
 -- name: ListSettlementParts :many

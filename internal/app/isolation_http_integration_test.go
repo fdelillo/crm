@@ -1213,7 +1213,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				postBody := func(customer uuid.UUID) []byte {
-					return jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": customer.String(), "effective_on": today, "amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "description": "A cuenta", "settlements": []any{map[string]any{"medium": "money_account", "account_id": account.AccountID.String(), "cash_amount": map[string]any{"amount_cents": 100, "currency": "ARS"}}}})
+					return jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": customer.String(), "effective_on": today, "amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "description": "A cuenta", "confirm_credit": true, "settlements": []any{map[string]any{"medium": "money_account", "account_id": account.AccountID.String(), "cash_amount": map[string]any{"amount_cents": 100, "currency": "ARS"}}}})
 				}
 				var command ledger.CommandReceipt
 				if isolationCases[key] == "receipt_create" {

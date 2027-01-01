@@ -17,11 +17,15 @@ import (
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-var ErrReceiptConflict = errors.New("ledger: customer receipt request conflicts with an earlier command")
+var (
+	ErrReceiptConflict           = errors.New("ledger: customer receipt request conflicts with an earlier command")
+	ErrProjectReceiptUnavailable = errors.New("ledger: project receipt is unavailable in the a-account slice")
+)
 
 type ReceiptPart struct {
 	Medium                   string    `json:"medium"`
@@ -46,12 +50,11 @@ type CustomerReceiptCommand struct {
 }
 
 type ReceiptSettlement struct {
-	Position int            `json:"position"`
-	ID       uuid.UUID      `json:"id"`
-	Medium   string         `json:"medium"`
-	Account  ReceiptAccount `json:"account"`
-	Cash     SignedMoney    `json:"cash_amount"`
-	Settled  SignedMoney    `json:"settlement_amount"`
+	ID      uuid.UUID      `json:"id"`
+	Medium  string         `json:"medium"`
+	Account ReceiptAccount `json:"account"`
+	Cash    SignedMoney    `json:"cash_amount"`
+	Settled SignedMoney    `json:"settlement_amount"`
 }
 
 type ReceiptAccount struct {
@@ -140,9 +143,7 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 			return ErrRoleUnavailable
 		}
 		if input.ProjectID != nil {
-			// Project receipts require the project's active financial source and live balance.
-			// Those are provided by the later ProjectLedger slice, not by this a-account service.
-			return db.ErrUnavailable
+			return ErrProjectReceiptUnavailable
 		}
 		location, err := s.locations.LocationInTx(ctx, tx, p.TenantID)
 		if err != nil {
@@ -166,26 +167,15 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		if err != nil {
 			return db.MapError(err)
 		}
-		if balance < -MaxSafeAmountCents || balance > MaxSafeAmountCents || input.TotalCents > MaxSafeAmountCents-balance || input.TotalCents > balance+MaxSafeAmountCents {
+		if !receiptBalanceWithinRange(balance, input.TotalCents) {
 			return party.FieldErrors{"total.amount_cents": "invalid_value"}
 		}
 		if input.TotalCents > balance && !input.ConfirmCredit {
 			return ErrReceiptCreditConfirmation
 		}
-		accounts, err := (cash.Reader{}).AccountsInTx(ctx, tx, p.TenantID, true)
+		category, err := s.cash.SystemCategoryInTx(ctx, tx, p.TenantID, settings.SystemKey("customer_receipts"))
 		if err != nil {
 			return err
-		}
-		accountDates := make(map[uuid.UUID]time.Time, len(accounts))
-		for _, account := range accounts {
-			if account.OpeningDate != nil {
-				accountDates[account.ID] = *account.OpeningDate
-			}
-		}
-		for _, part := range input.Settlements {
-			if opening, ok := accountDates[part.AccountID]; ok && date.Before(opening) {
-				return party.FieldErrors{"effective_on": "invalid_value"}
-			}
 		}
 		draft, err := ops.CreateInTx(ctx, tx, p.TenantID, operation.OwnerLedger, operation.KindCustomerReceipt, date, p.UserID)
 		if err != nil {
@@ -200,10 +190,17 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 		}
 		movements := make([]cash.PostingMovement, len(input.Settlements))
 		for i, part := range input.Settlements {
-			movements[i] = cash.PostingMovement{AccountID: part.AccountID, Direction: cash.DirectionIn, Amount: cash.Money{AmountCents: part.CashAmountCents, Currency: part.CashCurrency}, PartyID: &input.PartyID, Description: strings.TrimSpace(input.Description)}
+			movements[i] = cash.PostingMovement{AccountID: part.AccountID, Direction: cash.DirectionIn, Amount: cash.Money{AmountCents: part.CashAmountCents, Currency: part.CashCurrency}, CategoryID: &category.ID, PartyID: &input.PartyID, Description: strings.TrimSpace(input.Description)}
 		}
 		posted, err := s.cash.PostInTx(ctx, tx, p, cash.Posting{Operation: draft, Owner: operation.OwnerLedger, Kind: operation.KindCustomerReceipt, EffectiveOn: date, Classification: "customer_receipt", Movements: movements})
 		if err != nil {
+			if errors.Is(err, cash.ErrAmountOutOfRange) || errors.Is(err, cash.ErrInvalidPosting) {
+				return party.FieldErrors{"settlements": "invalid_value"}
+			}
+			var cashFields cash.AccountFields
+			if errors.As(err, &cashFields) {
+				return party.FieldErrors{"effective_on": "invalid_value"}
+			}
 			return err
 		}
 		for i, part := range input.Settlements {
@@ -211,7 +208,11 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 				return db.MapError(err)
 			}
 		}
-		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: draft.ID(), ResourceID: row.ID, RelatedResourceIDs: []uuid.UUID{}, Warnings: []string{}}
+		warnings := []string{}
+		if input.TotalCents > balance {
+			warnings = append(warnings, "customer_credit")
+		}
+		receipt = CommandReceipt{RequestID: input.RequestID, OperationID: draft.ID(), ResourceID: row.ID, RelatedResourceIDs: []uuid.UUID{}, Warnings: warnings}
 		encoded, err := json.Marshal(receipt)
 		if err != nil {
 			return err
@@ -220,7 +221,7 @@ func (s *Service) CreateCustomerReceipt(ctx context.Context, p authz.Principal, 
 			return db.MapError(err)
 		}
 		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "customer_receipt_created", "customer_receipt", &row.ID
-		meta.Data = map[string]any{"party_id": input.PartyID, "operation_id": draft.ID(), "total_cents": input.TotalCents, "currency": input.Currency}
+		meta.Data = map[string]any{"party_id": input.PartyID, "operation_id": draft.ID(), "currency": input.Currency}
 		return s.audit.Record(ctx, tx, meta)
 	})
 	if err != nil {
@@ -269,6 +270,10 @@ func (s *Service) reconcileCustomerReceiptCommand(ctx context.Context, p authz.P
 }
 
 var ErrReceiptCreditConfirmation = errors.New("ledger: customer credit confirmation required")
+
+func receiptBalanceWithinRange(balance, total int64) bool {
+	return balance >= -MaxSafeAmountCents && balance <= MaxSafeAmountCents && total >= 1 && total <= MaxSafeAmountCents && total <= balance+MaxSafeAmountCents
+}
 
 func validateReceipt(input CustomerReceiptCommand, date time.Time, today string) party.FieldErrors {
 	f := party.FieldErrors{}
@@ -343,9 +348,21 @@ func (s *Service) GetCustomerReceipt(ctx context.Context, tenantID, receiptID uu
 		if err != nil {
 			return db.MapError(err)
 		}
-		authors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{row.ActorUserID})
+		operationRefs, err := (operation.Operations{}).ReferencesInTx(ctx, tx, tenantID, []uuid.UUID{row.OperationID})
+		if err != nil {
+			return err
+		}
+		opRef, ok := operationRefs[row.OperationID]
+		if !ok {
+			return operation.ErrIntegrity
+		}
+		authors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{opRef.ActorID})
 		if err != nil {
 			return db.MapError(err)
+		}
+		author, ok := authors[opRef.ActorID]
+		if !ok || strings.TrimSpace(author.Name) == "" {
+			return db.ErrNotFound
 		}
 		accountSnapshots, err := (cash.Reader{}).AccountsInTx(ctx, tx, tenantID, true)
 		if err != nil {
@@ -355,26 +372,34 @@ func (s *Service) GetCustomerReceipt(ctx context.Context, tenantID, receiptID uu
 		for _, account := range accountSnapshots {
 			accounts[account.ID] = account
 		}
-		result = CustomerReceipt{ID: row.ID, OperationID: row.OperationID, PartyID: row.PartyID, Total: SignedMoney{AmountCents: row.TotalCents, Currency: row.Currency}, EffectiveOn: row.EffectiveOn.Time.Format("2006-01-02"), Description: row.Description, Author: ReceiptAuthor{ID: row.ActorUserID, Name: authors[row.ActorUserID].Name}, CreatedAt: row.OperationCreatedAt, Settlements: make([]ReceiptSettlement, 0, len(parts))}
-		operationRef, err := (operation.Operations{}).GetInTx(ctx, tx, tenantID, row.OperationID)
-		if err != nil {
-			return err
-		}
-		if operationRef.Void != nil {
-			voidAuthor, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{operationRef.Void.ActorID})
+		result = CustomerReceipt{ID: row.ID, OperationID: row.OperationID, PartyID: row.PartyID, ProjectID: nullUUIDPointer(row.ProjectID), Total: SignedMoney{AmountCents: row.TotalCents, Currency: row.Currency}, EffectiveOn: opRef.EffectiveOn.Format("2006-01-02"), Description: row.Description, Author: ReceiptAuthor{ID: opRef.ActorID, Name: author.Name}, CreatedAt: opRef.CreatedAt, Settlements: make([]ReceiptSettlement, 0, len(parts))}
+		if opRef.Void != nil {
+			voidAuthors, err := s.authors.AuthorsInTx(ctx, tx, tenantID, []uuid.UUID{opRef.Void.ActorID})
 			if err != nil {
 				return db.MapError(err)
 			}
-			result.Void = &ReceiptVoid{ID: operationRef.Void.ID, Reason: operationRef.Void.Reason, Author: ReceiptAuthor{ID: operationRef.Void.ActorID, Name: voidAuthor[operationRef.Void.ActorID].Name}, CreatedAt: operationRef.Void.CreatedAt}
+			voidAuthor, ok := voidAuthors[opRef.Void.ActorID]
+			if !ok || strings.TrimSpace(voidAuthor.Name) == "" {
+				return db.ErrNotFound
+			}
+			result.Void = &ReceiptVoid{ID: opRef.Void.ID, Reason: opRef.Void.Reason, Author: ReceiptAuthor{ID: opRef.Void.ActorID, Name: voidAuthor.Name}, CreatedAt: opRef.Void.CreatedAt}
 		}
 		for _, part := range parts {
 			account, ok := accounts[part.AccountID]
 			if !ok {
 				return db.ErrNotFound
 			}
-			result.Settlements = append(result.Settlements, ReceiptSettlement{Position: int(part.Position), ID: part.ID, Medium: part.Medium, Account: ReceiptAccount{ID: account.ID, Name: account.Name, Type: string(account.Type), Currency: string(account.Currency)}, Cash: SignedMoney{AmountCents: part.CashAmountCents, Currency: part.CashCurrency}, Settled: SignedMoney{AmountCents: part.SettlementAmountCents, Currency: part.SettlementCurrency}})
+			result.Settlements = append(result.Settlements, ReceiptSettlement{ID: part.ID, Medium: part.Medium, Account: ReceiptAccount{ID: account.ID, Name: account.Name, Type: string(account.Type), Currency: string(account.Currency)}, Cash: SignedMoney{AmountCents: part.CashAmountCents, Currency: part.CashCurrency}, Settled: SignedMoney{AmountCents: part.SettlementAmountCents, Currency: part.SettlementCurrency}})
 		}
 		return nil
 	})
 	return result, err
+}
+
+func nullUUIDPointer(value uuid.NullUUID) *uuid.UUID {
+	if !value.Valid {
+		return nil
+	}
+	id := value.UUID
+	return &id
 }
