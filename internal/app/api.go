@@ -26,6 +26,7 @@ import (
 func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configuration *settings.Service, parties *party.Service, projects *project.Service, quotes *quote.Service, c clock.Clock, logger *slog.Logger, cashService *cash.Service, ledgerService *ledger.Service) chi.Router {
 	if ledgerService != nil && cashService != nil {
 		ledgerService.SetCashPoster(cashService)
+		ledgerService.SetCashVoidParticipant(cashService)
 	}
 	api := NewAPIRouter()
 	industrytemplate.RegisterRoutes(api)
