@@ -73,8 +73,10 @@
 >    pasada (`SOS`) y se rechaza con más de 100. Un JPEG progresivo de unos 140 KB con 10.000 pasadas
 >    ocupa unos 17 s de CPU, y el contexto del pedido no interrumpe a `image.Decode`. Los progresivos
 >    comunes, de unas 10 pasadas, se aceptan. El mismo tope corre al generar el PDF, porque puede haber
->    logos guardados antes de esta nota: ahí el logo cuenta como ilegible y la vista previa responde
->    `503` hasta que un Administrador lo reemplace o lo quite.
+>    logos guardados antes de esta nota: ahí el logo cuenta como ilegible. Con un logo
+>    guardado ilegible, por este tope o por estar dañado, la vista previa responde `422`, `logo`,
+>    `invalid_value`, hasta que un Administrador lo reemplace o lo quite (contrato 0.2.1 de 005). Un
+>    fallo del almacenamiento al leer el logo sigue siendo un `503` que se puede reintentar.
 > 3. **Memoria**: con 2000×2000 px, decodificar usa unos 32 MB para un PNG de 16 bits por canal y hasta
 >    unos 96 MB para un JPEG progresivo en CMYK (medido con Go 1.27).
 >

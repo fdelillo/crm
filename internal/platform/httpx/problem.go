@@ -102,6 +102,7 @@ type ProblemOption func(*problemOptions)
 type problemOptions struct {
 	action     SuggestedAction
 	retryAfter time.Duration
+	detail     string
 }
 
 // WithSuggestedAction sets the response's suggested_action.
@@ -114,6 +115,12 @@ func RetryAfter(delay time.Duration) ProblemOption {
 	return func(o *problemOptions) { o.retryAfter = delay }
 }
 
+// WithDetail sets the response's detail: what happened and what to do about it, in Spanish and with no internal data, in place of the one
+// of its code.
+func WithDetail(detail string) ProblemOption {
+	return func(o *problemOptions) { o.detail = detail }
+}
+
 // WriteProblem writes an application/problem+json response for code. `instance` is the request id.
 // It never includes internal error details in the response (no SQL, no stack): an unknown code
 // falls back to CodeInternal rather than describing the mistake to the client.
@@ -122,20 +129,20 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, code Code, options ...
 	if !ok {
 		code, s = CodeInternal, problems[CodeInternal]
 	}
-	opts := problemOptions{}
+	opts := problemOptions{detail: s.detail}
 	for _, apply := range options {
 		apply(&opts)
 	}
 	if opts.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(opts.retryAfter.Seconds()))))
 	}
-	writeBody(w, body{Type: "/problems/" + string(code), Title: s.title, Status: s.status, Detail: s.detail,
+	writeBody(w, body{Type: "/problems/" + string(code), Title: s.title, Status: s.status, Detail: opts.detail,
 		Instance: RequestIDFrom(r.Context()), Code: code, SuggestedAction: opts.action})
 }
 
 // ValidationError writes a 422 problem+json with one FieldError per invalid field, sorted by field
-// name so the response is deterministic.
-func ValidationError(w http.ResponseWriter, r *http.Request, fields map[string]string) {
+// name so the response is deterministic. Of the options, only WithDetail applies to it.
+func ValidationError(w http.ResponseWriter, r *http.Request, fields map[string]string, options ...ProblemOption) {
 	keys := make([]string, 0, len(fields))
 	for key := range fields {
 		keys = append(keys, key)
@@ -146,7 +153,11 @@ func ValidationError(w http.ResponseWriter, r *http.Request, fields map[string]s
 		list = append(list, FieldError{Field: key, Code: fields[key]})
 	}
 	s := problems[CodeValidationFailed]
-	writeBody(w, body{Type: "/problems/" + string(CodeValidationFailed), Title: s.title, Status: s.status,
+	opts := problemOptions{detail: s.detail}
+	for _, apply := range options {
+		apply(&opts)
+	}
+	writeBody(w, body{Type: "/problems/" + string(CodeValidationFailed), Title: s.title, Status: s.status, Detail: opts.detail,
 		Instance: RequestIDFrom(r.Context()), Code: CodeValidationFailed, Errors: list})
 }
 

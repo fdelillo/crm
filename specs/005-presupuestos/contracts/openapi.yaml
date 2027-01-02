@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 005 Presupuestos
-  version: 0.2.0
+  version: 0.2.1
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
     DISEÑO APROBADO (sin implementación). Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
@@ -21,7 +21,9 @@ info:
     tras la revisión de la interfaz de 005) es aditiva de respuesta, sin campos de entrada ni rutas nuevas:
     QuoteRetirement.actor y QuoteApprovalMetadata.approver usan Author de 004 ({id, name}, nombre actual
     del usuario de la empresa aunque esté desactivado), resuelto por lote como los autores de 004 y 006.
-    actor_user_id y approved_by se conservan y son iguales a actor.id y approver.id.
+    actor_user_id y approved_by se conservan y son iguales a actor.id y approver.id. 0.2.1 (2027-01-01, pedida
+    por el usuario) es patch, solo descripciones, sin cambiar esquemas ni enums: la vista previa con un logo
+    guardado que no se puede usar responde 422 con logo/invalid_value, en lugar de 503.
 servers:
   - url: /api/v1
     description: Mismo origen de la aplicación.
@@ -470,7 +472,10 @@ paths:
       description: >-
         Permisos base: quotes.manage y projects.manage. Sin S3/enlace/estado enviado. Exige draft activo,
         ítems y total positivo; se identifica como borrador y usa branding actual. No persiste nada, por eso
-        no lleva request_id ni recibo.
+        no lleva request_id ni recibo. 422 validation_failed con field logo y code invalid_value: la empresa
+        tiene un logo guardado que no se puede usar (imagen dañada o JPEG de más de 100 pasadas). Reintentar no
+        lo resuelve; detail dice que un Administrador tiene que reemplazarlo o quitarlo. Si el almacenamiento no
+        entrega el logo, responde 503 service_unavailable, que sí se puede reintentar.
       parameters:
         - name: quoteId
           in: path

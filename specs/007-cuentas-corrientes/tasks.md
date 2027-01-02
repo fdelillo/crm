@@ -36,8 +36,9 @@ versión desconocida ni instalar un proveedor vacío para pasar un checkpoint.
   lo que se verifica.
 - Barreras sincronizan carreras, sin sleeps/orden de suite. Parametrizar ARS/USD,
   ambos sentidos/signos. Datos sintéticos, sin contenido real ni secretos en salida.
-- No duplicar las rutas canónicas 004/006. En primer slice registrar las 23 operaciones
-  propias 007 en Documents/manifest, pendientes posteriores 409 tras permiso/pertenencia.
+- No duplicar las rutas canónicas 004/006. Cada fase registra sus operaciones propias; las
+  de fases posteriores no van al router y figuran en `pendingOperations` hasta su fase
+  (decisión del usuario, 2027-01-02; plan §7).
   Al cerrar fase 6 no queda operación propia sin implementar. Cheques reales 010,
   comprobantes del slot de 006 y activaciones 004/005 tienen gates propios y no se
   acreditan con mocks.
