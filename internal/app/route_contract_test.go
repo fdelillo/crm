@@ -11,6 +11,7 @@ import (
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/quote"
 	"github.com/fdelillo/crm/internal/testsupport/contract"
 	"github.com/go-chi/chi/v5"
 )
@@ -201,6 +202,31 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 	}
 	if named != 28 {
 		t.Errorf("%d routes of projects are named, want 28", named)
+	}
+}
+
+// T-005-B602 (005/plan §12.1, INV-16): every route of quotes carries, as the label of its counters, the operationId the contract of 005 gives
+// to its method and path, the public download included; a route of another module has none.
+func TestQuoteRoutesAreNamedAfterTheirOperation(t *testing.T) {
+	declared := map[string]string{}
+	for _, op := range contract.Default(t).Operations() {
+		if op.Document == contract.Documents[5] {
+			declared[op.Method+" /api/v1"+op.Path] = op.ID
+		}
+	}
+	api := app.BuildAPIRouter(nil, nil, nil, nil, nil, nil, clock.Real{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	if err := chi.Walk(api, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		name, _ := quote.OperationName(method, route)
+		if want := declared[method+" "+route]; name != want {
+			t.Errorf("%s %s is named %q, want %q", method, route, name, want)
+		}
+		delete(declared, method+" "+route)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(declared) != 0 {
+		t.Errorf("operations with no route: %v", declared)
 	}
 }
 

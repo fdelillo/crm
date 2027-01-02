@@ -105,6 +105,7 @@ func (s *Service) Send(ctx context.Context, p authz.Principal, quoteID uuid.UUID
 		return Result{}, err
 	}
 	out, completed, err := s.publish(ctx, p, quoteID, draft, c, in, fp, meta)
+	answered := err == nil
 	if err != nil && completed {
 		out, err = s.reconcile(ctx, p, draft.project.ID, in.RequestID, fp, err)
 		if errors.Is(err, ErrOutcomeUnknown) {
@@ -120,6 +121,9 @@ func (s *Service) Send(ctx context.Context, p authz.Principal, quoteID uuid.UUID
 		s.deleteCandidate(ctx, p, quoteID, c.objectKey, "surplus") // another attempt of the same request is the one that was confirmed
 	default:
 		documentsTotal.Add("send/ok", 1)
+		if answered { // a COMMIT whose answer was lost has its own events
+			s.commandCommitted(ctx, p, out.Receipt)
+		}
 	}
 	return out, nil
 }

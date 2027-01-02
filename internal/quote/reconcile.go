@@ -8,6 +8,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/httpx"
 	"github.com/google/uuid"
 )
 
@@ -59,13 +60,17 @@ func (s *Service) reconcile(ctx context.Context, p authz.Principal, projectID, r
 			outcome = outcomeCommitted
 		}
 	}
+	waited := s.d.Clock.Now().Sub(started)
+	uncertainCommits.Add(string(outcome), 1)
+	reconcileWaits.Add(waitBucket(waited), 1)
 	// Ids and the outcome only: never the error of the database as it came, a text or an amount (005/plan §12.1, INV-16).
 	s.d.Logger.WarnContext(rctx, "quote commit result uncertain", "event", "quote_commit_uncertain", "outcome", string(outcome),
-		"tenant_id", p.TenantID.String(), "project_id", projectID.String(), "wait_ms", s.d.Clock.Now().Sub(started).Milliseconds())
+		"tenant_id", p.TenantID.String(), "project_id", projectID.String(), "wait_ms", waited.Milliseconds(),
+		"request_id", httpx.RequestIDFrom(ctx))
 	switch outcome {
 	case outcomeCommitted:
 		s.d.Logger.InfoContext(rctx, "quote commit reconciled", "event", "quote_commit_reconciled", "tenant_id", p.TenantID.String(),
-			"project_id", projectID.String(), "quote_id", out.Quote.ID.String())
+			"project_id", projectID.String(), "quote_id", out.Quote.ID.String(), "request_id", httpx.RequestIDFrom(ctx))
 		return out, nil
 	case outcomeRolledBack:
 		return Result{}, commitErr

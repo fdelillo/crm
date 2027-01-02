@@ -2,6 +2,7 @@ package quote
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"net/url"
 	"strings"
 	"testing"
@@ -133,6 +134,26 @@ func TestNewPublicLinksRefusesBadKeys(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		} else if strings.Contains(err.Error(), "aaaa") {
 			t.Errorf("%s: the error says the key", name)
+		}
+	}
+}
+
+// T-005-B601, T-005-B602 (005/plan §12.3 D-3, ADR-039): the mark of a key is the same in every instance that has that key, in any order,
+// is another one for another key, and says nothing of the key.
+func TestPublicLinksMarkTheirKeys(t *testing.T) {
+	first, second := testKey('a'), testKey('b')
+	one := testLinks(t, LinkKey{"2", second}, LinkKey{"1", first}).Fingerprints()
+	other := testLinks(t, LinkKey{"1", first}, LinkKey{"2", second}).Fingerprints()
+	if len(one) != 2 || one[0].Version != "2" || one[1].Version != "1" || one[0] != other[1] || one[1] != other[0] || one[0].Mark == one[1].Mark {
+		t.Fatalf("marks = %+v and %+v", one, other)
+	}
+	// The same version with another key: the deployment the marks are for.
+	if wrong := testLinks(t, LinkKey{"1", second}).Fingerprints(); wrong[0].Mark == one[1].Mark {
+		t.Error("another key with the same version has the same mark")
+	}
+	for _, k := range one {
+		if len(k.Mark) != 8 || strings.Contains(hex.EncodeToString(first)+hex.EncodeToString(second), k.Mark) {
+			t.Errorf("mark = %q", k.Mark)
 		}
 	}
 }

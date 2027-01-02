@@ -25,7 +25,7 @@ import (
 // had, and a composition that leaves out the project service or the directory of companies does not start.
 func TestPeriodicTasksIncludeTheAttachmentCleanupSweep(t *testing.T) {
 	f := e2e.New(t, pgtest.AppPool(t))
-	tasks := app.PeriodicTasks(f.Runner, f.Clock, f.Logger, f.Projects, f.Companies)
+	tasks := app.PeriodicTasks(f.Runner, f.Clock, f.Logger, f.Projects, f.Quotes, f.Companies)
 	var names []string
 	var every time.Duration
 	for _, task := range tasks {
@@ -34,15 +34,16 @@ func TestPeriodicTasksIncludeTheAttachmentCleanupSweep(t *testing.T) {
 			every = task.Every()
 		}
 	}
-	if want := []string{"identity_cleanup", "outbox_stats", "tenant_role_inventory", "attachment_cleanup_sweep"}; !slices.Equal(names, want) {
+	if want := []string{"identity_cleanup", "outbox_stats", "tenant_role_inventory", "attachment_cleanup_sweep", "quote_link_key_check"}; !slices.Equal(names, want) {
 		t.Fatalf("tasks = %v, want %v", names, want)
 	}
 	if every != time.Hour {
 		t.Fatalf("the sweep runs every %s, want 1h", every)
 	}
 	for name, build := range map[string]func(){
-		"no project service": func() { app.PeriodicTasks(f.Runner, f.Clock, f.Logger, nil, f.Companies) },
-		"no directory":       func() { app.PeriodicTasks(f.Runner, f.Clock, f.Logger, f.Projects, nil) },
+		"no project service": func() { app.PeriodicTasks(f.Runner, f.Clock, f.Logger, nil, f.Quotes, f.Companies) },
+		"no quote service":   func() { app.PeriodicTasks(f.Runner, f.Clock, f.Logger, f.Projects, nil, f.Companies) },
+		"no directory":       func() { app.PeriodicTasks(f.Runner, f.Clock, f.Logger, f.Projects, f.Quotes, nil) },
 	} {
 		func() {
 			defer func() {

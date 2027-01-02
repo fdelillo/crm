@@ -88,6 +88,13 @@ func (l *Limiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 	return false, retryAfter
 }
 
+// Keys is how many keys have a bucket in memory: what an operator watches to know that the callers, and not an attack, set its size.
+func (l *Limiter) Keys() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.buckets)
+}
+
 // KeyFunc extracts the key of a request's quota. ok == false is a wiring bug (the route lacks what
 // the key needs), and the middleware answers 500 (DD-48).
 type KeyFunc func(r *http.Request) (key string, ok bool)

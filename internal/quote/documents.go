@@ -208,7 +208,9 @@ func incompleteContent(q Quote) FieldErrors {
 // renderDocument completes a snapshot with the company and the dates of now and renders it, outside every transaction. It answers the zone
 // of the company the dates are of. operation is preview or send.
 func (s *Service) renderDocument(ctx context.Context, p authz.Principal, operation string, snapshot *DocumentSnapshot, validityDays int, now time.Time) (RenderedPDF, *time.Location, error) {
+	started := time.Now()
 	branding, err := s.d.Company.BrandingDocument(ctx, p)
+	traceStep(ctx, "branding", stepResult(err), time.Since(started))
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) || errors.Is(err, objectstore.ErrUnavailable) {
 			return RenderedPDF{}, nil, s.documentFailed(ctx, operation, "branding", fmt.Errorf("%w: %w", ErrProviderFailed, err))
@@ -218,9 +220,10 @@ func (s *Service) renderDocument(ctx context.Context, p authz.Principal, operati
 	snapshot.Company, snapshot.Logo = branding.Company, branding.Logo
 	snapshot.IssuedOn, snapshot.ValidUntil = documentDates(now, branding.Location, validityDays)
 
-	started := time.Now()
+	started = time.Now()
 	pdf, err := s.d.Renderer.Render(ctx, *snapshot)
 	documentRenderDurations.Add(renderBucket(time.Since(started)), 1)
+	traceStep(ctx, "render", stepResult(err), time.Since(started))
 	if err == nil {
 		err = checkDocument(pdf)
 	}

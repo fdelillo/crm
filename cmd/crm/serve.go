@@ -110,12 +110,18 @@ func runServe(ctx context.Context, args []string, e env) error {
 	if err != nil {
 		return err
 	}
+	// The instances of a deployment share these keys: the marks, which say nothing of a key, are the same in all of them (005/plan §12.3 D-3).
+	linkKeyMarks := make([]string, 0, len(linkKeys))
+	for _, k := range publicLinks.Fingerprints() {
+		linkKeyMarks = append(linkKeyMarks, k.Version+":"+k.Mark)
+	}
+	logger.Info("quote link keys loaded", "event", "quote_link_keys_loaded", "keys", linkKeyMarks)
 	// The quotes of 005 read the projects, the customers and the configuration of the company in their own transaction, and its logo
 	// outside of it to render a PDF, which an emission puts in the private store. Approving needs the ledger of 007
 	// and phases 7 and 8 of 004: until they exist their providers are the unavailable ones, and the routes answer 409 (005/DD-1).
 	quotes := quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: projects, Defaults: configuration,
 		Authors: users, Customers: parties, Company: companies, Renderer: pdf.New(), Storage: storage, Links: publicLinks, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
-	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
+	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, quotes, companies)...)
 
 	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})
 	api := app.BuildAPIRouter(users, companies, configuration, parties, projects, quotes, c, logger, cashService, ledgerService)

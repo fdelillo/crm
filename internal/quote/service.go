@@ -153,6 +153,9 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 	})
 	switch {
 	case err == nil:
+		if completed {
+			s.commandCommitted(ctx, p, out.Receipt)
+		}
 		return out, nil
 	case !completed:
 		// The function failed (or never ran): the rollback is certain.

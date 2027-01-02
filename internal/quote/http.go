@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -33,7 +32,7 @@ const (
 // T-005-B302 (005/FR-009, FR-015, DD-6), T-005-B404 (005/FR-005), T-005-B502, T-005-B506 (005/FR-006, FR-014, DD-7)
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
-		r.Use(authz.RequirePermission(authz.QuotesManage), authz.RequirePermission(authz.ProjectsManage))
+		r.Use(observeOperations(logger), authz.RequirePermission(authz.QuotesManage), authz.RequirePermission(authz.ProjectsManage))
 		r.Get("/api/v1/projects/{projectId}/quotes", func(w http.ResponseWriter, req *http.Request) {
 			projectID, ok := idParam(w, req, "projectId")
 			if !ok {
@@ -190,11 +189,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 				return
 			}
 			p, _ := authz.PrincipalFrom(req.Context())
-			pdf, err := service.DownloadPDF(req.Context(), p, id)
-			if writeError(w, req, err, logger) {
-				return
-			}
-			streamPDF(w, req, pdf, "private", logger)
+			serveDownload(w, req, "private", logger, func(ctx context.Context) (StoredPDF, error) { return service.DownloadPDF(ctx, p, id) })
 		})
 		r.Get("/api/v1/quotes/{quoteId}/share", func(w http.ResponseWriter, req *http.Request) {
 			id, ok := idParam(w, req, "quoteId")
@@ -584,22 +579,6 @@ func setPDFHeaders(w http.ResponseWriter, size int64, fileName string) {
 	h.Set("Referrer-Policy", "no-referrer")
 }
 
-// streamPDF gives an emitted document whole: it has no ETag and ignores ranges and conditions, so every answer with bytes was authorized.
-func streamPDF(w http.ResponseWriter, req *http.Request, pdf StoredPDF, access string, logger *slog.Logger) {
-	defer func() { _ = pdf.Body.Close() }()
-	setPDFHeaders(w, pdf.Size, pdf.FileName)
-	w.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(w, pdf.Body); err != nil {
-		if req.Context().Err() != nil {
-			// The headers already went out; mark the existing request log as 499.
-			httpx.WriteDBError(w, req, db.ErrCanceled, logger)
-			return
-		}
-		downloadsTotal.Add(access+"/interrupted", 1)
-		logger.WarnContext(req.Context(), "quote document stream failed", "event", "quote_document_stream_failed", "access", access)
-	}
-}
-
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -636,6 +615,7 @@ func writeError(w http.ResponseWriter, req *http.Request, err error, logger *slo
 	case errors.Is(err, ErrOutcomeUnknown), errors.Is(err, ErrProviderFailed):
 		httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
 	case errors.Is(err, ErrInvalidState), errors.Is(err, ErrRequestConflict), errors.Is(err, ErrCapabilityUnavailable):
+		logConflict(req, err, logger)
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	default:
 		httpx.WriteDBError(w, req, err, logger)

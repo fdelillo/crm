@@ -13,6 +13,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveQuoteLinks = `-- name: CountActiveQuoteLinks :many
+SELECT key_version, count(*) AS links FROM app.quote_links WHERE tenant_id = $1 AND revoked_at IS NULL GROUP BY key_version ORDER BY key_version
+`
+
+type CountActiveQuoteLinksRow struct {
+	KeyVersion string
+	Links      int64
+}
+
+// T-005-B602 (005/plan §12.3 D-3, ADR-039): how many links of the company are open with each version of the key. It names no link.
+func (q *Queries) CountActiveQuoteLinks(ctx context.Context, tenantID uuid.UUID) ([]CountActiveQuoteLinksRow, error) {
+	rows, err := q.db.Query(ctx, countActiveQuoteLinks, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountActiveQuoteLinksRow
+	for rows.Next() {
+		var i CountActiveQuoteLinksRow
+		if err := rows.Scan(&i.KeyVersion, &i.Links); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getPublicQuoteDocument = `-- name: GetPublicQuoteDocument :one
 SELECT d.quote_id, d.object_key, d.byte_size, q.number
 FROM app.quote_links AS l

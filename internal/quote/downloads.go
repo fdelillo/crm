@@ -118,6 +118,7 @@ func (s *Service) openDocument(ctx context.Context, access, key string, size, nu
 		return StoredPDF{}, err
 	case errors.Is(err, objectstore.ErrNotFound):
 		downloadsTotal.Add(access+"/missing", 1)
+		integrityFailures.Add("document_missing", 1)
 		s.d.Logger.LogAttrs(ctx, slog.LevelError, "the object of an emitted quote is missing", append([]slog.Attr{slog.String("event", "quote_document_missing"),
 			slog.String("access", access), slog.String("request_id", httpx.RequestIDFrom(ctx))}, ids...)...)
 	default:
