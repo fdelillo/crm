@@ -250,7 +250,150 @@ Del barrido horario de limpieza (ADR-037), también en cada `make check`: en `in
 `TestAttachmentCleanupGaugesAreSampledByTheSweep` (las *gauges* en `/debug/vars`) y `TestPeriodicTasksIncludeTheAttachmentCleanupSweep`
 (el barrido está entre las tareas de `crm serve`); y en `internal/tenant`, `TestCompanyIDsListsEveryCompanyAsWorker` (todas las empresas, una vez cada una).
 
-### Registro de verificaciones
+## Presupuestos (spec 005): contenido y enlaces secretos fuera de los registros (D-1), almacén, claves y cachés (D-2 a D-5)
+
+Diseño: [plan de 005](../specs/005-presupuestos/plan.md) §10, §12 y §13, [ADR-036](adr/036-adjuntos-privados-y-compensacion-s3.md),
+[ADR-038](adr/038-presupuestos-documento-inmutable-y-ciclo-de-vida.md) y [ADR-039](adr/039-enlaces-publicos-pdf-capacidad-tenant-revocable.md). Como en 003 y 004, cada requisito vale para
+**cada** componente de la cadena; un componente que no existe se anota como no aplicable, nunca como verificado por suposición.
+
+- **D-1 (registros)**: ningún componente registra los cuerpos de las rutas de presupuestos, el *query string*, los destinatarios, el
+  nombre del archivo ni sus bytes. La diferencia con 003 y 004 es la descarga pública,
+  `GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf`: ahí **el secreto es la ruta**. Quien la tiene baja el PDF, así que
+  un registro de acceso que guarda la URL guarda la llave. Cada componente tiene que omitir la línea o reemplazar todo lo que
+  sigue a `/api/v1/public/quotes/`, también en `404`, `405`, `429`, `500` y `503`, y en el encabezado `Referer`.
+- **D-2 (almacén)**: el *bucket* es el privado de ADR-011, sin URL pública ni firmada. Los PDF salen siempre por el servidor.
+- **D-3 (claves de los enlaces)**: `QUOTE_LINK_KEYS` es un secreto propio, distinto de `AUTH_HMAC_KEY`, **igual en todas las
+  instancias** y guardado junto con los respaldos: sin él, los enlaces abiertos dejan de abrir. Ver abajo.
+- **D-4 (base)**: la descarga pública usa el rol de la empresa que dice la firma; no hay un rol global nuevo.
+- **D-5 (cachés y buscadores)**: el servidor responde `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow, noarchive`,
+  `Referrer-Policy: no-referrer` y `X-Content-Type-Options: nosniff`, sin `ETag`, rangos ni `304`. Un proxy o CDN no puede guardar
+  ninguna respuesta de `/api/` ni quitar o cambiar esos encabezados. El *service worker* (`web/public/sw.js`) no atiende `/api/`.
+- **D-6**: se activa con la aprobación (fase 7).
+- **D-7**: no se despliega sobre datos persistentes una versión sin la recodificación de borradores (plan DD-16).
+- **Plazos de la descarga**: el servidor corta cualquier respuesta a los 30 s, salvo la descarga de un PDF emitido (pública o con
+  sesión). Esa se corta si el cliente no toma nada durante 30 s o a los 10 minutos en total, lo que alcanza para 15 MiB desde 26 KiB/s. Un
+  proxy, balanceador o CDN adelante tiene que admitir respuestas de hasta 15 MiB y 10 minutos en esas dos rutas; si corta antes, el
+  cliente recibe un PDF incompleto. Al apagar el proceso, las descargas en curso tienen el mismo plazo que los demás pedidos: la que
+  no termina se corta y el cliente la repite.
+
+### Claves de los enlaces públicos
+
+`QUOTE_LINK_KEYS` es una lista `versión:clave` separada por comas. La primera firma los enlaces nuevos y las demás solo abren los que ya
+firmaron. Sin la variable, con una clave de otro largo, una versión repetida o una clave igual a la de sesión, `crm serve` no arranca.
+
+Cada instancia escribe al arrancar `event=quote_link_keys_loaded` con sus versiones y una **marca** de 8 caracteres por clave
+(`v1:3f9a…`). La marca no permite reconstruir la clave. **Las marcas tienen que ser iguales en todas las instancias**: la misma versión con otra marca es un
+despliegue incompatible, porque los enlaces que firma una instancia dan `404` en la otra.
+
+- **Crear**: `openssl rand -base64 32`, en el gestor de secretos del entorno; nunca en el repositorio, un chat ni un registro.
+- **Rotar**: (1) desplegar en todas las instancias la clave nueva **al final** de la lista, para que todas la conozcan; (2) cuando todas
+  muestran las mismas marcas, desplegarla **primera**; (3) dejar la anterior hasta que `quote_active_links_by_key_version` muestre `0` para
+  su versión, y recién entonces quitarla. Un presupuesto enviado deja su enlace abierto hasta que se revoca, descarta, cancela o
+  invalida, aunque haya vencido: la clave vieja puede hacer falta mucho tiempo.
+- **Clave filtrada**: quien la tiene puede armar cualquier enlace del que conozca los ids. Poner una clave nueva y **quitar** la
+  filtrada cierra a la vez todos los enlaces que firmó; no se pueden volver a abrir con otra firma para el mismo envío. Para compartirlos de nuevo hay que duplicar
+  y enviar otra vez. Los PDF siguen disponibles con sesión.
+- **Restaurar un respaldo**: la base no guarda ni la clave ni la firma. Restaurar también el secreto de la misma fecha; si no, aparece
+  `quote_link_keys_missing`.
+
+La tarea horaria `quote_link_key_check` (al arrancar y después cada hora) cuenta los enlaces abiertos por versión de clave, con el rol
+de cada empresa, y registra `event=quote_link_keys_missing` con la versión y la cantidad si falta una clave en uso. No detecta la misma
+versión con otra clave: para eso son las marcas.
+
+### Procedimiento de verificación por canario (presupuestos)
+
+Igual al de terceros (cuándo, quién, valores inventados), con una empresa, un cliente y un proyecto (`$PROJECT`) de prueba.
+
+```sh
+D=<AAAAMMDD>
+# 1. Alta y contenido: $ID es el id que devuelve el alta.
+curl -sS -b jar -H 'Content-Type: application/json' -X POST "$BASE/api/v1/projects/$PROJECT/quotes?q=canario-consulta-$D" \
+  -d "{\"request_id\":\"$(uuidgen)\",\"title\":\"canario-titulo-$D\"}"
+curl -sS -b jar -H 'Content-Type: application/json' -X PUT "$BASE/api/v1/quotes/$ID" \
+  -d "{\"request_id\":\"$(uuidgen)\",\"expected_revision\":1,\"title\":\"canario-titulo-$D\",\"validity_days\":5,\"terms\":\"canario-condiciones-$D\",\"observations\":null,\"discount\":null,\"vat\":{\"kind\":\"none\"},\"payment_terms\":[],\"items\":[{\"description\":\"canario-item-$D\",\"unit\":\"unit\",\"quantity\":\"1\",\"unit_price\":{\"amount_cents\":774455130,\"currency\":\"ARS\"}}]}"
+# 2. Envío ($PREV es la revisión del proyecto) y enlace: guardar la URL en una variable, sin escribirla en ningún registro.
+curl -sS -b jar -H 'Content-Type: application/json' -X POST "$BASE/api/v1/quotes/$ID/send" \
+  -d "{\"request_id\":\"$(uuidgen)\",\"expected_revision\":2,\"expected_project_revision\":$PREV}"
+URL=$(curl -sS -b jar "$BASE/api/v1/quotes/$ID/share" | jq -r .public_pdf_url)
+FIRMA=$(printf %s "$URL" | cut -d/ -f10)
+# 3. Descarga pública: 200, encabezados, 404 con firma inventada, 405 y 429.
+curl -sS -D - -o canario.pdf "$URL"
+curl -sS -o /dev/null -w '%{http_code}\n' "$(printf %s "$URL" | sed "s/$FIRMA/canario-firma-$D/")"
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$URL"
+for i in $(seq 1 12); do curl -sS -o /dev/null -w '%{http_code}\n' "$URL"; done
+# 4. Cliente lento: más de 60 s y el archivo completo (usar un PDF de varios MB, con un logo pesado).
+curl -sS --limit-rate 40K -o lento.pdf -w '%{http_code} %{size_download} %{time_total}\n' "$URL"
+# 5. Cerrar el enlace y comprobar que nadie lo sirve de una caché.
+curl -sS -b jar -H 'Content-Type: application/json' -X POST "$BASE/api/v1/quotes/$ID/cancel" \
+  -d "{\"request_id\":\"$(uuidgen)\",\"expected_revision\":3,\"reason\":\"canario-motivo-$D\"}"
+curl -sS -o /dev/null -w '%{http_code}\n' "$URL"
+```
+
+Esperar un minuto entre el paso 3 y el 4, porque la cuota del enlace (10 seguidas y una más cada 6 s) queda gastada. Buscar en cada componente
+`canario`, `774455130`, el valor de `$FIRMA` y el id del enlace (`printf %s "$URL" | cut -d/ -f9`). Resultado esperado: **cero apariciones**; en el paso 3, los
+encabezados de D-5 tal como los manda el servidor; en el paso 4, el tamaño completo; en el 5, `404`. Anotar en el registro de abajo.
+El `500` y el `503` no se provocan en un entorno real: los cubre la prueba automática del servidor, y en los demás componentes se
+comprueba que la regla de omisión no dependa del código de respuesta.
+
+### Verificación automática del servidor (presupuestos)
+
+En cada `make check`, `TestQuoteRoutesLeaveNoCanaryInTheServerLogNorTheAudit` (`internal/app/quotes_log_canary_integration_test.go`) llama a **las 15
+operaciones** del contrato de 005 con canarios en textos, importes, motivos, *query* y rutas inventadas, con respuestas `400`, `401`, `403`, `404`, `405`, `409`,
+`413`, `415`, `422`, `429`, `500` y `503`, y con errores del almacén y del generador que llevan un canario. Comprueba cero apariciones en el log,
+en `/debug/vars` y en la auditoría, también de la firma, el enlace, la clave, la clave del objeto y su *digest*. Cubre **solo al servidor**.
+Además: `TestQuotesHTTPSlowDownloadArrivesWhole` (15 MiB por HTTP/1.1 y HTTP/2 a un lector lento, con el plazo de las demás rutas intacto),
+`TestQuotesHTTPFromFiveItemsToAClosedLink` (el recorrido completo, los mismos bytes después de cambiar empresa, logo y contacto, y los encabezados),
+`TestPublicQuota…` y `TestPublicQuotasHaveABoundedMemory` (límites sin tocar la base y memoria acotada), `TestLinkKeyCheck` y `TestPublicLinksMarkTheirKeys` (claves), y
+`TestDocuments_HoldNoConnectionWhileTheyWait` y `TestSendQuote_…` (`internal/quote`: caídas, cancelación, esperas y concurrencia).
+
+### Señales del módulo y runbook (presupuestos)
+
+Métricas en `/debug/vars`; ninguna clave lleva empresa, usuario, presupuesto, enlace, IP ni contenido:
+
+| Métrica | Claves |
+|---|---|
+| `quote_operations_total` | `<operationId>/<ok\|rejected\|conflict\|rate_limited\|unavailable\|error\|client_canceled>` |
+| `quote_operation_duration_ms` | `<operationId>/<le_200ms\|le_500ms\|le_3s\|gt_3s>`: hasta que empieza la respuesta; los bytes de un PDF van al ritmo del cliente |
+| `quote_document_total` | `<preview\|send>/<ok\|too_large\|canceled\|branding_failed\|logo_failed\|render_failed\|put_failed\|uncertain\|compensation\|surplus>` |
+| `quote_document_render_duration_ms` | `<le_300ms\|le_1s\|le_3s\|gt_3s>` |
+| `quote_storage_total` | `<put\|get\|delete>/<ok\|missing\|canceled\|failed>` |
+| `quote_document_download_total` | `<private\|public>/<ok\|missing\|unavailable\|interrupted\|timed_out>`, más `public/not_found` y `public/invalid`. `ok` es una descarga que empezó; si después se corta suma además `interrupted` o `timed_out` |
+| `quote_document_downloads_in_progress` | *Gauge*: descargas en curso; cada una retiene una conexión con el almacén |
+| `quote_commit_uncertain_total`, `quote_reconcile_wait_ms` | `<committed\|rolled_back\|unknown>` y `<le_100ms\|le_1s\|gt_1s>` |
+| `quote_capability_rejections_total` | `<approve\|void_approval>` |
+| `quote_integrity_failures_total` | `<document_missing\|link_key_missing>` |
+| `quote_public_rate_limit_keys` | *Gauge*: `<ip\|link>`, cuotas en memoria |
+| `quote_active_links_by_key_version` | *Gauge*: enlaces abiertos por versión de clave; `null` si la última corrida no pudo contar todas las empresas |
+
+Cada pedido del módulo deja un `quote_trace` con el `request_id` de su línea: operación, resultado, tiempo hasta la respuesta, duración y los
+pasos `db`, `branding`, `render`, `store_put`, `store_get` y `store_delete` con su resultado y duración. Un pedido sin sesión termina antes y solo tiene su línea.
+
+Nombres de los eventos respecto del plan (§12.1): `quote_document_publish_failed` es `quote_document_failed` con `operation=send` y `stage`; `quote_link_revoked` es
+`quote_command_committed` con `command=revoke_link`; `quote_currency_invalidated` está en la auditoría y no en el log, porque lo confirma la transacción de proyectos (004).
+Los dos eventos de aprobación se activan con la fase 7.
+
+| Señal | Primera revisión / acción |
+|---|---|
+| `sendQuote/unavailable` y `quote_document_failed` | `stage` dice qué falló: `branding` (logo o almacén), `render` o `put` (almacén, credenciales, *bucket*). El borrador queda intacto; repetir el **mismo** pedido |
+| `previewQuotePDF` o `sendQuote` en `422` por `logo` | El logo guardado no se puede usar: un Administrador lo reemplaza o lo quita |
+| `quote_commit_uncertain` con `outcome=unknown` | Ver `wait_ms`: la reconciliación espera el proyecto hasta 5 s. Repetir el mismo `request_id`; no borrar el objeto ni usar un pedido nuevo hasta saber el resultado |
+| `409` después de una respuesta perdida | `quote_command_conflict` con `code=request_reused` es el mismo `request_id` con otro contenido; `code=state`, una revisión o un estado que ya cambió. Un pedido nuevo con la revisión vieja es un `409` esperado y no prueba que la edición se haya perdido |
+| `quote_integrity_failures_total` `document_missing` (`quote_document_missing`) | Incidente de datos: el PDF emitido no está en el almacén o no tiene su tamaño. Restaurarlo del respaldo; **no** regenerarlo con los datos de hoy |
+| `quote_link_keys_missing` o `link_key_missing` | Falta una clave en uso: volver a poner esa versión con su clave original. Comparar las marcas de `quote_link_keys_loaded` |
+| Un cliente dice que su enlace da `404` | La respuesta es la misma por cualquier causa. Revisar con sesión: enlace revocado, presupuesto descartado, cancelado o invalidado por cambio de moneda, o la clave. Vencido **no** cierra el enlace |
+| `public/invalid` o `rate_limited` suben, o crece `quote_public_rate_limit_keys` | Alguien prueba direcciones, o `TRUSTED_PROXIES` no está bien y todos comparten una IP. Las cuotas sin uso se borran solas en una o dos horas; no quitar el límite |
+| `timed_out` o `interrupted` en las descargas | Clientes muy lentos o que cortan, o un proxy con un plazo más corto que el de arriba. Muchas `interrupted` con almacén sano apuntan al proxy |
+| `quote_document_downloads_in_progress` alto y sostenido | Descargas lentas a la vez: no retienen conexiones de la base, sí del almacén y memoria |
+| `quote_document_cleanup_failed` | Quedó un objeto privado que ningún presupuesto nombra. No se ve desde afuera; no hay barrido para esto (plan §4.3) |
+| `quote_capability_unavailable` | Esperado hasta las fases 7 y 8: aprobar y anular responden `409`. No instalar proveedores ficticios para destrabar |
+| `gt_3s` en `sendQuote` o `previewQuotePDF` | Ver en `quote_trace` si el tiempo está en `branding`, `render`, `store_put` o `db`, y comparar con la medición de abajo. Un límite o una cola vuelven al diseño |
+
+### Medición de referencia (SC-002 y plan §13)
+
+Evidencia: [`specs/005-presupuestos/evidencia/t-005-b603/`](../specs/005-presupuestos/evidencia/t-005-b603/README.md), con entorno, versiones, tamaños, cada latencia y los comandos.
+**SC-002 sigue abierto**: esa corrida no usó el almacén real.
+
+## Registro de verificaciones
 
 | Fecha | Entorno | Componentes revisados | Resultado |
 |---|---|---|---|

@@ -113,6 +113,9 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 	})
 	switch {
 	case err == nil:
+		if completed {
+			s.commandCommitted(ctx, p, out.Receipt)
+		}
 		return out, nil
 	case !completed:
 		return Result{}, err // the function failed (or never ran): the rollback is certain

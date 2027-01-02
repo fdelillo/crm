@@ -37,8 +37,8 @@ func TestTokenBucketAndCleanup(t *testing.T) {
 	}
 	clock.now = clock.now.Add(2 * time.Hour)
 	limiter.Allow("c")
-	if len(limiter.buckets) != 1 {
-		t.Fatalf("inactive keys retained: %d", len(limiter.buckets))
+	if limiter.Keys() != 1 {
+		t.Fatalf("inactive keys retained: %d", limiter.Keys())
 	}
 }
 

@@ -96,8 +96,18 @@ func New(t testing.TB, pool *pgxpool.Pool) *Scenario {
 // Passing the app seeder lets app-level integration tests exercise modules added after settings.
 func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.Seeder) *Scenario {
 	t.Helper()
+	return newScenario(t, pool, seeder, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+// NewWithLogger builds the same scenario with every service logging to logger, for the tests that read what the server logs.
+func NewWithLogger(t testing.TB, pool *pgxpool.Pool, logger *slog.Logger) *Scenario {
+	t.Helper()
+	return newScenario(t, pool, nil, logger)
+}
+
+func newScenario(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.Seeder, logger *slog.Logger) *Scenario {
+	t.Helper()
 	c := clock.Real{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	runner := db.NewTxRunner(pool, db.WithLogger(logger))
 	h := password.NewHasher(2)
 	recorder := audit.NewRecorder()

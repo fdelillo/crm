@@ -103,6 +103,18 @@ func hostDescription(ctx context.Context) map[string]string {
 			}
 		}
 	}
+	if runtime.GOOS == "linux" {
+		for key, field := range map[string][2]string{"cpu_model": {"/proc/cpuinfo", "model name"}, "host_memory": {"/proc/meminfo", "MemTotal"}, "os_version": {"/etc/os-release", "PRETTY_NAME"}} {
+			out[key] = "unknown"
+			data, _ := os.ReadFile(field[0])
+			for line := range strings.Lines(string(data)) {
+				if strings.HasPrefix(line, field[1]) {
+					out[key] = strings.Trim(line[len(field[1]):], " \t\n:=\"")
+					break
+				}
+			}
+		}
+	}
 	if v, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.ServerVersion}} {{.NCPU}} {{.MemTotal}}").Output(); err == nil {
 		f := strings.Fields(string(v))
 		if len(f) == 3 {

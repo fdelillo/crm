@@ -18,18 +18,15 @@ type publicLinkKey struct{}
 // logs it nor puts it in an answer (ADR-039).
 // T-005-B502 (005/US-3.7, FR-014, DD-7, ADR-039, INV-15, INV-16)
 func RegisterPublicRoutes(r chi.Router, service *Service, perIP, perLink *ratelimit.Limiter, logger *slog.Logger) {
+	publishQuotaKeys(perIP, perLink)
 	r.Group(func(r chi.Router) {
-		r.Use(notIndexed, ratelimit.Middleware(perIP), requireSignature(service), ratelimit.MiddlewareBy(perLink, func(req *http.Request) (string, bool) {
+		r.Use(observeOperations(logger), notIndexed, ratelimit.Middleware(perIP), requireSignature(service), ratelimit.MiddlewareBy(perLink, func(req *http.Request) (string, bool) {
 			link, ok := req.Context().Value(publicLinkKey{}).(PublicLink)
 			return link.Key(), ok
 		}))
 		r.Get("/api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf", func(w http.ResponseWriter, req *http.Request) {
 			link, _ := req.Context().Value(publicLinkKey{}).(PublicLink)
-			pdf, err := service.DownloadPublicPDF(req.Context(), link)
-			if writeError(w, req, err, logger) {
-				return
-			}
-			streamPDF(w, req, pdf, "public", logger)
+			serveDownload(w, req, "public", logger, func(ctx context.Context) (StoredPDF, error) { return service.DownloadPublicPDF(ctx, link) })
 		})
 	})
 }

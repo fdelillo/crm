@@ -7,6 +7,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/httpx"
 	"github.com/fdelillo/crm/internal/quote/store"
 	"github.com/google/uuid"
 )
@@ -51,7 +52,9 @@ func (s *Service) approvalGuard(ctx context.Context, p authz.Principal, quoteID 
 			return fmt.Errorf("quote: get quote: %w", db.MapError(err))
 		}
 		if !s.d.Ledger.Available() || !frontier {
-			s.d.Logger.InfoContext(ctx, "quote capability not installed", "event", "quote_capability_unavailable", "action", action)
+			capabilityRejections.Add(action, 1)
+			s.d.Logger.InfoContext(ctx, "quote capability not installed", "event", "quote_capability_unavailable", "action", action,
+				"request_id", httpx.RequestIDFrom(ctx))
 			return ErrCapabilityUnavailable
 		}
 		if _, err := s.d.Projects.LockCommercialProjectInTx(ctx, tx, p, row.ProjectID); err != nil {
@@ -63,7 +66,8 @@ func (s *Service) approvalGuard(ctx context.Context, p authz.Principal, quoteID 
 			}
 			return fmt.Errorf("%w: %w", ErrProviderFailed, err)
 		}
-		s.d.Logger.ErrorContext(ctx, "approval providers installed without the approval flow", "event", "quote_approval_not_delivered", "action", action)
+		s.d.Logger.ErrorContext(ctx, "approval providers installed without the approval flow", "event", "quote_approval_not_delivered", "action", action,
+			"request_id", httpx.RequestIDFrom(ctx))
 		return errApprovalNotDelivered
 	})
 }

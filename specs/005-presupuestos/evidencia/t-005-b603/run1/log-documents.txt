@@ -1,0 +1,67 @@
+=== RUN   TestQuoteEmissionBaseline
+2027/01/02 21:04:01 github.com/testcontainers/testcontainers-go - Connected to docker: 
+  Server Version: 29.10.2
+  API Version: 1.55
+  Operating System: Ubuntu 24.04.5 LTS
+  Total Memory: 16087 MB
+  Testcontainers for Go Version: v0.44.0
+  Resolved Docker Host: unix:///var/run/docker.sock
+  Resolved Docker Socket Path: /var/run/docker.sock
+  Test SessionID: 65081567508134e1adb4d2602a416876e2e37e60c8af2856ae0c65e1e95bda34
+  Test ProcessID: 24ed2f11-d497-4a13-971b-fde3ce9aae6d
+2027/01/02 21:04:01 🐳 Creating container for image postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+2027/01/02 21:04:02 🐳 Creating container for image testcontainers/ryuk:0.14.0
+2027/01/02 21:04:02 ✅ Container created: f12bbe640ea9
+2027/01/02 21:04:02 🐳 Starting container: f12bbe640ea9
+2027/01/02 21:04:02 ✅ Container started: f12bbe640ea9
+2027/01/02 21:04:02 ⏳ Waiting for container id f12bbe640ea9 image: testcontainers/ryuk:0.14.0. Waiting for: all of: [log message "Started", port 8080/tcp to be listening]
+2027/01/02 21:04:02 Shell not found in container
+2027/01/02 21:04:02 🔔 Container is ready: f12bbe640ea9
+2027/01/02 21:04:02 ✅ Container created: 7126eb5d4061
+2027/01/02 21:04:02 🐳 Starting container: 7126eb5d4061
+2027/01/02 21:04:02 ✅ Container started: 7126eb5d4061
+2027/01/02 21:04:02 ⏳ Waiting for container id 7126eb5d4061 image: postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722. Waiting for: all of: [log message "database system is ready to accept connections" (occurrence: 2), port 5432/tcp to be listening]
+2027/01/02 21:04:03 🔔 Container is ready: 7126eb5d4061
+    quote_emission_baseline_test.go:445: BENCH environment run=run1 digest=postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 container=7126eb5d4061 server_version=18.6 (Debian 18.6-1.pgdg13+2) go=go1.27.5 os=linux arch=amd64 cpus=4 docker_memory_bytes=16868573184 pool_max_conns=8 trace=/tmp/ev/trace-7126eb5d4061.csv
+    quote_emission_baseline_test.go:458: BENCH preview items=5 workers=5 {Samples:200 P50MS:210.265186 P95MS:314.948812 MaxMS:389.803166} failures=0
+    quote_emission_baseline_test.go:458: BENCH   branding {Samples:200 P50MS:6 P95MS:53.9 MaxMS:115}
+    quote_emission_baseline_test.go:458: BENCH   render {Samples:200 P50MS:176.9 P95MS:244.9 MaxMS:277.4}
+    quote_emission_baseline_test.go:458: BENCH   tx_read {Samples:200 P50MS:7.1 P95MS:78.4 MaxMS:149.4}
+    quote_emission_baseline_test.go:458: BENCH   until_the_answer {Samples:200 P50MS:201.906 P95MS:297.808 MaxMS:361.125}
+    quote_emission_baseline_test.go:459: BENCH send items=5 workers=5 {Samples:200 P50MS:235.789616 P95MS:314.720272 MaxMS:388.450374} failures=0
+    quote_emission_baseline_test.go:459: BENCH   branding {Samples:200 P50MS:5.5 P95MS:44 MaxMS:76.6}
+    quote_emission_baseline_test.go:459: BENCH   render {Samples:200 P50MS:177.8 P95MS:217.5 MaxMS:240.1}
+    quote_emission_baseline_test.go:459: BENCH   store_put {Samples:200 P50MS:8.4 P95MS:34.2 MaxMS:63.5}
+    quote_emission_baseline_test.go:459: BENCH   tx_confirm {Samples:200 P50MS:11.4 P95MS:50.5 MaxMS:124.5}
+    quote_emission_baseline_test.go:459: BENCH   tx_read {Samples:200 P50MS:7 P95MS:55.4 MaxMS:147.8}
+    quote_emission_baseline_test.go:459: BENCH   until_the_answer {Samples:200 P50MS:231.256 P95MS:313.582 MaxMS:386.021}
+    quote_emission_baseline_test.go:478: BENCH public_authorization items=5 workers=5 {Samples:200 P50MS:2.4 P95MS:4.199 MaxMS:7.107} failures=0
+    quote_emission_baseline_test.go:478: BENCH   store_get {Samples:200 P50MS:0.6 P95MS:2.3 MaxMS:4.9}
+    quote_emission_baseline_test.go:478: BENCH   tx_read {Samples:200 P50MS:2.3 P95MS:4.2 MaxMS:7.1}
+    quote_emission_baseline_test.go:478: BENCH   until_the_answer {Samples:200 P50MS:3.248 P95MS:5.701 MaxMS:8.207}
+    quote_emission_baseline_test.go:458: BENCH preview items=50 workers=5 {Samples:200 P50MS:222.748102 P95MS:323.531314 MaxMS:433.100639} failures=0
+    quote_emission_baseline_test.go:458: BENCH   branding {Samples:200 P50MS:5.7 P95MS:50.9 MaxMS:80.6}
+    quote_emission_baseline_test.go:458: BENCH   render {Samples:200 P50MS:186 P95MS:235.5 MaxMS:275.8}
+    quote_emission_baseline_test.go:458: BENCH   tx_read {Samples:200 P50MS:11.4 P95MS:84 MaxMS:153.3}
+    quote_emission_baseline_test.go:458: BENCH   until_the_answer {Samples:200 P50MS:213.368 P95MS:307.039 MaxMS:429.144}
+    quote_emission_baseline_test.go:459: BENCH send items=50 workers=5 {Samples:200 P50MS:268.439637 P95MS:356.072555 MaxMS:490.290946} failures=0
+    quote_emission_baseline_test.go:459: BENCH   branding {Samples:200 P50MS:5.6 P95MS:41.3 MaxMS:80.8}
+    quote_emission_baseline_test.go:459: BENCH   render {Samples:200 P50MS:191.2 P95MS:239.2 MaxMS:294.4}
+    quote_emission_baseline_test.go:459: BENCH   store_put {Samples:200 P50MS:8.8 P95MS:25.2 MaxMS:57}
+    quote_emission_baseline_test.go:459: BENCH   tx_confirm {Samples:200 P50MS:19.6 P95MS:61.8 MaxMS:153}
+    quote_emission_baseline_test.go:459: BENCH   tx_read {Samples:200 P50MS:17 P95MS:81.8 MaxMS:148.2}
+    quote_emission_baseline_test.go:459: BENCH   until_the_answer {Samples:200 P50MS:264.053999 P95MS:354.107 MaxMS:488.58}
+    quote_emission_baseline_test.go:478: BENCH public_authorization items=50 workers=5 {Samples:200 P50MS:2.1 P95MS:3.952999 MaxMS:6.028} failures=0
+    quote_emission_baseline_test.go:478: BENCH   store_get {Samples:200 P50MS:0.5 P95MS:1.7 MaxMS:6}
+    quote_emission_baseline_test.go:478: BENCH   tx_read {Samples:200 P50MS:2 P95MS:3.9 MaxMS:6}
+    quote_emission_baseline_test.go:478: BENCH   until_the_answer {Samples:200 P50MS:2.711 P95MS:5.187 MaxMS:8.811}
+    quote_emission_baseline_test.go:483: BENCH host map[cpu_model:Intel(R) Xeon(R) Processor @ 2.30GHz cpus:4 docker_cpus:4 docker_memory_bytes:16868573184 docker_server:29.10.2 go:go1.27.5 goarch:amd64 goos:linux host_memory:16473216 kB os_version:Ubuntu 24.04.5 LTS]
+    quote_emission_baseline_test.go:483: BENCH sample map[concurrency:5 content_bytes_50_items:46887 content_bytes_5_items:2295 logo_bytes:2094612 logo_pixels:2000x2000 RGBA pdf_bytes_50_items:1633534 pdf_bytes_5_items:1608440 pdf_pages_50_items:14 pdf_pages_5_items:1 projects:10 samples:200 warm_up:10]
+    quote_emission_baseline_test.go:483: BENCH T-005-B603 documents within_targets=true store=s3-stand-in closes_the_criterion=false
+2027/01/02 21:05:02 🐳 Stopping container: 7126eb5d4061
+2027/01/02 21:05:02 ✅ Container stopped: 7126eb5d4061
+2027/01/02 21:05:02 🐳 Terminating container: 7126eb5d4061
+2027/01/02 21:05:03 🚫 Container terminated: 7126eb5d4061
+--- PASS: TestQuoteEmissionBaseline (61.24s)
+PASS
+ok  	github.com/fdelillo/crm/internal/testsupport/perfbench	61.256s

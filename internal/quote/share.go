@@ -51,6 +51,7 @@ func (s *Service) Share(ctx context.Context, p authz.Principal, id uuid.UUID) (S
 		link, ok := s.d.Links.url(row.KeyVersion, p.TenantID, row.LinkID)
 		if !ok {
 			// The key of the link was taken out of the configuration: the link does not open either, and only the operation can solve it.
+			integrityFailures.Add("link_key_missing", 1)
 			s.d.Logger.LogAttrs(ctx, slog.LevelError, "quote link key missing", slog.String("event", "quote_link_key_missing"),
 				slog.String("tenant_id", p.TenantID.String()), slog.String("quote_id", id.String()), slog.String("request_id", httpx.RequestIDFrom(ctx)))
 			return fmt.Errorf("%w: the key of the link is not configured", ErrProviderFailed)

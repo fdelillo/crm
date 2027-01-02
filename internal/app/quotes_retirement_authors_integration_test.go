@@ -10,23 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fdelillo/crm/internal/app"
-	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/quote"
-	"github.com/fdelillo/crm/internal/quote/pdf"
 	"github.com/google/uuid"
 )
 
 // withQuoteAuthors is the same API over the same company, with quotes that read their authors from another provider.
 func withQuoteAuthors(a *projectsAPI, authors quote.Authors) *projectsAPI {
-	f := a.f
-	quotes := quote.NewService(quote.Deps{Runner: f.Runner, Audit: audit.NewRecorder(), Clock: f.Clock, Logger: f.Logger, Projects: f.Projects, Defaults: f.Settings,
-		Authors: authors, Customers: f.Parties, Company: f.Companies, Renderer: pdf.New(), Storage: f.Storage, Links: f.Links, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
-	root := app.NewRootHandler(app.RootDeps{API: app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, quotes, f.Clock, f.Logger, nil, nil),
-		Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()},
-		app.NewCommonMiddleware(f.Logger, true, nil))
-	return &projectsAPI{&stagesAPI{t: a.t, f: f, h: root}}
+	return withQuotes(a, func(d *quote.Deps) { d.Authors = authors })
 }
 
 type unavailableAuthors struct{}

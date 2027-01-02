@@ -48,6 +48,10 @@ JOIN app.quote_links AS l ON l.tenant_id = d.tenant_id AND l.document_id = d.id
 WHERE q.tenant_id = @tenant_id AND d.tenant_id = @tenant_id AND l.tenant_id = @tenant_id AND q.id = @quote_id
   AND l.revoked_at IS NULL AND q.stored_status IN ('sent', 'approved') AND q.invalidated_at IS NULL;
 
+-- name: CountActiveQuoteLinks :many
+-- T-005-B602 (005/plan §12.3 D-3, ADR-039): how many links of the company are open with each version of the key. It names no link.
+SELECT key_version, count(*) AS links FROM app.quote_links WHERE tenant_id = @tenant_id AND revoked_at IS NULL GROUP BY key_version ORDER BY key_version;
+
 -- name: RevokeQuoteLink :many
 -- T-005-B502 (005/plan §4.4, data-model §3.6): closes the active link of a quote, once and for good: a link that was already closed keeps
 -- its first retirement and is not in the answer.

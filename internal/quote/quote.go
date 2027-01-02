@@ -376,5 +376,7 @@ func NewService(d Deps) *Service {
 	if !d.Projects.CoversLinksOf(project.LinkSourceQuotes) {
 		panic("quote: the guard of links of the projects does not cover quotes")
 	}
+	d.Runner = tracedRunner{d.Runner}     // every transaction is a step of the trace of its request (plan §12.1)
+	d.Storage = meteredStorage{d.Storage} // every call to the store is counted
 	return &Service{d: d}
 }

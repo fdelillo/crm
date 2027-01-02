@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -34,9 +35,10 @@ type LinkKey struct {
 // nothing else. Nothing of it is stored: the address is rebuilt from the ids of the link, the version of its key and the key.
 // T-005-B502 (005/FR-014, DD-7, ADR-039, INV-15)
 type PublicLinks struct {
-	baseURL string
-	signer  string
-	keys    map[string][]byte
+	baseURL  string
+	signer   string
+	versions []string // in the order of the configuration
+	keys     map[string][]byte
 }
 
 // PublicLink is a link whose signature was verified. Only Verify makes one, so nothing can read a document for a link that was not.
@@ -69,6 +71,7 @@ func NewPublicLinks(baseURL string, keys []LinkKey) (*PublicLinks, error) {
 		if _, repeated := out.keys[k.Version]; repeated {
 			return nil, fmt.Errorf("quote: the version of the link key #%d is repeated", i+1)
 		}
+		out.versions = append(out.versions, k.Version)
 		out.keys[k.Version] = append([]byte(nil), k.Key...)
 	}
 	return out, nil
@@ -76,6 +79,27 @@ func NewPublicLinks(baseURL string, keys []LinkKey) (*PublicLinks, error) {
 
 // current is the version of the key that signs the new links.
 func (l *PublicLinks) current() string { return l.signer }
+
+// KeyFingerprint is a version of the configured keys with a short mark of its key, which says nothing of it. Two instances that share their
+// keys write the same marks: it is how a deployment with the same version and another key is seen (ADR-039, plan §12.3 D-3).
+type KeyFingerprint struct {
+	Version string
+	Mark    string
+}
+
+// Fingerprints are the marks of the keys, in order: the first one signs the new links.
+func (l *PublicLinks) Fingerprints() []KeyFingerprint {
+	out := make([]KeyFingerprint, len(l.versions))
+	for i, version := range l.versions {
+		mac := hmac.New(sha256.New, l.keys[version])
+		mac.Write([]byte("quote-link-key-fingerprint"))
+		out[i] = KeyFingerprint{Version: version, Mark: hex.EncodeToString(mac.Sum(nil)[:4])}
+	}
+	return out
+}
+
+// has says whether the links signed with a version can be opened.
+func (l *PublicLinks) has(version string) bool { _, ok := l.keys[version]; return ok }
 
 // sign is the HMAC-SHA256 of the purpose, the version and both ids, each one written with its length.
 func sign(key []byte, version string, tenantID, linkID uuid.UUID) []byte {
