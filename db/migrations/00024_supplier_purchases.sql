@@ -21,9 +21,17 @@ ALTER TABLE app.ledger_entries ADD CONSTRAINT ledger_entries_kind_chk CHECK (kin
 ));
 
 CREATE TABLE app.purchases (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL, ledger_id uuid NOT NULL,
-    total_cents bigint NOT NULL, currency text NOT NULL, category_id uuid NOT NULL,
-    receipt_number text, due_on date, description text NOT NULL, effective_on date NOT NULL,
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    total_cents bigint NOT NULL,
+    currency text NOT NULL,
+    category_id uuid NOT NULL,
+    receipt_number text,
+    due_on date,
+    description text NOT NULL,
+    effective_on date NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT purchases_pkey PRIMARY KEY (id),
     CONSTRAINT purchases_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
@@ -42,9 +50,16 @@ CREATE INDEX purchases_operation_idx ON app.purchases (tenant_id, operation_id);
 
 -- The cost source table is schema-only in this tranche; the employee-charge route arrives later.
 CREATE TABLE app.employee_charges (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL, ledger_id uuid NOT NULL,
-    total_cents bigint NOT NULL, currency text NOT NULL, category_id uuid NOT NULL, description text NOT NULL,
-    effective_on date NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    total_cents bigint NOT NULL,
+    currency text NOT NULL,
+    category_id uuid NOT NULL,
+    description text NOT NULL,
+    effective_on date NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT employee_charges_pkey PRIMARY KEY (id),
     CONSTRAINT employee_charges_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
     CONSTRAINT employee_charges_operation_fk FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operations (tenant_id, id),
@@ -60,10 +75,19 @@ CREATE INDEX employee_charges_ledger_history_idx ON app.employee_charges (tenant
 CREATE INDEX employee_charges_operation_idx ON app.employee_charges (tenant_id, operation_id);
 
 CREATE TABLE app.ledger_cost_allocations (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL,
-    project_id uuid NOT NULL, origin_kind text NOT NULL, purchase_id uuid, employee_charge_id uuid,
-    amount_cents bigint NOT NULL, currency text NOT NULL, mode text NOT NULL, basis_points integer,
-    effective_on date NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    origin_kind text NOT NULL,
+    purchase_id uuid,
+    employee_charge_id uuid,
+    amount_cents bigint NOT NULL,
+    currency text NOT NULL,
+    mode text NOT NULL,
+    basis_points integer,
+    effective_on date NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT ledger_cost_allocations_pkey PRIMARY KEY (id),
     CONSTRAINT ledger_cost_allocations_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
     CONSTRAINT ledger_cost_allocations_operation_fk FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operations (tenant_id, id),
@@ -83,9 +107,17 @@ CREATE UNIQUE INDEX ledger_cost_allocations_employee_charge_project_key ON app.l
 
 -- Future phase tables are present now so their foreign keys and append-only tenant model are stable.
 CREATE TABLE app.supplier_payments (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL, ledger_id uuid NOT NULL,
-    total_cents bigint NOT NULL, currency text NOT NULL, category_id uuid NOT NULL,
-    category_mode text NOT NULL, application_mode text NOT NULL, description text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    total_cents bigint NOT NULL,
+    currency text NOT NULL,
+    category_id uuid NOT NULL,
+    category_mode text NOT NULL,
+    application_mode text NOT NULL,
+    description text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT supplier_payments_pkey PRIMARY KEY (id),
     CONSTRAINT supplier_payments_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
     CONSTRAINT supplier_payments_operation_fk FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operations (tenant_id, id),
@@ -100,8 +132,16 @@ CREATE TABLE app.supplier_payments (
     CONSTRAINT supplier_payments_description_chk CHECK (char_length(description) BETWEEN 1 AND 2000)
 );
 CREATE TABLE app.supplier_credit_applications (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, operation_id uuid NOT NULL, ledger_id uuid NOT NULL,
-    amount_cents bigint NOT NULL, currency text NOT NULL, application_mode text NOT NULL, description text NOT NULL, effective_on date NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    amount_cents bigint NOT NULL,
+    currency text NOT NULL,
+    application_mode text NOT NULL,
+    description text NOT NULL,
+    effective_on date NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT supplier_credit_applications_pkey PRIMARY KEY (id),
     CONSTRAINT supplier_credit_applications_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
     CONSTRAINT supplier_credit_applications_operation_fk FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operations (tenant_id, id),
@@ -113,10 +153,20 @@ CREATE TABLE app.supplier_credit_applications (
     CONSTRAINT supplier_credit_applications_mode_chk CHECK (application_mode IN ('automatic', 'explicit')),
     CONSTRAINT supplier_credit_applications_description_chk CHECK (char_length(description) BETWEEN 1 AND 2000)
 );
+-- Composite key the application rows reference; the opening table did not need it until now.
+ALTER TABLE app.party_openings ADD CONSTRAINT party_openings_id_tenant_key UNIQUE (tenant_id, id);
 CREATE TABLE app.payment_applications (
-    id uuid NOT NULL DEFAULT uuidv7(), tenant_id uuid NOT NULL, ledger_id uuid NOT NULL, operation_id uuid NOT NULL,
-    source_payment_id uuid, source_opening_id uuid, target_purchase_id uuid, target_opening_id uuid,
-    amount_cents bigint NOT NULL, currency text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    id uuid NOT NULL DEFAULT uuidv7(),
+    tenant_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    operation_id uuid NOT NULL,
+    source_payment_id uuid,
+    source_opening_id uuid,
+    target_purchase_id uuid,
+    target_opening_id uuid,
+    amount_cents bigint NOT NULL,
+    currency text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT payment_applications_pkey PRIMARY KEY (id),
     CONSTRAINT payment_applications_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
     CONSTRAINT payment_applications_ledger_fk FOREIGN KEY (tenant_id, ledger_id) REFERENCES app.party_ledgers (tenant_id, id),
@@ -145,22 +195,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- The facts are protected by FORCE RLS. Refuse a filtered fact scan before relaxing any policy.
-SET row_security = off;
--- +goose StatementBegin
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM app.payment_applications) OR EXISTS (SELECT 1 FROM app.supplier_credit_applications)
-       OR EXISTS (SELECT 1 FROM app.supplier_payments) OR EXISTS (SELECT 1 FROM app.ledger_cost_allocations)
-       OR EXISTS (SELECT 1 FROM app.employee_charges) OR EXISTS (SELECT 1 FROM app.purchases)
-       OR EXISTS (SELECT 1 FROM app.ledger_entries WHERE kind IN ('supplier_purchase','supplier_payment'))
-       OR EXISTS (SELECT 1 FROM app.operations WHERE owner = 'ledger' AND kind IN ('supplier_purchase','supplier_payment','supplier_credit_application'))
-       OR EXISTS (SELECT 1 FROM app.operation_commands WHERE command_kind IN ('supplier.purchase.create','supplier.payment.create','supplier.credit_application.create')) THEN
-        RAISE EXCEPTION 'cannot roll back migration 00025 while supplier purchase facts exist';
-    END IF;
-END;
-$$;
--- +goose StatementEnd
+-- The guard must see every company: relax FORCE RLS first; a refusal rolls the whole migration back.
 ALTER TABLE app.purchases NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.purchases DISABLE ROW LEVEL SECURITY;
 ALTER TABLE app.employee_charges NO FORCE ROW LEVEL SECURITY;
@@ -179,6 +214,20 @@ ALTER TABLE app.operations NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.operations DISABLE ROW LEVEL SECURITY;
 ALTER TABLE app.operation_commands NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.operation_commands DISABLE ROW LEVEL SECURITY;
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM app.payment_applications) OR EXISTS (SELECT 1 FROM app.supplier_credit_applications)
+       OR EXISTS (SELECT 1 FROM app.supplier_payments) OR EXISTS (SELECT 1 FROM app.ledger_cost_allocations)
+       OR EXISTS (SELECT 1 FROM app.employee_charges) OR EXISTS (SELECT 1 FROM app.purchases)
+       OR EXISTS (SELECT 1 FROM app.ledger_entries WHERE kind NOT IN ('party_opening','customer_receipt'))
+       OR EXISTS (SELECT 1 FROM app.operations WHERE owner = 'ledger' AND kind NOT IN ('party_opening','customer_receipt'))
+       OR EXISTS (SELECT 1 FROM app.operation_commands WHERE command_kind IN ('supplier.purchase.create','supplier.payment.create','supplier.credit_application.create','employee.charge.create','employee.payment.create','partner.movement.create')) THEN
+        RAISE EXCEPTION 'cannot roll back migration 00024 while supplier purchase facts exist';
+    END IF;
+END;
+$$;
+-- +goose StatementEnd
 ALTER TABLE app.purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.purchases FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.employee_charges ENABLE ROW LEVEL SECURITY;
@@ -203,6 +252,7 @@ DROP TABLE app.supplier_payments;
 DROP TABLE app.ledger_cost_allocations;
 DROP TABLE app.employee_charges;
 DROP TABLE app.purchases;
+ALTER TABLE app.party_openings DROP CONSTRAINT party_openings_id_tenant_key;
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_kind_chk;
 ALTER TABLE app.ledger_entries ADD CONSTRAINT ledger_entries_kind_chk CHECK (kind IN ('party_opening', 'customer_receipt'));
 ALTER TABLE app.operation_commands DROP CONSTRAINT operation_commands_target_chk;

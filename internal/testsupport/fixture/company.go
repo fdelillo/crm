@@ -582,7 +582,7 @@ func insertEmployeeChargeFixture(ctx context.Context, tx pgx.Tx, tenantID, userI
 	if err := tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id,party_id,role,currency) VALUES ($1,$2,'employee','ARS') RETURNING id`, tenantID, partyID).Scan(&ledgerID); err != nil {
 		return uuid.Nil, err
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fixture employee category "+uuid.NewString()).Scan(&categoryID); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx employee "+uuid.NewString()).Scan(&categoryID); err != nil {
 		return uuid.Nil, err
 	}
 	if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','employee_charge',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
@@ -613,7 +613,7 @@ func insertPurchaseFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid
 		return uuid.Nil, err
 	}
 	var categoryID, operationID, purchaseID uuid.UUID
-	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fixture purchase category "+uuid.NewString()).Scan(&categoryID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx purchase "+uuid.NewString()).Scan(&categoryID); err != nil {
 		return uuid.Nil, err
 	}
 	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_purchase',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
@@ -647,7 +647,7 @@ func insertSupplierPaymentFixture(ctx context.Context, tx pgx.Tx, tenantID, user
 		return uuid.Nil, err
 	}
 	var categoryID, operationID, id uuid.UUID
-	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fixture payment category "+uuid.NewString()).Scan(&categoryID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx payment "+uuid.NewString()).Scan(&categoryID); err != nil {
 		return uuid.Nil, err
 	}
 	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_payment',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
@@ -676,7 +676,7 @@ func insertPaymentApplicationFixture(ctx context.Context, tx pgx.Tx, tenantID, u
 		return uuid.Nil, err
 	}
 	var categoryID, purchaseOperationID, purchaseID, paymentOperationID, paymentID, id uuid.UUID
-	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fixture application category "+uuid.NewString()).Scan(&categoryID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx apply "+uuid.NewString()).Scan(&categoryID); err != nil {
 		return uuid.Nil, err
 	}
 	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_purchase',current_date,$2) RETURNING id`, tenantID, userID).Scan(&purchaseOperationID); err != nil {
