@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/fdelillo/crm/internal/cash"
 	"github.com/fdelillo/crm/internal/identity"
 	"github.com/fdelillo/crm/internal/industrytemplate"
+	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -29,6 +32,106 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+var errLedgerForcedRollback = errors.New("test: rollback instead of commit")
+
+// receiptBarrierRunner pauses the transaction after its command row and every other write,
+// immediately before the real runner commits it.
+type receiptBarrierRunner struct {
+	db.TxRunner
+	request      uuid.UUID
+	hold         func(context.Context, db.Tx, int32) error
+	armed        atomic.Bool
+	watchQueries atomic.Bool
+	queryMu      sync.Mutex
+	queries      []string
+}
+
+type receiptObservedTx struct {
+	db.Tx
+	runner *receiptBarrierRunner
+}
+
+func (tx *receiptObservedTx) observe(sql string) {
+	if !tx.runner.watchQueries.Load() {
+		return
+	}
+	tx.runner.queryMu.Lock()
+	tx.runner.queries = append(tx.runner.queries, sql)
+	tx.runner.queryMu.Unlock()
+}
+
+func (tx *receiptObservedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	tx.observe(sql)
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
+func (tx *receiptObservedTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	tx.observe(sql)
+	return tx.Tx.QueryRow(ctx, sql, args...)
+}
+
+func (tx *receiptObservedTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tx.observe(sql)
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+
+func (r *receiptBarrierRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	return r.TxRunner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		observedTx := &receiptObservedTx{Tx: tx, runner: r}
+		if err := fn(ctx, observedTx); err != nil {
+			return err
+		}
+		var wrote bool
+		if err := observedTx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app.operation_commands WHERE request_id = $1)`, r.request).Scan(&wrote); err != nil {
+			return err
+		}
+		if !wrote || !r.armed.CompareAndSwap(true, false) {
+			return nil
+		}
+		var pid int32
+		if err := observedTx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		return r.hold(ctx, observedTx, pid)
+	})
+}
+
+func ledgerMonitor(t *testing.T) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), pgtest.AppURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+func waitLedgerBlockedBy(t *testing.T, conn *pgx.Conn, pid int32, done <-chan struct{}) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return "", errors.New("ledger reconciliation answered before the in-flight command ended")
+		case <-ticker.C:
+			var query string
+			err := conn.QueryRow(ctx, `SELECT query FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) LIMIT 1`, pid).Scan(&query)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			return query, nil
+		case <-ctx.Done():
+			return "", fmt.Errorf("no backend blocked by in-flight ledger command: %w", ctx.Err())
+		}
+	}
+}
 
 // T-007-B101 (R3–R7, R16): real cash/ledger HTTP creates one a-account receipt,
 // retrieves it by its source id, and hides the receipt from a different tenant.
@@ -581,6 +684,135 @@ func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
 	receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{})
 	if err != nil || runner.calls != 2 || receipt.RequestID != input.RequestID {
 		t.Fatalf("uncertain receipt=%+v err=%v calls=%d", receipt, err, runner.calls)
+	}
+}
+
+// T-007-B101 (R15, N-2, INV-19): reconciliation waits on the existing party role row before
+// checking a command that may still be uncommitted. The unlocked control sees no row.
+func TestCustomerReceiptReconciliationWaitsForRoleLock(t *testing.T) {
+	for _, variant := range []string{"commit", "rollback", "held past timeout"} {
+		t.Run(variant, func(t *testing.T) {
+			var runner *receiptBarrierRunner
+			f := newReceiptScenario(t)
+			ctx := context.Background()
+			admin := f.A.Users["admin"]
+			customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Reconcile customer", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+			location, err := time.LoadLocation(f.A.Details.Timezone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			today := f.Clock.Now().In(location).Format("2006-01-02")
+			account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Reconcile account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today,
+				Description: "reconcile role lock", ConfirmCredit: true,
+				Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
+			fingerprint, err := operation.Fingerprint(struct {
+				PartyID                     uuid.UUID
+				ProjectID                   *uuid.UUID
+				Total                       int64
+				Currency, Date, Description string
+				Confirm                     bool
+				Settlements                 []ReceiptPart
+			}{input.PartyID, input.ProjectID, input.TotalCents, input.Currency, input.EffectiveOn, input.Description, input.ConfirmCredit, input.Settlements})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner = &receiptBarrierRunner{TxRunner: f.Runner, request: input.RequestID}
+			service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+			service.SetCashPoster(cashService)
+			watch := ledgerMonitor(t)
+			var reconciledReceipt CommandReceipt
+			var reconciledFound bool
+			var reconcileErr error
+			reconciled := make(chan struct{})
+			controlFound := true
+			runner.hold = func(holdCtx context.Context, tx db.Tx, pid int32) error {
+				if err := f.Runner.InTenantTx(holdCtx, admin.Principal.TenantID, func(ctx context.Context, controlTx db.Tx) error {
+					return controlTx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app.operation_commands WHERE request_id = $1)`, input.RequestID).Scan(&controlFound)
+				}); err != nil {
+					return err
+				}
+				go func() {
+					runner.watchQueries.Store(true)
+					reconciledReceipt, reconciledFound, reconcileErr = service.reconcileCustomerReceiptCommand(context.Background(), admin.Principal, input, fingerprint)
+					runner.watchQueries.Store(false)
+					close(reconciled)
+				}()
+				blockedQuery, err := waitLedgerBlockedBy(t, watch, pid, reconciled)
+				if err != nil {
+					return err
+				}
+				lowerQuery := strings.ToLower(blockedQuery)
+				if variant == "held past timeout" && !strings.Contains(lowerQuery, "app.parties") {
+					return fmt.Errorf("reconciliation timed out before waiting on party lock: %s", blockedQuery)
+				}
+				if variant != "held past timeout" && !strings.Contains(lowerQuery, "app.parties") && !strings.Contains(lowerQuery, "app.party_roles") {
+					return fmt.Errorf("reconciliation waited on unexpected relation query: %s", blockedQuery)
+				}
+				if strings.Contains(lowerQuery, "cash_books") || strings.Contains(lowerQuery, "operations") {
+					return fmt.Errorf("reconciliation waited on a forbidden relation query: %s", blockedQuery)
+				}
+				switch variant {
+				case "rollback":
+					return errLedgerForcedRollback
+				case "held past timeout":
+					<-reconciled
+				}
+				return nil
+			}
+			runner.armed.Store(true)
+			created, createErr := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{})
+			// A create that fails before the barrier never starts the reconciliation.
+			if runner.armed.Load() {
+				t.Fatalf("create never reached the barrier: %v", createErr)
+			}
+			<-reconciled
+			runner.queryMu.Lock()
+			reconcileQueries := append([]string(nil), runner.queries...)
+			runner.queryMu.Unlock()
+			for _, query := range reconcileQueries {
+				lowerQuery := strings.ToLower(query)
+				if strings.Contains(lowerQuery, "cash_books") || strings.Contains(lowerQuery, "app.operations") {
+					t.Fatalf("reconciliation issued a forbidden cash/operation query: %s", query)
+				}
+			}
+			if variant == "commit" || variant == "rollback" {
+				sawRoleLock := false
+				for _, query := range reconcileQueries {
+					if strings.Contains(strings.ToLower(query), "lockpartyrole") {
+						sawRoleLock = true
+						break
+					}
+				}
+				if !sawRoleLock {
+					t.Fatalf("reconciliation did not execute LockPartyRole after party lock was released; queries=%v", reconcileQueries)
+				}
+			}
+			if controlFound {
+				t.Fatal("unlocked control unexpectedly saw the uncommitted operation command")
+			}
+			switch variant {
+			case "commit":
+				if createErr != nil || !reconciledFound || reconcileErr != nil || !reflect.DeepEqual(reconciledReceipt, created) {
+					t.Fatalf("create=%+v, %v; reconciled=%+v, found=%t, %v", created, createErr, reconciledReceipt, reconciledFound, reconcileErr)
+				}
+			case "rollback":
+				if !errors.Is(createErr, errLedgerForcedRollback) || reconciledFound || reconcileErr != nil {
+					t.Fatalf("create error=%v, reconciled found=%t error=%v; want rollback and proved absence", createErr, reconciledFound, reconcileErr)
+				}
+			case "held past timeout":
+				if createErr != nil || reconciledFound || !errors.Is(reconcileErr, db.ErrUnavailable) {
+					t.Fatalf("create error=%v, reconciled found=%t error=%v; want committed create and unavailable reconciliation", createErr, reconciledFound, reconcileErr)
+				}
+			}
+		})
 	}
 }
 
