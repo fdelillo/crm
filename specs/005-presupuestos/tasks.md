@@ -384,7 +384,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 
 **Fase 1 (PR #155)**: no cambia comportamiento. En esa fase last_retirement y approval son siempre null y no hay nombre que resolver. Solo sube la versión del contrato que carga contract.Documents a 0.2.0. Si el PR se mergea antes que este cambio, nada se rompe: ninguna respuesta de fase 1 ejercita esos esquemas con valor.
 
-- [x] **T-005-B305 [T]** (fase 3, antes de su checkpoint) — Red del autor del retiro. Trazabilidad: US-1.9/4.1, FR-001/009/012/017, contrato 0.2.0 QuoteRetirement.actor, INV-9. Ejecutada en los PR #165 (AU-01) y #166 (AU-02 a AU-05); AU-10, AU-11 y AU-12 siguen en sus fases.
+- [x] **T-005-B305 [T]** (fase 3, antes de su checkpoint) — Red del autor del retiro. Trazabilidad: US-1.9/4.1, FR-001/009/012/017, contrato 0.2.0 QuoteRetirement.actor, INV-9. Ejecutada en los PR #165 (AU-01) y #166 (AU-02 a AU-05), y #178 (AU-10 y AU-11, con la fase 5); AU-12 sigue en su fase.
 
 | Caso | Entrada / condición | Resultado esperado |
 |---|---|---|

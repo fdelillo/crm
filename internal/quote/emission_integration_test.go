@@ -594,7 +594,7 @@ func TestDownloads_MissingObject(t *testing.T) {
 	}
 }
 
-// T-005-B501 (005/US-3.7, FR-014, FR-015, FR-017, P-2, data-model §3.6, §3.8, INV-9, INV-15): an administrator closes the link once, with a
+// T-005-B501 (005/US-3.7, AU-10, FR-014, FR-015, FR-017, P-2, data-model §3.6, §3.8, INV-9, INV-15): an administrator closes the link once, with a
 // reason that lives in the link and in the history and nowhere else; the quote keeps its status and its PDF, and its project may be
 // archived. A download that had started ends; the next one is not found. Nothing opens it again, and a later retirement or change of
 // currency keeps the first reason.

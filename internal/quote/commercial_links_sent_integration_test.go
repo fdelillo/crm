@@ -68,9 +68,9 @@ func TestFirstEmissionFixesTheCustomerForGood(t *testing.T) {
 	})
 }
 
-// T-005-B503 (005/US-4.8, CL-11, FR-010, FR-015, DD-16, INV-7, INV-24): a change of currency recodes the drafts without converting a cent and
+// T-005-B503 (005/US-4.8, CL-11, AU-11, FR-010, FR-015, DD-16, INV-7, INV-24): a change of currency recodes the drafts without converting a cent and
 // invalidates what was sent, expired included: it keeps its currency, its content, its document and its PDF, its link closes, and its
-// history and its audit say so. 004 answers with both warnings. Coming back to the first currency opens nothing again, and a copy made
+// history and its audit say so, with who changed the currency as the actor and not who wrote the quote. 004 answers with both warnings. Coming back to the first currency opens nothing again, and a copy made
 // then is a quote of its own, with its number, its dates, its document and its link.
 func TestCurrencyChangeInvalidatesWhatWasSent(t *testing.T) {
 	e := newEnv(t)
@@ -102,7 +102,8 @@ func TestCurrencyChangeInvalidatesWhatWasSent(t *testing.T) {
 		for id, status := range map[uuid.UUID]quote.Status{expired.ID: quote.StatusExpired, fresh.ID: quote.StatusSent} {
 			got := e.get(id)
 			if got.Status != status || got.Currency != "ARS" || got.InvalidatedAt == nil || got.Link.RevokedAt == nil || got.Capabilities.Share || got.Capabilities.RevokeLink ||
-				got.Capabilities.Approve || !got.Capabilities.DownloadPDF || !got.Capabilities.Duplicate || got.LastRetirement == nil || got.LastRetirement.Kind != quote.RetirementCurrencyInvalidated {
+				got.Capabilities.Approve || !got.Capabilities.DownloadPDF || !got.Capabilities.Duplicate || got.LastRetirement == nil || got.LastRetirement.Kind != quote.RetirementCurrencyInvalidated ||
+				got.LastRetirement.Actor.ID != e.co.Admin.UserID {
 				t.Errorf("%s: %s quote = %+v", when, status, got)
 			}
 			if _, err := e.svc.DownloadPublicPDF(context.Background(), e.publicLink(id)); !errors.Is(err, quote.ErrNotFound) {
