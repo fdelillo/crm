@@ -47,7 +47,9 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 	RegisterSettingsRoutes(api, users, configuration, logger)
 	RegisterPartyRoutes(api, users, parties, logger)
 	RegisterProjectRoutes(api, users, projects, logger)
-	RegisterQuoteRoutes(api, users, quotes, logger)
+	// 005/DD-7: the public download of a PDF, 20 + 1 every 3 seconds per IP and 10 + 1 every 6 seconds per link.
+	RegisterQuoteRoutes(api, users, quotes, ratelimit.NewLimiter(rate.Every(3*time.Second), 20, c, time.Hour),
+		ratelimit.NewLimiter(rate.Every(6*time.Second), 10, c, time.Hour), logger)
 	if cashService != nil {
 		owners := map[operation.Owner]operation.VoidOwner{operation.OwnerCash: cashService}
 		if ledgerService != nil {

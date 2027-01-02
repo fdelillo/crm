@@ -125,7 +125,7 @@ func TestRenderDocumentErrors(t *testing.T) {
 				rendered = true
 				return c.pdf, c.renderErr
 			})
-			out, err := NewService(deps).renderDocument(context.Background(), authz.Principal{TenantID: uuid.New()}, DocumentSnapshot{}, 15)
+			out, _, err := NewService(deps).renderDocument(context.Background(), authz.Principal{TenantID: uuid.New()}, "send", &DocumentSnapshot{}, 15, time.Now())
 			if err == nil || out.Data != nil || c.want != nil && !errors.Is(err, c.want) {
 				t.Fatalf("err = %v, want %v", err, c.want)
 			}
@@ -147,7 +147,7 @@ func TestRenderDocumentErrors(t *testing.T) {
 		deps.Company = brandingFunc(func(context.Context, authz.Principal) (references.DocumentBranding, error) { return company, nil })
 		deps.Renderer = rendererFunc(func(context.Context, DocumentSnapshot) (RenderedPDF, error) { return c.pdf, c.err })
 		var fields FieldErrors
-		if _, err := NewService(deps).renderDocument(context.Background(), authz.Principal{}, DocumentSnapshot{}, 15); !errors.As(err, &fields) || fields["document"] != "too_long" {
+		if _, _, err := NewService(deps).renderDocument(context.Background(), authz.Principal{}, "send", &DocumentSnapshot{}, 15, time.Now()); !errors.As(err, &fields) || fields["document"] != "too_long" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestRenderDocumentErrors(t *testing.T) {
 		}
 		return small, nil
 	})
-	if out, err := NewService(deps).renderDocument(context.Background(), authz.Principal{}, DocumentSnapshot{}, 15); err != nil || out.Pages != 1 {
+	if out, zone, err := NewService(deps).renderDocument(context.Background(), authz.Principal{}, "send", &DocumentSnapshot{}, 15, time.Now()); err != nil || out.Pages != 1 || zone != time.UTC {
 		t.Fatalf("a document that is right: %v", err)
 	}
 }

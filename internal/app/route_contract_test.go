@@ -19,13 +19,9 @@ import (
 // yet, and each one leaves this list in the change that delivers it (with its phase of 005/tasks.md).
 // T-005-B103 (005/DD-12): the approval and its void are registered with their guard; the rest arrive with their phases.
 // T-005-B204: the replacement of a draft (phase 2) is registered. T-005-B302: so are the copy, the discard and the cancellation (phase 3).
-// T-005-B404: so is the preview (phase 4).
+// T-005-B404: so is the preview (phase 4). T-005-B502, T-005-B506: so are the emission, its PDF, its link and its channels (phase 5), and
+// with them the whole contract of 005.
 var pendingOperations = map[string]string{
-	"POST /api/v1/quotes/{quoteId}/send":                            "5",
-	"GET /api/v1/quotes/{quoteId}/pdf":                              "5",
-	"GET /api/v1/quotes/{quoteId}/share":                            "5",
-	"POST /api/v1/quotes/{quoteId}/revoke-link":                     "5",
-	"GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf": "5",
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/statement-query": "5",
 	"GET /api/v1/customer-receipts/{receiptId}/document":            "5",
 	"POST /api/v1/purchases":                                        "2",
@@ -213,7 +209,7 @@ func TestProjectRoutesAreNamedAfterTheirOperation(t *testing.T) {
 
 // T-005-B103 (005/DD-12): the contract of 005 declares 15 operations; the router registers the five of phase 1 (list, creation,
 // sheet, approval and its void), the replacement of a draft of phase 2 (T-005-B204) and the copy, the discard and the cancellation of
-// phase 3 (T-005-B302) and the preview of phase 4 (T-005-B403), and pendingOperations names the other five with their phase.
+// phase 3 (T-005-B302), the preview of phase 4 (T-005-B403) and the five of phase 5 (T-005-B501, T-005-B505). None is pending.
 func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 	declared := 0
 	pending := 0
@@ -225,7 +221,7 @@ func TestFifthContractOperationsAreRegisteredOrPending(t *testing.T) {
 			}
 		}
 	}
-	if declared != 15 || pending != 5 {
-		t.Errorf("005 declares %d operations with %d pending, want 15 with 5", declared, pending)
+	if declared != 15 || pending != 0 {
+		t.Errorf("005 declares %d operations with %d pending, want 15 with none", declared, pending)
 	}
 }

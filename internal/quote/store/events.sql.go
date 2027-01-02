@@ -15,8 +15,8 @@ import (
 
 const insertQuoteEvent = `-- name: InsertQuoteEvent :one
 
-INSERT INTO app.quote_events (tenant_id, quote_id, kind, from_status, to_status, reason, actor_user_id, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO app.quote_events (tenant_id, quote_id, kind, from_status, to_status, reason, related_id, actor_user_id, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, tenant_id, quote_id, kind, from_status, to_status, reason, related_id, actor_user_id, created_at
 `
 
@@ -27,6 +27,7 @@ type InsertQuoteEventParams struct {
 	FromStatus  string
 	ToStatus    string
 	Reason      pgtype.Text
+	RelatedID   uuid.NullUUID
 	ActorUserID uuid.UUID
 	Now         time.Time
 }
@@ -41,6 +42,7 @@ func (q *Queries) InsertQuoteEvent(ctx context.Context, arg InsertQuoteEventPara
 		arg.FromStatus,
 		arg.ToStatus,
 		arg.Reason,
+		arg.RelatedID,
 		arg.ActorUserID,
 		arg.Now,
 	)
@@ -102,28 +104,4 @@ func (q *Queries) ListLastRetirements(ctx context.Context, arg ListLastRetiremen
 		return nil, err
 	}
 	return items, nil
-}
-
-const projectHasRetiredSentQuotes = `-- name: ProjectHasRetiredSentQuotes :one
-SELECT EXISTS (
-    SELECT 1
-    FROM app.quote_events AS e
-    JOIN app.quotes AS q ON q.tenant_id = e.tenant_id AND q.id = e.quote_id
-    WHERE e.tenant_id = $1 AND q.tenant_id = $1 AND q.project_id = $2
-      AND e.kind IN ('discarded', 'cancelled') AND e.from_status = 'sent'
-)
-`
-
-type ProjectHasRetiredSentQuotesParams struct {
-	TenantID  uuid.UUID
-	ProjectID uuid.UUID
-}
-
-// T-005-B304 (005/DD-16, INV-6): a quote of the project that was sent before it was discarded or cancelled. Its retirement hides the
-// status it had, so the history is what tells that the customer is fixed; the documents of phase 5 replace this evidence.
-func (q *Queries) ProjectHasRetiredSentQuotes(ctx context.Context, arg ProjectHasRetiredSentQuotesParams) (bool, error) {
-	row := q.db.QueryRow(ctx, projectHasRetiredSentQuotes, arg.TenantID, arg.ProjectID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }

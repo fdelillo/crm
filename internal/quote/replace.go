@@ -107,7 +107,7 @@ func (s *Service) Replace(ctx context.Context, p authz.Principal, quoteID uuid.U
 		if err != nil {
 			return err
 		}
-		out = Result{Quote: s.quoteOf(p, row, items, terms, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
+		out = Result{Quote: s.quoteOf(p, row, items, terms, nil, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
 		return nil
 	})

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -26,11 +27,10 @@ const (
 // RegisterRoutes expects Authenticate outside the group it receives. Every route sits behind RequirePermission, so the
 // permissions are decided before the body is read or the quote is looked up (001/INV-12, 005/DD-8).
 //
-// Delivered so far: the list, the creation, the sheet and the replacement of a draft, the copy, the discard and the cancellation, the
-// preview, and the approval and its void with their guards (409 while their providers are not real). The other operations of the
-// contract (emission and its PDF, links and the public download) arrive with their phases and are not registered yet.
+// It is every operation of the contract but the public download, which has no session: see RegisterPublicRoutes. The approval and its void
+// answer with their guards (409 while their providers are not real).
 // T-005-B104, T-005-B106 (005/FR-001, FR-008, FR-017, DD-1, DD-8, DD-12, ADR-041, INV-9, INV-10), T-005-B204 (005/FR-012, DD-2),
-// T-005-B302 (005/FR-009, FR-015, DD-6), T-005-B404 (005/FR-005)
+// T-005-B302 (005/FR-009, FR-015, DD-6), T-005-B404 (005/FR-005), T-005-B502, T-005-B506 (005/FR-006, FR-014, DD-7)
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 	r.Group(func(r chi.Router) {
 		r.Use(authz.RequirePermission(authz.QuotesManage), authz.RequirePermission(authz.ProjectsManage))
@@ -159,7 +159,58 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 			if writeError(w, req, err, logger) {
 				return
 			}
-			writePDF(w, preview.PDF.Data, preview.FileName)
+			setPDFHeaders(w, int64(len(preview.PDF.Data)), preview.FileName)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(preview.PDF.Data)
+		})
+		r.Post("/api/v1/quotes/{quoteId}/send", func(w http.ResponseWriter, req *http.Request) {
+			id, ok := idParam(w, req, "quoteId")
+			if !ok {
+				return
+			}
+			var body sendRequest
+			if err := httpx.DecodeJSON(w, req, &body); err != nil {
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			in, fields := body.toNewEmission()
+			if fields != nil {
+				writeError(w, req, service.RejectInvalidCommand(req.Context(), p, id, in.RequestID, fields.with(normalizeEmission(in))), logger)
+				return
+			}
+			res, err := service.Send(req.Context(), p, id, in, RequestMeta{IP: httpx.ClientIPFrom(req.Context()), UserAgent: req.UserAgent()})
+			if writeError(w, req, err, logger) {
+				return
+			}
+			writeJSON(w, http.StatusOK, resultJSONOf(res))
+		})
+		r.Get("/api/v1/quotes/{quoteId}/pdf", func(w http.ResponseWriter, req *http.Request) {
+			id, ok := idParam(w, req, "quoteId")
+			if !ok {
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			pdf, err := service.DownloadPDF(req.Context(), p, id)
+			if writeError(w, req, err, logger) {
+				return
+			}
+			streamPDF(w, req, pdf, "private", logger)
+		})
+		r.Get("/api/v1/quotes/{quoteId}/share", func(w http.ResponseWriter, req *http.Request) {
+			id, ok := idParam(w, req, "quoteId")
+			if !ok {
+				return
+			}
+			p, _ := authz.PrincipalFrom(req.Context())
+			share, err := service.Share(req.Context(), p, id)
+			if writeError(w, req, err, logger) {
+				return
+			}
+			writeJSON(w, http.StatusOK, shareJSON(share))
+		})
+		r.With(authz.RequirePermission(authz.QuotesLinksRevoke)).Post("/api/v1/quotes/{quoteId}/revoke-link", func(w http.ResponseWriter, req *http.Request) {
+			var body cancelRequest // the same QuoteReasonRequest of the contract
+			retireQuote(w, req, &body, service, service.RevokeLink, revokeRule, logger)
 		})
 		// The approval and its void answer what their guard says: 403 by permission before anything is looked up, 404 for a
 		// quote that is not the company's and 409 because the capability is not there. The body is not read: no command of
@@ -189,7 +240,7 @@ type retirementRequest interface {
 	toNewRetirement() (NewRetirement, FieldErrors)
 }
 
-// retireQuote is the handler both retirements share.
+// retireQuote is the handler both retirements and the revocation of a link share.
 func retireQuote(w http.ResponseWriter, req *http.Request, body retirementRequest, service *Service,
 	command func(context.Context, authz.Principal, uuid.UUID, NewRetirement, RequestMeta) (Result, error), rule retirementRule, logger *slog.Logger) {
 	id, ok := idParam(w, req, "quoteId")
@@ -374,8 +425,35 @@ type capabilitiesJSON struct {
 	VoidApproval bool `json:"void_approval"`
 }
 
-// quoteJSON is the Quote of the contract. The document, the link and the approval are written by later phases; until then they are
-// null, never omitted, like the last retirement of a quote that has none.
+// documentJSON is QuoteDocumentMetadata: never the key of the object, its digest nor the snapshot.
+type documentJSON struct {
+	ID         uuid.UUID `json:"id"`
+	CustomerID uuid.UUID `json:"customer_id"`
+	Currency   string    `json:"currency"`
+	SentAt     time.Time `json:"sent_at"`
+	IssuedOn   string    `json:"issued_on"`
+	ValidUntil string    `json:"valid_until"`
+	Timezone   string    `json:"document_timezone"`
+	ByteSize   int64     `json:"byte_size"`
+	PageCount  int       `json:"page_count"`
+}
+
+// linkJSON is QuoteLinkMetadata: the address of the link is only in the answer of share.
+type linkJSON struct {
+	ID        uuid.UUID  `json:"id"`
+	Status    string     `json:"status"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
+type shareJSON struct {
+	PublicPDFURL           string  `json:"public_pdf_url"`
+	WhatsAppURL            *string `json:"whatsapp_url"`
+	EmailURL               *string `json:"email_url"`
+	AttachmentDownloadPath string  `json:"attachment_download_path"`
+}
+
+// quoteJSON is the Quote of the contract. The document and the link of a quote that was never sent, and the approval until its phase
+// writes it, are null, never omitted, like the last retirement of a quote that has none.
 type quoteJSON struct {
 	ID               uuid.UUID         `json:"id"`
 	ProjectID        uuid.UUID         `json:"project_id"`
@@ -395,8 +473,8 @@ type quoteJSON struct {
 	Totals           totalsJSON        `json:"totals"`
 	InvalidatedAt    *time.Time        `json:"invalidated_at"`
 	InvalidationCode *string           `json:"invalidation_code"`
-	Document         *struct{}         `json:"document"`
-	Link             *struct{}         `json:"link"`
+	Document         *documentJSON     `json:"document"`
+	Link             *linkJSON         `json:"link"`
 	Approval         *struct{}         `json:"approval"`
 	LastRetirement   *retirementJSON   `json:"last_retirement"`
 	Capabilities     capabilitiesJSON  `json:"capabilities"`
@@ -448,8 +526,7 @@ func quoteJSONOf(q Quote) quoteJSON {
 	out := quoteJSON{ID: q.ID, ProjectID: q.ProjectID, Number: FormatNumber(q.Number), Title: q.Title, Currency: q.Currency, Status: q.Status,
 		Revision: q.Revision, DuplicatedFromID: q.DuplicatedFromID, ValidityDays: q.ValidityDays, Terms: q.Terms, Observations: q.Observations,
 		VAT: vatJSON(q.VAT), Items: itemsJSONOf(q.Items), PaymentTerms: paymentTermsJSONOf(q.PaymentTerms),
-		Totals: totalsJSON{Subtotal: moneyJSONOf(q.Totals.Subtotal), Discount: moneyJSONOf(q.Totals.Discount), Net: moneyJSONOf(q.Totals.Net),
-			VAT: moneyJSONOf(q.Totals.VAT), Total: moneyJSONOf(q.Totals.Total)},
+		Totals: totalsJSONOf(q.Totals), Discount: discountJSONOf(q.Discount),
 		InvalidationCode: q.InvalidationCode, Capabilities: capabilitiesJSON(q.Capabilities), CreatedAt: q.CreatedAt.UTC(), UpdatedAt: q.UpdatedAt.UTC()}
 	if q.InvalidatedAt != nil {
 		at := q.InvalidatedAt.UTC()
@@ -459,33 +536,68 @@ func quoteJSONOf(q Quote) quoteJSON {
 		out.LastRetirement = &retirementJSON{EventID: last.EventID, Kind: last.Kind, Reason: last.Reason, CreatedAt: last.CreatedAt.UTC(),
 			ActorUserID: last.Actor.ID, Actor: authorJSON(last.Actor)}
 	}
-	if q.Discount != nil {
-		d := discountJSON{Kind: q.Discount.Kind, BasisPoints: q.Discount.BasisPoints}
-		if q.Discount.Amount != nil {
-			amount := moneyJSONOf(*q.Discount.Amount)
-			d.Amount = &amount
+	if d := q.Document; d != nil {
+		document := documentJSON(*d)
+		document.SentAt = d.SentAt.UTC()
+		out.Document = &document
+	}
+	if l := q.Link; l != nil {
+		out.Link = &linkJSON{ID: l.ID, Status: "active"}
+		if l.RevokedAt != nil {
+			at := l.RevokedAt.UTC()
+			out.Link.Status, out.Link.RevokedAt = "revoked", &at
 		}
-		out.Discount = &d
 	}
 	return out
+}
+
+func totalsJSONOf(t Totals) totalsJSON {
+	return totalsJSON{Subtotal: moneyJSONOf(t.Subtotal), Discount: moneyJSONOf(t.Discount), Net: moneyJSONOf(t.Net), VAT: moneyJSONOf(t.VAT), Total: moneyJSONOf(t.Total)}
+}
+
+func discountJSONOf(d *Discount) *discountJSON {
+	if d == nil {
+		return nil
+	}
+	out := discountJSON{Kind: d.Kind, BasisPoints: d.BasisPoints}
+	if d.Amount != nil {
+		amount := moneyJSONOf(*d.Amount)
+		out.Amount = &amount
+	}
+	return &out
 }
 
 func resultJSONOf(r Result) resultJSON {
 	return resultJSON{Quote: quoteJSONOf(r.Quote), Receipt: receiptJSON(r.Receipt), Warnings: r.Warnings}
 }
 
-// writePDF answers a document as a download. fileName is generated by the server and has only letters, digits, hyphens and a dot.
-func writePDF(w http.ResponseWriter, data []byte, fileName string) {
+// setPDFHeaders are the headers of every PDF: a download that is never cached, indexed nor opened in place. fileName is generated by the
+// server and has only letters, digits, hyphens and a dot.
+func setPDFHeaders(w http.ResponseWriter, size int64, fileName string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/pdf")
-	h.Set("Content-Length", strconv.Itoa(len(data)))
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
 	h.Set("Content-Disposition", `attachment; filename="`+fileName+`"`)
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	h.Set("Referrer-Policy", "no-referrer")
+}
+
+// streamPDF gives an emitted document whole: it has no ETag and ignores ranges and conditions, so every answer with bytes was authorized.
+func streamPDF(w http.ResponseWriter, req *http.Request, pdf StoredPDF, access string, logger *slog.Logger) {
+	defer func() { _ = pdf.Body.Close() }()
+	setPDFHeaders(w, pdf.Size, pdf.FileName)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	if _, err := io.Copy(w, pdf.Body); err != nil {
+		if req.Context().Err() != nil {
+			// The headers already went out; mark the existing request log as 499.
+			httpx.WriteDBError(w, req, db.ErrCanceled, logger)
+			return
+		}
+		downloadsTotal.Add(access+"/interrupted", 1)
+		logger.WarnContext(req.Context(), "quote document stream failed", "event", "quote_document_stream_failed", "access", access)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

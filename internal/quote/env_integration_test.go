@@ -3,13 +3,16 @@
 package quote_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,12 +31,13 @@ import (
 	"github.com/fdelillo/crm/internal/quote/pdf"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
+	"github.com/fdelillo/crm/internal/testsupport/s3test"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+func TestMain(m *testing.M) { os.Exit(s3test.Main(pgtest.Main(m))) }
 
 type testClock struct {
 	mu sync.Mutex
@@ -97,16 +101,94 @@ func (testCompany) BrandingDocument(context.Context, authz.Principal) (reference
 	return references.DocumentBranding{Company: references.DocumentContact{Name: "Empresa"}, Location: time.UTC}, nil
 }
 
-// noStorage is the object store of a project service that never uploads a file in these tests.
-type noStorage struct{}
+// memoryStorage is an object store in memory that can fail in each operation, and counts them: the protocol with a real store is tested
+// against MinIO (TestSendQuote_RealStorage).
+type memoryStorage struct {
+	mu                        sync.Mutex
+	objects                   map[string][]byte
+	puts, gets, deletes       int
+	putErr, getErr, deleteErr error
+	// afterPut runs once after the next object is there, with the lock released.
+	afterPut func()
+	// using runs in every operation.
+	using func()
+}
 
-func (noStorage) Put(context.Context, string, io.Reader, int64, string) error {
-	return errors.New("no storage in these tests")
+func newMemoryStorage() *memoryStorage { return &memoryStorage{objects: map[string][]byte{}} }
+
+func (m *memoryStorage) Put(_ context.Context, key string, r io.Reader, size int64, contentType string) error {
+	data, err := io.ReadAll(r)
+	if err != nil || int64(len(data)) != size || contentType != "application/pdf" {
+		return fmt.Errorf("test: put of %d bytes of %d as %s: %w", len(data), size, contentType, err)
+	}
+	m.mu.Lock()
+	m.used()
+	m.puts++
+	if m.putErr != nil {
+		defer m.mu.Unlock()
+		return m.putErr
+	}
+	if _, taken := m.objects[key]; taken {
+		defer m.mu.Unlock()
+		return errors.New("test: an object was overwritten")
+	}
+	m.objects[key] = data
+	after := m.afterPut
+	m.afterPut = nil
+	m.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return nil
 }
-func (noStorage) Get(context.Context, string) (io.ReadCloser, objectstore.ObjectInfo, error) {
-	return nil, objectstore.ObjectInfo{}, objectstore.ErrNotFound
+
+func (m *memoryStorage) Get(_ context.Context, key string) (io.ReadCloser, objectstore.ObjectInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.used()
+	m.gets++
+	if m.getErr != nil {
+		return nil, objectstore.ObjectInfo{}, m.getErr
+	}
+	data, ok := m.objects[key]
+	if !ok {
+		return nil, objectstore.ObjectInfo{}, objectstore.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), objectstore.ObjectInfo{Size: int64(len(data))}, nil
 }
-func (noStorage) Delete(context.Context, string) error { return nil }
+
+func (m *memoryStorage) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.used()
+	m.deletes++
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	delete(m.objects, key)
+	return nil
+}
+
+func (m *memoryStorage) used() {
+	if m.using != nil {
+		m.using()
+	}
+}
+
+func (m *memoryStorage) keys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Sorted(maps.Keys(m.objects))
+}
+
+func testLinks(t *testing.T) *quote.PublicLinks {
+	t.Helper()
+	links, err := quote.NewPublicLinks("https://crm.example.test", []quote.LinkKey{{Version: "test", Key: bytes.Repeat([]byte("k"), 32)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return links
+}
 
 type company struct {
 	ID       uuid.UUID
@@ -171,6 +253,7 @@ type env struct {
 	// projectDeps are the dependencies of projects, to build another projects service over the same company with other
 	// collaborators (a runner that fails or stops, a recorder that fails).
 	projectDeps project.Deps
+	storage     *memoryStorage
 	logs        *lockedBuffer
 	phoneSeq    *atomic.Int32
 }
@@ -201,16 +284,17 @@ func newEnv(t *testing.T, opts ...func(*quote.Deps)) *env {
 	rec := audit.NewRecorder()
 	parties := party.NewService(runner, rec, party.NoLedgers{}, project.Usage{}, clk, logger)
 	configuration := settings.NewService(runner, rec, project.Usage{}, clk, logger)
+	storage := newMemoryStorage()
 	projectDeps := project.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Pipeline: configuration, Customers: parties,
-		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(rec, clk), Storage: noStorage{}}
+		Locations: fixedLocation{}, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: quote.NewProjectLinks(rec, clk), Storage: storage}
 	projects := project.NewService(projectDeps)
 	deps := quote.Deps{Runner: runner, Audit: rec, Clock: clk, Logger: logger, Projects: projects, Defaults: configuration,
-		Authors: userNames{}, Customers: parties, Company: testCompany{}, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
+		Authors: userNames{}, Customers: parties, Company: testCompany{}, Renderer: pdf.New(), Storage: storage, Links: testLinks(t), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}}
 	for _, o := range opts {
 		o(&deps)
 	}
 	return &env{t: t, clk: clk, svc: quote.NewService(deps), projects: projects, parties: parties, settings: configuration, co: newCompany(t, clk),
-		meta: quote.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "quote-test/1.0"}, deps: deps, projectDeps: projectDeps, logs: logs,
+		meta: quote.RequestMeta{IP: netip.MustParseAddr("192.0.2.50"), UserAgent: "quote-test/1.0"}, deps: deps, projectDeps: projectDeps, storage: storage, logs: logs,
 		phoneSeq: new(atomic.Int32)}
 }
 

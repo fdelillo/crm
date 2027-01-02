@@ -37,7 +37,7 @@ var (
 
 // The counters of the documents, with closed keys and nothing of a company, a quote or a text (005/plan §12.1).
 var (
-	documentsTotal          = expvar.NewMap("quote_document_total")              // "preview/<outcome>"
+	documentsTotal          = expvar.NewMap("quote_document_total")              // "<preview|send>/<outcome>"
 	documentRenderDurations = expvar.NewMap("quote_document_render_duration_ms") // "<bucket>": renders per bucket
 )
 
@@ -59,8 +59,10 @@ type DocumentSnapshot struct {
 	Customer     references.DocumentContact
 	CustomerID   uuid.UUID
 	Project      DocumentProject
+	QuoteID      uuid.UUID
 	Number       string
 	Title        string
+	CreatedAt    time.Time // when the quote was created; the PDF does not say it
 	Currency     string
 	IssuedOn     time.Time
 	ValidUntil   time.Time
@@ -91,10 +93,14 @@ type CompanyDocuments interface {
 	BrandingDocument(ctx context.Context, p authz.Principal) (references.DocumentBranding, error)
 }
 
-// CustomerDocuments gives the identity and contact of a customer, in the caller's transaction and with no lock: never its other roles,
-// notes or pay.
+// CustomerDocuments is what quotes read of a customer, in the caller's transaction: never its other roles, notes or pay.
 type CustomerDocuments interface {
+	// DocumentContactInTx is its identity and contact, with no lock.
 	DocumentContactInTx(ctx context.Context, tx db.Tx, tenantID, customerID uuid.UUID) (references.DocumentContact, error)
+	// LockCustomerForQuoteInTx locks the customer before its project and says whether it is active, without refusing one that is not.
+	LockCustomerForQuoteInTx(ctx context.Context, tx db.Tx, tenantID, customerID uuid.UUID) (references.CustomerState, error)
+	// CustomerChannelsInTx is how it is reached now by WhatsApp and by mail, with no lock.
+	CustomerChannelsInTx(ctx context.Context, tx db.Tx, tenantID, customerID uuid.UUID) (references.CustomerChannels, error)
 }
 
 // Preview is the PDF of a draft and the name it is downloaded with, which carries no personal data.
@@ -120,25 +126,7 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if !validRevision(expectedRevision) {
 		return Preview{}, s.RejectInvalidCommand(ctx, p, id, uuid.Nil, FieldErrors{"expected_revision": "invalid_value"})
 	}
-	snapshot, validityDays, err := s.draftSnapshot(ctx, p, id, expectedRevision)
-	if err != nil {
-		return Preview{}, err
-	}
-	snapshot.Draft = true
-	pdf, err := s.renderDocument(ctx, p, snapshot, validityDays)
-	if err != nil {
-		return Preview{}, err
-	}
-	return Preview{PDF: pdf, FileName: previewFileName(snapshot.Number)}, nil
-}
-
-// previewFileName says that the file is a draft, so it is not taken for the document the customer gets.
-func previewFileName(number string) string { return number + "-borrador.pdf" }
-
-// draftSnapshot reads what the document of a draft says, except for the company and the dates, and how many days it is valid.
-func (s *Service) draftSnapshot(ctx context.Context, p authz.Principal, id uuid.UUID, expectedRevision int64) (DocumentSnapshot, int, error) {
-	var out DocumentSnapshot
-	validityDays := 0
+	var draft draftDocument
 	err := s.d.Runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
 		row, err := store.New(tx).GetQuote(ctx, store.GetQuoteParams{TenantID: p.TenantID, ID: id})
 		if err != nil {
@@ -147,35 +135,54 @@ func (s *Service) draftSnapshot(ctx context.Context, p authz.Principal, id uuid.
 			}
 			return fmt.Errorf("quote: get quote: %w", db.MapError(err))
 		}
-		q, err := s.readQuote(ctx, tx, p, row)
-		if err != nil {
-			return err
-		}
-		ref, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, q.ProjectID)
-		if err != nil {
-			return projectError(err)
-		}
-		if q.Status != StatusDraft || q.Revision != expectedRevision || ref.Archived {
-			return ErrInvalidState
-		}
-		if fields := incompleteContent(q); fields != nil {
-			return fields
-		}
-		customer, err := s.d.Customers.DocumentContactInTx(ctx, tx, p.TenantID, ref.CustomerID)
-		if err != nil {
-			return fmt.Errorf("quote: customer of the document: %w", integrityOf(err))
-		}
-		labels, err := s.d.Defaults.LabelsInTx(ctx, tx, p.TenantID)
-		if err != nil {
-			return fmt.Errorf("quote: names of the company: %w", err)
-		}
-		validityDays = q.ValidityDays
-		out = DocumentSnapshot{Labels: labels, Customer: customer, CustomerID: ref.CustomerID,
-			Project: DocumentProject{ID: ref.ID, Number: ref.Number, Name: ref.Name}, Number: FormatNumber(q.Number), Title: q.Title, Currency: q.Currency,
-			Terms: q.Terms, Observations: q.Observations, Discount: q.Discount, VAT: q.VAT, Items: q.Items, PaymentTerms: q.PaymentTerms, Totals: q.Totals}
-		return nil
+		draft, err = s.draftDocumentInTx(ctx, tx, p, row, expectedRevision, 0)
+		return err
 	})
-	return out, validityDays, err
+	if err != nil {
+		return Preview{}, err
+	}
+	draft.snapshot.Draft = true
+	pdf, _, err := s.renderDocument(ctx, p, "preview", &draft.snapshot, draft.validityDays, s.d.Clock.Now())
+	if err != nil {
+		return Preview{}, err
+	}
+	documentsTotal.Add("preview/ok", 1)
+	return Preview{PDF: pdf, FileName: previewFileName(draft.snapshot.Number)}, nil
+}
+
+// previewFileName says that the file is a draft, so it is not taken for the document the customer gets.
+func previewFileName(number string) string { return number + "-borrador.pdf" }
+
+// draftDocumentInTx reads what the document of a draft says, except for the company and the dates. A quote that is not a draft, that has
+// another revision or whose project is archived is ErrInvalidState; so is a project at another revision than expectedProject, which is 0
+// for a preview, because it depends on none.
+func (s *Service) draftDocumentInTx(ctx context.Context, tx db.Tx, p authz.Principal, row store.AppQuote, expectedRevision, expectedProject int64) (draftDocument, error) {
+	q, err := s.readQuote(ctx, tx, p, row)
+	if err != nil {
+		return draftDocument{}, err
+	}
+	ref, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, q.ProjectID)
+	if err != nil {
+		return draftDocument{}, projectError(err)
+	}
+	if q.Status != StatusDraft || q.Revision != expectedRevision || ref.Archived || (expectedProject != 0 && ref.Revision != expectedProject) {
+		return draftDocument{}, ErrInvalidState
+	}
+	if fields := incompleteContent(q); fields != nil {
+		return draftDocument{}, fields
+	}
+	customer, err := s.d.Customers.DocumentContactInTx(ctx, tx, p.TenantID, ref.CustomerID)
+	if err != nil {
+		return draftDocument{}, fmt.Errorf("quote: customer of the document: %w", integrityOf(err))
+	}
+	labels, err := s.d.Defaults.LabelsInTx(ctx, tx, p.TenantID)
+	if err != nil {
+		return draftDocument{}, fmt.Errorf("quote: names of the company: %w", err)
+	}
+	return draftDocument{validityDays: q.ValidityDays, project: ref, snapshot: DocumentSnapshot{Labels: labels, Customer: customer, CustomerID: ref.CustomerID,
+		Project: DocumentProject{ID: ref.ID, Number: ref.Number, Name: ref.Name}, QuoteID: q.ID, Number: FormatNumber(q.Number), Title: q.Title,
+		CreatedAt: q.CreatedAt, Currency: q.Currency, Terms: q.Terms, Observations: q.Observations, Discount: q.Discount, VAT: q.VAT, Items: q.Items,
+		PaymentTerms: q.PaymentTerms, Totals: q.Totals}}, nil
 }
 
 // integrityOf keeps the "not found" of a provider from reading as the 404 of a quote that does exist: the customer of a project is
@@ -198,47 +205,47 @@ func incompleteContent(q Quote) FieldErrors {
 	return nil
 }
 
-// renderDocument completes a snapshot with the company and the dates and renders it, outside every transaction.
-func (s *Service) renderDocument(ctx context.Context, p authz.Principal, snapshot DocumentSnapshot, validityDays int) (RenderedPDF, error) {
+// renderDocument completes a snapshot with the company and the dates of now and renders it, outside every transaction. It answers the zone
+// of the company the dates are of. operation is preview or send.
+func (s *Service) renderDocument(ctx context.Context, p authz.Principal, operation string, snapshot *DocumentSnapshot, validityDays int, now time.Time) (RenderedPDF, *time.Location, error) {
 	branding, err := s.d.Company.BrandingDocument(ctx, p)
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) || errors.Is(err, objectstore.ErrUnavailable) {
-			return RenderedPDF{}, s.documentFailed(ctx, "branding", fmt.Errorf("%w: %w", ErrProviderFailed, err))
+			return RenderedPDF{}, nil, s.documentFailed(ctx, operation, "branding", fmt.Errorf("%w: %w", ErrProviderFailed, err))
 		}
-		return RenderedPDF{}, s.documentFailed(ctx, "branding", fmt.Errorf("quote: company of the document: %w", err))
+		return RenderedPDF{}, nil, s.documentFailed(ctx, operation, "branding", fmt.Errorf("quote: company of the document: %w", err))
 	}
 	snapshot.Company, snapshot.Logo = branding.Company, branding.Logo
-	snapshot.IssuedOn, snapshot.ValidUntil = documentDates(s.d.Clock.Now(), branding.Location, validityDays)
+	snapshot.IssuedOn, snapshot.ValidUntil = documentDates(now, branding.Location, validityDays)
 
 	started := time.Now()
-	pdf, err := s.d.Renderer.Render(ctx, snapshot)
+	pdf, err := s.d.Renderer.Render(ctx, *snapshot)
 	documentRenderDurations.Add(renderBucket(time.Since(started)), 1)
 	if err == nil {
 		err = checkDocument(pdf)
 	}
 	switch {
 	case err == nil:
-		documentsTotal.Add("preview/ok", 1)
-		return pdf, nil
+		return pdf, branding.Location, nil
 	case errors.Is(err, ErrDocumentTooLarge):
-		documentsTotal.Add("preview/too_large", 1)
-		return RenderedPDF{}, FieldErrors{"document": "too_long"}
+		documentsTotal.Add(operation+"/too_large", 1)
+		return RenderedPDF{}, nil, FieldErrors{"document": "too_long"}
 	case errors.Is(err, ErrUnreadableLogo):
-		return RenderedPDF{}, s.documentFailed(ctx, "logo", fmt.Errorf("quote: logo of the document: %w", err))
+		return RenderedPDF{}, nil, s.documentFailed(ctx, operation, "logo", fmt.Errorf("quote: logo of the document: %w", err))
 	default:
-		return RenderedPDF{}, s.documentFailed(ctx, "render", fmt.Errorf("quote: render document: %w", err))
+		return RenderedPDF{}, nil, s.documentFailed(ctx, operation, "render", fmt.Errorf("quote: render document: %w", err))
 	}
 }
 
-// documentFailed counts and logs a document that could not be made, by the stage that failed: never the cause, which may name a key
-// (005/plan §12.1). A client that left is not a failure.
-func (s *Service) documentFailed(ctx context.Context, stage string, err error) error {
+// documentFailed counts and logs a document that could not be made, by the operation and the stage that failed: never the cause, which may
+// name a key (005/plan §12.1). A client that left is not a failure.
+func (s *Service) documentFailed(ctx context.Context, operation, stage string, err error) error {
 	if ctx.Err() != nil {
-		documentsTotal.Add("preview/canceled", 1)
+		documentsTotal.Add(operation+"/canceled", 1)
 		return err
 	}
-	documentsTotal.Add("preview/"+stage+"_failed", 1)
-	s.d.Logger.LogAttrs(ctx, slog.LevelError, "quote document failed", slog.String("event", "quote_document_failed"), slog.String("operation", "preview"),
+	documentsTotal.Add(operation+"/"+stage+"_failed", 1)
+	s.d.Logger.LogAttrs(ctx, slog.LevelError, "quote document failed", slog.String("event", "quote_document_failed"), slog.String("operation", operation),
 		slog.String("stage", stage), slog.String("request_id", httpx.RequestIDFrom(ctx)))
 	return err
 }

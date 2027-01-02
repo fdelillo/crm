@@ -37,6 +37,11 @@ func canManage(p authz.Principal) bool {
 // canCancel is the permission of a cancellation: only an administrator has quotes.cancel (005/DD-8, INV-9).
 func canCancel(p authz.Principal) bool { return canManage(p) && authz.Can(p.Role, authz.QuotesCancel) }
 
+// canRevokeLinks is the permission to close a public link: only an administrator has quotes.links.revoke (005/DD-8, INV-9).
+func canRevokeLinks(p authz.Principal) bool {
+	return canManage(p) && authz.Can(p.Role, authz.QuotesLinksRevoke)
+}
+
 // validRevision is a revision a client can have read: from 1 to the largest integer of a JSON number.
 func validRevision(n int64) bool { return n >= 1 && n <= maxSafeInteger }
 
@@ -125,22 +130,47 @@ func observableStatus(stored string, v *validity, now time.Time) Status {
 	return Status(stored)
 }
 
+// emission is the document and the link of a quote that was sent, with its validity read.
+type emission struct {
+	document Document
+	link     Link
+	validity validity
+}
+
+// emissionOf reads the emission of a row. Its zone is one the company had: a name that cannot be loaded is broken data.
+func emissionOf(r store.ListQuoteEmissionsRow) (*emission, error) {
+	zone, err := time.LoadLocation(r.DocumentTimezone)
+	if err != nil {
+		return nil, fmt.Errorf("quote: zone of document %s: %w", r.DocumentID, err)
+	}
+	return &emission{validity: validity{until: r.ValidUntil.Time, zone: zone}, link: Link{ID: r.LinkID, RevokedAt: r.RevokedAt},
+		document: Document{ID: r.DocumentID, CustomerID: r.CustomerID, Currency: r.Currency, SentAt: r.SentAt, IssuedOn: r.IssuedOn.Time.Format(dateLayout),
+			ValidUntil: r.ValidUntil.Time.Format(dateLayout), Timezone: r.DocumentTimezone, ByteSize: r.ByteSize, PageCount: int(r.PageCount)}}, nil
+}
+
 // capabilities is what the caller can do with a quote. Each action is on only when its operation is delivered, the role allows
 // it, the status admits it and so does the project: both roles edit a draft, copy a quote that is not approved and discard a draft or a
-// sent one, always in an active project; only an administrator cancels, also in an archived one. Both preview a draft of an active
+// sent one, always in an active project; only an administrator cancels, also in an archived one. Both preview and send a draft of an active
 // project; one with no items or with a total of zero keeps the capability and is refused with its fields, like the form that lacks
-// them. It says the same as the commands, which check it again under their locks. The emission, its PDF and the link arrive with their
-// phases. Approving and voiding stay off
+// them. Both download the PDF of a quote that was sent, whatever happened to it later, and share it while its link is open and the quote is
+// neither over nor invalidated, also in an archived project; only an administrator closes the link. It says the same as the commands, which
+// check it again under their locks. e is nil for a quote that was never sent. Approving and voiding stay off
 // while their providers are not real, and even then until the approval flow of 005 exists (005/DD-1, DD-8, INV-10, ui.md §9).
-// T-005-B204, T-005-B302, T-005-B404 (005/FR-005, FR-012, FR-015, FR-017, P-2, DD-8)
-func (s *Service) capabilities(p authz.Principal, row store.AppQuote, projectArchived bool) Capabilities {
+// T-005-B204, T-005-B302, T-005-B404, T-005-B502, T-005-B506 (005/FR-005, FR-006, FR-012, FR-014, FR-015, FR-017, P-2, DD-8)
+func (s *Service) capabilities(p authz.Principal, row store.AppQuote, e *emission, projectArchived bool) Capabilities {
 	active := canManage(p) && !projectArchived
+	open := e != nil && e.link.RevokedAt == nil && row.InvalidatedAt == nil &&
+		(row.StoredStatus == string(StatusSent) || row.StoredStatus == string(StatusApproved))
 	return Capabilities{
-		Edit:      active && row.StoredStatus == string(StatusDraft),
-		Duplicate: active && canBeCopied(row.StoredStatus),
-		Discard:   active && canBeRetired(row.StoredStatus),
-		Preview:   active && row.StoredStatus == string(StatusDraft),
-		Cancel:    canCancel(p) && canBeRetired(row.StoredStatus),
+		Edit:        active && row.StoredStatus == string(StatusDraft),
+		Duplicate:   active && canBeCopied(row.StoredStatus),
+		Discard:     active && canBeRetired(row.StoredStatus),
+		Preview:     active && row.StoredStatus == string(StatusDraft),
+		Send:        active && row.StoredStatus == string(StatusDraft),
+		DownloadPDF: canManage(p) && e != nil,
+		Share:       canManage(p) && open,
+		RevokeLink:  canRevokeLinks(p) && open,
+		Cancel:      canCancel(p) && canBeRetired(row.StoredStatus),
 	}
 }
 
@@ -187,17 +217,25 @@ func intFrom(v pgtype.Int4) *int {
 	return &n
 }
 
-// quoteOf builds the aggregate of a row with its lines and payment terms, in their order. The money is in the currency of the quote. The
-// validity of an emitted quote arrives with its document; until then no quote has one, so none expires.
-func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm, projectArchived bool) Quote {
+// quoteOf builds the aggregate of a row with its lines and payment terms, in their order, and its emission, nil for a quote that was never
+// sent. The money is in the currency of the quote.
+func (s *Service) quoteOf(p authz.Principal, row store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm, e *emission, projectArchived bool) Quote {
+	var valid *validity
+	if e != nil {
+		valid = &e.validity
+	}
 	money := func(cents int64) Money { return Money{AmountCents: cents, Currency: row.Currency} }
 	q := Quote{ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Title: row.Title, Currency: row.Currency,
-		Status: observableStatus(row.StoredStatus, nil, s.d.Clock.Now()), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
+		Status: observableStatus(row.StoredStatus, valid, s.d.Clock.Now()), Revision: row.Revision, ValidityDays: int(row.ValidityDays),
 		Terms: textFrom(row.Terms), Observations: textFrom(row.Observations), VAT: VAT{Kind: row.VatKind, BasisPoints: intFrom(row.VatBasisPoints)},
 		Totals: Totals{Subtotal: money(row.SubtotalCents), Discount: money(row.DiscountCents), Net: money(row.NetCents),
 			VAT: money(row.VatCents), Total: money(row.TotalCents)},
-		InvalidatedAt: row.InvalidatedAt, InvalidationCode: textFrom(row.InvalidationCode), Capabilities: s.capabilities(p, row, projectArchived),
+		InvalidatedAt: row.InvalidatedAt, InvalidationCode: textFrom(row.InvalidationCode), Capabilities: s.capabilities(p, row, e, projectArchived),
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	if e != nil {
+		document, link := e.document, e.link
+		q.Document, q.Link = &document, &link
+	}
 	if row.DuplicatedFromID.Valid {
 		id := row.DuplicatedFromID.UUID
 		q.DuplicatedFromID = &id
@@ -286,8 +324,8 @@ func int8From(v pgtype.Int8) *int64 {
 // readAttempts bounds how many times a read starts again because a quote changed under it.
 const readAttempts = 3
 
-// readQuotes builds the aggregates of some rows of the company, reading their lines, payment terms and last retirements in one query each
-// for all of them.
+// readQuotes builds the aggregates of some rows of the company, reading their lines, payment terms, emissions and last retirements in one
+// query each for all of them.
 //
 // Under READ COMMITTED each query sees what was committed by then, and the reads take no lock. Every change of the content or
 // the status of a quote moves its revision in the same transaction, so the rows are read again after the rest: if no revision
@@ -311,6 +349,10 @@ func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, r
 		if err != nil {
 			return nil, fmt.Errorf("quote: list retirements: %w", db.MapError(err))
 		}
+		emissions, err := q.ListQuoteEmissions(ctx, store.ListQuoteEmissionsParams{TenantID: p.TenantID, QuoteIds: ids})
+		if err != nil {
+			return nil, fmt.Errorf("quote: list documents: %w", db.MapError(err))
+		}
 		current, err := q.ListQuotesByID(ctx, store.ListQuotesByIDParams{TenantID: p.TenantID, QuoteIds: ids})
 		if err != nil {
 			return nil, fmt.Errorf("quote: check revisions: %w", db.MapError(err))
@@ -326,15 +368,15 @@ func (s *Service) readQuotes(ctx context.Context, tx db.Tx, p authz.Principal, r
 			}
 		}
 		if !moved {
-			return s.assemble(ctx, tx, p, rows, items, terms, retirements)
+			return s.assemble(ctx, tx, p, rows, items, terms, emissions, retirements)
 		}
 	}
 	return nil, fmt.Errorf("quote: the quotes kept changing while they were read: %w", db.ErrUnavailable)
 }
 
-// assemble joins rows with their lines, terms and last retirement, and asks each project once whether it is archived.
+// assemble joins rows with their lines, terms, emission and last retirement, and asks each project once whether it is archived.
 func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, rows []store.AppQuote, items []store.AppQuoteItem, terms []store.AppQuotePaymentTerm,
-	retirements []store.AppQuoteEvent) ([]Quote, error) {
+	emissions []store.ListQuoteEmissionsRow, retirements []store.AppQuoteEvent) ([]Quote, error) {
 	retirementOf, err := s.retirementsOf(ctx, tx, p.TenantID, retirements)
 	if err != nil {
 		return nil, err
@@ -346,6 +388,12 @@ func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, row
 	termsOf := map[uuid.UUID][]store.AppQuotePaymentTerm{}
 	for _, t := range terms {
 		termsOf[t.QuoteID] = append(termsOf[t.QuoteID], t)
+	}
+	emissionsOf := map[uuid.UUID]*emission{}
+	for _, r := range emissions {
+		if emissionsOf[r.QuoteID], err = emissionOf(r); err != nil {
+			return nil, err
+		}
 	}
 	archivedOf := map[uuid.UUID]bool{}
 	out := make([]Quote, len(rows))
@@ -359,7 +407,7 @@ func (s *Service) assemble(ctx context.Context, tx db.Tx, p authz.Principal, row
 			archived = ref.Archived
 			archivedOf[r.ProjectID] = archived
 		}
-		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID], archived)
+		out[i] = s.quoteOf(p, r, itemsOf[r.ID], termsOf[r.ID], emissionsOf[r.ID], archived)
 		if last, ok := retirementOf[r.ID]; ok {
 			out[i].LastRetirement = &last
 		}
@@ -426,8 +474,13 @@ func insertReceipt(ctx context.Context, q *store.Queries, args store.InsertQuote
 
 // receiptOf is the receipt a confirmed command left.
 func receiptOf(row store.AppQuoteCommand) Receipt {
-	return Receipt{RequestID: row.RequestID, Kind: CommandKind(row.CommandKind), QuoteID: row.QuoteID, Status: Status(row.ResultStatus),
+	out := Receipt{RequestID: row.RequestID, Kind: CommandKind(row.CommandKind), QuoteID: row.QuoteID, Status: Status(row.ResultStatus),
 		QuoteRevision: row.ResultQuoteRevision, ProjectRevision: row.ResultProjectRevision}
+	if row.DocumentID.Valid {
+		id := row.DocumentID.UUID
+		out.DocumentID = &id
+	}
+	return out
 }
 
 // warningsOf are the warnings the command confirmed, kept for its replays.

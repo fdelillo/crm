@@ -342,7 +342,7 @@ func TestCurrencyChangeFailureRollsBackBothModules(t *testing.T) {
 		},
 		"update of a draft":            func(e *env) *project.Service { return e.faultyProjects("UPDATE app.quotes") },
 		"look for unsupported quotes":  func(e *env) *project.Service { return e.faultyProjects("stored_status NOT IN") },
-		"look for retired sent quotes": func(e *env) *project.Service { return e.faultyProjects("FROM app.quote_events") },
+		"look for quotes sent":         func(e *env) *project.Service { return e.faultyProjects("-- name: ProjectHasDocuments") },
 		"update of the project of 004": func(e *env) *project.Service { return e.faultyProjects("UPDATE app.projects") },
 		"currency history of 004":      func(e *env) *project.Service { return e.faultyProjects("INSERT INTO app.project_currency_changes") },
 		"audit of 004": func(e *env) *project.Service {
@@ -432,11 +432,10 @@ func TestProjectLinksStayInTheTransactionOfTheCaller(t *testing.T) {
 	}
 }
 
-// T-005-B107 (005/CL-11, DD-16, INV-7): a quote of the project that is not a draft (sent or approved, written by SQL because no route
-// makes them before phases 5 and 7) is an error for both methods: the change of currency and the change of customer fail and roll
-// back, never "no links".
-func TestCurrencyChangeRefusesQuotesThatAreNotDrafts(t *testing.T) {
-	for _, status := range []string{"sent", "approved"} {
+// T-005-B107, T-005-B503 (005/CL-11, DD-16, INV-7): an approved quote of the project (written by SQL because no route makes one before
+// phase 7) is an error for both methods: the change of currency and the change of customer fail and roll back, never "no links".
+func TestCurrencyChangeRefusesApprovedQuotes(t *testing.T) {
+	for _, status := range []string{"approved"} {
 		t.Run(status, func(t *testing.T) {
 			e := newEnv(t)
 			p := e.project("Casa", "ARS")

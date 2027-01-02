@@ -221,6 +221,14 @@ func (b brokenCustomers) DocumentContactInTx(context.Context, db.Tx, uuid.UUID, 
 	return references.DocumentContact{}, b.err
 }
 
+func (b brokenCustomers) LockCustomerForQuoteInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (references.CustomerState, error) {
+	return references.CustomerState{}, b.err
+}
+
+func (b brokenCustomers) CustomerChannelsInTx(context.Context, db.Tx, uuid.UUID, uuid.UUID) (references.CustomerChannels, error) {
+	return references.CustomerChannels{}, b.err
+}
+
 // T-005-B403 (005/plan §8.1, INV-1): the customer of a project is never deleted, so one that is missing is broken data and never reads
 // as a quote that does not exist; a database that is down is still the recoverable error.
 func TestPreviewWithoutItsCustomer(t *testing.T) {

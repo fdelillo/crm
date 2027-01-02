@@ -51,8 +51,9 @@ func (e *env) rowsOf(id uuid.UUID) string {
 // everything is every row a command of quotes writes in the company, to prove that a refused one wrote nothing.
 func (e *env) everything() string {
 	e.t.Helper()
-	parts := make([]string, 0, 7)
-	for _, table := range []string{"quotes", "quote_items", "quote_payment_terms", "quote_events", "quote_commands", "quote_counters", "audit_log"} {
+	parts := make([]string, 0, 9)
+	for _, table := range []string{"quotes", "quote_items", "quote_payment_terms", "quote_events", "quote_commands", "quote_documents", "quote_links", "quote_counters",
+		"audit_log"} {
 		parts = append(parts, e.text(`SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id), '[]')::text FROM app.`+table+` r`))
 	}
 	return strings.Join(parts, "\n")

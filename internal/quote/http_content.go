@@ -246,6 +246,38 @@ func (b *revisionRequest) UnmarshalJSON(data []byte) error {
 	return httpx.DecodeStrict(data, (*plainRevisionRequest)(b))
 }
 
+// sendRequest is QuoteSendRequest.
+type sendRequest struct {
+	RequestID               field[string] `json:"request_id"`
+	ExpectedRevision        field[int64]  `json:"expected_revision"`
+	ExpectedProjectRevision field[int64]  `json:"expected_project_revision"`
+}
+
+type plainSendRequest sendRequest
+
+func (b *sendRequest) UnmarshalJSON(data []byte) error {
+	return httpx.DecodeStrict(data, (*plainSendRequest)(b))
+}
+
+// toNewEmission builds the command; fields is non-nil when a required member is absent or the request id is not a UUID.
+func (b sendRequest) toNewEmission() (NewEmission, FieldErrors) {
+	fields := FieldErrors{}
+	in := NewEmission{ExpectedRevision: b.ExpectedRevision.value, ExpectedProjectRevision: b.ExpectedProjectRevision.value}
+	if id := uuidMember(b.RequestID, "request_id", true, fields); id != nil {
+		in.RequestID = *id
+	}
+	if !b.ExpectedRevision.present {
+		fields["expected_revision"] = "required"
+	}
+	if !b.ExpectedProjectRevision.present {
+		fields["expected_project_revision"] = "required"
+	}
+	if len(fields) == 0 {
+		return in, nil
+	}
+	return in, fields
+}
+
 // discardRequest is QuoteDiscard: a null reason is the same as none; whether the quote needs one depends on its status.
 type discardRequest struct {
 	RequestID        field[string]    `json:"request_id"`

@@ -40,7 +40,7 @@ func (q *Queries) EnsureQuoteCounter(ctx context.Context, tenantID uuid.UUID) er
 }
 
 const findQuoteCommand = `-- name: FindQuoteCommand :one
-SELECT id, tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status, result_warning_code, created_at FROM app.quote_commands WHERE tenant_id = $1 AND request_id = $2
+SELECT id, tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status, result_warning_code, created_at, document_id FROM app.quote_commands WHERE tenant_id = $1 AND request_id = $2
 `
 
 type FindQuoteCommandParams struct {
@@ -67,6 +67,7 @@ func (q *Queries) FindQuoteCommand(ctx context.Context, arg FindQuoteCommandPara
 		&i.ResultStatus,
 		&i.ResultWarningCode,
 		&i.CreatedAt,
+		&i.DocumentID,
 	)
 	return i, err
 }
@@ -187,10 +188,10 @@ func (q *Queries) InsertQuote(ctx context.Context, arg InsertQuoteParams) (AppQu
 
 const insertQuoteCommand = `-- name: InsertQuoteCommand :one
 INSERT INTO app.quote_commands (tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint,
-                                result_quote_revision, result_project_revision, result_status, result_warning_code, created_at)
+                                result_quote_revision, result_project_revision, result_status, result_warning_code, document_id, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $10, $11, $12, $13)
-RETURNING id, tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status, result_warning_code, created_at
+        $9, $10, $11, $12, $13, $14)
+RETURNING id, tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint, result_quote_revision, result_project_revision, result_status, result_warning_code, created_at, document_id
 `
 
 type InsertQuoteCommandParams struct {
@@ -206,6 +207,7 @@ type InsertQuoteCommandParams struct {
 	ResultProjectRevision int64
 	ResultStatus          string
 	ResultWarningCode     pgtype.Text
+	DocumentID            uuid.NullUUID
 	Now                   time.Time
 }
 
@@ -223,6 +225,7 @@ func (q *Queries) InsertQuoteCommand(ctx context.Context, arg InsertQuoteCommand
 		arg.ResultProjectRevision,
 		arg.ResultStatus,
 		arg.ResultWarningCode,
+		arg.DocumentID,
 		arg.Now,
 	)
 	var i AppQuoteCommand
@@ -241,6 +244,7 @@ func (q *Queries) InsertQuoteCommand(ctx context.Context, arg InsertQuoteCommand
 		&i.ResultStatus,
 		&i.ResultWarningCode,
 		&i.CreatedAt,
+		&i.DocumentID,
 	)
 	return i, err
 }
@@ -342,14 +346,47 @@ func (q *Queries) InsertQuoteCopy(ctx context.Context, arg InsertQuoteCopyParams
 	return i, err
 }
 
+const invalidateSentQuote = `-- name: InvalidateSentQuote :one
+UPDATE app.quotes
+SET invalidated_at = $1::timestamptz, invalidation_code = 'currency_change', invalidated_by = $2::uuid,
+    revision = revision + 1, updated_by = $2::uuid, updated_at = $1::timestamptz
+WHERE tenant_id = $3 AND id = $4 AND stored_status = 'sent' AND invalidated_at IS NULL
+RETURNING revision
+`
+
+type InvalidateSentQuoteParams struct {
+	Now         time.Time
+	ActorUserID uuid.UUID
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+}
+
+// T-005-B504 (005/plan §4.5, INV-7): a sent quote whose project changed its currency can never be approved, not even if the currency comes
+// back. Its status, its content and its currency stay.
+func (q *Queries) InvalidateSentQuote(ctx context.Context, arg InvalidateSentQuoteParams) (int64, error) {
+	row := q.db.QueryRow(ctx, invalidateSentQuote,
+		arg.Now,
+		arg.ActorUserID,
+		arg.TenantID,
+		arg.ID,
+	)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
 const listQuotes = `-- name: ListQuotes :many
-SELECT q.id, q.tenant_id, q.project_id, q.number, q.title, q.currency, q.stored_status, q.revision, q.duplicated_from_id, q.validity_days, q.terms, q.observations, q.discount_kind, q.discount_basis_points, q.discount_input_cents, q.vat_kind, q.vat_basis_points, q.subtotal_cents, q.discount_cents, q.net_cents, q.vat_cents, q.total_cents, q.invalidated_at, q.invalidation_code, q.invalidated_by, q.created_by, q.updated_by, q.created_at, q.updated_at FROM app.quotes q
+SELECT q.id, q.tenant_id, q.project_id, q.number, q.title, q.currency, q.stored_status, q.revision, q.duplicated_from_id, q.validity_days, q.terms, q.observations, q.discount_kind, q.discount_basis_points, q.discount_input_cents, q.vat_kind, q.vat_basis_points, q.subtotal_cents, q.discount_cents, q.net_cents, q.vat_cents, q.total_cents, q.invalidated_at, q.invalidation_code, q.invalidated_by, q.created_by, q.updated_by, q.created_at, q.updated_at FROM app.quotes AS q
+LEFT JOIN app.quote_documents AS d ON d.tenant_id = q.tenant_id AND d.quote_id = q.id AND d.tenant_id = $1
 WHERE q.tenant_id = $1
   AND q.project_id = $2
   AND (NOT $3::boolean
-       OR ($4::text IN ('draft', 'sent', 'approved', 'discarded', 'cancelled') AND q.stored_status = $4::text))
+       OR ($4::text IN ('draft', 'approved', 'discarded', 'cancelled') AND q.stored_status = $4::text)
+       OR ($4::text = 'expired' AND q.stored_status = 'sent' AND timezone(d.document_timezone, $5::timestamptz)::date > d.valid_until)
+       OR ($4::text = 'sent' AND q.stored_status = 'sent'
+           AND (d.id IS NULL OR timezone(d.document_timezone, $5::timestamptz)::date <= d.valid_until)))
 ORDER BY q.number DESC, q.id DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListQuotesParams struct {
@@ -357,19 +394,21 @@ type ListQuotesParams struct {
 	ProjectID uuid.UUID
 	HasStatus bool
 	Status    string
+	Now       time.Time
 	RowOffset int32
 	RowLimit  int32
 }
 
 // The quotes of one project, newest number first, with one row more than the page asks for to tell whether there is another
-// page (005/DD-5). The status is the observable one: until the documents of the emission exist no quote can be sent, so
-// 'sent' is the stored status and 'expired' matches nothing yet.
+// page (005/DD-5). The status is the observable one (005/BR-03, INV-17): a sent quote is 'expired' from the day after its validity, in the
+// zone its document froze, and only 'sent' until then.
 func (q *Queries) ListQuotes(ctx context.Context, arg ListQuotesParams) ([]AppQuote, error) {
 	rows, err := q.db.Query(ctx, listQuotes,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.HasStatus,
 		arg.Status,
+		arg.Now,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -481,36 +520,37 @@ func (q *Queries) ListQuotesByID(ctx context.Context, arg ListQuotesByIDParams) 
 	return items, nil
 }
 
-const lockProjectDrafts = `-- name: LockProjectDrafts :many
-SELECT id, currency, revision
+const lockProjectOpenQuotes = `-- name: LockProjectOpenQuotes :many
+SELECT id, currency, stored_status
 FROM app.quotes
-WHERE tenant_id = $1 AND project_id = $2 AND stored_status = 'draft'
+WHERE tenant_id = $1 AND project_id = $2 AND stored_status IN ('draft', 'sent') AND invalidated_at IS NULL
 ORDER BY id
 FOR NO KEY UPDATE
 `
 
-type LockProjectDraftsParams struct {
+type LockProjectOpenQuotesParams struct {
 	TenantID  uuid.UUID
 	ProjectID uuid.UUID
 }
 
-type LockProjectDraftsRow struct {
-	ID       uuid.UUID
-	Currency string
-	Revision int64
+type LockProjectOpenQuotesRow struct {
+	ID           uuid.UUID
+	Currency     string
+	StoredStatus string
 }
 
-// T-005-B108 (005/DD-16, ADR-043): the drafts of the project, locked in the order of their ids, after the project.
-func (q *Queries) LockProjectDrafts(ctx context.Context, arg LockProjectDraftsParams) ([]LockProjectDraftsRow, error) {
-	rows, err := q.db.Query(ctx, lockProjectDrafts, arg.TenantID, arg.ProjectID)
+// T-005-B108, T-005-B504 (005/DD-16, ADR-043): the drafts and the sent quotes of the project that a change of currency touches, locked in
+// the order of their ids, after the project. A discarded or cancelled quote is over, and an invalidated one already was touched.
+func (q *Queries) LockProjectOpenQuotes(ctx context.Context, arg LockProjectOpenQuotesParams) ([]LockProjectOpenQuotesRow, error) {
+	rows, err := q.db.Query(ctx, lockProjectOpenQuotes, arg.TenantID, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []LockProjectDraftsRow
+	var items []LockProjectOpenQuotesRow
 	for rows.Next() {
-		var i LockProjectDraftsRow
-		if err := rows.Scan(&i.ID, &i.Currency, &i.Revision); err != nil {
+		var i LockProjectOpenQuotesRow
+		if err := rows.Scan(&i.ID, &i.Currency, &i.StoredStatus); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -586,10 +626,68 @@ func (q *Queries) LockQuoteCounter(ctx context.Context, tenantID uuid.UUID) (App
 	return i, err
 }
 
+const markQuoteSent = `-- name: MarkQuoteSent :one
+UPDATE app.quotes
+SET stored_status = 'sent', revision = revision + 1, updated_by = $1, updated_at = $2
+WHERE tenant_id = $3 AND id = $4 AND stored_status = 'draft'
+RETURNING id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at
+`
+
+type MarkQuoteSentParams struct {
+	ActorUserID uuid.UUID
+	Now         time.Time
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+}
+
+// T-005-B502 (005/plan §4.3, ADR-038): the emission of a draft, with the next revision. The service checked it under the lock; the WHERE
+// makes a quote in another status change nothing.
+func (q *Queries) MarkQuoteSent(ctx context.Context, arg MarkQuoteSentParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, markQuoteSent,
+		arg.ActorUserID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const projectHasUnsupportedQuotes = `-- name: ProjectHasUnsupportedQuotes :one
 SELECT EXISTS (
     SELECT 1 FROM app.quotes
-    WHERE tenant_id = $1 AND project_id = $2 AND stored_status NOT IN ('draft', 'discarded', 'cancelled')
+    WHERE tenant_id = $1 AND project_id = $2 AND stored_status NOT IN ('draft', 'sent', 'discarded', 'cancelled')
 )
 `
 
@@ -598,8 +696,8 @@ type ProjectHasUnsupportedQuotesParams struct {
 	ProjectID uuid.UUID
 }
 
-// T-005-B108, T-005-B304 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: sent and approved,
-// until phases 5 and 7 extend it. A discarded or cancelled quote is over: it follows no change.
+// T-005-B108, T-005-B504 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: approved, until phase
+// 7 extends it.
 func (q *Queries) ProjectHasUnsupportedQuotes(ctx context.Context, arg ProjectHasUnsupportedQuotesParams) (bool, error) {
 	row := q.db.QueryRow(ctx, projectHasUnsupportedQuotes, arg.TenantID, arg.ProjectID)
 	var exists bool
@@ -761,6 +859,63 @@ type RetireQuoteParams struct {
 func (q *Queries) RetireQuote(ctx context.Context, arg RetireQuoteParams) (AppQuote, error) {
 	row := q.db.QueryRow(ctx, retireQuote,
 		arg.ToStatus,
+		arg.ActorUserID,
+		arg.Now,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i AppQuote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Currency,
+		&i.StoredStatus,
+		&i.Revision,
+		&i.DuplicatedFromID,
+		&i.ValidityDays,
+		&i.Terms,
+		&i.Observations,
+		&i.DiscountKind,
+		&i.DiscountBasisPoints,
+		&i.DiscountInputCents,
+		&i.VatKind,
+		&i.VatBasisPoints,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.NetCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.InvalidatedAt,
+		&i.InvalidationCode,
+		&i.InvalidatedBy,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const touchQuote = `-- name: TouchQuote :one
+UPDATE app.quotes
+SET revision = revision + 1, updated_by = $1, updated_at = $2
+WHERE tenant_id = $3 AND id = $4
+RETURNING id, tenant_id, project_id, number, title, currency, stored_status, revision, duplicated_from_id, validity_days, terms, observations, discount_kind, discount_basis_points, discount_input_cents, vat_kind, vat_basis_points, subtotal_cents, discount_cents, net_cents, vat_cents, total_cents, invalidated_at, invalidation_code, invalidated_by, created_by, updated_by, created_at, updated_at
+`
+
+type TouchQuoteParams struct {
+	ActorUserID uuid.UUID
+	Now         time.Time
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+}
+
+// T-005-B502 (005/plan §4.4): the next revision of a quote whose link was revoked: its status and its content stay.
+func (q *Queries) TouchQuote(ctx context.Context, arg TouchQuoteParams) (AppQuote, error) {
+	row := q.db.QueryRow(ctx, touchQuote,
 		arg.ActorUserID,
 		arg.Now,
 		arg.TenantID,

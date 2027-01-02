@@ -89,37 +89,52 @@ func TestCreateFingerprint(t *testing.T) {
 	}
 }
 
-// T-005-B301 (005/P-2, DD-1, DD-8, ui.md §9, INV-9, INV-10): what each role can do in each status, in an active and in an archived project.
-// Both roles edit a draft, copy anything that is not approved and discard a draft or a sent quote; only an administrator cancels, also
-// in an archived project, where everything else is off. The actions of later phases stay off, and approving and voiding wait for
-// their providers. false is not an amount of zero.
+// T-005-B301, T-005-B501, T-005-B505 (005/P-2, DD-1, DD-8, ui.md §9, INV-9, INV-10): what each role can do in each status, in an active and
+// in an archived project. Both roles edit, preview and send a draft, copy anything that is not approved and discard a draft or a sent quote;
+// only an administrator cancels, also in an archived project. The PDF of a quote that was sent is always there for both; it is shared, and an
+// administrator closes its link, only while the link is open and the quote is neither over nor invalidated, whatever happened to its
+// project. Approving and voiding wait for their providers. false is not an amount of zero.
 func TestCapabilities(t *testing.T) {
 	s := &Service{d: Deps{Ledger: UnavailableApprovalLedger{}, ProjectApprovals: UnavailableProjectApprovals{}}}
 	admin, operator := authz.RoleAdmin, authz.RoleOperator
+	at := time.Now()
+	open, closed := &emission{}, &emission{link: Link{RevokedAt: &at}}
 	for _, tc := range []struct {
-		role     authz.Role
-		status   Status
-		archived bool
-		want     Capabilities
+		name        string
+		role        authz.Role
+		status      Status
+		emission    *emission
+		invalidated bool
+		archived    bool
+		want        Capabilities
 	}{
-		{operator, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true}},
-		{admin, StatusDraft, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true, Cancel: true}},
-		{operator, StatusSent, false, Capabilities{Duplicate: true, Discard: true}},
-		{admin, StatusSent, false, Capabilities{Duplicate: true, Discard: true, Cancel: true}},
-		{operator, StatusDiscarded, false, Capabilities{Duplicate: true}},
-		{admin, StatusDiscarded, false, Capabilities{Duplicate: true}},
-		{admin, StatusCancelled, false, Capabilities{Duplicate: true}},
-		{admin, StatusApproved, false, Capabilities{}},
-		{operator, StatusDraft, true, Capabilities{}},
-		{admin, StatusDraft, true, Capabilities{Cancel: true}},
-		{admin, StatusSent, true, Capabilities{Cancel: true}},
-		{admin, StatusDiscarded, true, Capabilities{}},
-		{authz.Role("otro"), StatusDraft, false, Capabilities{}},
+		{"draft", operator, StatusDraft, nil, false, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true, Send: true}},
+		{"draft", admin, StatusDraft, nil, false, false, Capabilities{Edit: true, Duplicate: true, Discard: true, Preview: true, Send: true, Cancel: true}},
+		{"sent", operator, StatusSent, open, false, false, Capabilities{Duplicate: true, Discard: true, DownloadPDF: true, Share: true}},
+		{"sent", admin, StatusSent, open, false, false, Capabilities{Duplicate: true, Discard: true, Cancel: true, DownloadPDF: true, Share: true, RevokeLink: true}},
+		{"link revoked", admin, StatusSent, closed, false, false, Capabilities{Duplicate: true, Discard: true, Cancel: true, DownloadPDF: true}},
+		{"invalidated", admin, StatusSent, closed, true, false, Capabilities{Duplicate: true, Discard: true, Cancel: true, DownloadPDF: true}},
+		{"invalidated with a link left open", admin, StatusSent, open, true, false, Capabilities{Duplicate: true, Discard: true, Cancel: true, DownloadPDF: true}},
+		{"discarded draft", operator, StatusDiscarded, nil, false, false, Capabilities{Duplicate: true}},
+		{"discarded after it was sent", operator, StatusDiscarded, closed, false, false, Capabilities{Duplicate: true, DownloadPDF: true}},
+		{"discarded with a link left open", admin, StatusDiscarded, open, false, false, Capabilities{Duplicate: true, DownloadPDF: true}},
+		{"cancelled draft", admin, StatusCancelled, nil, false, false, Capabilities{Duplicate: true}},
+		{"approved", admin, StatusApproved, open, false, false, Capabilities{DownloadPDF: true, Share: true, RevokeLink: true}},
+		{"draft, archived", operator, StatusDraft, nil, false, true, Capabilities{}},
+		{"draft, archived", admin, StatusDraft, nil, false, true, Capabilities{Cancel: true}},
+		{"sent, archived", operator, StatusSent, open, false, true, Capabilities{DownloadPDF: true, Share: true}},
+		{"sent, archived", admin, StatusSent, open, false, true, Capabilities{Cancel: true, DownloadPDF: true, Share: true, RevokeLink: true}},
+		{"discarded draft, archived", admin, StatusDiscarded, nil, false, true, Capabilities{}},
+		{"draft", authz.Role("otro"), StatusDraft, nil, false, false, Capabilities{}},
+		{"sent", authz.Role("otro"), StatusSent, open, false, false, Capabilities{}},
 	} {
 		row := testRow()
 		row.StoredStatus = string(tc.status)
-		if got := s.capabilities(authz.Principal{Role: tc.role}, row, tc.archived); got != tc.want {
-			t.Errorf("%s, %s, archived %v: %+v, want %+v", tc.role, tc.status, tc.archived, got, tc.want)
+		if tc.invalidated {
+			row.InvalidatedAt = &at
+		}
+		if got := s.capabilities(authz.Principal{Role: tc.role}, row, tc.emission, tc.archived); got != tc.want {
+			t.Errorf("%s as %s: %+v, want %+v", tc.name, tc.role, got, tc.want)
 		}
 	}
 }
