@@ -85,7 +85,7 @@ reconciliación de COMMIT incierto. **Prueba independiente**: crear cliente, car
 residual, cobrar a cuenta desde cuenta 006, ver caja y CC, pedir el recibo desde la
 fila del historial y anular por operación.
 
-- [ ] **T-007-B101 [T]** — Red: US-1/5/6, FR-001/003/004/008…013,
+- [x] **T-007-B101 [T]** — Red: US-1/5/6, FR-001/003/004/008…013,
   SC-003/004, P-1/2/6/9, ADR-029/031/042/043/045, INV-1…5/9/12…15/17/19,
   Q1–Q8 y tabla R (R1–R17). Unitarias signo/moneda/huella/rango/elegibilidad de
   apertura; integración con 006 real.
@@ -113,14 +113,14 @@ fila del historial y anular por operación.
 **Green**: una OperationDraft/tx/cabecera, identidad/autor/fecha compartidas, hechos
 inmutables y recibo seguro, todas filas RLS. **Refactor**: no extraer plataforma
 monetaria sin necesidad ni duplicar saldo en Party/cash/project.
-- [ ] **T-007-B102** — Implementar modelo 007 del slice, ampliación cerrada de kinds
+- [x] **T-007-B102** — Implementar modelo 007 del slice, ampliación cerrada de kinds
   ledger en operation/cash, puertos de roles con disponibilidad/replay, alta/consulta
   con source_id y anulación propia completa con el protocolo de 006, reconciliación
   bajo el rol, guard de apertura solo customer/supplier y mapeo 422
   validation_failed/role invalid_value, Commands/HTTP/Document registration (mismas refs).
   PrivateLedgerSummary.opening_payables (R17) se deriva de party_openings y la misma
   vigencia que el saldo, sin columna ni pendiente guardado (data-model §3.3/§3.7).
-- [ ] **T-007-B103 [T]** — Red: RoleBalances real con±ARS/USD, saldo neto de monedas
+- [x] **T-007-B103 [T]** — Red: RoleBalances real con±ARS/USD, saldo neto de monedas
   que parece cero, retirar y reactivar mismo rol, anular con rol retirado/tercero
   archivado, carrera RemoveRole/cobro/void; RoleUsage no se reemplaza. Operador
   consulta supplier con permiso contacto, employee/partner, GET privado y selector
@@ -129,7 +129,7 @@ monetaria sin necesidad ni duplicar saldo en Party/cash/project.
   **Green**: no retiro con saldo por moneda, historia legible y no nuevo movimiento
   sobre referencia retirada; error proveedor 503, no vacío. **Refactor**: puerto
   consumidor/errores y guards centrales (FR-001/008/009, ADR-031, INV-9/12/15).
-- [ ] **T-007-B104** — Reemplazar NoLedgers por proveedor real, mantener RoleUsage;
+- [x] **T-007-B104** — Reemplazar NoLedgers por proveedor real, mantener RoleUsage;
   mapear error saldo 409 sin exponer balances privados, DTO/permisos/contrato y
   guardas de arranque. No activar FinanceSummary 004 todavía (mismas referencias).
 

@@ -739,6 +739,15 @@ func TestCustomerReceiptOperatorResponseOmitsCashBalancesAndLeavesProjectsAlone(
 	if len(receipt.Warnings) != 1 || receipt.Warnings[0] != "customer_credit" {
 		t.Fatalf("operator receipt warnings=%v, want only customer_credit", receipt.Warnings)
 	}
+	// B103: the summary of a customer never carries the partner totals.
+	summary, err := service.Summary(ctx, admin.Principal.TenantID, customer.ID, party.RoleCustomer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(summary)
+	if err != nil || strings.Contains(string(encoded), "partner_totals") {
+		t.Fatalf("customer summary = %s, %v; want no partner totals", encoded, err)
+	}
 	router := chi.NewRouter()
 	RegisterRoutes(router, service, nil)
 	historyRequest := httptest.NewRequest("GET", "/api/v1/parties/"+customer.ID.String()+"/ledgers/customer/entries?currency=ARS&status=all&limit=20", nil)
