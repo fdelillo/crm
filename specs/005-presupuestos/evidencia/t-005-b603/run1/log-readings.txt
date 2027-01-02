@@ -1,0 +1,54 @@
+=== RUN   TestQuoteReadingBaseline
+2027/01/02 21:05:03 github.com/testcontainers/testcontainers-go - Connected to docker: 
+  Server Version: 29.10.2
+  API Version: 1.55
+  Operating System: Ubuntu 24.04.5 LTS
+  Total Memory: 16087 MB
+  Testcontainers for Go Version: v0.44.0
+  Resolved Docker Host: unix:///var/run/docker.sock
+  Resolved Docker Socket Path: /var/run/docker.sock
+  Test SessionID: 2e2c3d910bee3396cc21c7adb97cd1928c2800a17e31e28a65cc76ea92e782ed
+  Test ProcessID: ca27d7a8-4eae-4e55-aee1-029ae20bc2a8
+2027/01/02 21:05:03 🐳 Creating container for image postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+2027/01/02 21:05:03 🐳 Creating container for image testcontainers/ryuk:0.14.0
+2027/01/02 21:05:03 ✅ Container created: c061a6ff1dc7
+2027/01/02 21:05:03 🐳 Starting container: c061a6ff1dc7
+2027/01/02 21:05:04 ✅ Container started: c061a6ff1dc7
+2027/01/02 21:05:04 ⏳ Waiting for container id c061a6ff1dc7 image: testcontainers/ryuk:0.14.0. Waiting for: all of: [log message "Started", port 8080/tcp to be listening]
+2027/01/02 21:05:04 Shell not found in container
+2027/01/02 21:05:04 🔔 Container is ready: c061a6ff1dc7
+2027/01/02 21:05:04 ✅ Container created: 68f916dc4ce0
+2027/01/02 21:05:04 🐳 Starting container: 68f916dc4ce0
+2027/01/02 21:05:04 ✅ Container started: 68f916dc4ce0
+2027/01/02 21:05:04 ⏳ Waiting for container id 68f916dc4ce0 image: postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722. Waiting for: all of: [log message "database system is ready to accept connections" (occurrence: 2), port 5432/tcp to be listening]
+2027/01/02 21:05:05 🔔 Container is ready: 68f916dc4ce0
+    quote_emission_baseline_test.go:493: BENCH environment run=run1 digest=postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 container=68f916dc4ce0 server_version=18.6 (Debian 18.6-1.pgdg13+2) go=go1.27.5 os=linux arch=amd64 cpus=4 docker_memory_bytes=16868573184 pool_max_conns=8 trace=/tmp/ev/trace-68f916dc4ce0.csv
+    quote_emission_baseline_test.go:521: BENCH seeded in 1m25.964578634s
+    quote_emission_baseline_test.go:530: BENCH list_first_page items=5 workers=1 {Samples:200 P50MS:10.808096 P95MS:12.948507 MaxMS:15.250991} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:7.2 P95MS:9 MaxMS:10.6}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:9.339 P95MS:11.436 MaxMS:13.212}
+    quote_emission_baseline_test.go:530: BENCH list_last_page items=5 workers=1 {Samples:200 P50MS:21.95212 P95MS:26.552521 MaxMS:35.403655} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:18 P95MS:21.3 MaxMS:28.2}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:20.355 P95MS:24.686 MaxMS:30.657}
+    quote_emission_baseline_test.go:530: BENCH list_sent items=5 workers=1 {Samples:200 P50MS:19.590772 P95MS:24.5878 MaxMS:28.643037} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:15.5 P95MS:19.4 MaxMS:24.2}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:17.898 P95MS:22.716 MaxMS:26.009}
+    quote_emission_baseline_test.go:530: BENCH list_default items=5 workers=1 {Samples:200 P50MS:4.441131 P95MS:5.796129 MaxMS:7.197037} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:2.9 P95MS:4.2 MaxMS:4.8}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:3.242 P95MS:4.586 MaxMS:5.702}
+    quote_emission_baseline_test.go:530: BENCH sheet items=50 workers=1 {Samples:200 P50MS:3.177192 P95MS:4.268605 MaxMS:5.642556} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:1.9 P95MS:2.8 MaxMS:3.6}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:2.104 P95MS:3.018 MaxMS:3.729}
+    quote_emission_baseline_test.go:530: BENCH sheet_sent items=5 workers=1 {Samples:200 P50MS:2.6985 P95MS:3.481369 MaxMS:3.931544} failures=0
+    quote_emission_baseline_test.go:530: BENCH   tx_read {Samples:200 P50MS:1.7 P95MS:2.2 MaxMS:2.5}
+    quote_emission_baseline_test.go:530: BENCH   until_the_answer {Samples:200 P50MS:1.703 P95MS:2.213 MaxMS:2.566}
+    quote_emission_baseline_test.go:532: BENCH host map[cpu_model:Intel(R) Xeon(R) Processor @ 2.30GHz cpus:4 docker_cpus:4 docker_memory_bytes:16868573184 docker_server:29.10.2 go:go1.27.5 goarch:amd64 goos:linux host_memory:16473216 kB os_version:Ubuntu 24.04.5 LTS]
+    quote_emission_baseline_test.go:532: BENCH sample map[concurrency:1 items:50045 quotes:10000 quotes_in_the_project:10000 samples:200 sent:100 warm_up:10]
+    quote_emission_baseline_test.go:532: BENCH T-005-B603 readings within_targets=true store=s3-stand-in closes_the_criterion=false
+2027/01/02 21:06:47 🐳 Stopping container: 68f916dc4ce0
+2027/01/02 21:06:47 ✅ Container stopped: 68f916dc4ce0
+2027/01/02 21:06:47 🐳 Terminating container: 68f916dc4ce0
+2027/01/02 21:06:48 🚫 Container terminated: 68f916dc4ce0
+--- PASS: TestQuoteReadingBaseline (104.25s)
+PASS
+ok  	github.com/fdelillo/crm/internal/testsupport/perfbench	104.268s
