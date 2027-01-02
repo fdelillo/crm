@@ -3,7 +3,6 @@ package ledger
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
@@ -44,29 +43,30 @@ func (s *Service) GetLedgerOperation(ctx context.Context, p authz.Principal, ope
 	}
 	var result PrivateOperation
 	err := s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
-		ref, err := (operation.Operations{}).GetInTx(ctx, tx, p.TenantID, operationID)
-		if err != nil {
-			return err
-		}
-		if ref.Owner != operation.OwnerLedger || (ref.Kind != operation.KindPartyOpening && ref.Kind != operation.KindCustomerReceipt) {
-			return db.ErrNotFound
-		}
+		// Party and role of an operation never change, so they are read first; everything
+		// that a concurrent void can change is read after taking the role lock.
 		source, err := store.New(tx).GetOperationSource(ctx, store.GetOperationSourceParams{TenantID: p.TenantID, OperationID: operationID})
 		if err != nil {
 			return db.MapError(err)
 		}
 		partyID, role, description, resourceID := source.PartyID, source.Role, source.Description, source.ID
-		effectiveOn := source.EffectiveOn.Time
-		var resourceKind string
-		if ref.Kind == operation.KindPartyOpening {
-			resourceKind = "opening"
-		} else {
-			resourceKind = "receipt"
-		}
 		if _, err := s.roles.LockRoleReferenceInTx(ctx, tx, p.TenantID, partyID, party.Role(role)); err != nil {
 			return db.MapError(err)
 		}
-		entries, err := s.operationEntriesInTx(ctx, tx, p.TenantID, operationID, partyID, role, ref)
+		ref, err := (operation.Operations{}).GetInTx(ctx, tx, p.TenantID, operationID)
+		if err != nil {
+			return err
+		}
+		resourceKind := ""
+		switch {
+		case ref.Owner == operation.OwnerLedger && ref.Kind == operation.KindPartyOpening:
+			resourceKind = "opening"
+		case ref.Owner == operation.OwnerLedger && ref.Kind == operation.KindCustomerReceipt:
+			resourceKind = "receipt"
+		default:
+			return db.ErrNotFound
+		}
+		entries, err := s.operationEntriesInTx(ctx, tx, p.TenantID, operationID, partyID, role)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func (s *Service) GetLedgerOperation(ctx context.Context, p authz.Principal, ope
 				entries[i].Void = EntryVoid{ID: ref.Void.ID, Reason: ref.Void.Reason, Author: EntryAuthor{ID: voidAuthor.ID, Name: voidAuthor.Name}, CreatedAt: ref.Void.CreatedAt}
 			}
 		}
-		result = PrivateOperation{ID: ref.ID, Kind: ref.Kind, PartyID: partyID, Role: party.Role(role), EffectiveOn: effectiveOn.Format("2006-01-02"),
+		result = PrivateOperation{ID: ref.ID, Kind: ref.Kind, PartyID: partyID, Role: party.Role(role), EffectiveOn: ref.EffectiveOn.Format("2006-01-02"),
 			Description: description, Entries: entries, Settlements: []ReceiptSettlement{}, Resources: []OperationResource{{Kind: resourceKind, ID: resourceID}},
 			Allocations: []cash.Allocation{}, Author: EntryAuthor{ID: author.ID, Name: author.Name}, CreatedAt: ref.CreatedAt}
 		if ref.Kind == operation.KindCustomerReceipt {
@@ -117,32 +117,51 @@ func (s *Service) GetLedgerOperation(ctx context.Context, p authz.Principal, ope
 	return result, nil
 }
 
-func (s *Service) operationEntriesInTx(ctx context.Context, tx db.Tx, tenantID, operationID, partyID uuid.UUID, role string, ref operation.OperationReference) ([]EntryView, error) {
-	found, err := store.New(tx).ListOperationEntries(ctx, store.ListOperationEntriesParams{TenantID: tenantID, OperationID: operationID, PartyID: partyID, Role: role})
+// operationEntriesInTx returns the entries of one operation, each with the balance of its
+// book up to it. Voided operations do not add to that balance.
+func (s *Service) operationEntriesInTx(ctx context.Context, tx db.Tx, tenantID, operationID, partyID uuid.UUID, role string) ([]EntryView, error) {
+	q := store.New(tx)
+	ledgers, err := q.ListLedgersForParty(ctx, store.ListLedgersForPartyParams{TenantID: tenantID, PartyID: partyID, Role: role})
 	if err != nil {
 		return nil, db.MapError(err)
 	}
-	if len(found) == 0 {
-		return nil, operation.ErrIntegrity
-	}
-	result := make([]EntryView, 0, len(found))
-	for _, item := range found {
-		runningBalance, err := strconv.ParseInt(item.RunningBalance, 10, 64)
-		if err != nil || runningBalance < -MaxSafeAmountCents || runningBalance > MaxSafeAmountCents {
-			return nil, ErrInvalidLedger
+	var result []EntryView
+	for _, ledgerRow := range ledgers {
+		rows, err := q.ListLedgerEntries(ctx, store.ListLedgerEntriesParams{TenantID: tenantID, LedgerID: ledgerRow.ID})
+		if err != nil {
+			return nil, db.MapError(err)
 		}
-		var projectID *uuid.UUID
-		if item.ProjectID.Valid {
-			projectID = &item.ProjectID.UUID
+		if len(rows) > 20000 {
+			return nil, ErrLedgerTooLarge
 		}
-		entry := EntryView{ID: item.ID, OperationID: item.OperationID, Kind: item.Kind, SourceID: item.SourceID,
-			EffectiveOn: item.EffectiveOn.Time.Format("2006-01-02"), CreatedAt: item.CreatedAt, Description: item.Description,
-			Amount: SignedMoney{AmountCents: item.SignedAmountCents, Currency: item.Currency}, ProjectID: projectID,
-			RunningBalance: SignedMoney{AmountCents: runningBalance, Currency: item.Currency}}
-		if ref.Void != nil {
-			entry.Void = EntryVoid{ID: ref.Void.ID, Reason: ref.Void.Reason, Author: EntryAuthor{ID: ref.Void.ActorID}, CreatedAt: ref.Void.CreatedAt}
+		validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, tenantID, operationIDs(rows))
+		if err != nil {
+			return nil, db.MapError(err)
 		}
-		result = append(result, entry)
+		voided := make(map[uuid.UUID]bool, len(validity))
+		for _, item := range validity {
+			voided[item.OperationID] = item.Voided
+		}
+		balance := int64(0)
+		for _, row := range rows {
+			if !voided[row.OperationID] {
+				if _, err := BalancesByCurrency([]Entry{{Currency: row.Currency, SignedCents: balance}, {Currency: row.Currency, SignedCents: row.SignedAmountCents}}); err != nil {
+					return nil, ErrInvalidLedger
+				}
+				balance += row.SignedAmountCents
+			}
+			if row.OperationID != operationID {
+				continue
+			}
+			var projectID *uuid.UUID
+			if row.ProjectID.Valid {
+				projectID = &row.ProjectID.UUID
+			}
+			result = append(result, EntryView{ID: row.ID, OperationID: row.OperationID, Kind: row.Kind, SourceID: row.SourceID,
+				EffectiveOn: row.EffectiveOn.Time.Format("2006-01-02"), CreatedAt: row.CreatedAt, Description: row.Description,
+				Amount: SignedMoney{AmountCents: row.SignedAmountCents, Currency: row.Currency}, ProjectID: projectID,
+				RunningBalance: SignedMoney{AmountCents: balance, Currency: row.Currency}})
+		}
 	}
 	if len(result) == 0 {
 		return nil, operation.ErrIntegrity

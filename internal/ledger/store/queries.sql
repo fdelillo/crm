@@ -80,7 +80,7 @@ ORDER BY created_at, id;
 
 -- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
-    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at, e.project_id
 FROM app.ledger_entries e
 WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id
 ORDER BY e.effective_on, e.created_at, e.id
@@ -114,28 +114,12 @@ WHERE po.tenant_id = @tenant_id AND po.ledger_id = @ledger_id AND pl.role = 'sup
 ORDER BY po.currency;
 
 -- name: GetOperationSource :one
-SELECT pl.party_id, pl.role, po.description, po.id, po.effective_on
+SELECT pl.party_id, pl.role, po.description, po.id
 FROM app.party_openings po
 JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
 WHERE po.tenant_id = @tenant_id AND po.operation_id = @operation_id
 UNION ALL
-SELECT pl.party_id, pl.role, cr.description, cr.id, op.effective_on
+SELECT pl.party_id, pl.role, cr.description, cr.id
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
-JOIN app.operations op ON op.tenant_id = cr.tenant_id AND op.id = cr.operation_id
 WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id;
-
--- name: ListOperationEntries :many
--- The running balance of each row is the sum of the active entries of its book up to it.
-SELECT e.id, e.operation_id, e.kind, e.source_id, e.signed_amount_cents, e.currency, e.effective_on,
-    e.created_at, e.description, e.project_id,
-    (SELECT COALESCE(SUM(prior.signed_amount_cents), 0)
-        FROM app.ledger_entries prior
-        LEFT JOIN app.operation_voids ov ON ov.tenant_id = prior.tenant_id AND ov.operation_id = prior.operation_id
-        WHERE prior.tenant_id = e.tenant_id AND prior.ledger_id = e.ledger_id AND prior.currency = e.currency
-            AND ov.id IS NULL
-            AND (prior.effective_on, prior.created_at, prior.id) <= (e.effective_on, e.created_at, e.id))::text AS running_balance
-FROM app.ledger_entries e
-JOIN app.party_ledgers pl ON pl.tenant_id = e.tenant_id AND pl.id = e.ledger_id
-WHERE e.tenant_id = @tenant_id AND e.operation_id = @operation_id AND pl.party_id = @party_id AND pl.role = @role
-ORDER BY e.effective_on, e.created_at, e.id;

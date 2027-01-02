@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/cash"
@@ -13,6 +14,7 @@ import (
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/google/uuid"
 )
 
@@ -101,7 +103,7 @@ func TestRoleRemovalWithBalanceReturnsConflict(t *testing.T) {
 	ledgerService := ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
 	f.Parties.SetRoleBalances(ledgerService)
 	_, err = ledgerService.CreateOpening(ctx, admin.Principal, ledger.OpeningCommand{RequestID: uuid.New(), PartyID: created.ID,
-		Role: party.RoleCustomer, BalanceCents: 1, Currency: "ARS", EffectiveOn: f.Clock.Now().Format("2006-01-02"),
+		Role: party.RoleCustomer, BalanceCents: 1, Currency: "ARS", EffectiveOn: f.Clock.Now().In(companyLocation(t, f)).Format("2006-01-02"),
 		Description: "Blocks role removal", ConfirmResidual: true}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
@@ -113,4 +115,13 @@ func TestRoleRemovalWithBalanceReturnsConflict(t *testing.T) {
 	if response.Code != http.StatusConflict {
 		t.Fatalf("role removal status=%d body=%s, want 409", response.Code, response.Body.String())
 	}
+}
+
+func companyLocation(t *testing.T, f *e2e.Scenario) *time.Location {
+	t.Helper()
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return location
 }

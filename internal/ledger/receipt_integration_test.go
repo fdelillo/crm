@@ -710,7 +710,7 @@ func TestCustomerReceiptOperatorResponseOmitsCashBalancesAndLeavesProjectsAlone(
 		t.Fatal(err)
 	}
 	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
-	today := f.Clock.Now().Format("2006-01-02")
+	today := companyToday(t, f)
 	todayDate, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		t.Fatal(err)
@@ -728,11 +728,16 @@ func TestCustomerReceiptOperatorResponseOmitsCashBalancesAndLeavesProjectsAlone(
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100,
+	receipt, err := service.CreateCustomerReceipt(ctx, operator.Principal, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100,
 		Currency: "ARS", EffectiveOn: yesterday, Description: "A cuenta", ConfirmCredit: true, Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID,
 			CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// FR-009: the receipt of an Operator carries no cash warnings.
+	// The customer credit is not a cash fact, so it is the only warning this receipt may carry.
+	if len(receipt.Warnings) != 1 || receipt.Warnings[0] != "customer_credit" {
+		t.Fatalf("operator receipt warnings=%v, want only customer_credit", receipt.Warnings)
 	}
 	router := chi.NewRouter()
 	RegisterRoutes(router, service, nil)
@@ -768,7 +773,7 @@ func TestCustomerReceiptOperatorResponseOmitsCashBalancesAndLeavesProjectsAlone(
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || len(got.Settlements) != 1 {
 		t.Fatalf("operator receipt=%+v err=%v", got, err)
 	}
-	if strings.Contains(response.Body.String(), "balance") || strings.Contains(response.Body.String(), "opening_payables") || strings.Contains(response.Body.String(), "cash_accounts") {
+	if strings.Contains(response.Body.String(), "balance") || strings.Contains(response.Body.String(), "opening_payables") || strings.Contains(response.Body.String(), "cash_accounts") || strings.Contains(response.Body.String(), "partner_totals") {
 		t.Fatalf("operator response exposed cash balance/private role data: %s", response.Body.String())
 	}
 	detailRequest := httptest.NewRequest("GET", "/api/v1/ledger-operations/"+receipt.OperationID.String(), nil)

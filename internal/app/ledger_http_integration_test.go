@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -131,6 +132,34 @@ func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	detail := func(operationID uuid.UUID) ledger.PrivateOperation {
+		t.Helper()
+		rec := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, "/api/v1/ledger-operations/"+operationID.String(), "", nil, "", http.StatusOK)
+		var got ledger.PrivateOperation
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	checkDetail := func(got ledger.PrivateOperation, resource string, resourceID uuid.UUID, amount, running int64, settlements int, voidReason string) {
+		t.Helper()
+		if len(got.Resources) != 1 || got.Resources[0].Kind != resource || got.Resources[0].ID != resourceID ||
+			got.PartyID != customer.ID || got.Role != party.RoleCustomer || got.EffectiveOn != today ||
+			got.ApplicationCount != 0 || len(got.Allocations) != 0 || len(got.Settlements) != settlements ||
+			len(got.Entries) != 1 || got.Entries[0].Amount.AmountCents != amount || got.Entries[0].RunningBalance.AmountCents != running ||
+			got.Entries[0].Author.ID != admin.Principal.UserID || got.Author.ID != admin.Principal.UserID {
+			t.Fatalf("operation detail = %+v, want %s %s amount %d balance %d with %d settlements", got, resource, resourceID, amount, running, settlements)
+		}
+		if voidReason == "" && got.Void != nil || voidReason != "" && (got.Void == nil || got.Void.Reason != voidReason) {
+			t.Fatalf("operation detail void = %+v, want reason %q", got.Void, voidReason)
+		}
+	}
+	checkDetail(detail(opening.OperationID), "opening", opening.ResourceID, 50, 50, 0, "")
+	active := detail(receipt.OperationID)
+	checkDetail(active, "receipt", receipt.ResourceID, -10, 40, 1, "")
+	if part := active.Settlements[0]; part.Account.ID != *account.AccountID || part.Cash.AmountCents != 10 || part.Settled.AmountCents != 10 {
+		t.Fatalf("operation detail settlement = %+v, want 10 into the account", part)
+	}
 	post := func(operationID, requestID uuid.UUID, reason string, want int) {
 		t.Helper()
 		body := fmt.Sprintf(`{"request_id":%q,"reason":%q}`, requestID.String(), reason)
@@ -143,8 +172,12 @@ func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	post(opening.OperationID, openingVoidRequest, "Error de PIN: opening correction", http.StatusOK)
 	post(opening.OperationID, openingVoidRequest, "Error de PIN: opening correction", http.StatusOK)
 	post(opening.OperationID, openingVoidRequest, "different reason", http.StatusConflict)
+	// With the opening voided, the active receipt is all that is left in the book.
+	checkDetail(detail(opening.OperationID), "opening", opening.ResourceID, 50, 0, 0, "Error de PIN: opening correction")
+	checkDetail(detail(receipt.OperationID), "receipt", receipt.ResourceID, -10, -10, 1, "")
 	receiptVoidRequest := uuid.New()
 	post(receipt.OperationID, receiptVoidRequest, "token: 123", http.StatusOK)
+	checkDetail(detail(receipt.OperationID), "receipt", receipt.ResourceID, -10, 0, 1, "token: 123")
 	operatorRec := isolationRequest(t, root, ctx, f.A.Users["operator"].Cookie, http.MethodPost,
 		"/api/v1/operations/"+opening.OperationID.String()+"/void", "application/json", []byte(fmt.Sprintf(`{"request_id":%q,"reason":"operator"}`, uuid.NewString())), "", http.StatusForbidden)
 	if operatorRec.Code != http.StatusForbidden {

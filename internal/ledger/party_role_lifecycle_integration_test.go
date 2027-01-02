@@ -5,6 +5,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -227,9 +228,9 @@ func TestArchivedPartyLedgerHistoryCanBeVoided(t *testing.T) {
 	}
 }
 
-// T-007-B103 (FR-008/009, ADR-031/045): RemoveRole, a real receipt and its
-// corrective void serialize on the customer role mutex without losing history.
-func TestRoleRemovalSerializesWithReceiptAndVoid(t *testing.T) {
+// T-007-B103 (FR-008/009, ADR-031/045): RemoveRole and a real receipt serialize on the
+// customer role mutex.
+func TestRoleRemovalSerializesWithReceipt(t *testing.T) {
 	f := newReceiptScenario(t)
 	ctx := context.Background()
 	admin := f.A.Users["admin"]
@@ -289,36 +290,136 @@ func TestRoleRemovalSerializesWithReceiptAndVoid(t *testing.T) {
 	if !errors.As(removeErr, &hasBalance) {
 		t.Fatalf("receipt won but RemoveRole error=%v, want balance rejection", removeErr)
 	}
+}
 
-	// Race a correction against removal. Removal either observes the receipt and
-	// rejects, or waits until its void commits and succeeds; retry is then safe.
-	voidStart := make(chan struct{})
-	voidResult := make(chan error, 1)
-	removeResult = make(chan error, 1)
-	go func() {
-		<-voidStart
-		_, err := service.VoidOperation(ctx, admin.Principal, receipt.result.OperationID, operationVoidInput(), audit.Entry{})
-		voidResult <- err
-	}()
-	go func() {
-		<-voidStart
-		removeResult <- f.Parties.RemoveRole(ctx, admin.Principal, created.ID, party.RoleCustomer, party.RequestMeta{})
-	}()
-	close(voidStart)
-	if err := <-voidResult; err != nil {
-		t.Fatalf("concurrent receipt void: %v", err)
-	}
-	if err := <-removeResult; err != nil {
-		if !errors.As(err, &hasBalance) {
-			t.Fatalf("concurrent RemoveRole after void: %v, want success or balance rejection", err)
+// hookedRoles runs a hook around the first role lock that a ledger transaction takes.
+type hookedRoles struct {
+	RoleLocker
+	once          sync.Once
+	before, after func(context.Context, db.Tx) error
+}
+
+func (r *hookedRoles) LockRoleReferenceInTx(ctx context.Context, tx db.Tx, tenantID, partyID uuid.UUID, role party.Role) (party.RoleReference, error) {
+	var ref party.RoleReference
+	var err error
+	first := false
+	r.once.Do(func() {
+		first = true
+		if r.before != nil {
+			if err = r.before(ctx, tx); err != nil {
+				return
+			}
 		}
-		if err := f.Parties.RemoveRole(ctx, admin.Principal, created.ID, party.RoleCustomer, party.RequestMeta{}); err != nil {
-			t.Fatalf("remove after void committed: %v", err)
+		if ref, err = r.RoleLocker.LockRoleReferenceInTx(ctx, tx, tenantID, partyID, role); err == nil && r.after != nil {
+			err = r.after(ctx, tx)
 		}
+	})
+	if first {
+		return ref, err
 	}
-	page, err := service.Entries(ctx, admin.Principal.TenantID, created.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "all", Limit: 20})
+	return r.RoleLocker.LockRoleReferenceInTx(ctx, tx, tenantID, partyID, role)
+}
+
+// receiptWithRoleBalance leaves a customer with one active receipt, so a non-zero balance.
+func receiptWithRoleBalance(t *testing.T) (*e2e.Scenario, *Service, *cash.Service, party.Party, CommandReceipt) {
+	t.Helper()
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "role-void@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Role void customer", Email: &email,
+		Roles: []party.Role{party.RoleCustomer, party.RoleSupplier}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(service)
+	service.SetCashPoster(cashService)
+	service.SetCashVoidParticipant(cashService)
+	today := companyToday(t, f)
+	account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Role void account",
+		Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: today}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := service.CreateCustomerReceipt(ctx, admin, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: created.ID, TotalCents: 100,
+		Currency: "ARS", EffectiveOn: today, Description: "Receipt to void", ConfirmCredit: true, Settlements: []ReceiptPart{{Medium: "money_account",
+			AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, service, cashService, created, receipt
+}
+
+// T-007-B103 (INV-9): a removal that starts while a void holds the role waits for it, and
+// then sees the zero balance that the void committed.
+func TestRoleRemovalWaitsForTheVoidInFlight(t *testing.T) {
+	f, service, cashService, created, receipt := receiptWithRoleBalance(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	watch := ledgerMonitor(t)
+	removed := make(chan struct{})
+	var removeErr error
+	started := false
+	roles := &hookedRoles{RoleLocker: f.Parties, after: func(ctx context.Context, tx db.Tx) error {
+		var pid int32
+		if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		started = true
+		go func() {
+			removeErr = f.Parties.RemoveRole(context.Background(), admin, created.ID, party.RoleCustomer, party.RequestMeta{})
+			close(removed)
+		}()
+		_, err := waitLedgerBlockedBy(t, watch, pid, removed)
+		return err
+	}}
+	voiding := NewService(f.Runner, audit.NewRecorder(), roles, f.Companies, f.Users, f.Clock)
+	voiding.SetCashVoidParticipant(cashService)
+	_, voidErr := voiding.VoidOperation(ctx, admin, receipt.OperationID, operationVoidInput(), audit.Entry{})
+	if started {
+		<-removed
+	}
+	if voidErr != nil || !started || removeErr != nil {
+		t.Fatalf("void=%v removal started=%t error=%v; want both to succeed in order", voidErr, started, removeErr)
+	}
+	page, err := service.Entries(ctx, admin.TenantID, created.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "all", Limit: 20})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Void == nil || page.CurrentBalance.AmountCents != 0 {
-		t.Fatalf("role race history=%+v err=%v, want one voided receipt and zero balance", page, err)
+		t.Fatalf("history after the race=%+v err=%v, want one voided receipt", page, err)
+	}
+}
+
+// T-007-B103 (INV-9): a removal that comes before the void is rejected by the balance.
+func TestRoleRemovalBeforeTheVoidIsRejected(t *testing.T) {
+	f, service, _, created, receipt := receiptWithRoleBalance(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	var hasBalance *party.RoleHasBalanceError
+	if err := f.Parties.RemoveRole(ctx, admin, created.ID, party.RoleCustomer, party.RequestMeta{}); !errors.As(err, &hasBalance) {
+		t.Fatalf("removal before the void = %v, want balance rejection", err)
+	}
+	if _, err := service.VoidOperation(ctx, admin, receipt.OperationID, operationVoidInput(), audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// T-007-B102 (INV-9): a void that commits while the detail waits for the role lock is seen
+// as a whole: the tombstone and the balance agree.
+func TestOperationDetailSeesAVoidCommittedBeforeItsLock(t *testing.T) {
+	f, service, cashService, _, receipt := receiptWithRoleBalance(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	roles := &hookedRoles{RoleLocker: f.Parties, before: func(context.Context, db.Tx) error {
+		_, err := service.VoidOperation(context.Background(), admin, receipt.OperationID, operationVoidInput(), audit.Entry{})
+		return err
+	}}
+	reader := NewService(f.Runner, audit.NewRecorder(), roles, f.Companies, f.Users, f.Clock)
+	reader.SetCashVoidParticipant(cashService)
+	got, err := reader.GetLedgerOperation(ctx, admin, receipt.OperationID)
+	if err != nil || got.Void == nil || len(got.Entries) != 1 || got.Entries[0].Void == nil || got.Entries[0].RunningBalance.AmountCents != 0 {
+		t.Fatalf("detail=%+v err=%v, want the voided operation with a zero balance", got, err)
 	}
 }
 

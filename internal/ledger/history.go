@@ -69,7 +69,7 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 		if err != nil {
 			return db.MapError(err)
 		}
-		var rows []store.ListLedgerEntriesRow
+		var rows []store.AppLedgerEntry
 		for _, ledgerRow := range ledgers {
 			if ledgerRow.Currency != filter.Currency {
 				continue
@@ -152,7 +152,7 @@ func (s *Service) Entries(ctx context.Context, tenantID, partyID uuid.UUID, role
 	return result, err
 }
 
-func operationIDs(rows []store.ListLedgerEntriesRow) []uuid.UUID {
+func operationIDs(rows []store.AppLedgerEntry) []uuid.UUID {
 	ids := make([]uuid.UUID, len(rows))
 	for i := range rows {
 		ids[i] = rows[i].OperationID
