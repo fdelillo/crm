@@ -376,6 +376,18 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, $2, 'discarded', 'draft', 'discarded', $3) RETURNING id`, tenantID, quote, userID).Scan(&id)
 		return id, err
 	},
+	// T-005-B502 (005/data-model §3.5, §3.6): the document of a sent quote, and the active link to one.
+	"quote_documents": insertQuoteDocumentRow,
+	"quote_links": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+		document, err := insertQuoteDocumentRow(ctx, tx, tenantID, userID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `INSERT INTO app.quote_links (tenant_id, document_id, key_version, created_by) VALUES ($1, $2, 'v1', $3) RETURNING id`,
+			tenantID, document, userID).Scan(&id)
+		return id, err
+	},
 	"quote_commands": func(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
 		project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
 		if err != nil {
@@ -387,6 +399,25 @@ var CompanyInserters = map[string]Inserter{
 			VALUES ($1, gen_random_uuid(), $2, 'create', $3, $4, 1, $5, 1, 1, 'draft') RETURNING id`, tenantID, userID, quote, project, randomHash()).Scan(&id)
 		return id, err
 	},
+}
+
+// insertQuoteDocumentRow adds the document of a quote of its own, which it leaves as an emission does: sent, with the customer of its
+// project.
+func insertQuoteDocumentRow(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	project, quote, err := insertQuoteRow(ctx, tx, tenantID, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var id uuid.UUID
+	err = tx.QueryRow(ctx, `WITH sent AS (UPDATE app.quotes SET stored_status = 'sent', revision = revision + 1 WHERE tenant_id = $1 AND id = $2)
+		INSERT INTO app.quote_documents (tenant_id, quote_id, quote_revision, customer_id, currency, snapshot_version, snapshot, total_cents, total_currency,
+			object_key, content_type, byte_size, page_count, content_digest, issued_on, valid_until, document_timezone, sent_at, sent_by)
+		SELECT $1, $2, 1, p.customer_id, 'ARS', 1,
+			'{"company":{},"customer":{},"project":{},"quote":{},"items":[],"totals":{},"payment_terms":[]}'::jsonb, 1000, 'ARS',
+			'tenants/' || ($1::uuid)::text || '/quotes/' || ($2::uuid)::text || '/' || gen_random_uuid()::text || '.pdf', 'application/pdf', 10, 1, $5,
+			DATE '2027-01-02', DATE '2027-01-17', 'America/Argentina/Buenos_Aires', now(), $4
+		FROM app.projects p WHERE p.tenant_id = $1 AND p.id = $3 RETURNING id`, tenantID, quote, project, userID, randomHash()).Scan(&id)
+	return id, err
 }
 
 // insertQuoteRow adds a project and an empty draft of it with the next number of the company.
