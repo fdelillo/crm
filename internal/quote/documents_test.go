@@ -3,6 +3,7 @@ package quote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -92,8 +93,9 @@ func (f rendererFunc) Render(ctx context.Context, s DocumentSnapshot) (RenderedP
 	return f(ctx, s)
 }
 
-// T-005-B401, T-005-B403 (005/plan §4.3, §9): each way a document can fail. A logo that cannot be read, or that is no image, is the
-// recoverable error and the renderer is never asked for a document without it; a document past its limits is its fields; a bug of the
+// T-005-B401, T-005-B403 (005/plan §4.3, §9): each way a document can fail. A logo that the storage does not give is the
+// recoverable error, and the renderer is never asked for a document without it; one whose image cannot be used is its own error, since
+// trying again does not help; a document past its limits is its fields; a bug of the
 // renderer is neither; a database that is down stays what it is.
 func TestRenderDocumentErrors(t *testing.T) {
 	company := references.DocumentBranding{Company: references.DocumentContact{Name: "Taller"}, Location: time.UTC}
@@ -109,7 +111,7 @@ func TestRenderDocumentErrors(t *testing.T) {
 		"storage down":          {brandingErr: objectstore.ErrUnavailable, want: ErrProviderFailed},
 		"object missing":        {brandingErr: objectstore.ErrNotFound, want: ErrProviderFailed, not: []error{ErrNotFound, db.ErrNotFound}},
 		"database down":         {brandingErr: db.ErrUnavailable, want: db.ErrUnavailable, not: []error{ErrProviderFailed}},
-		"logo that is no image": {renderErr: ErrUnreadableLogo, want: ErrProviderFailed},
+		"logo that is no image": {renderErr: fmt.Errorf("test: %w", ErrUnreadableLogo), want: ErrUnreadableLogo, not: []error{ErrProviderFailed}},
 		"bug of the renderer":   {renderErr: bug, want: bug, not: []error{ErrProviderFailed, ErrInvalidState}},
 		"empty document":        {not: []error{ErrProviderFailed, ErrInvalidState}},
 	} {

@@ -30,7 +30,8 @@ var (
 	// the 422 of its content.
 	ErrDocumentTooLarge = errors.New("quote: the document is past its limits")
 	// ErrUnreadableLogo is a logo whose image cannot be decoded, or a JPEG with too many scans to try. The company has a logo, so the
-	// document is not made without it: it is the recoverable 503, until the logo is replaced (005/plan §4.3).
+	// document is not made without it, and trying again gives the same: it is the 422 of the logo, until an administrator replaces or
+	// removes it. A logo that the storage does not give is ErrProviderFailed instead (005/plan §4.3, contract 0.2.1).
 	ErrUnreadableLogo = errors.New("quote: the logo of the company cannot be decoded")
 )
 
@@ -223,7 +224,7 @@ func (s *Service) renderDocument(ctx context.Context, p authz.Principal, snapsho
 		documentsTotal.Add("preview/too_large", 1)
 		return RenderedPDF{}, FieldErrors{"document": "too_long"}
 	case errors.Is(err, ErrUnreadableLogo):
-		return RenderedPDF{}, s.documentFailed(ctx, "logo", fmt.Errorf("%w: %w", ErrProviderFailed, err))
+		return RenderedPDF{}, s.documentFailed(ctx, "logo", fmt.Errorf("quote: logo of the document: %w", err))
 	default:
 		return RenderedPDF{}, s.documentFailed(ctx, "render", fmt.Errorf("quote: render document: %w", err))
 	}
