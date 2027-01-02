@@ -8,6 +8,11 @@ WHERE tenant_id = @tenant_id
   AND (@include_archived::boolean OR archived_at IS NULL)
 ORDER BY CASE type WHEN 'income' THEN 0 ELSE 1 END, (system_key IS NULL), lower(name), id;
 
+-- name: ListCategoriesByIDs :many
+SELECT * FROM app.categories
+WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
+ORDER BY id;
+
 -- name: LockCategoriesByIDs :many
 SELECT * FROM app.categories
 WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])

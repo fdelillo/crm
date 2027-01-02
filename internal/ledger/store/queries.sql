@@ -9,6 +9,59 @@ SELECT party_id, role, removed_at
 FROM app.party_roles
 WHERE tenant_id = @tenant_id AND party_id = @party_id AND role = @role;
 
+-- name: InsertPurchase :one
+INSERT INTO app.purchases (tenant_id, operation_id, ledger_id, total_cents, currency, category_id, receipt_number, due_on, description, effective_on)
+VALUES (@tenant_id, @operation_id, @ledger_id, @total_cents, @currency, @category_id, @receipt_number, @due_on, @description, @effective_on)
+RETURNING id, tenant_id, operation_id, ledger_id, total_cents, currency, category_id, receipt_number, due_on, description, effective_on, created_at;
+
+-- name: InsertLedgerCostAllocation :one
+INSERT INTO app.ledger_cost_allocations (tenant_id, operation_id, project_id, origin_kind, purchase_id, amount_cents, currency, mode, basis_points, effective_on)
+VALUES (@tenant_id, @operation_id, @project_id, 'purchase', @purchase_id, @amount_cents, @currency, @mode, @basis_points, @effective_on)
+RETURNING id, tenant_id, operation_id, project_id, purchase_id, amount_cents, currency, mode, basis_points, effective_on, created_at;
+
+-- name: GetPurchase :one
+SELECT p.id, p.tenant_id, p.operation_id, p.ledger_id, p.total_cents, p.currency,
+       p.category_id,
+       p.receipt_number, p.due_on, p.description, p.effective_on, p.created_at
+FROM app.purchases p
+WHERE p.tenant_id = @tenant_id AND p.id = @id;
+
+-- name: GetPurchaseLedgerParty :one
+SELECT party_id FROM app.party_ledgers WHERE tenant_id = @tenant_id AND id = @ledger_id;
+
+-- name: GetPurchaseByOperation :one
+SELECT id FROM app.purchases WHERE tenant_id = @tenant_id AND operation_id = @operation_id;
+
+-- name: ListSupplierLedgerIDs :many
+SELECT id FROM app.party_ledgers WHERE tenant_id = @tenant_id AND party_id = @supplier_id AND role = 'supplier' ORDER BY currency;
+
+-- name: ListPurchases :many
+SELECT p.id, p.tenant_id, p.operation_id, p.ledger_id, p.total_cents, p.currency,
+       p.category_id,
+       p.receipt_number, p.due_on, p.description, p.effective_on, p.created_at
+FROM app.purchases p
+WHERE p.tenant_id = @tenant_id AND p.ledger_id = ANY(@ledger_ids::uuid[])
+  AND (@currency::text = '' OR p.currency = @currency)
+ORDER BY p.effective_on DESC, p.created_at DESC, p.id DESC
+LIMIT @limit_rows OFFSET @offset_rows;
+
+-- name: ListPurchaseAllocations :many
+SELECT id, project_id, amount_cents, currency, mode, basis_points
+FROM app.ledger_cost_allocations
+WHERE tenant_id = @tenant_id AND purchase_id = @purchase_id
+ORDER BY project_id;
+
+-- name: ListPurchaseAllocationsByPurchaseIDs :many
+SELECT id, purchase_id, project_id, amount_cents, currency, mode, basis_points
+FROM app.ledger_cost_allocations
+WHERE tenant_id = @tenant_id AND purchase_id = ANY(@purchase_ids::uuid[])
+ORDER BY purchase_id, project_id;
+
+-- name: ListPurchaseCostProjectIDs :many
+SELECT project_id FROM app.ledger_cost_allocations
+WHERE tenant_id = @tenant_id AND purchase_id = @purchase_id
+ORDER BY project_id;
+
 -- name: EnsureLedger :one
 INSERT INTO app.party_ledgers (tenant_id, party_id, role, currency)
 VALUES (@tenant_id, @party_id, @role, @currency)
@@ -57,7 +110,12 @@ UNION ALL
 SELECT pl.party_id, pl.role, pl.id AS ledger_id
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
-WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id;
+WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id
+UNION ALL
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.purchases p
+JOIN app.party_ledgers pl ON pl.tenant_id = p.tenant_id AND pl.id = p.ledger_id
+WHERE p.tenant_id = @tenant_id AND p.operation_id = @operation_id;
 
 -- name: ListSettlementParts :many
 SELECT id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,

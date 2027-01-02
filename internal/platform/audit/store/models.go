@@ -112,6 +112,35 @@ type AppCustomerReceipt struct {
 	CreatedAt       time.Time
 }
 
+type AppEmployeeCharge struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+	LedgerID    uuid.UUID
+	TotalCents  int64
+	Currency    string
+	CategoryID  uuid.UUID
+	Description string
+	EffectiveOn pgtype.Date
+	CreatedAt   time.Time
+}
+
+type AppLedgerCostAllocation struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	OperationID      uuid.UUID
+	ProjectID        uuid.UUID
+	OriginKind       string
+	PurchaseID       uuid.NullUUID
+	EmployeeChargeID uuid.NullUUID
+	AmountCents      int64
+	Currency         string
+	Mode             string
+	BasisPoints      pgtype.Int4
+	EffectiveOn      pgtype.Date
+	CreatedAt        time.Time
+}
+
 type AppLedgerEntry struct {
 	ID                uuid.UUID
 	TenantID          uuid.UUID
@@ -266,6 +295,20 @@ type AppPartyRole struct {
 	UpdatedAt            time.Time
 }
 
+type AppPaymentApplication struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	LedgerID         uuid.UUID
+	OperationID      uuid.UUID
+	SourcePaymentID  uuid.NullUUID
+	SourceOpeningID  uuid.NullUUID
+	TargetPurchaseID uuid.NullUUID
+	TargetOpeningID  uuid.NullUUID
+	AmountCents      int64
+	Currency         string
+	CreatedAt        time.Time
+}
+
 type AppProject struct {
 	ID                    uuid.UUID
 	TenantID              uuid.UUID
@@ -352,6 +395,21 @@ type AppProjectStageChange struct {
 	ToType      string
 	ActorUserID uuid.UUID
 	CreatedAt   time.Time
+}
+
+type AppPurchase struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	OperationID   uuid.UUID
+	LedgerID      uuid.UUID
+	TotalCents    int64
+	Currency      string
+	CategoryID    uuid.UUID
+	ReceiptNumber pgtype.Text
+	DueOn         pgtype.Date
+	Description   string
+	EffectiveOn   pgtype.Date
+	CreatedAt     time.Time
 }
 
 type AppQuote struct {
@@ -494,6 +552,33 @@ type AppStage struct {
 	DeletedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type AppSupplierCreditApplication struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	AmountCents     int64
+	Currency        string
+	ApplicationMode string
+	Description     string
+	EffectiveOn     pgtype.Date
+	CreatedAt       time.Time
+}
+
+type AppSupplierPayment struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	OperationID     uuid.UUID
+	LedgerID        uuid.UUID
+	TotalCents      int64
+	Currency        string
+	CategoryID      uuid.UUID
+	CategoryMode    string
+	ApplicationMode string
+	Description     string
+	CreatedAt       time.Time
 }
 
 type AppTenant struct {

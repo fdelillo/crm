@@ -17,6 +17,7 @@ import (
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
@@ -221,5 +222,105 @@ func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	}
 	if openingVoidRows != 1 || openingCommandRows != 1 || openingCommandMatchRows != 1 || openingAuditRows != 1 || openingReasonRows != 0 || receiptVoidRows != 1 || receiptCommandRows != 1 || receiptCommandMatchRows != 1 || receiptLedgerAuditRows != 1 || receiptCashAuditRows != 1 || receiptReasonRows != 0 {
 		t.Fatalf("void persistence: opening tombstones/commands/match/audit/reason=%d/%d/%d/%d/%d receipt tombstones/commands/match/ledger audit/cash audit/reason=%d/%d/%d/%d/%d/%d; want 1/1/1/1/0 and 1/1/1/1/1/0", openingVoidRows, openingCommandRows, openingCommandMatchRows, openingAuditRows, openingReasonRows, receiptVoidRows, receiptCommandRows, receiptCommandMatchRows, receiptLedgerAuditRows, receiptCashAuditRows, receiptReasonRows)
+	}
+}
+
+// T-007-F2-A: purchase create/read/list and the shared 006 void route use real tenant-scoped services.
+func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	ledgerService := ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(ledgerService)
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock,
+		cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, ledgerService)
+	root := app.NewRootHandler(app.RootDeps{API: api, Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()}, app.NewCommonMiddleware(f.Logger, true, nil))
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	supplier := createPartyAs(t, f, f.A, "HTTP supplier", "11 4567-8901", party.RoleSupplier)
+	category, err := f.Settings.CreateCategory(ctx, admin.Principal, "Purchase expense", "expense", settings.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectCustomer := createPartyAs(t, f, f.A, "Cost customer", "11 4567-8902", party.RoleCustomer)
+	project := createProjectAs(t, f, f.A, projectCustomer.ID, "Cost project")
+	requestID := uuid.New()
+	body := []byte(fmt.Sprintf(`{"request_id":"%s","supplier_id":"%s","effective_on":"%s","purchase":{"amount":{"amount_cents":101,"currency":"ARS"},"category_id":"%s","description":"Freight","allocations":[{"project_id":"%s","amount":{"amount_cents":51,"currency":"ARS"}}]}}`, requestID, supplier.ID, today, category.ID, project.ID))
+	created := isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", body, "", http.StatusCreated)
+	var purchase ledger.PurchaseReceipt
+	if err := json.Unmarshal(created.Body.Bytes(), &purchase); err != nil {
+		t.Fatal(err)
+	}
+	if purchase.ResourceID == uuid.Nil || len(purchase.RelatedResourceIDs) != 1 {
+		t.Fatalf("purchase response=%s", created.Body.String())
+	}
+	replay := isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", body, "", http.StatusCreated)
+	if replay.Body.String() != created.Body.String() {
+		t.Fatalf("replay differs: first=%s replay=%s", created.Body.String(), replay.Body.String())
+	}
+	conflictBody := strings.Replace(string(body), `"description":"Freight"`, `"description":"Changed"`, 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(conflictBody), "", http.StatusConflict)
+	nullBody := strings.Replace(string(body), `"description":"Freight"`, `"description":null`, 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(nullBody), "", http.StatusBadRequest)
+	rangeBody := strings.Replace(string(body), `"amount_cents":101`, `"amount_cents":0`, 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(rangeBody), "", http.StatusUnprocessableEntity)
+	dateRangeBody := strings.Replace(string(body), today, f.Clock.Now().In(location).AddDate(0, 0, 2).Format("2006-01-02"), 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(dateRangeBody), "", http.StatusUnprocessableEntity)
+	nullAllocationCurrency := strings.Replace(string(body), `"currency":"ARS"}}]`, `"currency":null}}]`, 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(nullAllocationCurrency), "", http.StatusBadRequest)
+	for _, tc := range []struct {
+		name       string
+		malformed  string
+		validValue string
+	}{
+		{name: "purchase amount", malformed: strings.Replace(string(body), `"amount_cents":101`, `"amount_cents":null`, 1), validValue: `"amount_cents":101`},
+		{name: "allocation amount", malformed: strings.Replace(string(body), `"amount_cents":51`, `"amount_cents":null`, 1), validValue: `"amount_cents":51`},
+	} {
+		t.Run("null "+tc.name, func(t *testing.T) {
+			replayID := uuid.New().String()
+			malformed := strings.Replace(tc.malformed, requestID.String(), replayID, 1)
+			isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(malformed), "", http.StatusBadRequest)
+			valid := strings.Replace(malformed, `"amount_cents":null`, tc.validValue, 1)
+			isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(valid), "", http.StatusCreated)
+		})
+	}
+	t.Run("missing allocation currency", func(t *testing.T) {
+		replayID := uuid.New().String()
+		malformed := strings.Replace(string(body), requestID.String(), replayID, 1)
+		malformed = strings.Replace(malformed, `,"currency":"ARS"}}]`, `}}]`, 1)
+		isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(malformed), "", http.StatusBadRequest)
+		valid := strings.Replace(malformed, `"amount_cents":51}}]`, `"amount_cents":51,"currency":"ARS"}}]`, 1)
+		isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(valid), "", http.StatusCreated)
+	})
+	missingSupplier := strings.Replace(string(body), supplier.ID.String(), uuid.NewString(), 1)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(missingSupplier), "", http.StatusNotFound)
+	path := "/api/v1/purchases/" + purchase.ResourceID.String()
+	detail := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, path, "", nil, "", http.StatusOK)
+	var purchaseDetail ledger.Purchase
+	if err := json.Unmarshal(detail.Body.Bytes(), &purchaseDetail); err != nil {
+		t.Fatal(err)
+	}
+	if len(purchaseDetail.Allocations) != 1 || purchaseDetail.Allocations[0].Amount.AmountCents != 51 || purchaseDetail.Pending.AmountCents != 101 {
+		t.Fatalf("purchase detail=%s", detail.Body.String())
+	}
+	if got := isolationRequest(t, root, ctx, f.B.Users["admin"].Cookie, http.MethodGet, path, "", nil, "", http.StatusNotFound); got.Code != http.StatusNotFound {
+		t.Fatalf("foreign detail status=%d body=%s", got.Code, got.Body.String())
+	}
+	listPath := "/api/v1/purchases?supplier_id=" + supplier.ID.String()
+	if got := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, listPath, "", nil, "", http.StatusOK); !strings.Contains(got.Body.String(), purchase.ResourceID.String()) {
+		t.Fatalf("list response=%s", got.Body.String())
+	}
+	voidBody := []byte(fmt.Sprintf(`{"request_id":"%s","reason":"Duplicate invoice"}`, uuid.New()))
+	voided := isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/operations/"+purchase.OperationID.String()+"/void", "application/json", voidBody, "", http.StatusOK)
+	if !strings.Contains(voided.Body.String(), purchase.OperationID.String()) {
+		t.Fatalf("void response=%s", voided.Body.String())
+	}
+	pendingList := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, listPath+"&pending_only=true", "", nil, "", http.StatusOK)
+	if strings.Contains(pendingList.Body.String(), purchase.ResourceID.String()) {
+		t.Fatalf("voided purchase leaked into pending-only results: %s", pendingList.Body.String())
 	}
 }

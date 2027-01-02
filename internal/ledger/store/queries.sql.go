@@ -186,6 +186,71 @@ func (q *Queries) GetPartyRole(ctx context.Context, arg GetPartyRoleParams) (Get
 	return i, err
 }
 
+const getPurchase = `-- name: GetPurchase :one
+SELECT p.id, p.tenant_id, p.operation_id, p.ledger_id, p.total_cents, p.currency,
+       p.category_id,
+       p.receipt_number, p.due_on, p.description, p.effective_on, p.created_at
+FROM app.purchases p
+WHERE p.tenant_id = $1 AND p.id = $2
+`
+
+type GetPurchaseParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) GetPurchase(ctx context.Context, arg GetPurchaseParams) (AppPurchase, error) {
+	row := q.db.QueryRow(ctx, getPurchase, arg.TenantID, arg.ID)
+	var i AppPurchase
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.LedgerID,
+		&i.TotalCents,
+		&i.Currency,
+		&i.CategoryID,
+		&i.ReceiptNumber,
+		&i.DueOn,
+		&i.Description,
+		&i.EffectiveOn,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPurchaseByOperation = `-- name: GetPurchaseByOperation :one
+SELECT id FROM app.purchases WHERE tenant_id = $1 AND operation_id = $2
+`
+
+type GetPurchaseByOperationParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+func (q *Queries) GetPurchaseByOperation(ctx context.Context, arg GetPurchaseByOperationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getPurchaseByOperation, arg.TenantID, arg.OperationID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getPurchaseLedgerParty = `-- name: GetPurchaseLedgerParty :one
+SELECT party_id FROM app.party_ledgers WHERE tenant_id = $1 AND id = $2
+`
+
+type GetPurchaseLedgerPartyParams struct {
+	TenantID uuid.UUID
+	LedgerID uuid.UUID
+}
+
+func (q *Queries) GetPurchaseLedgerParty(ctx context.Context, arg GetPurchaseLedgerPartyParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getPurchaseLedgerParty, arg.TenantID, arg.LedgerID)
+	var party_id uuid.UUID
+	err := row.Scan(&party_id)
+	return party_id, err
+}
+
 const getVoidReferenceByOperation = `-- name: GetVoidReferenceByOperation :one
 SELECT pl.party_id, pl.role, pl.id AS ledger_id
 FROM app.party_openings po
@@ -196,6 +261,11 @@ SELECT pl.party_id, pl.role, pl.id AS ledger_id
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
 WHERE cr.tenant_id = $1 AND cr.operation_id = $2
+UNION ALL
+SELECT pl.party_id, pl.role, pl.id AS ledger_id
+FROM app.purchases p
+JOIN app.party_ledgers pl ON pl.tenant_id = p.tenant_id AND pl.id = p.ledger_id
+WHERE p.tenant_id = $1 AND p.operation_id = $2
 `
 
 type GetVoidReferenceByOperationParams struct {
@@ -315,6 +385,67 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (AppLe
 	return i, err
 }
 
+const insertLedgerCostAllocation = `-- name: InsertLedgerCostAllocation :one
+INSERT INTO app.ledger_cost_allocations (tenant_id, operation_id, project_id, origin_kind, purchase_id, amount_cents, currency, mode, basis_points, effective_on)
+VALUES ($1, $2, $3, 'purchase', $4, $5, $6, $7, $8, $9)
+RETURNING id, tenant_id, operation_id, project_id, purchase_id, amount_cents, currency, mode, basis_points, effective_on, created_at
+`
+
+type InsertLedgerCostAllocationParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+	ProjectID   uuid.UUID
+	PurchaseID  uuid.NullUUID
+	AmountCents int64
+	Currency    string
+	Mode        string
+	BasisPoints pgtype.Int4
+	EffectiveOn pgtype.Date
+}
+
+type InsertLedgerCostAllocationRow struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+	ProjectID   uuid.UUID
+	PurchaseID  uuid.NullUUID
+	AmountCents int64
+	Currency    string
+	Mode        string
+	BasisPoints pgtype.Int4
+	EffectiveOn pgtype.Date
+	CreatedAt   time.Time
+}
+
+func (q *Queries) InsertLedgerCostAllocation(ctx context.Context, arg InsertLedgerCostAllocationParams) (InsertLedgerCostAllocationRow, error) {
+	row := q.db.QueryRow(ctx, insertLedgerCostAllocation,
+		arg.TenantID,
+		arg.OperationID,
+		arg.ProjectID,
+		arg.PurchaseID,
+		arg.AmountCents,
+		arg.Currency,
+		arg.Mode,
+		arg.BasisPoints,
+		arg.EffectiveOn,
+	)
+	var i InsertLedgerCostAllocationRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.ProjectID,
+		&i.PurchaseID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Mode,
+		&i.BasisPoints,
+		&i.EffectiveOn,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertOpening = `-- name: InsertOpening :one
 INSERT INTO app.party_openings (tenant_id, operation_id, ledger_id, signed_balance_cents, currency,
     effective_on, description, residual_confirmed)
@@ -354,6 +485,56 @@ func (q *Queries) InsertOpening(ctx context.Context, arg InsertOpeningParams) (A
 		&i.EffectiveOn,
 		&i.Description,
 		&i.ResidualConfirmed,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertPurchase = `-- name: InsertPurchase :one
+INSERT INTO app.purchases (tenant_id, operation_id, ledger_id, total_cents, currency, category_id, receipt_number, due_on, description, effective_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, tenant_id, operation_id, ledger_id, total_cents, currency, category_id, receipt_number, due_on, description, effective_on, created_at
+`
+
+type InsertPurchaseParams struct {
+	TenantID      uuid.UUID
+	OperationID   uuid.UUID
+	LedgerID      uuid.UUID
+	TotalCents    int64
+	Currency      string
+	CategoryID    uuid.UUID
+	ReceiptNumber pgtype.Text
+	DueOn         pgtype.Date
+	Description   string
+	EffectiveOn   pgtype.Date
+}
+
+func (q *Queries) InsertPurchase(ctx context.Context, arg InsertPurchaseParams) (AppPurchase, error) {
+	row := q.db.QueryRow(ctx, insertPurchase,
+		arg.TenantID,
+		arg.OperationID,
+		arg.LedgerID,
+		arg.TotalCents,
+		arg.Currency,
+		arg.CategoryID,
+		arg.ReceiptNumber,
+		arg.DueOn,
+		arg.Description,
+		arg.EffectiveOn,
+	)
+	var i AppPurchase
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OperationID,
+		&i.LedgerID,
+		&i.TotalCents,
+		&i.Currency,
+		&i.CategoryID,
+		&i.ReceiptNumber,
+		&i.DueOn,
+		&i.Description,
+		&i.EffectiveOn,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -687,6 +868,193 @@ func (q *Queries) ListOpeningsForLedger(ctx context.Context, arg ListOpeningsFor
 	return items, nil
 }
 
+const listPurchaseAllocations = `-- name: ListPurchaseAllocations :many
+SELECT id, project_id, amount_cents, currency, mode, basis_points
+FROM app.ledger_cost_allocations
+WHERE tenant_id = $1 AND purchase_id = $2
+ORDER BY project_id
+`
+
+type ListPurchaseAllocationsParams struct {
+	TenantID   uuid.UUID
+	PurchaseID uuid.NullUUID
+}
+
+type ListPurchaseAllocationsRow struct {
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	AmountCents int64
+	Currency    string
+	Mode        string
+	BasisPoints pgtype.Int4
+}
+
+func (q *Queries) ListPurchaseAllocations(ctx context.Context, arg ListPurchaseAllocationsParams) ([]ListPurchaseAllocationsRow, error) {
+	rows, err := q.db.Query(ctx, listPurchaseAllocations, arg.TenantID, arg.PurchaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPurchaseAllocationsRow
+	for rows.Next() {
+		var i ListPurchaseAllocationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AmountCents,
+			&i.Currency,
+			&i.Mode,
+			&i.BasisPoints,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurchaseAllocationsByPurchaseIDs = `-- name: ListPurchaseAllocationsByPurchaseIDs :many
+SELECT id, purchase_id, project_id, amount_cents, currency, mode, basis_points
+FROM app.ledger_cost_allocations
+WHERE tenant_id = $1 AND purchase_id = ANY($2::uuid[])
+ORDER BY purchase_id, project_id
+`
+
+type ListPurchaseAllocationsByPurchaseIDsParams struct {
+	TenantID    uuid.UUID
+	PurchaseIds []uuid.UUID
+}
+
+type ListPurchaseAllocationsByPurchaseIDsRow struct {
+	ID          uuid.UUID
+	PurchaseID  uuid.NullUUID
+	ProjectID   uuid.UUID
+	AmountCents int64
+	Currency    string
+	Mode        string
+	BasisPoints pgtype.Int4
+}
+
+func (q *Queries) ListPurchaseAllocationsByPurchaseIDs(ctx context.Context, arg ListPurchaseAllocationsByPurchaseIDsParams) ([]ListPurchaseAllocationsByPurchaseIDsRow, error) {
+	rows, err := q.db.Query(ctx, listPurchaseAllocationsByPurchaseIDs, arg.TenantID, arg.PurchaseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPurchaseAllocationsByPurchaseIDsRow
+	for rows.Next() {
+		var i ListPurchaseAllocationsByPurchaseIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PurchaseID,
+			&i.ProjectID,
+			&i.AmountCents,
+			&i.Currency,
+			&i.Mode,
+			&i.BasisPoints,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurchaseCostProjectIDs = `-- name: ListPurchaseCostProjectIDs :many
+SELECT project_id FROM app.ledger_cost_allocations
+WHERE tenant_id = $1 AND purchase_id = $2
+ORDER BY project_id
+`
+
+type ListPurchaseCostProjectIDsParams struct {
+	TenantID   uuid.UUID
+	PurchaseID uuid.NullUUID
+}
+
+func (q *Queries) ListPurchaseCostProjectIDs(ctx context.Context, arg ListPurchaseCostProjectIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listPurchaseCostProjectIDs, arg.TenantID, arg.PurchaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var project_id uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurchases = `-- name: ListPurchases :many
+SELECT p.id, p.tenant_id, p.operation_id, p.ledger_id, p.total_cents, p.currency,
+       p.category_id,
+       p.receipt_number, p.due_on, p.description, p.effective_on, p.created_at
+FROM app.purchases p
+WHERE p.tenant_id = $1 AND p.ledger_id = ANY($2::uuid[])
+  AND ($3::text = '' OR p.currency = $3)
+ORDER BY p.effective_on DESC, p.created_at DESC, p.id DESC
+LIMIT $5 OFFSET $4
+`
+
+type ListPurchasesParams struct {
+	TenantID   uuid.UUID
+	LedgerIds  []uuid.UUID
+	Currency   string
+	OffsetRows int32
+	LimitRows  int32
+}
+
+func (q *Queries) ListPurchases(ctx context.Context, arg ListPurchasesParams) ([]AppPurchase, error) {
+	rows, err := q.db.Query(ctx, listPurchases,
+		arg.TenantID,
+		arg.LedgerIds,
+		arg.Currency,
+		arg.OffsetRows,
+		arg.LimitRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppPurchase
+	for rows.Next() {
+		var i AppPurchase
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OperationID,
+			&i.LedgerID,
+			&i.TotalCents,
+			&i.Currency,
+			&i.CategoryID,
+			&i.ReceiptNumber,
+			&i.DueOn,
+			&i.Description,
+			&i.EffectiveOn,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSettlementParts = `-- name: ListSettlementParts :many
 SELECT id, tenant_id, operation_id, position, medium, account_id, cash_movement_id,
     cash_amount_cents, cash_currency, settlement_amount_cents, settlement_currency, created_at
@@ -726,6 +1094,35 @@ func (q *Queries) ListSettlementParts(ctx context.Context, arg ListSettlementPar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSupplierLedgerIDs = `-- name: ListSupplierLedgerIDs :many
+SELECT id FROM app.party_ledgers WHERE tenant_id = $1 AND party_id = $2 AND role = 'supplier' ORDER BY currency
+`
+
+type ListSupplierLedgerIDsParams struct {
+	TenantID   uuid.UUID
+	SupplierID uuid.UUID
+}
+
+func (q *Queries) ListSupplierLedgerIDs(ctx context.Context, arg ListSupplierLedgerIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSupplierLedgerIDs, arg.TenantID, arg.SupplierID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

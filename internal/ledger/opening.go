@@ -63,14 +63,16 @@ type AuthorReader interface {
 }
 
 type Service struct {
-	runner    db.TxRunner
-	audit     audit.Recorder
-	roles     RoleLocker
-	locations LocationReader
-	authors   AuthorReader
-	clock     clock.Clock
-	cash      CashPoster
-	cashVoid  CashVoidParticipant
+	runner             db.TxRunner
+	audit              audit.Recorder
+	roles              RoleLocker
+	locations          LocationReader
+	authors            AuthorReader
+	clock              clock.Clock
+	cash               CashPoster
+	cashVoid           CashVoidParticipant
+	costProjects       CostProjectLocker
+	purchaseCategories PurchaseCategoryReader
 }
 
 // CashPoster is the ledger's transaction-bound dependency on cash. The cash module remains
