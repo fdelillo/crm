@@ -48,7 +48,7 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 	if err != nil {
 		return operation.VoidReceipt{}, err
 	}
-	if preflight.Owner != operation.OwnerLedger || (preflight.Kind != operation.KindPartyOpening && preflight.Kind != operation.KindCustomerReceipt) || ref.partyID == uuid.Nil {
+	if preflight.Owner != operation.OwnerLedger || (preflight.Kind != operation.KindPartyOpening && preflight.Kind != operation.KindCustomerReceipt && preflight.Kind != operation.KindSupplierPurchase) || ref.partyID == uuid.Nil {
 		return operation.VoidReceipt{}, cash.ErrVoidInvalidState
 	}
 	var receipt operation.VoidReceipt
@@ -84,6 +84,24 @@ func (s *Service) VoidOperation(ctx context.Context, p authz.Principal, operatio
 			AccountRevisions: []operation.CommandRevision{}, Warnings: []string{}}
 		if op.Void != nil {
 			return saveLedgerVoidCommand(ctx, ops, tx, p, operationID, input.RequestID, fingerprint, receipt)
+		}
+		if op.Kind == operation.KindSupplierPurchase {
+			purchaseID, err := store.New(tx).GetPurchaseByOperation(ctx, store.GetPurchaseByOperationParams{TenantID: p.TenantID, OperationID: operationID})
+			if err != nil {
+				return db.MapError(err)
+			}
+			projectIDs, err := store.New(tx).ListPurchaseCostProjectIDs(ctx, store.ListPurchaseCostProjectIDsParams{TenantID: p.TenantID, PurchaseID: uuid.NullUUID{UUID: purchaseID, Valid: true}})
+			if err != nil {
+				return db.MapError(err)
+			}
+			if len(projectIDs) > 0 {
+				if s.costProjects == nil {
+					return db.ErrUnavailable
+				}
+				if _, err := s.costProjects.LockCostProjectsInTx(ctx, tx, p, projectIDs); err != nil {
+					return err
+				}
+			}
 		}
 		plan, err := s.cashVoid.PrepareVoidInTx(ctx, tx, p, op)
 		if err != nil {

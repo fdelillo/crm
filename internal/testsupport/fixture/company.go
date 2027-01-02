@@ -448,7 +448,7 @@ func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Compan
 	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
-		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings" || name == "customer_receipts" || name == "settlement_parts") {
+		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings" || name == "customer_receipts" || name == "settlement_parts" || name == "purchases" || name == "employee_charges" || name == "ledger_cost_allocations" || name == "supplier_payments" || name == "supplier_credit_applications" || name == "payment_applications") {
 			continue
 		}
 		if name != "tenants" && name != "users" {
@@ -559,4 +559,138 @@ func insertProjectRow(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID
 		VALUES ($1, (SELECT coalesce(max(number), 0) + 1 FROM app.projects WHERE tenant_id = $1), 'Fixture project', 'fixture project',
 			$2, $3, 'ARS', 'normal', 1, gen_random_uuid(), $4, repeat('0', 64)) RETURNING id`, tenantID, party, stage, userID).Scan(&project)
 	return project, stage, err
+}
+
+func init() {
+	CompanyInserters["purchases"] = insertPurchaseFixture
+	CompanyInserters["ledger_cost_allocations"] = insertLedgerCostAllocationFixture
+	CompanyInserters["supplier_payments"] = insertSupplierPaymentFixture
+	CompanyInserters["supplier_credit_applications"] = insertSupplierCreditFixture
+	CompanyInserters["payment_applications"] = insertPaymentApplicationFixture
+	CompanyInserters["employee_charges"] = insertEmployeeChargeFixture
+}
+
+func insertEmployeeChargeFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	var partyID, ledgerID, categoryID, operationID, id uuid.UUID
+	name := "Fixture employee " + uuid.NewString()
+	if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id,name,search_name,kind) VALUES ($1,$2,$2,'person') RETURNING id`, tenantID, name).Scan(&partyID); err != nil {
+		return uuid.Nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO app.party_roles (tenant_id,party_id,role) VALUES ($1,$2,'employee')`, tenantID, partyID); err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id,party_id,role,currency) VALUES ($1,$2,'employee','ARS') RETURNING id`, tenantID, partyID).Scan(&ledgerID); err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx employee "+uuid.NewString()).Scan(&categoryID); err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','employee_charge',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+		return uuid.Nil, err
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO app.employee_charges (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,description,effective_on) VALUES ($1,$2,$3,100,'ARS',$4,'Fixture employee charge',current_date) RETURNING id`, tenantID, operationID, ledgerID, categoryID).Scan(&id)
+	return id, err
+}
+
+func insertSupplierLedgerFixture(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (uuid.UUID, uuid.UUID, error) {
+	var partyID, ledgerID uuid.UUID
+	name := "Fixture supplier " + uuid.NewString()
+	if err := tx.QueryRow(ctx, `INSERT INTO app.parties (tenant_id,name,search_name,kind) VALUES ($1,$2,$2,'person') RETURNING id`, tenantID, name).Scan(&partyID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO app.party_roles (tenant_id,party_id,role) VALUES ($1,$2,'supplier')`, tenantID, partyID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id,party_id,role,currency) VALUES ($1,$2,'supplier','ARS') RETURNING id`, tenantID, partyID).Scan(&ledgerID); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	return partyID, ledgerID, nil
+}
+
+func insertPurchaseFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	_, ledgerID, err := insertSupplierLedgerFixture(ctx, tx, tenantID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var categoryID, operationID, purchaseID uuid.UUID
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx purchase "+uuid.NewString()).Scan(&categoryID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_purchase',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+		return uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.purchases (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,description,effective_on) VALUES ($1,$2,$3,100,'ARS',$4,'Fixture purchase',current_date) RETURNING id`, tenantID, operationID, ledgerID, categoryID).Scan(&purchaseID)
+	return purchaseID, err
+}
+
+func insertLedgerCostAllocationFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	purchaseID, err := insertPurchaseFixture(ctx, tx, tenantID, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	projectID, _, err := insertProjectRow(ctx, tx, tenantID, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var operationID uuid.UUID
+	if err = tx.QueryRow(ctx, `SELECT operation_id FROM app.purchases WHERE tenant_id=$1 AND id=$2`, tenantID, purchaseID).Scan(&operationID); err != nil {
+		return uuid.Nil, err
+	}
+	var id uuid.UUID
+	err = tx.QueryRow(ctx, `INSERT INTO app.ledger_cost_allocations (tenant_id,operation_id,project_id,origin_kind,purchase_id,amount_cents,currency,mode,effective_on) VALUES ($1,$2,$3,'purchase',$4,50,'ARS','amount',current_date) RETURNING id`, tenantID, operationID, projectID, purchaseID).Scan(&id)
+	return id, err
+}
+
+func insertSupplierPaymentFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	_, ledgerID, err := insertSupplierLedgerFixture(ctx, tx, tenantID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var categoryID, operationID, id uuid.UUID
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx payment "+uuid.NewString()).Scan(&categoryID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_payment',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+		return uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description,effective_on) VALUES ($1,$2,$3,100,'ARS',$4,'explicit','automatic','Fixture payment',current_date) RETURNING id`, tenantID, operationID, ledgerID, categoryID).Scan(&id)
+	return id, err
+}
+
+func insertSupplierCreditFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	_, ledgerID, err := insertSupplierLedgerFixture(ctx, tx, tenantID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var operationID, id uuid.UUID
+	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_credit_application',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
+		return uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.supplier_credit_applications (tenant_id,operation_id,ledger_id,amount_cents,currency,application_mode,description,effective_on) VALUES ($1,$2,$3,50,'ARS','automatic','Fixture credit',current_date) RETURNING id`, tenantID, operationID, ledgerID).Scan(&id)
+	return id, err
+}
+
+func insertPaymentApplicationFixture(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID) (uuid.UUID, error) {
+	_, ledgerID, err := insertSupplierLedgerFixture(ctx, tx, tenantID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var categoryID, purchaseOperationID, purchaseID, paymentOperationID, paymentID, id uuid.UUID
+	if err = tx.QueryRow(ctx, `INSERT INTO app.categories (tenant_id,name,type) VALUES ($1,$2,'expense') RETURNING id`, tenantID, "Fx apply "+uuid.NewString()).Scan(&categoryID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_purchase',current_date,$2) RETURNING id`, tenantID, userID).Scan(&purchaseOperationID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.purchases (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,description,effective_on) VALUES ($1,$2,$3,100,'ARS',$4,'Fixture target purchase',current_date) RETURNING id`, tenantID, purchaseOperationID, ledgerID, categoryID).Scan(&purchaseID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_payment',current_date,$2) RETURNING id`, tenantID, userID).Scan(&paymentOperationID); err != nil {
+		return uuid.Nil, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description,effective_on) VALUES ($1,$2,$3,50,'ARS',$4,'explicit','automatic','Fixture source payment',current_date) RETURNING id`, tenantID, paymentOperationID, ledgerID, categoryID).Scan(&paymentID); err != nil {
+		return uuid.Nil, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO app.payment_applications (tenant_id,ledger_id,operation_id,source_payment_id,target_purchase_id,amount_cents,currency) VALUES ($1,$2,$3,$4,$5,50,'ARS') RETURNING id`, tenantID, ledgerID, paymentOperationID, paymentID, purchaseID).Scan(&id)
+	return id, err
 }

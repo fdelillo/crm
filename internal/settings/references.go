@@ -10,6 +10,37 @@ import (
 	"github.com/google/uuid"
 )
 
+// LockCategoryForPurchaseInTx locks a category before a supplier role lock and reports its current state.
+func (s *Service) LockCategoryForPurchaseInTx(ctx context.Context, tx db.Tx, tenantID, id uuid.UUID) (Category, error) {
+	row, err := store.New(tx).LockCategory(ctx, store.LockCategoryParams{TenantID: tenantID, ID: id})
+	if err != nil {
+		return Category{}, db.MapError(err)
+	}
+	return categoryFromRow(row), nil
+}
+
+// CategoryForPurchaseInTx reads the current category label for a private purchase response.
+func (s *Service) CategoryForPurchaseInTx(ctx context.Context, tx db.Tx, tenantID, id uuid.UUID) (Category, error) {
+	row, err := store.New(tx).GetCategoryByID(ctx, store.GetCategoryByIDParams{TenantID: tenantID, ID: id})
+	if err != nil {
+		return Category{}, db.MapError(err)
+	}
+	return categoryFromRow(row), nil
+}
+
+// CategoriesForPurchaseInTx reads labels for a purchase page in one settings-owned query.
+func (s *Service) CategoriesForPurchaseInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Category, error) {
+	rows, err := store.New(tx).ListCategoriesByIDs(ctx, store.ListCategoriesByIDsParams{TenantID: tenantID, Ids: ids})
+	if err != nil {
+		return nil, db.MapError(err)
+	}
+	result := make(map[uuid.UUID]Category, len(rows))
+	for _, row := range rows {
+		result[row.ID] = categoryFromRow(row)
+	}
+	return result, nil
+}
+
 // SystemCategoryInTx reads one active system category by its immutable key. Callers may use
 // the returned id in the same transaction without locking the category: system categories
 // cannot be archived and their key/type are immutable.

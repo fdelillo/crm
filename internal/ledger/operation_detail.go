@@ -11,6 +11,7 @@ import (
 	"github.com/fdelillo/crm/internal/operation"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/google/uuid"
 )
 
@@ -63,6 +64,8 @@ func (s *Service) GetLedgerOperation(ctx context.Context, p authz.Principal, ope
 			resourceKind = "opening"
 		case ref.Owner == operation.OwnerLedger && ref.Kind == operation.KindCustomerReceipt:
 			resourceKind = "receipt"
+		case ref.Owner == operation.OwnerLedger && ref.Kind == operation.KindSupplierPurchase:
+			resourceKind = "purchase"
 		default:
 			return db.ErrNotFound
 		}
@@ -100,6 +103,44 @@ func (s *Service) GetLedgerOperation(ctx context.Context, p authz.Principal, ope
 			result.Settlements, err = s.operationSettlementsInTx(ctx, tx, p.TenantID, operationID)
 			if err != nil {
 				return err
+			}
+		}
+		if ref.Kind == operation.KindSupplierPurchase {
+			allocations, err := store.New(tx).ListPurchaseAllocations(ctx, store.ListPurchaseAllocationsParams{TenantID: p.TenantID, PurchaseID: uuid.NullUUID{UUID: resourceID, Valid: true}})
+			if err != nil {
+				return db.MapError(err)
+			}
+			if len(allocations) > 0 {
+				if s.costProjects == nil {
+					return db.ErrUnavailable
+				}
+				ids := make([]uuid.UUID, len(allocations))
+				for i := range allocations {
+					ids[i] = allocations[i].ProjectID
+				}
+				labels, err := s.costProjects.ProjectLabelsInTx(ctx, tx, p.TenantID, ids)
+				if err != nil {
+					return err
+				}
+				byID := make(map[uuid.UUID]references.ProjectLabel, len(labels))
+				for _, label := range labels {
+					byID[label.ID] = label
+				}
+				result.Allocations = make([]cash.Allocation, 0, len(allocations))
+				for _, allocation := range allocations {
+					label, ok := byID[allocation.ProjectID]
+					if !ok {
+						return operation.ErrIntegrity
+					}
+					var bp *int32
+					if allocation.BasisPoints.Valid {
+						value := allocation.BasisPoints.Int32
+						bp = &value
+					}
+					result.Allocations = append(result.Allocations, cash.Allocation{ID: allocation.ID, ProjectID: label.ID,
+						Project: cash.ProjectReference{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived},
+						Amount:  cash.Money{AmountCents: allocation.AmountCents, Currency: allocation.Currency}, Mode: allocation.Mode, BasisPoints: bp})
+				}
 			}
 		}
 		if ref.Void != nil {

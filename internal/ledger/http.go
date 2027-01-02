@@ -160,6 +160,7 @@ func (r *openingRequest) UnmarshalJSON(data []byte) error {
 }
 
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
+	RegisterPurchaseRoutes(r, service, logger)
 	r.With(authz.RequirePermission(authz.PartyFinancesManage)).Get("/api/v1/ledger-operations/{operationId}", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		id, err := uuid.Parse(chi.URLParam(req, "operationId"))
