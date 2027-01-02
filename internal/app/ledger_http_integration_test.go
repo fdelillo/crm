@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -423,10 +424,11 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 	tooMany := append(append([]project.Project(nil), manyProjects...), project.Project{ID: uuid.New()})
 	assertRejectedPurchaseDoesNotWrite("101 allocations", makeAllocatedBody(uuid.New(), tooMany, "ARS", 101), http.StatusUnprocessableEntity)
 	duplicateBody := makeAllocatedBody(uuid.New(), []project.Project{manyProjects[0], manyProjects[0]}, "ARS", 2)
-	assertRejectedPurchaseDoesNotWrite("duplicate project", duplicateBody, http.StatusConflict)
+	assertRejectedPurchaseDoesNotWrite("duplicate project", duplicateBody, http.StatusUnprocessableEntity)
 	foreignCustomer := createPartyAs(t, f, f.B, "Foreign allocation customer", "11 4567-8910", party.RoleCustomer)
 	foreignProject := createProjectAs(t, f, f.B, foreignCustomer.ID, "Foreign allocation project")
-	assertRejectedPurchaseDoesNotWrite("foreign project", makeAllocatedBody(uuid.New(), []project.Project{foreignProject}, "ARS", 1), http.StatusConflict)
+	assertRejectedPurchaseDoesNotWrite("foreign project", makeAllocatedBody(uuid.New(), []project.Project{foreignProject}, "ARS", 1), http.StatusNotFound)
+	assertRejectedPurchaseDoesNotWrite("missing project", makeAllocatedBody(uuid.New(), []project.Project{{ID: uuid.New()}}, "ARS", 1), http.StatusNotFound)
 	closedCostProject := createProjectAs(t, f, f.A, projectCustomer.ID, "Closed cost project")
 	stages, err := f.Settings.ListStages(ctx, admin.Principal)
 	if err != nil {
@@ -466,7 +468,11 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 		concurrent.Add(1)
 		go func(body string) {
 			defer concurrent.Done()
-			response := isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(body), "", http.StatusCreated)
+			request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/purchases", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.AddCookie(admin.Cookie)
+			response := httptest.NewRecorder()
+			root.ServeHTTP(response, request)
 			statuses <- response.Code
 		}(requestBody)
 	}
