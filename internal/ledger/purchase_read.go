@@ -55,7 +55,7 @@ func (s *Service) GetPurchase(ctx context.Context, p authz.Principal, id uuid.UU
 			if !ok {
 				return operation.ErrIntegrity
 			}
-			result.Void = &PurchaseVoid{Reason: ref.Void.Reason, CreatedAt: ref.Void.CreatedAt, Author: PurchaseAuthor{ID: va.ID, Name: va.Name}}
+			result.Void = &PurchaseVoid{ID: ref.Void.ID, Reason: ref.Void.Reason, CreatedAt: ref.Void.CreatedAt, Author: PurchaseAuthor{ID: va.ID, Name: va.Name}}
 		}
 		allocations, err := store.New(tx).ListPurchaseAllocations(ctx, store.ListPurchaseAllocationsParams{TenantID: p.TenantID, PurchaseID: uuid.NullUUID{UUID: id, Valid: true}})
 		if err != nil {
@@ -82,7 +82,7 @@ func (s *Service) GetPurchase(ctx context.Context, p authz.Principal, id uuid.UU
 				if !ok {
 					return operation.ErrIntegrity
 				}
-				v := PurchaseAllocationView{ID: item.ID, Project: PurchaseProject{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived}, Amount: PurchaseCost{item.AmountCents, item.Currency}, Mode: item.Mode}
+				v := PurchaseAllocationView{ID: item.ID, ProjectID: label.ID, Project: PurchaseProject{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived}, Amount: PurchaseCost{item.AmountCents, item.Currency}, Mode: item.Mode}
 				if item.BasisPoints.Valid {
 					bp := item.BasisPoints.Int32
 					v.BasisPoints = &bp
@@ -242,7 +242,7 @@ func (s *Service) purchasePageItemsInTx(ctx context.Context, tx db.Tx, p authz.P
 		if !ok {
 			return nil, operation.ErrIntegrity
 		}
-		view := PurchaseAllocationView{ID: allocation.ID, Project: PurchaseProject{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived}, Amount: PurchaseCost{allocation.AmountCents, allocation.Currency}, Mode: allocation.Mode}
+		view := PurchaseAllocationView{ID: allocation.ID, ProjectID: label.ID, Project: PurchaseProject{ID: label.ID, Number: label.Number, Name: label.Name, Archived: label.Archived}, Amount: PurchaseCost{allocation.AmountCents, allocation.Currency}, Mode: allocation.Mode}
 		if allocation.BasisPoints.Valid {
 			bp := allocation.BasisPoints.Int32
 			view.BasisPoints = &bp
@@ -270,7 +270,7 @@ func (s *Service) purchasePageItemsInTx(ctx context.Context, tx db.Tx, p authz.P
 				return nil, operation.ErrIntegrity
 			}
 			item.Pending.AmountCents = 0
-			item.Void = &PurchaseVoid{Reason: ref.Void.Reason, CreatedAt: ref.Void.CreatedAt, Author: PurchaseAuthor{ID: voidAuthor.ID, Name: voidAuthor.Name}}
+			item.Void = &PurchaseVoid{ID: ref.Void.ID, Reason: ref.Void.Reason, CreatedAt: ref.Void.CreatedAt, Author: PurchaseAuthor{ID: voidAuthor.ID, Name: voidAuthor.Name}}
 		}
 		result = append(result, item)
 	}

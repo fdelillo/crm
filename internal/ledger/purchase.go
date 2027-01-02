@@ -21,6 +21,7 @@ import (
 )
 
 var ErrInvalidPurchase = errors.New("ledger: invalid purchase")
+var ErrCostProjectArchived = errors.New("ledger: cost project is archived")
 var ErrMalformedPurchase = errors.New("ledger: malformed purchase")
 
 type PurchaseAllocationInput struct {
@@ -81,6 +82,7 @@ type PurchaseCost struct {
 }
 type PurchaseAllocationView struct {
 	ID          uuid.UUID       `json:"id"`
+	ProjectID   uuid.UUID       `json:"project_id"`
 	Project     PurchaseProject `json:"project"`
 	Amount      PurchaseCost    `json:"amount"`
 	Mode        string          `json:"mode"`
@@ -114,6 +116,7 @@ type PurchaseReceipt struct {
 	Warnings           []string    `json:"warnings"`
 }
 type PurchaseVoid struct {
+	ID        uuid.UUID      `json:"id"`
 	Reason    string         `json:"reason"`
 	CreatedAt time.Time      `json:"created_at"`
 	Author    PurchaseAuthor `json:"author"`
@@ -177,7 +180,7 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 				}
 				return false, db.MapError(err)
 			}
-			if prior.ActorID != p.UserID || prior.Kind != "supplier.purchase.create" || prior.TargetID != input.SupplierID || prior.FingerprintVersion != fingerprint.Version || subtle.ConstantTimeCompare(prior.Fingerprint, fingerprint.Sum[:]) != 1 {
+			if prior.ActorID != p.UserID || prior.Kind != "supplier.purchase.create" || prior.FingerprintVersion != fingerprint.Version || subtle.ConstantTimeCompare(prior.Fingerprint, fingerprint.Sum[:]) != 1 {
 				return true, ErrCommandConflict
 			}
 			return true, json.Unmarshal(prior.Receipt, &result)
@@ -242,7 +245,7 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 					return db.ErrNotFound
 				}
 				if item.Archived {
-					return db.ErrUnavailable
+					return ErrCostProjectArchived
 				}
 			}
 		}
@@ -305,8 +308,8 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 		if err := ops.RecordCommandInTx(ctx, tx, p.TenantID, operation.Command{RequestID: input.RequestID, ActorID: p.UserID, Kind: "supplier.purchase.create", TargetType: "purchase", TargetID: purchase.ID, OperationID: uuid.NullUUID{UUID: draft.ID(), Valid: true}, FingerprintVersion: fingerprint.Version, Fingerprint: fingerprint.Sum[:], Receipt: encoded}); err != nil {
 			return db.MapError(err)
 		}
-		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "supplier_purchase_created", "purchase", &purchase.ID
-		meta.Data = map[string]any{"operation_id": draft.ID(), "supplier_id": input.SupplierID, "amount_cents": input.AmountCents, "currency": input.Currency}
+		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "supplier.purchase_created", "purchase", &purchase.ID
+		meta.Data = map[string]any{"operation_id": draft.ID(), "supplier_id": input.SupplierID}
 		return s.audit.Record(ctx, tx, meta)
 	})
 	if err != nil {

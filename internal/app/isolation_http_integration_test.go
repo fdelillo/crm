@@ -1279,6 +1279,48 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				}
 				assertChanged(t, f, f.A.ID, aBefore, "operations", "customer_receipts", "ledger_entries", "settlement_parts", "cash_movements", "operation_commands", "audit_log")
 				assertUnchanged(t, f, f.B.ID, bBefore, counts)
+			case "purchase_create", "purchase_list", "purchase_read":
+				own := createPartyAs(t, f, f.A, "Purchase own", "11 4567-8901", party.RoleSupplier)
+				foreign := createPartyAs(t, f, f.B, "Purchase foreign", "11 4567-8901", party.RoleSupplier)
+				loc, err := time.LoadLocation(f.A.Details.Timezone)
+				if err != nil {
+					t.Fatal(err)
+				}
+				today := f.Clock.Now().In(loc).Format("2006-01-02")
+				category := func(company e2e.Company) uuid.UUID {
+					created, err := f.Settings.CreateCategory(context.Background(), company.Users["admin"].Principal, "Isolation purchases", "expense", settings.RequestMeta{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return created.ID
+				}
+				ownCategory, foreignCategory := category(f.A), category(f.B)
+				create := func(supplier, categoryID uuid.UUID, want int) *httptest.ResponseRecorder {
+					body := jsonBody(map[string]any{"request_id": uuid.NewString(), "supplier_id": supplier.String(), "effective_on": today,
+						"purchase": map[string]any{"amount": map[string]any{"amount_cents": 100, "currency": "ARS"}, "category_id": categoryID.String(), "description": "Isolation"}})
+					return isolationRequest(t, h, context.Background(), f.A.Users["admin"].Cookie, "POST", "/api/v1/purchases", "application/json", body, "", want, checkResponse)
+				}
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				if isolationCases[key] == "purchase_create" {
+					create(foreign.ID, ownCategory, 404)
+					create(own.ID, foreignCategory, 404)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				}
+				var receipt ledger.PurchaseReceipt
+				if err := json.Unmarshal(create(own.ID, ownCategory, 201).Body.Bytes(), &receipt); err != nil {
+					t.Fatal(err)
+				}
+				switch isolationCases[key] {
+				case "purchase_list":
+					ownRec := call("/api/v1/purchases?supplier_id="+own.ID.String(), "", nil, "", 200)
+					counts.verifySentinel(t, bytes.Contains(ownRec.Body.Bytes(), []byte(receipt.ResourceID.String())), "purchase list misses the A purchase")
+					call("/api/v1/purchases?supplier_id="+foreign.ID.String(), "", nil, "", 404)
+				case "purchase_read":
+					call("/api/v1/purchases/"+receipt.ResourceID.String(), "", nil, "", 200)
+					isolationRequest(t, h, context.Background(), f.B.Users["admin"].Cookie, "GET", "/api/v1/purchases/"+receipt.ResourceID.String(), "", nil, "", 404)
+				}
+				assertChanged(t, f, f.A.ID, aBefore, "operations", "purchases", "ledger_entries", "operation_commands", "audit_log")
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
 			default:
 				t.Fatalf("unimplemented isolation case for %s", key)
 			}

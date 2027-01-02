@@ -264,14 +264,18 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 	}
 	conflictBody := strings.Replace(string(body), `"description":"Freight"`, `"description":"Changed"`, 1)
 	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(conflictBody), "", http.StatusConflict)
+	// The receipt is looked up before the content is validated, so each rejection needs its own request_id.
+	fresh := func(content string) []byte {
+		return []byte(strings.Replace(content, requestID.String(), uuid.NewString(), 1))
+	}
 	nullBody := strings.Replace(string(body), `"description":"Freight"`, `"description":null`, 1)
-	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(nullBody), "", http.StatusBadRequest)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", fresh(nullBody), "", http.StatusBadRequest)
 	rangeBody := strings.Replace(string(body), `"amount_cents":101`, `"amount_cents":0`, 1)
-	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(rangeBody), "", http.StatusUnprocessableEntity)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", fresh(rangeBody), "", http.StatusUnprocessableEntity)
 	dateRangeBody := strings.Replace(string(body), today, f.Clock.Now().In(location).AddDate(0, 0, 2).Format("2006-01-02"), 1)
-	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(dateRangeBody), "", http.StatusUnprocessableEntity)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", fresh(dateRangeBody), "", http.StatusUnprocessableEntity)
 	nullAllocationCurrency := strings.Replace(string(body), `"currency":"ARS"}}]`, `"currency":null}}]`, 1)
-	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(nullAllocationCurrency), "", http.StatusBadRequest)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", fresh(nullAllocationCurrency), "", http.StatusBadRequest)
 	for _, tc := range []struct {
 		name       string
 		malformed  string
@@ -297,7 +301,7 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 		isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(valid), "", http.StatusCreated)
 	})
 	missingSupplier := strings.Replace(string(body), supplier.ID.String(), uuid.NewString(), 1)
-	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(missingSupplier), "", http.StatusNotFound)
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", fresh(missingSupplier), "", http.StatusNotFound)
 	path := "/api/v1/purchases/" + purchase.ResourceID.String()
 	detail := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, path, "", nil, "", http.StatusOK)
 	var purchaseDetail ledger.Purchase
@@ -319,6 +323,11 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 	if !strings.Contains(voided.Body.String(), purchase.OperationID.String()) {
 		t.Fatalf("void response=%s", voided.Body.String())
 	}
+	// The voided purchase must still match the contract, with its void reference.
+	if got := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, path, "", nil, "", http.StatusOK); !strings.Contains(got.Body.String(), "Duplicate invoice") {
+		t.Fatalf("voided detail=%s", got.Body.String())
+	}
+	isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, listPath, "", nil, "", http.StatusOK)
 	pendingList := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, listPath+"&pending_only=true", "", nil, "", http.StatusOK)
 	if strings.Contains(pendingList.Body.String(), purchase.ResourceID.String()) {
 		t.Fatalf("voided purchase leaked into pending-only results: %s", pendingList.Body.String())

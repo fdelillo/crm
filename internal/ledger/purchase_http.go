@@ -217,7 +217,7 @@ func writePurchaseError(w http.ResponseWriter, req *http.Request, logger *slog.L
 		httpx.ValidationError(w, req, map[string]string{"purchase": "invalid_value"})
 	case errors.Is(err, ErrMalformedPurchase):
 		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
-	case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrRoleUnavailable):
+	case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrRoleUnavailable), errors.Is(err, ErrCostProjectArchived):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)
