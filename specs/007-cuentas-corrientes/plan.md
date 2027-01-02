@@ -804,7 +804,8 @@ que entrega; las de fases posteriores no se registran en el router y figuran en
 
 > **Cambio del 2027-01-02, decidido por el usuario**: reemplaza la regla anterior (todas las
 > rutas registradas desde el primer slice, con 409 en las de fases posteriores). Nada las
-> consume todavía y 005 ya sigue este mismo criterio.
+> consume todavía y 005 ya sigue este criterio,
+> salvo aprobar y anular la aprobación, que se registraron con 409 (T-005-B105).
 
 | Capacidad | Permiso de matriz actual | Operador |
 |---|---|---|

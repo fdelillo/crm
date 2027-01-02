@@ -227,7 +227,7 @@ RequireSession → AppShell
 
 ## 9. Disponibilidad por fase
 
-Las rutas de fases no entregadas responden `409 invalid_state`; la UI no ofrece la acción antes de su fase frontend. Cobro con {proyecto} requiere 007 fase 4 y 004 fase 7 reales: antes, S-42 solo ofrece “A cuenta” y C-26 no muestra el botón. Cheques no se ofrecen (solo cuentas). El selector de cuenta es 006/C-30, disponible desde 006 fase 1.
+Las rutas de fases no entregadas no existen en el router (plan §7); la UI no ofrece la acción antes de su fase frontend. Cobro con {proyecto} requiere 007 fase 4 y 004 fase 7 reales: antes, S-42 solo ofrece “A cuenta” y C-26 no muestra el botón. Cheques no se ofrecen (solo cuentas). El selector de cuenta es 006/C-30, disponible desde 006 fase 1.
 
 ## 10. Arquitectura e invariantes
 
