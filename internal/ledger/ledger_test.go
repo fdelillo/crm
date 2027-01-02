@@ -4,38 +4,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/google/uuid"
-	"time"
 )
-
-// T-007-B101 (R2–R5, INV-5/14/17): opening and settlement validation reject invalid signed/ranged facts.
-func TestValidateOpening(t *testing.T) {
-	tests := []struct {
-		name     string
-		role     party.Role
-		cents    int64
-		currency string
-		wantErr  error
-	}{
-		{"customer positive", party.RoleCustomer, 1, "ARS", nil},
-		{"supplier negative", party.RoleSupplier, -1, "USD", nil},
-		{"zero", party.RoleCustomer, 0, "ARS", ErrInvalidOpening},
-		{"employee", party.RoleEmployee, 1, "ARS", ErrInvalidOpening},
-		{"out of range", party.RoleCustomer, MaxSafeAmountCents + 1, "ARS", ErrInvalidOpening},
-		{"unknown currency", party.RoleCustomer, 1, "EUR", ErrInvalidOpening},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := ValidateOpening(tc.role, tc.cents, tc.currency)
-			if !errors.Is(got, tc.wantErr) {
-				t.Fatalf("ValidateOpening() error = %v, want %v", got, tc.wantErr)
-			}
-		})
-	}
-}
 
 func TestRequestIDCollisionIsRecognizedOnlyForCommandUniqueness(t *testing.T) {
 	if !isRequestIDCollision(&db.ConstraintError{Constraint: "operation_commands_request_key", Err: db.ErrUniqueViolation}) {
@@ -61,6 +36,12 @@ func TestValidateOpeningInput(t *testing.T) {
 		{"future local date", func() OpeningCommand { v := base; v.EffectiveOn = "2027-01-01"; return v }(), "effective_on"},
 		{"residual not confirmed", func() OpeningCommand { v := base; v.ConfirmResidual = false; return v }(), "confirm_residual"},
 		{"zero balance", func() OpeningCommand { v := base; v.BalanceCents = 0; return v }(), "balance.amount_cents"},
+		{"positive customer balance", func() OpeningCommand { v := base; v.BalanceCents = 500; return v }(), ""},
+		{"negative supplier balance", func() OpeningCommand { v := base; v.Role = party.RoleSupplier; v.BalanceCents = -500; return v }(), ""},
+		{"opening amount below safe range", func() OpeningCommand { v := base; v.BalanceCents = -MaxSafeAmountCents - 1; return v }(), "balance.amount_cents"},
+		{"opening amount above safe range", func() OpeningCommand { v := base; v.BalanceCents = MaxSafeAmountCents + 1; return v }(), "balance.amount_cents"},
+		{"unsupported currency", func() OpeningCommand { v := base; v.Currency = "EUR"; return v }(), "balance.currency"},
+		{"empty currency", func() OpeningCommand { v := base; v.Currency = ""; return v }(), "balance.currency"},
 		{"invalid description", func() OpeningCommand { v := base; v.Description = "\x00"; return v }(), "description"},
 		{"description exactly at limit", func() OpeningCommand { v := base; v.Description = strings.Repeat("x", 2000); return v }(), ""},
 		{"description beyond limit before trimming", func() OpeningCommand {
@@ -82,28 +63,40 @@ func TestValidateOpeningInput(t *testing.T) {
 	}
 }
 
-func TestValidateSettlements(t *testing.T) {
-	tests := []struct {
-		name    string
-		total   int64
-		parts   []Settlement
-		wantErr error
-	}{
-		{"same currency", 100, []Settlement{{AccountID: testUUID(1), CashCents: 100, CashCurrency: "ARS", LedgerCents: 100, LedgerCurrency: "ARS"}}, nil},
-		{"different currency", 100, []Settlement{{AccountID: testUUID(1), CashCents: 110, CashCurrency: "USD", LedgerCents: 100, LedgerCurrency: "ARS"}}, nil},
-		{"sum mismatch", 100, []Settlement{{AccountID: testUUID(1), CashCents: 100, CashCurrency: "ARS", LedgerCents: 99, LedgerCurrency: "ARS"}}, ErrInvalidSettlement},
-		{"same currency mismatch", 100, []Settlement{{AccountID: testUUID(1), CashCents: 101, CashCurrency: "ARS", LedgerCents: 100, LedgerCurrency: "ARS"}}, ErrInvalidSettlement},
-		{"duplicate account", 100, []Settlement{{AccountID: testUUID(1), CashCents: 50, CashCurrency: "ARS", LedgerCents: 50, LedgerCurrency: "ARS"}, {AccountID: testUUID(1), CashCents: 50, CashCurrency: "ARS", LedgerCents: 50, LedgerCurrency: "ARS"}}, ErrInvalidSettlement},
-		{"too many", 21, repeatedSettlements(21), ErrInvalidSettlement},
-		{"zero amount", 100, []Settlement{{AccountID: testUUID(1), CashCents: 0, CashCurrency: "ARS", LedgerCents: 100, LedgerCurrency: "ARS"}}, ErrInvalidSettlement},
+// T-007-B101 (R11): opening validation uses the company's local calendar date at midnight.
+func TestOpeningValidationUsesLocalDateAcrossMidnight(t *testing.T) {
+	location := time.FixedZone("UTC-3", -3*60*60)
+	now := time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC).In(location) // 2026-12-31 23:00 local
+	base := OpeningCommand{RequestID: uuid.New(), PartyID: uuid.New(), Role: party.RoleCustomer, BalanceCents: 500,
+		Currency: "ARS", EffectiveOn: "2026-12-31", Description: "Residual previo", ConfirmResidual: true}
+	if fields := validateOpeningInput(base, now); len(fields) != 0 {
+		t.Fatalf("opening dated today locally rejected at UTC midnight: %v", fields)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := ValidateSettlements(tc.total, "ARS", tc.parts)
-			if !errors.Is(got, tc.wantErr) {
-				t.Fatalf("ValidateSettlements() error = %v, want %v", got, tc.wantErr)
-			}
-		})
+	base.EffectiveOn = "2027-01-01"
+	if fields := validateOpeningInput(base, now); fields["effective_on"] == "" {
+		t.Fatalf("opening dated tomorrow locally accepted at UTC midnight: %v", fields)
+	}
+}
+
+// T-007-B101 (R13/R14): opening requires both contract permissions; Operator has neither.
+func TestOpeningPermissionRequirements(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleOperator} {
+		got := authz.Can(role, authz.PartyFinancesManage) && authz.Can(role, authz.FinancialOperationsManage)
+		want := role == authz.RoleAdmin
+		if got != want {
+			t.Errorf("opening permissions for %s = %t, want %t", role, got, want)
+		}
+	}
+}
+
+// T-007-B101 (R17): the public customer summary never serializes supplier-only opening debt.
+func TestCustomerSummaryOmitsOpeningPayables(t *testing.T) {
+	body, err := (LedgerSummary{PartyID: uuid.New(), Role: party.RoleCustomer, Balances: []LedgerBalance{}, OpeningPayables: []OpeningPayable{{OpeningID: uuid.New()}}}).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "opening_payables") {
+		t.Fatalf("customer summary exposed private opening payables: %s", body)
 	}
 }
 
@@ -139,18 +132,4 @@ func TestBalancesByCurrencyRejectsUnsafePrefixes(t *testing.T) {
 			}
 		})
 	}
-}
-
-func repeatedSettlements(n int) []Settlement {
-	parts := make([]Settlement, n)
-	for i := range parts {
-		parts[i] = Settlement{AccountID: testUUID(byte(i + 1)), CashCents: 1, CashCurrency: "ARS", LedgerCents: 1, LedgerCurrency: "ARS"}
-	}
-	return parts
-}
-
-func testUUID(tail byte) uuid.UUID {
-	var id uuid.UUID
-	id[15] = tail
-	return id
 }

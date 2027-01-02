@@ -174,6 +174,7 @@ var isolationCases = map[string]string{
 	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            "ledger_read",
 	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    "ledger_entries",
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  "ledger_opening",
+	"GET /api/v1/ledger-operations/{operationId}":                             "ledger_operation_read",
 	"GET /api/v1/customer-receipts/{receiptId}":                               "receipt_read",
 	"POST /api/v1/customer-receipts":                                          "receipt_create",
 	"POST /api/v1/money-accounts/{accountId}/archive":                         "cash_account_guard",
@@ -1176,7 +1177,7 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				assertSessionCompany(t, f, rec, f.B.ID, counts)
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
 				assertChanged(t, f, f.B.ID, bBefore, "users", "sessions", "user_tokens", "audit_log")
-			case "ledger_read", "ledger_entries", "ledger_opening":
+			case "ledger_read", "ledger_entries", "ledger_opening", "ledger_operation_read":
 				own := createPartyAs(t, f, f.A, "Cliente propio", "11 4567-8901")
 				foreign := createPartyAs(t, f, f.B, "Cliente ajeno", "11 4567-8901")
 				// A ledger summary carries both currencies by contract, so a currency code is not a sentinel here.
@@ -1196,6 +1197,36 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 							"balance":      map[string]any{"amount_cents": 100, "currency": f.A.Details.BaseCurrency},
 							"effective_on": time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02"), "description": "Test", "confirm_residual": true})
 					}
+				}
+				if isolationCases[key] == "ledger_operation_read" {
+					f.Parties.SetRoleBalances(ledgerService)
+					createOpening := func(company e2e.Company, p party.Party) ledger.CommandReceipt {
+						location, err := time.LoadLocation(company.Details.Timezone)
+						if err != nil {
+							t.Fatal(err)
+						}
+						opening, err := ledgerService.CreateOpening(context.Background(), company.Users["admin"].Principal,
+							ledger.OpeningCommand{RequestID: uuid.New(), PartyID: p.ID, Role: party.RoleCustomer, BalanceCents: 100,
+								Currency: "ARS", EffectiveOn: f.Clock.Now().In(location).Format("2006-01-02"), Description: "Isolation detail", ConfirmResidual: true}, audit.Entry{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						return opening
+					}
+					ownOperation := createOpening(f.A, own)
+					foreignOperation := createOpening(f.B, foreign)
+					// The foreign operation is a valid ledger operation in B, while the same request
+					// under A must be indistinguishable from a missing operation.
+					aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+					ownPath := strings.ReplaceAll(path, "{operationId}", ownOperation.OperationID.String())
+					foreignPath := strings.ReplaceAll(path, "{operationId}", foreignOperation.OperationID.String())
+					ownRec := call(ownPath, "", nil, "", http.StatusOK)
+					counts.verifySentinel(t, bytes.Contains(ownRec.Body.Bytes(), []byte(ownOperation.OperationID.String())) &&
+						!bytes.Contains(ownRec.Body.Bytes(), []byte(foreignOperation.OperationID.String())), "ledger detail did not return only A operation")
+					call(foreignPath, "", nil, "", http.StatusNotFound)
+					assertUnchanged(t, f, f.A.ID, aBefore, counts)
+					assertUnchanged(t, f, f.B.ID, bBefore, counts)
+					return
 				}
 				call(foreignPath, ct, payload(), "", http.StatusNotFound)
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)

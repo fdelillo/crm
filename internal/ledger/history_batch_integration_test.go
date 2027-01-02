@@ -76,6 +76,11 @@ func seedLedgerHistoryRows(t *testing.T, f *e2e.Scenario, tenantID, actorID, par
 	t.Helper()
 	ctx := context.Background()
 	if err := f.Runner.InTenantTx(ctx, tenantID, func(ctx context.Context, tx db.Tx) error {
+		// Loading the fixture is not what is measured, and with every package running at once
+		// it can take longer than the statement timeout of the application role.
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '60s'`); err != nil {
+			return err
+		}
 		var ledgerID uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO app.party_ledgers (tenant_id, party_id, role, currency)
 			VALUES ($1, $2, 'customer', 'ARS') RETURNING id`, tenantID, partyID).Scan(&ledgerID); err != nil {

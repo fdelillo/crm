@@ -24,6 +24,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
@@ -682,8 +683,114 @@ func TestCustomerReceiptCommitUncertaintyReconciles(t *testing.T) {
 	input := CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100, Currency: "ARS", EffectiveOn: today, Description: "uncertain commit", ConfirmCredit: true,
 		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS"}}}
 	receipt, err := service.CreateCustomerReceipt(ctx, admin.Principal, input, audit.Entry{})
-	if err != nil || runner.calls != 2 || receipt.RequestID != input.RequestID {
+	if err != nil || runner.calls != 2 || receipt.RequestID != input.RequestID || receipt.ResourceID == uuid.Nil || receipt.OperationID == uuid.Nil {
 		t.Fatalf("uncertain receipt=%+v err=%v calls=%d", receipt, err, runner.calls)
+	}
+}
+
+// T-007-B101 (R6): an Operator's customer receipt response exposes its cash
+// settlement, but never an account balance or another role's financial data.
+func TestCustomerReceiptOperatorResponseOmitsCashBalancesAndLeavesProjectsAlone(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	operator := f.A.Users["operator"]
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Operator receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectRecord, err := f.Projects.Create(ctx, admin.Principal, project.NewProject{RequestID: uuid.New(), Name: "Unaffected project", CustomerID: customer.ID, Currency: "ARS"}, project.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projectRevisionBefore int64
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT revision FROM app.projects WHERE tenant_id=$1 AND id=$2`, admin.Principal.TenantID, projectRecord.ID).Scan(&projectRevisionBefore)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	today := companyToday(t, f)
+	todayDate, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yesterday := todayDate.AddDate(0, 0, -1).Format("2006-01-02")
+	account, err := cashService.CreateAccount(ctx, admin.Principal, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "Private account", Type: "bank", Currency: "ARS", OpeningBalance: cash.Money{Currency: "ARS"}, OpeningDate: yesterday}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(service)
+	service.SetCashPoster(cashService)
+	opening, err := service.CreateOpening(ctx, admin.Principal, OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer,
+		BalanceCents: 40, Currency: "ARS", EffectiveOn: today, Description: "Operator opening history", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := service.CreateCustomerReceipt(ctx, operator.Principal, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: 100,
+		Currency: "ARS", EffectiveOn: yesterday, Description: "A cuenta", ConfirmCredit: true, Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID,
+			CashAmountCents: 100, CashCurrency: "ARS", SettlementAmountCents: 100, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// FR-009: the receipt of an Operator carries no cash warnings.
+	// The customer credit is not a cash fact, so it is the only warning this receipt may carry.
+	if len(receipt.Warnings) != 1 || receipt.Warnings[0] != "customer_credit" {
+		t.Fatalf("operator receipt warnings=%v, want only customer_credit", receipt.Warnings)
+	}
+	router := chi.NewRouter()
+	RegisterRoutes(router, service, nil)
+	historyRequest := httptest.NewRequest("GET", "/api/v1/parties/"+customer.ID.String()+"/ledgers/customer/entries?currency=ARS&status=all&limit=20", nil)
+	historyRequest = historyRequest.WithContext(authz.WithPrincipal(ctx, operator.Principal))
+	historyResponse := httptest.NewRecorder()
+	router.ServeHTTP(historyResponse, historyRequest)
+	var history EntryPage
+	if err := json.Unmarshal(historyResponse.Body.Bytes(), &history); err != nil || historyResponse.Code != 200 || len(history.Items) != 2 {
+		t.Fatalf("operator history status=%d page=%+v err=%v; want receipt and opening", historyResponse.Code, history, err)
+	}
+	var receiptSourceID, openingSourceID uuid.UUID
+	for _, item := range history.Items {
+		switch item.Kind {
+		case "customer_receipt":
+			receiptSourceID = item.SourceID
+		case "party_opening":
+			openingSourceID = item.SourceID
+		}
+	}
+	if receiptSourceID != receipt.ResourceID || openingSourceID != opening.ResourceID {
+		t.Fatalf("operator history source ids: receipt=%s want=%s opening=%s want=%s items=%+v",
+			receiptSourceID, receipt.ResourceID, openingSourceID, opening.ResourceID, history.Items)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/customer-receipts/"+receiptSourceID.String(), nil)
+	req = req.WithContext(authz.WithPrincipal(ctx, operator.Principal))
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, req)
+	if response.Code != 200 {
+		t.Fatalf("operator receipt GET status=%d body=%s, want 200", response.Code, response.Body.String())
+	}
+	var got CustomerReceipt
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || len(got.Settlements) != 1 {
+		t.Fatalf("operator receipt=%+v err=%v", got, err)
+	}
+	if strings.Contains(response.Body.String(), "balance") || strings.Contains(response.Body.String(), "opening_payables") || strings.Contains(response.Body.String(), "cash_accounts") || strings.Contains(response.Body.String(), "partner_totals") {
+		t.Fatalf("operator response exposed cash balance/private role data: %s", response.Body.String())
+	}
+	detailRequest := httptest.NewRequest("GET", "/api/v1/ledger-operations/"+receipt.OperationID.String(), nil)
+	detailRequest = detailRequest.WithContext(authz.WithPrincipal(ctx, operator.Principal))
+	detailResponse := httptest.NewRecorder()
+	router.ServeHTTP(detailResponse, detailRequest)
+	if detailResponse.Code != 403 {
+		t.Fatalf("operator private operation detail status=%d body=%s, want 403", detailResponse.Code, detailResponse.Body.String())
+	}
+	var projectRevisionAfter int64
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT revision FROM app.projects WHERE tenant_id=$1 AND id=$2`, admin.Principal.TenantID, projectRecord.ID).Scan(&projectRevisionAfter)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if projectRevisionAfter != projectRevisionBefore {
+		t.Fatalf("a-account receipt changed project revision from %d to %d", projectRevisionBefore, projectRevisionAfter)
 	}
 }
 
@@ -763,7 +870,11 @@ func TestCustomerReceiptReconciliationWaitsForRoleLock(t *testing.T) {
 				case "rollback":
 					return errLedgerForcedRollback
 				case "held past timeout":
-					<-reconciled
+					select {
+					case <-reconciled:
+					case <-time.After(10 * time.Second):
+						return errors.New("reconciliation did not finish while the role lock was held")
+					}
 				}
 				return nil
 			}

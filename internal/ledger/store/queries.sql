@@ -80,7 +80,7 @@ ORDER BY created_at, id;
 
 -- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
-    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at, e.project_id
 FROM app.ledger_entries e
 WHERE e.tenant_id = @tenant_id AND e.ledger_id = @ledger_id
 ORDER BY e.effective_on, e.created_at, e.id
@@ -112,3 +112,14 @@ JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_i
 WHERE po.tenant_id = @tenant_id AND po.ledger_id = @ledger_id AND pl.role = 'supplier'
     AND po.signed_balance_cents < 0 AND (@as_of::date IS NULL OR po.effective_on <= @as_of::date)
 ORDER BY po.currency;
+
+-- name: GetOperationSource :one
+SELECT pl.party_id, pl.role, po.description, po.id
+FROM app.party_openings po
+JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
+WHERE po.tenant_id = @tenant_id AND po.operation_id = @operation_id
+UNION ALL
+SELECT pl.party_id, pl.role, cr.description, cr.id
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id;

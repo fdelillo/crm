@@ -125,6 +125,42 @@ func (q *Queries) GetOpeningByEntrySource(ctx context.Context, arg GetOpeningByE
 	return i, err
 }
 
+const getOperationSource = `-- name: GetOperationSource :one
+SELECT pl.party_id, pl.role, po.description, po.id
+FROM app.party_openings po
+JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
+WHERE po.tenant_id = $1 AND po.operation_id = $2
+UNION ALL
+SELECT pl.party_id, pl.role, cr.description, cr.id
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+WHERE cr.tenant_id = $1 AND cr.operation_id = $2
+`
+
+type GetOperationSourceParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+type GetOperationSourceRow struct {
+	PartyID     uuid.UUID
+	Role        string
+	Description string
+	ID          uuid.UUID
+}
+
+func (q *Queries) GetOperationSource(ctx context.Context, arg GetOperationSourceParams) (GetOperationSourceRow, error) {
+	row := q.db.QueryRow(ctx, getOperationSource, arg.TenantID, arg.OperationID)
+	var i GetOperationSourceRow
+	err := row.Scan(
+		&i.PartyID,
+		&i.Role,
+		&i.Description,
+		&i.ID,
+	)
+	return i, err
+}
+
 const getPartyRole = `-- name: GetPartyRole :one
 SELECT party_id, role, removed_at
 FROM app.party_roles
@@ -414,7 +450,7 @@ func (q *Queries) ListLedgerBalanceEntries(ctx context.Context, arg ListLedgerBa
 
 const listLedgerEntries = `-- name: ListLedgerEntries :many
 SELECT e.id, e.tenant_id, e.ledger_id, e.operation_id, e.line_number, e.kind, e.source_id,
-    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at
+    e.signed_amount_cents, e.currency, e.effective_on, e.description, e.created_at, e.project_id
 FROM app.ledger_entries e
 WHERE e.tenant_id = $1 AND e.ledger_id = $2
 ORDER BY e.effective_on, e.created_at, e.id
@@ -426,30 +462,15 @@ type ListLedgerEntriesParams struct {
 	LedgerID uuid.UUID
 }
 
-type ListLedgerEntriesRow struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	LedgerID          uuid.UUID
-	OperationID       uuid.UUID
-	LineNumber        int16
-	Kind              string
-	SourceID          uuid.UUID
-	SignedAmountCents int64
-	Currency          string
-	EffectiveOn       pgtype.Date
-	Description       string
-	CreatedAt         time.Time
-}
-
-func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]ListLedgerEntriesRow, error) {
+func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesParams) ([]AppLedgerEntry, error) {
 	rows, err := q.db.Query(ctx, listLedgerEntries, arg.TenantID, arg.LedgerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListLedgerEntriesRow
+	var items []AppLedgerEntry
 	for rows.Next() {
-		var i ListLedgerEntriesRow
+		var i AppLedgerEntry
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
@@ -463,6 +484,7 @@ func (q *Queries) ListLedgerEntries(ctx context.Context, arg ListLedgerEntriesPa
 			&i.EffectiveOn,
 			&i.Description,
 			&i.CreatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}

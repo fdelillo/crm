@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +32,7 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
 	email := "opening@example.test"
-	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening customer", Email: &email, Roles: []party.Role{party.RoleCustomer, party.RoleSupplier}}, party.RequestMeta{})
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening customer", Email: &email, Roles: []party.Role{party.RoleCustomer, party.RoleSupplier, party.RoleEmployee}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,15 +95,60 @@ func TestOpeningCreatesResidualLedgerAndReplays(t *testing.T) {
 	supplierInput.Role = party.RoleSupplier
 	supplierInput.BalanceCents = -500
 	supplierInput.Currency = "ARS"
-	if _, err := service.CreateOpening(ctx, admin, supplierInput, audit.Entry{}); err != nil {
+	supplierOpening, err := service.CreateOpening(ctx, admin, supplierInput, audit.Entry{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	supplierSummary, err := service.Summary(ctx, admin.TenantID, created.ID, party.RoleSupplier, nil)
-	if err != nil || len(supplierSummary.OpeningPayables) != 1 || supplierSummary.OpeningPayables[0].Pending.AmountCents != 500 {
+	if err != nil || len(supplierSummary.OpeningPayables) != 1 || supplierSummary.OpeningPayables[0].Pending.AmountCents != 500 ||
+		supplierSummary.OpeningPayables[0].OpeningID != supplierOpening.ResourceID {
 		t.Fatalf("supplier summary=%+v err=%v", supplierSummary, err)
+	}
+	supplierHistory, err := service.Entries(ctx, admin.TenantID, created.ID, party.RoleSupplier, EntryFilter{Currency: "ARS", Status: "all", Limit: 10})
+	if err != nil || len(supplierHistory.Items) != 1 {
+		t.Fatalf("supplier opening history=%+v err=%v", supplierHistory, err)
+	}
+	pendingOpening := supplierSummary.OpeningPayables[0]
+	if pendingOpening.OpeningID != supplierHistory.Items[0].SourceID || pendingOpening.OperationID != supplierOpening.OperationID ||
+		pendingOpening.EffectiveOn != day || supplierHistory.Items[0].EffectiveOn != day {
+		t.Fatalf("supplier pending opening=%+v history=%+v; want matching source, operation and effective date", pendingOpening, supplierHistory.Items[0])
+	}
+	debtorInput := supplierInput
+	debtorInput.RequestID = uuid.New()
+	debtorInput.BalanceCents = 300
+	debtorInput.Currency = "USD"
+	if _, err := service.CreateOpening(ctx, admin, debtorInput, audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	supplierSummary, err = service.Summary(ctx, admin.TenantID, created.ID, party.RoleSupplier, nil)
+	if err != nil || len(supplierSummary.OpeningPayables) != 1 || supplierSummary.OpeningPayables[0].Amount != (SignedMoney{AmountCents: 500, Currency: "ARS"}) {
+		t.Fatalf("supplier summary with debtor opening=%+v err=%v, want only ARS creditor opening", supplierSummary, err)
+	}
+	priorDate, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorDate = priorDate.AddDate(0, 0, -1)
+	priorSummary, err := service.Summary(ctx, admin.TenantID, created.ID, party.RoleSupplier, &priorDate)
+	if err != nil || len(priorSummary.OpeningPayables) != 0 {
+		t.Fatalf("supplier summary before opening=%+v err=%v, want no payable opening", priorSummary, err)
+	}
+	employeeSummary, err := service.Summary(ctx, admin.TenantID, created.ID, party.RoleEmployee, nil)
+	if err != nil || len(employeeSummary.OpeningPayables) != 0 {
+		t.Fatalf("employee summary=%+v err=%v, want no opening payables", employeeSummary, err)
 	}
 	if _, err := service.VoidOperation(ctx, admin, first.OperationID, operationVoidInput(), audit.Entry{}); !errors.Is(err, db.ErrUnavailable) {
 		t.Fatalf("void error=%v, want unavailable because the cash void participant is not installed", err)
+	}
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service.SetCashVoidParticipant(cashService)
+	service.SetCashPoster(cashService)
+	if _, err := service.VoidOperation(ctx, admin, supplierOpening.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: "Remove opening"}, audit.Entry{}); err != nil {
+		t.Fatalf("void supplier creditor opening: %v", err)
+	}
+	voidedSupplierSummary, err := service.Summary(ctx, admin.TenantID, created.ID, party.RoleSupplier, nil)
+	if err != nil || len(voidedSupplierSummary.OpeningPayables) != 0 {
+		t.Fatalf("supplier summary after opening void=%+v err=%v, want no payable opening", voidedSupplierSummary, err)
 	}
 	otherEmail := "second-opening@example.test"
 	other, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Second opening customer", Email: &otherEmail, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
@@ -220,10 +266,23 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 	if _, err := cashService.ArchiveAccount(ctx, admin.Principal, *account.AccountID, cash.RevisionCommand{RequestID: uuid.New(), ExpectedRevision: accountBeforeArchive.Revision}, audit.Entry{}); err != nil {
 		t.Fatal(err)
 	}
+	var archivedActivityRevision int64
+	if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, `SELECT activity_revision FROM app.money_accounts WHERE tenant_id=$1 AND id=$2`, admin.Principal.TenantID, *account.AccountID).Scan(&archivedActivityRevision)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	voidReason := "token: 123"
 	voidReceipt, err := service.VoidOperation(ctx, admin.Principal, receipt.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: voidReason}, audit.Entry{})
 	if err != nil {
 		t.Fatalf("void receipt: %v", err)
+	}
+	if _, err := service.VoidOperation(ctx, admin.Principal, receipt.OperationID, operation.VoidInput{RequestID: uuid.New(), Reason: "Different later reason"}, audit.Entry{}); err != nil {
+		t.Fatalf("void receipt replay with another request: %v", err)
+	}
+	voidedReceipt, err := service.GetCustomerReceipt(ctx, admin.Principal.TenantID, receipt.ResourceID)
+	if err != nil || voidedReceipt.Void == nil || voidedReceipt.Void.Reason != voidReason {
+		t.Fatalf("voided receipt=%+v err=%v; want original void reason preserved", voidedReceipt, err)
 	}
 	if len(voidReceipt.Warnings) != 2 || voidReceipt.Warnings[0] != "account_restored" || voidReceipt.Warnings[1] != "negative_balance" {
 		t.Fatalf("void receipt warnings=%v, want account_restored and negative_balance", voidReceipt.Warnings)
@@ -233,7 +292,10 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='operation.voided' AND target_id=$2`, admin.Principal.TenantID, receipt.OperationID).Scan(&auditRows); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='operation.voided' AND target_id=$2 AND data ? 'reason'`, admin.Principal.TenantID, receipt.OperationID).Scan(&reasonRows)
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app.audit_log WHERE tenant_id=$1 AND action='operation.voided' AND target_id=$2 AND data ? 'reason'`, admin.Principal.TenantID, receipt.OperationID).Scan(&reasonRows); err != nil {
+			return err
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +307,7 @@ func TestLedgerVoidCoordinatesOpeningAndCustomerReceipt(t *testing.T) {
 		t.Fatalf("ledger after voids = %+v, %v; want zero ARS and USD balances", balances, err)
 	}
 	accountState, err := cashService.GetAccount(ctx, admin.Principal, *account.AccountID, nil)
-	if err != nil || accountState.Balance.AmountCents != -100 || accountState.Archived {
+	if err != nil || accountState.Balance.AmountCents != -100 || accountState.Archived || accountState.ActivityRevision != archivedActivityRevision+1 {
 		t.Fatalf("cash after receipt void = %+v, %v; want restored account with -100", accountState, err)
 	}
 }
@@ -719,6 +781,52 @@ func (r *rollbackUncertainVoidRunner) InTenantTx(ctx context.Context, tenantID u
 	})
 }
 
+type committedUncertainVoidRunner struct {
+	db.TxRunner
+	calls int
+}
+
+func (r *committedUncertainVoidRunner) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(context.Context, db.Tx) error) error {
+	r.calls++
+	err := r.TxRunner.InTenantTx(ctx, tenantID, fn)
+	// The first transaction is the read-only preflight; the second one writes the void.
+	if r.calls == 2 && err == nil {
+		return db.ErrUnavailable
+	}
+	return err
+}
+
+// T-007-B102 (R9): a committed void is returned after the commit response is lost.
+func TestLedgerVoidCommitUncertaintyReconcilesConfirmedVoid(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	email := "void-commit-uncertain@example.test"
+	created, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Void committed", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := companyToday(t, f)
+	base := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	opening, err := base.CreateOpening(ctx, admin.Principal, OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleCustomer,
+		BalanceCents: 123, Currency: "ARS", EffectiveOn: day, Description: "Opening to void", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &committedUncertainVoidRunner{TxRunner: f.Runner}
+	service := NewService(runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	service.SetCashVoidParticipant(cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects}))
+	input := operation.VoidInput{RequestID: uuid.New(), Reason: "Committed correction"}
+	receipt, err := service.VoidOperation(ctx, admin.Principal, opening.OperationID, input, audit.Entry{})
+	if err != nil || runner.calls != 3 || receipt.OperationID == nil || *receipt.OperationID != opening.OperationID || receipt.RequestID != input.RequestID {
+		t.Fatalf("void receipt=%+v err=%v calls=%d; want reconciled committed void", receipt, err, runner.calls)
+	}
+	state, err := base.Summary(ctx, admin.Principal.TenantID, created.ID, party.RoleCustomer, nil)
+	if err != nil || len(state.Balances) != 2 || state.Balances[0].Balance.AmountCents != 0 {
+		t.Fatalf("ledger after reconciled void = %+v, %v; want zero balance", state, err)
+	}
+}
+
 // T-007-B102 (R9): an uncertain rolled-back void returns 503 and leaves both books active.
 func TestLedgerVoidUncertainRollbackReturnsUnavailable(t *testing.T) {
 	f := newReceiptScenario(t)
@@ -768,27 +876,83 @@ func TestOpeningOnRetiredRoleReturnsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleCustomer,
-		BalanceCents: 1, Currency: "ARS", EffectiveOn: f.Clock.Now().Format("2006-01-02"), Description: "retired", ConfirmResidual: true}, audit.Entry{})
+		BalanceCents: 1, Currency: "ARS", EffectiveOn: companyToday(t, f), Description: "retired", ConfirmResidual: true}, audit.Entry{})
 	if !errors.Is(err, ErrRoleUnavailable) {
 		t.Fatalf("retired role opening error=%v, want unavailable", err)
 	}
 }
 
-func TestEmployeeOpeningIsRejectedWithoutLedgerEffects(t *testing.T) {
+// T-007-B101 (R14): an opening cannot reveal or mutate a foreign or absent party/role.
+func TestOpeningRejectsForeignAndMissingPartyRoles(t *testing.T) {
 	f := newReceiptScenario(t)
-	ctx := context.Background()
 	admin := f.A.Users["admin"].Principal
-	email := "employee-opening@example.test"
-	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening employee", Email: &email, Roles: []party.Role{party.RoleEmployee}}, party.RequestMeta{})
+	foreignAdmin := f.B.Users["admin"].Principal
+	foreignEmail := "foreign-opening@example.test"
+	foreignParty, err := f.Parties.Create(context.Background(), foreignAdmin,
+		party.NewParty{Name: "Foreign opening party", Email: &foreignEmail, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localEmail := "local-opening-role@example.test"
+	localParty, err := f.Parties.Create(context.Background(), admin,
+		party.NewParty{Name: "Local customer only", Email: &localEmail, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
-	input := OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: party.RoleEmployee, BalanceCents: 100,
-		Currency: "ARS", EffectiveOn: f.Clock.Now().Format("2006-01-02"), Description: "not allowed", ConfirmResidual: true}
-	var fields party.FieldErrors
-	if _, err := service.CreateOpening(ctx, admin, input, audit.Entry{}); !errors.As(err, &fields) || fields["role"] != "invalid_value" {
-		t.Fatalf("employee opening err=%v fields=%v, want role invalid_value", err, fields)
+	date := companyToday(t, f)
+	for _, tc := range []struct {
+		name    string
+		partyID uuid.UUID
+		role    party.Role
+	}{
+		{name: "foreign tenant", partyID: foreignParty.ID, role: party.RoleCustomer},
+		{name: "missing party", partyID: uuid.New(), role: party.RoleCustomer},
+		{name: "missing role", partyID: localParty.ID, role: party.RoleSupplier},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := service.CreateOpening(context.Background(), admin, OpeningCommand{RequestID: uuid.New(), PartyID: tc.partyID, Role: tc.role,
+				BalanceCents: 100, Currency: "ARS", EffectiveOn: date, Description: "must remain private", ConfirmResidual: true}, audit.Entry{})
+			if !errors.Is(err, party.ErrNotFound) {
+				t.Fatalf("opening error=%v, want not found", err)
+			}
+		})
+	}
+}
+
+func TestIneligibleRoleOpeningsAreRejectedWithoutLedgerEffects(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "employee-opening@example.test"
+	created, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Opening multirole party", Email: &email, Roles: []party.Role{party.RoleCustomer, party.RoleSupplier, party.RoleEmployee, party.RolePartner}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	router := chi.NewRouter()
+	RegisterRoutes(router, service, nil)
+	for _, role := range []party.Role{party.RoleEmployee, party.RolePartner} {
+		for _, currency := range []string{"ARS", "USD"} {
+			for _, amount := range []int64{100, -100} {
+				input := OpeningCommand{RequestID: uuid.New(), PartyID: created.ID, Role: role, BalanceCents: amount,
+					Currency: currency, EffectiveOn: companyToday(t, f), Description: "not allowed", ConfirmResidual: true}
+				var fields party.FieldErrors
+				if _, err := service.CreateOpening(ctx, admin, input, audit.Entry{}); !errors.As(err, &fields) || fields["role"] != "invalid_value" {
+					t.Fatalf("%s %d %s opening err=%v fields=%v, want role invalid_value", role, amount, currency, err, fields)
+				}
+				body := fmt.Sprintf(`{"request_id":%q,"balance":{"amount_cents":%d,"currency":%q},"effective_on":%q,"description":"not allowed","confirm_residual":true}`,
+					input.RequestID.String(), amount, currency, input.EffectiveOn)
+				req := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/parties/%s/ledgers/%s/openings", created.ID, role), strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req = req.WithContext(authz.WithPrincipal(ctx, admin))
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"field":"role"`) || !strings.Contains(rec.Body.String(), `"code":"invalid_value"`) {
+					t.Fatalf("%s %d %s HTTP status=%d body=%s; want role invalid_value", role, amount, currency, rec.Code, rec.Body.String())
+				}
+			}
+		}
 	}
 	var ledgers, openings, entries, operations, commands, audits int
 	err = f.Runner.InTenantTx(ctx, admin.TenantID, func(ctx context.Context, tx db.Tx) error {
@@ -805,7 +969,181 @@ func TestEmployeeOpeningIsRejectedWithoutLedgerEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ledgers|openings|entries|operations|commands|audits != 0 {
-		t.Fatalf("rejected employee opening left facts: ledgers=%d openings=%d entries=%d operations=%d commands=%d audits=%d", ledgers, openings, entries, operations, commands, audits)
+		t.Fatalf("rejected employee/partner openings left facts: ledgers=%d openings=%d entries=%d operations=%d commands=%d audits=%d", ledgers, openings, entries, operations, commands, audits)
+	}
+}
+
+// T-007-B101 (R10/R17): status, currency, date and pagination filters retain whole-book totals and opening source identity.
+func TestLedgerEntriesFiltersKeepWholeBookBalances(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	email := "history-filter@example.test"
+	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "History filter customer", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(service)
+	cashService := cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
+	service.SetCashVoidParticipant(cashService)
+	service.SetCashPoster(cashService)
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := f.Clock.Now().In(location).Format("2006-01-02")
+	ars, err := service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer, BalanceCents: 125,
+		Currency: "ARS", EffectiveOn: today, Description: "ARS history", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	usd, err := service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer, BalanceCents: -300,
+		Currency: "USD", EffectiveOn: today, Description: "USD history", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.VoidOperation(ctx, admin, ars.OperationID, operationVoidInput(), audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	todayDate, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorDate := todayDate.AddDate(0, 0, -1)
+	account, err := cashService.CreateAccount(ctx, admin, cash.CreateAccountCommand{RequestID: uuid.New(), Name: "History order account", Type: "bank", Currency: "ARS",
+		OpeningBalance: cash.Money{AmountCents: 1000, Currency: "ARS"}, OpeningDate: todayDate.AddDate(0, 0, -3).Format("2006-01-02")}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createReceipt := func(effectiveOn string, amount int64) CommandReceipt {
+		receipt, err := service.CreateCustomerReceipt(ctx, admin, CustomerReceiptCommand{RequestID: uuid.New(), PartyID: customer.ID, TotalCents: amount,
+			Currency: "ARS", EffectiveOn: effectiveOn, Description: "History order receipt", ConfirmCredit: true,
+			Settlements: []ReceiptPart{{Medium: "money_account", AccountID: *account.AccountID, CashAmountCents: amount, CashCurrency: "ARS",
+				SettlementAmountCents: amount, SettlementCurrency: "ARS", SettlementAmountProvided: true}}}, audit.Entry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	olderReceipt := createReceipt(todayDate.AddDate(0, 0, -2).Format("2006-01-02"), 10)
+	firstSameDayReceipt := createReceipt(priorDate.Format("2006-01-02"), 20)
+	secondSameDayReceipt := createReceipt(priorDate.Format("2006-01-02"), 30)
+	todayPage, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer,
+		EntryFilter{Currency: "ARS", Status: "all", From: &todayDate, To: &todayDate, Limit: 10})
+	if err != nil || len(todayPage.Items) != 1 || todayPage.Items[0].Void == nil || todayPage.CurrentBalance.AmountCents != -60 {
+		t.Fatalf("today date-filtered entries=%+v err=%v; want voided row and whole-book balance -60", todayPage, err)
+	}
+	priorPage, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer,
+		EntryFilter{Currency: "ARS", Status: "all", From: &priorDate, To: &priorDate, Limit: 10})
+	if err != nil || len(priorPage.Items) != 2 || priorPage.CurrentBalance.AmountCents != -60 {
+		t.Fatalf("prior date-filtered entries=%+v err=%v; want two rows and whole-book balance -60", priorPage, err)
+	}
+	allARS, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "all", Limit: 10})
+	if err != nil || len(allARS.Items) != 4 || allARS.CurrentBalance.AmountCents != -60 {
+		t.Fatalf("all ARS entries=%+v err=%v, want three receipts and voided opening with full balance -60", allARS, err)
+	}
+	expected := []uuid.UUID{olderReceipt.ResourceID, firstSameDayReceipt.ResourceID, secondSameDayReceipt.ResourceID, ars.ResourceID}
+	ordered := append([]EntryView(nil), allARS.Items...)
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].EffectiveOn != ordered[j].EffectiveOn {
+			return ordered[i].EffectiveOn < ordered[j].EffectiveOn
+		}
+		if !ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
+			return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
+		}
+		return ordered[i].ID.String() < ordered[j].ID.String()
+	})
+	for i := range ordered {
+		if allARS.Items[i].ID != ordered[i].ID || allARS.Items[i].SourceID != expected[i] {
+			t.Fatalf("history order=%+v; expected source order=%v", allARS.Items, expected)
+		}
+	}
+	firstPage, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "all", Limit: 2})
+	secondPage, err2 := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "all", Limit: 2, Offset: 2})
+	if err != nil || err2 != nil || len(firstPage.Items) != 2 || len(secondPage.Items) != 2 ||
+		firstPage.Items[0].SourceID != expected[0] || firstPage.Items[1].SourceID != expected[1] ||
+		secondPage.Items[0].SourceID != expected[2] || secondPage.Items[1].SourceID != expected[3] {
+		t.Fatalf("ordered pagination first=%+v err=%v second=%+v err=%v expected=%v", firstPage, err, secondPage, err2, expected)
+	}
+	activeARS, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "active", Limit: 10})
+	if err != nil || len(activeARS.Items) != 3 || activeARS.CurrentBalance.AmountCents != -60 {
+		t.Fatalf("active ARS entries=%+v err=%v, want three rows and balance -60", activeARS, err)
+	}
+	voidedARS, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "ARS", Status: "voided", Limit: 10})
+	if err != nil || len(voidedARS.Items) != 1 || voidedARS.Items[0].SourceID != ars.ResourceID {
+		t.Fatalf("voided ARS entries=%+v err=%v, want opening source %s", voidedARS, err, ars.ResourceID)
+	}
+	usdPage, err := service.Entries(ctx, admin.TenantID, customer.ID, party.RoleCustomer, EntryFilter{Currency: "USD", Status: "all", Limit: 1, Offset: 1})
+	if err != nil || len(usdPage.Items) != 0 || usdPage.CurrentBalance.AmountCents != -300 {
+		t.Fatalf("offset USD entries=%+v err=%v, want empty page with full balance -300", usdPage, err)
+	}
+	if usd.ResourceID == uuid.Nil {
+		t.Fatal("USD opening has no resource id")
+	}
+}
+
+// T-007-B101 (R10): history uses entry id as the final stable ordering key when date and timestamp tie.
+func TestLedgerEntriesOrdersExactDateTimestampTiesByIDAcrossPages(t *testing.T) {
+	f := newReceiptScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"].Principal
+	customer := newHistoryCustomer(t, f, admin, "History tie customer")
+	service := NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(service)
+	today := companyToday(t, f)
+	opening, err := service.CreateOpening(ctx, admin, OpeningCommand{RequestID: uuid.New(), PartyID: customer, Role: party.RoleCustomer,
+		BalanceCents: 40, Currency: "ARS", EffectiveOn: today, Description: "Opening after tie rows", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	todayDate, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiedDate := todayDate.AddDate(0, 0, -1)
+	tiedCreatedAt := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	entryIDs := []uuid.UUID{uuid.New(), uuid.New()}
+	if entryIDs[1].String() < entryIDs[0].String() {
+		entryIDs[0], entryIDs[1] = entryIDs[1], entryIDs[0]
+	}
+	operationIDs := []uuid.UUID{uuid.New(), uuid.New()}
+	sourceIDs := []uuid.UUID{uuid.New(), uuid.New()}
+	if err := f.Runner.InTenantTx(ctx, admin.TenantID, func(ctx context.Context, tx db.Tx) error {
+		var ledgerID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM app.party_ledgers WHERE tenant_id=$1 AND party_id=$2 AND role='customer' AND currency='ARS'`, admin.TenantID, customer).Scan(&ledgerID); err != nil {
+			return err
+		}
+		for i := 1; i >= 0; i-- { // insert larger entry id first so the final key determines the observed order
+			if _, err := tx.Exec(ctx, `INSERT INTO app.operations (id, tenant_id, owner, kind, effective_on, actor_user_id, created_at)
+				VALUES ($1,$2,'ledger','party_opening',$3,$4,$5)`, operationIDs[i], admin.TenantID, tiedDate, admin.UserID, tiedCreatedAt); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO app.ledger_entries (id, tenant_id, ledger_id, operation_id, line_number, kind, source_id,
+				signed_amount_cents, currency, effective_on, description, created_at)
+				VALUES ($1,$2,$3,$4,1,'party_opening',$5,$6,'ARS',$7,'same timestamp fixture',$8)`,
+				entryIDs[i], admin.TenantID, ledgerID, operationIDs[i], sourceIDs[i], int64(10*(i+1)), tiedDate, tiedCreatedAt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	firstPage, err := service.Entries(ctx, admin.TenantID, customer, party.RoleCustomer,
+		EntryFilter{Currency: "ARS", Status: "all", Limit: 1})
+	if err != nil || len(firstPage.Items) != 1 || firstPage.Items[0].ID != entryIDs[0] || firstPage.Items[0].SourceID != sourceIDs[0] || !firstPage.Items[0].CreatedAt.Equal(tiedCreatedAt) {
+		t.Fatalf("first tied history page=%+v err=%v; want smallest id %s", firstPage, err, entryIDs[0])
+	}
+	secondPage, err := service.Entries(ctx, admin.TenantID, customer, party.RoleCustomer,
+		EntryFilter{Currency: "ARS", Status: "all", Limit: 1, Offset: 1})
+	if err != nil || len(secondPage.Items) != 1 || secondPage.Items[0].ID != entryIDs[1] || secondPage.Items[0].SourceID != sourceIDs[1] || !secondPage.Items[0].CreatedAt.Equal(tiedCreatedAt) {
+		t.Fatalf("second tied history page=%+v err=%v; want larger id %s", secondPage, err, entryIDs[1])
+	}
+	thirdPage, err := service.Entries(ctx, admin.TenantID, customer, party.RoleCustomer,
+		EntryFilter{Currency: "ARS", Status: "all", Limit: 1, Offset: 2})
+	if err != nil || len(thirdPage.Items) != 1 || thirdPage.Items[0].SourceID != opening.ResourceID {
+		t.Fatalf("third history page=%+v err=%v; want later opening source %s", thirdPage, err, opening.ResourceID)
 	}
 }
 

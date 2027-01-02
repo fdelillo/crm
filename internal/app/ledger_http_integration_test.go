@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -56,6 +57,44 @@ func TestRemovedCustomerRoleLedgerRemainsReadableOverHTTP(t *testing.T) {
 	}
 }
 
+// T-007-B102 (R16): private operation detail returns ledger resources only to finance managers.
+func TestLedgerOperationDetailIsPrivateAndTenantScoped(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	ledgerService := ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(ledgerService)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, nil, ledgerService)
+	root := app.NewRootHandler(app.RootDeps{API: api, Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()}, app.NewCommonMiddleware(f.Logger, true, nil))
+	email := uuid.NewString() + "@example.test"
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Private detail customer", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening, err := ledgerService.CreateOpening(ctx, admin.Principal, ledger.OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer,
+		BalanceCents: 125, Currency: "ARS", EffectiveOn: f.Clock.Now().In(location).Format("2006-01-02"), Description: "Residual", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/ledger-operations/" + opening.OperationID.String()
+	adminResponse := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, path, "", nil, "", http.StatusOK)
+	if adminResponse.Code != http.StatusOK || !strings.Contains(adminResponse.Body.String(), `"kind":"party_opening"`) || !strings.Contains(adminResponse.Body.String(), `"kind":"opening"`) {
+		t.Fatalf("admin detail status=%d body=%s, want opening detail", adminResponse.Code, adminResponse.Body.String())
+	}
+	operatorResponse := isolationRequest(t, root, ctx, f.A.Users["operator"].Cookie, http.MethodGet, path, "", nil, "", http.StatusForbidden)
+	if operatorResponse.Code != http.StatusForbidden {
+		t.Fatalf("operator detail status=%d body=%s, want 403", operatorResponse.Code, operatorResponse.Body.String())
+	}
+	foreignResponse := isolationRequest(t, root, ctx, f.B.Users["admin"].Cookie, http.MethodGet, path, "", nil, "", http.StatusNotFound)
+	if foreignResponse.Code != http.StatusNotFound {
+		t.Fatalf("foreign detail status=%d body=%s, want 404", foreignResponse.Code, foreignResponse.Body.String())
+	}
+}
+
 // T-007-B102 (R8/Q5): real void route enforces tenant/role access and persists one exact command, tombstone, and audit pair.
 func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	f := newCashScenario(t)
@@ -93,6 +132,34 @@ func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	detail := func(operationID uuid.UUID) ledger.PrivateOperation {
+		t.Helper()
+		rec := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, "/api/v1/ledger-operations/"+operationID.String(), "", nil, "", http.StatusOK)
+		var got ledger.PrivateOperation
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	checkDetail := func(got ledger.PrivateOperation, resource string, resourceID uuid.UUID, amount, running int64, settlements int, voidReason string) {
+		t.Helper()
+		if len(got.Resources) != 1 || got.Resources[0].Kind != resource || got.Resources[0].ID != resourceID ||
+			got.PartyID != customer.ID || got.Role != party.RoleCustomer || got.EffectiveOn != today ||
+			got.ApplicationCount != 0 || len(got.Allocations) != 0 || len(got.Settlements) != settlements ||
+			len(got.Entries) != 1 || got.Entries[0].Amount.AmountCents != amount || got.Entries[0].RunningBalance.AmountCents != running ||
+			got.Entries[0].Author.ID != admin.Principal.UserID || got.Author.ID != admin.Principal.UserID {
+			t.Fatalf("operation detail = %+v, want %s %s amount %d balance %d with %d settlements", got, resource, resourceID, amount, running, settlements)
+		}
+		if voidReason == "" && got.Void != nil || voidReason != "" && (got.Void == nil || got.Void.Reason != voidReason) {
+			t.Fatalf("operation detail void = %+v, want reason %q", got.Void, voidReason)
+		}
+	}
+	checkDetail(detail(opening.OperationID), "opening", opening.ResourceID, 50, 50, 0, "")
+	active := detail(receipt.OperationID)
+	checkDetail(active, "receipt", receipt.ResourceID, -10, 40, 1, "")
+	if part := active.Settlements[0]; part.Account.ID != *account.AccountID || part.Cash.AmountCents != 10 || part.Settled.AmountCents != 10 {
+		t.Fatalf("operation detail settlement = %+v, want 10 into the account", part)
+	}
 	post := func(operationID, requestID uuid.UUID, reason string, want int) {
 		t.Helper()
 		body := fmt.Sprintf(`{"request_id":%q,"reason":%q}`, requestID.String(), reason)
@@ -105,8 +172,12 @@ func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	post(opening.OperationID, openingVoidRequest, "Error de PIN: opening correction", http.StatusOK)
 	post(opening.OperationID, openingVoidRequest, "Error de PIN: opening correction", http.StatusOK)
 	post(opening.OperationID, openingVoidRequest, "different reason", http.StatusConflict)
+	// With the opening voided, the active receipt is all that is left in the book.
+	checkDetail(detail(opening.OperationID), "opening", opening.ResourceID, 50, 0, 0, "Error de PIN: opening correction")
+	checkDetail(detail(receipt.OperationID), "receipt", receipt.ResourceID, -10, -10, 1, "")
 	receiptVoidRequest := uuid.New()
 	post(receipt.OperationID, receiptVoidRequest, "token: 123", http.StatusOK)
+	checkDetail(detail(receipt.OperationID), "receipt", receipt.ResourceID, -10, 0, 1, "token: 123")
 	operatorRec := isolationRequest(t, root, ctx, f.A.Users["operator"].Cookie, http.MethodPost,
 		"/api/v1/operations/"+opening.OperationID.String()+"/void", "application/json", []byte(fmt.Sprintf(`{"request_id":%q,"reason":"operator"}`, uuid.NewString())), "", http.StatusForbidden)
 	if operatorRec.Code != http.StatusForbidden {
