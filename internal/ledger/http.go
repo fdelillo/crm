@@ -160,6 +160,26 @@ func (r *openingRequest) UnmarshalJSON(data []byte) error {
 }
 
 func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
+	r.With(authz.RequirePermission(authz.PartyFinancesManage)).Get("/api/v1/ledger-operations/{operationId}", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		id, err := uuid.Parse(chi.URLParam(req, "operationId"))
+		if err != nil {
+			httpx.WriteProblem(w, req, httpx.CodeNotFound)
+			return
+		}
+		if service == nil {
+			httpx.WriteProblem(w, req, httpx.CodeServiceUnavailable)
+			return
+		}
+		principal, _ := authz.PrincipalFrom(req.Context())
+		result, err := service.GetLedgerOperation(req.Context(), principal, id)
+		if err != nil {
+			writeLedgerError(w, req, logger, "read ledger operation", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
 	r.With(authz.RequirePermission(authz.CustomerReceiptsCreate)).Post("/api/v1/customer-receipts", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var body receiptRequest
@@ -336,7 +356,7 @@ func RegisterRoutes(r chi.Router, service *Service, logger *slog.Logger) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
-	r.With(authz.RequirePermission(authz.PartyFinancesManage)).Post("/api/v1/parties/{partyId}/ledgers/{role}/openings", func(w http.ResponseWriter, req *http.Request) {
+	r.With(authz.RequirePermission(authz.PartyFinancesManage), authz.RequirePermission(authz.FinancialOperationsManage)).Post("/api/v1/parties/{partyId}/ledgers/{role}/openings", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		partyID, err := uuid.Parse(chi.URLParam(req, "partyId"))
 		if err != nil {

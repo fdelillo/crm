@@ -12,6 +12,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/app"
 	"github.com/fdelillo/crm/internal/cash"
+	"github.com/fdelillo/crm/internal/ledger"
 	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
@@ -113,6 +114,7 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/parties/{partyId}/ledgers/{role}":                            {401, 503, 503},
 	"GET /api/v1/parties/{partyId}/ledgers/{role}/entries":                    {401, 503, 503},
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/openings":                  {401, 403, 503},
+	"GET /api/v1/ledger-operations/{operationId}":                             {401, 403, 404},
 	"GET /api/v1/customer-receipts/{receiptId}":                               {401, 503, 503},
 	"POST /api/v1/customer-receipts":                                          {401, 503, 503},
 	"PUT /api/v1/parties/{partyId}/roles/{role}":                              {401, 200, 200},
@@ -378,7 +380,11 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				if strings.Contains(key, "/money-account") || strings.Contains(key, "/operations/") || strings.Contains(key, "/cash-") {
 					cashService = cash.NewService(f.Runner, audit.NewRecorder(), f.Companies, f.Users, f.Settings, f.Clock, cash.LabelProviders{Parties: f.Parties, Projects: f.Projects})
 				}
-				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, nil)
+				var ledgerService *ledger.Service
+				if strings.Contains(key, "/ledger-operations/") {
+					ledgerService = ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+				}
+				api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, cashService, ledgerService)
 				h := isolationRoot(t, f, api)
 				if key == "POST /api/v1/users/invitations" {
 					f.VerifyAdmin(t, f.A) // DD-46: only a verified administrator invites
@@ -400,6 +406,9 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 				}
 				// A well-formed request reaches the service, which this matrix leaves out.
 				path = strings.ReplaceAll(path, "{receiptId}", uuid.NewString())
+				if strings.Contains(path, "/ledger-operations/") {
+					path = strings.ReplaceAll(path, "{operationId}", uuid.NewString())
+				}
 				if key == "POST /api/v1/customer-receipts" {
 					part := map[string]any{"medium": "money_account", "account_id": uuid.NewString(), "cash_amount": map[string]any{"amount_cents": 1, "currency": "ARS"}}
 					ct, body = "application/json", jsonBody(map[string]any{"request_id": uuid.NewString(), "customer_id": uuid.NewString(),
@@ -456,7 +465,11 @@ func TestIsolationPermissionMatrix(t *testing.T) {
 							isolationRequest(t, h, context.Background(), cookie, method, foreign, ct, body, "", 403)
 						}
 					}
-					if strings.Contains(key, "{operationId}") {
+					if strings.Contains(key, "/ledger-operations/") {
+						for _, id := range []string{uuid.NewString(), "no-uuid"} {
+							isolationRequest(t, h, context.Background(), cookie, method, strings.ReplaceAll(strings.SplitN(key, " ", 2)[1], "{operationId}", id), ct, body, "", 403)
+						}
+					} else if strings.Contains(key, "{operationId}") {
 						// An operator is denied before parsing or resolving the operation owner.
 						foreign := createIsolationCashAccount(t, f, cashService, f.B, "Foreign permission account")
 						for _, id := range []string{uuid.NewString(), "no-uuid", foreign.OperationID.String()} {

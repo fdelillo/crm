@@ -99,7 +99,7 @@ func NewService(runner db.TxRunner, recorder audit.Recorder, roles RoleLocker, l
 }
 
 func (s *Service) CreateOpening(ctx context.Context, p authz.Principal, input OpeningCommand, meta audit.Entry) (CommandReceipt, error) {
-	if !authz.Can(p.Role, authz.PartyFinancesManage) {
+	if !authz.Can(p.Role, authz.PartyFinancesManage) || !authz.Can(p.Role, authz.FinancialOperationsManage) {
 		return CommandReceipt{}, authz.ErrForbidden
 	}
 	if input.RequestID == uuid.Nil || input.PartyID == uuid.Nil || input.Role == "" {

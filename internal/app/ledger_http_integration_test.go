@@ -56,6 +56,44 @@ func TestRemovedCustomerRoleLedgerRemainsReadableOverHTTP(t *testing.T) {
 	}
 }
 
+// T-007-B102 (R16): private operation detail returns ledger resources only to finance managers.
+func TestLedgerOperationDetailIsPrivateAndTenantScoped(t *testing.T) {
+	f := newCashScenario(t)
+	ctx := context.Background()
+	admin := f.A.Users["admin"]
+	ledgerService := ledger.NewService(f.Runner, audit.NewRecorder(), f.Parties, f.Companies, f.Users, f.Clock)
+	f.Parties.SetRoleBalances(ledgerService)
+	api := app.BuildAPIRouter(f.Users, f.Companies, f.Settings, f.Parties, f.Projects, f.Quotes, f.Clock, f.Logger, nil, ledgerService)
+	root := app.NewRootHandler(app.RootDeps{API: api, Liveness: app.LivenessHandler(), Readiness: app.ReadinessPlaceholder(), SPA: app.SPAUnavailableHandler()}, app.NewCommonMiddleware(f.Logger, true, nil))
+	email := uuid.NewString() + "@example.test"
+	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Private detail customer", Email: &email, Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(f.A.Details.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening, err := ledgerService.CreateOpening(ctx, admin.Principal, ledger.OpeningCommand{RequestID: uuid.New(), PartyID: customer.ID, Role: party.RoleCustomer,
+		BalanceCents: 125, Currency: "ARS", EffectiveOn: f.Clock.Now().In(location).Format("2006-01-02"), Description: "Residual", ConfirmResidual: true}, audit.Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/ledger-operations/" + opening.OperationID.String()
+	adminResponse := isolationRequest(t, root, ctx, admin.Cookie, http.MethodGet, path, "", nil, "", http.StatusOK)
+	if adminResponse.Code != http.StatusOK || !strings.Contains(adminResponse.Body.String(), `"kind":"party_opening"`) || !strings.Contains(adminResponse.Body.String(), `"kind":"opening"`) {
+		t.Fatalf("admin detail status=%d body=%s, want opening detail", adminResponse.Code, adminResponse.Body.String())
+	}
+	operatorResponse := isolationRequest(t, root, ctx, f.A.Users["operator"].Cookie, http.MethodGet, path, "", nil, "", http.StatusForbidden)
+	if operatorResponse.Code != http.StatusForbidden {
+		t.Fatalf("operator detail status=%d body=%s, want 403", operatorResponse.Code, operatorResponse.Body.String())
+	}
+	foreignResponse := isolationRequest(t, root, ctx, f.B.Users["admin"].Cookie, http.MethodGet, path, "", nil, "", http.StatusNotFound)
+	if foreignResponse.Code != http.StatusNotFound {
+		t.Fatalf("foreign detail status=%d body=%s, want 404", foreignResponse.Code, foreignResponse.Body.String())
+	}
+}
+
 // T-007-B102 (R8/Q5): real void route enforces tenant/role access and persists one exact command, tombstone, and audit pair.
 func TestLedgerVoidRouteAndReplay(t *testing.T) {
 	f := newCashScenario(t)

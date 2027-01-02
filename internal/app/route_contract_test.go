@@ -42,7 +42,6 @@ var pendingOperations = map[string]string{
 	"POST /api/v1/employee-direct-payments":                         "3",
 	"POST /api/v1/partner-contributions":                            "3",
 	"POST /api/v1/partner-withdrawals":                              "3",
-	"GET /api/v1/ledger-operations/{operationId}":                   "1",
 	"GET /api/v1/ledger-operations/{operationId}/applications":      "2",
 }
 

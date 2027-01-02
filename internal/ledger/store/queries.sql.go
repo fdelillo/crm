@@ -125,6 +125,45 @@ func (q *Queries) GetOpeningByEntrySource(ctx context.Context, arg GetOpeningByE
 	return i, err
 }
 
+const getOperationSource = `-- name: GetOperationSource :one
+SELECT pl.party_id, pl.role, po.description, po.id, po.effective_on
+FROM app.party_openings po
+JOIN app.party_ledgers pl ON pl.tenant_id = po.tenant_id AND pl.id = po.ledger_id
+WHERE po.tenant_id = $1 AND po.operation_id = $2
+UNION ALL
+SELECT pl.party_id, pl.role, cr.description, cr.id, op.effective_on
+FROM app.customer_receipts cr
+JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
+JOIN app.operations op ON op.tenant_id = cr.tenant_id AND op.id = cr.operation_id
+WHERE cr.tenant_id = $1 AND cr.operation_id = $2
+`
+
+type GetOperationSourceParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+}
+
+type GetOperationSourceRow struct {
+	PartyID     uuid.UUID
+	Role        string
+	Description string
+	ID          uuid.UUID
+	EffectiveOn pgtype.Date
+}
+
+func (q *Queries) GetOperationSource(ctx context.Context, arg GetOperationSourceParams) (GetOperationSourceRow, error) {
+	row := q.db.QueryRow(ctx, getOperationSource, arg.TenantID, arg.OperationID)
+	var i GetOperationSourceRow
+	err := row.Scan(
+		&i.PartyID,
+		&i.Role,
+		&i.Description,
+		&i.ID,
+		&i.EffectiveOn,
+	)
+	return i, err
+}
+
 const getPartyRole = `-- name: GetPartyRole :one
 SELECT party_id, role, removed_at
 FROM app.party_roles
@@ -655,6 +694,80 @@ func (q *Queries) ListOpeningsForLedger(ctx context.Context, arg ListOpeningsFor
 	for rows.Next() {
 		var i ListOpeningsForLedgerRow
 		if err := rows.Scan(&i.ID, &i.OperationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOperationEntries = `-- name: ListOperationEntries :many
+SELECT e.id, e.operation_id, e.kind, e.source_id, e.signed_amount_cents, e.currency, e.effective_on,
+    e.created_at, e.description, e.project_id,
+    (SELECT COALESCE(SUM(prior.signed_amount_cents), 0)
+        FROM app.ledger_entries prior
+        LEFT JOIN app.operation_voids ov ON ov.tenant_id = prior.tenant_id AND ov.operation_id = prior.operation_id
+        WHERE prior.tenant_id = e.tenant_id AND prior.ledger_id = e.ledger_id AND prior.currency = e.currency
+            AND ov.id IS NULL
+            AND (prior.effective_on, prior.created_at, prior.id) <= (e.effective_on, e.created_at, e.id))::text AS running_balance
+FROM app.ledger_entries e
+JOIN app.party_ledgers pl ON pl.tenant_id = e.tenant_id AND pl.id = e.ledger_id
+WHERE e.tenant_id = $1 AND e.operation_id = $2 AND pl.party_id = $3 AND pl.role = $4
+ORDER BY e.effective_on, e.created_at, e.id
+`
+
+type ListOperationEntriesParams struct {
+	TenantID    uuid.UUID
+	OperationID uuid.UUID
+	PartyID     uuid.UUID
+	Role        string
+}
+
+type ListOperationEntriesRow struct {
+	ID                uuid.UUID
+	OperationID       uuid.UUID
+	Kind              string
+	SourceID          uuid.UUID
+	SignedAmountCents int64
+	Currency          string
+	EffectiveOn       pgtype.Date
+	CreatedAt         time.Time
+	Description       string
+	ProjectID         uuid.NullUUID
+	RunningBalance    string
+}
+
+// The running balance of each row is the sum of the active entries of its book up to it.
+func (q *Queries) ListOperationEntries(ctx context.Context, arg ListOperationEntriesParams) ([]ListOperationEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listOperationEntries,
+		arg.TenantID,
+		arg.OperationID,
+		arg.PartyID,
+		arg.Role,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOperationEntriesRow
+	for rows.Next() {
+		var i ListOperationEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OperationID,
+			&i.Kind,
+			&i.SourceID,
+			&i.SignedAmountCents,
+			&i.Currency,
+			&i.EffectiveOn,
+			&i.CreatedAt,
+			&i.Description,
+			&i.ProjectID,
+			&i.RunningBalance,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

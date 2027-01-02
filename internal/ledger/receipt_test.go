@@ -78,3 +78,57 @@ func TestValidateReceiptSettlementBoundsAndCurrencies(t *testing.T) {
 		t.Fatalf("mixed-currency settlement without equivalent fields = %v", fields)
 	}
 }
+
+// T-007-B101 (R4, Q2): a receipt's ledger settlements must equal its total and
+// each cash account may appear only once.
+func TestValidateReceiptSettlementTotalsAndUniqueAccounts(t *testing.T) {
+	date := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	account := uuid.New()
+	base := CustomerReceiptCommand{
+		TotalCents: 1000, Currency: "ARS", EffectiveOn: "2026-12-31", Description: "Payment",
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: account, CashAmountCents: 1000, CashCurrency: "ARS", SettlementAmountCents: 1000, SettlementCurrency: "ARS"}},
+	}
+	if fields := validateReceipt(base, date, "2027-01-01"); len(fields) != 0 {
+		t.Fatalf("settlements equal to total rejected: %v", fields)
+	}
+
+	under := base
+	under.TotalCents = 1001
+	if fields := validateReceipt(under, date, "2027-01-01"); fields["settlements"] == "" {
+		t.Fatalf("settlements below total accepted: %v", fields)
+	}
+	over := base
+	over.TotalCents = 999
+	if fields := validateReceipt(over, date, "2027-01-01"); fields["settlements"] == "" {
+		t.Fatalf("settlements above total accepted: %v", fields)
+	}
+
+	duplicate := base
+	duplicate.TotalCents = 2000
+	duplicate.Settlements = append(duplicate.Settlements, base.Settlements[0])
+	if fields := validateReceipt(duplicate, date, "2027-01-01"); fields["settlements.1.account_id"] == "" {
+		t.Fatalf("duplicate cash account accepted: %v", fields)
+	}
+}
+
+// T-007-B101 (R4, Q2): same-currency settlements must preserve exact cents;
+// cross-currency settlements accept only the explicit ARS/USD pair.
+func TestValidateReceiptSettlementCurrencyAmounts(t *testing.T) {
+	date := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	input := CustomerReceiptCommand{
+		TotalCents: 1000, Currency: "ARS", EffectiveOn: "2026-12-31", Description: "Payment",
+		Settlements: []ReceiptPart{{Medium: "money_account", AccountID: uuid.New(), CashAmountCents: 999, CashCurrency: "ARS", SettlementAmountCents: 1000, SettlementCurrency: "ARS"}},
+	}
+	if fields := validateReceipt(input, date, "2027-01-01"); fields["settlements.0.settlement"] == "" {
+		t.Fatalf("same-currency amount mismatch accepted: %v", fields)
+	}
+
+	input.Currency = "USD"
+	input.Settlements[0].CashCurrency = "EUR"
+	input.Settlements[0].SettlementCurrency = "USD"
+	input.Settlements[0].CashAmountCents = 1000
+	input.Settlements[0].SettlementAmountProvided = true
+	if fields := validateReceipt(input, date, "2027-01-01"); fields["settlements.0.cash.currency"] == "" {
+		t.Fatalf("unsupported cross-currency pair accepted: %v", fields)
+	}
+}
