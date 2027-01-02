@@ -99,7 +99,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// transaction, and quote does not start with a guard that does not read them (005/DD-16, ADR-048). It is built before the
 	// projects because it runs inside their transactions; it never calls them back.
 	quoteLinks := quote.NewProjectLinks(recorder, c)
-	projectLinks := app.NewProjectLinks(quoteLinks, cash.NewProjectLinks())
+	projectLinks := app.NewProjectLinks(quoteLinks, cash.NewProjectLinks(), ledgerService)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: projectLinks, Storage: storage})
 	// The quotes of 005 read the projects, the customers and the configuration of the company in their own transaction, and its logo

@@ -135,6 +135,11 @@ SELECT pl.party_id, pl.role, cr.description, cr.id
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
 WHERE cr.tenant_id = $1 AND cr.operation_id = $2
+UNION ALL
+SELECT pl.party_id, pl.role, p.description, p.id
+FROM app.purchases p
+JOIN app.party_ledgers pl ON pl.tenant_id = p.tenant_id AND pl.id = p.ledger_id
+WHERE p.tenant_id = $1 AND p.operation_id = $2
 `
 
 type GetOperationSourceParams struct {
@@ -619,6 +624,52 @@ func (q *Queries) ListLedgerBalanceEntries(ctx context.Context, arg ListLedgerBa
 	for rows.Next() {
 		var i ListLedgerBalanceEntriesRow
 		if err := rows.Scan(&i.OperationID, &i.SignedAmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLedgerCostAllocationsForProjects = `-- name: ListLedgerCostAllocationsForProjects :many
+SELECT id, operation_id, project_id, amount_cents, currency
+FROM app.ledger_cost_allocations
+WHERE tenant_id = $1 AND project_id = ANY($2::uuid[])
+ORDER BY project_id, currency, created_at, id
+`
+
+type ListLedgerCostAllocationsForProjectsParams struct {
+	TenantID   uuid.UUID
+	ProjectIds []uuid.UUID
+}
+
+type ListLedgerCostAllocationsForProjectsRow struct {
+	ID          uuid.UUID
+	OperationID uuid.UUID
+	ProjectID   uuid.UUID
+	AmountCents int64
+	Currency    string
+}
+
+func (q *Queries) ListLedgerCostAllocationsForProjects(ctx context.Context, arg ListLedgerCostAllocationsForProjectsParams) ([]ListLedgerCostAllocationsForProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listLedgerCostAllocationsForProjects, arg.TenantID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLedgerCostAllocationsForProjectsRow
+	for rows.Next() {
+		var i ListLedgerCostAllocationsForProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OperationID,
+			&i.ProjectID,
+			&i.AmountCents,
+			&i.Currency,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1154,4 +1205,23 @@ func (q *Queries) LockPartyRole(ctx context.Context, arg LockPartyRoleParams) (L
 	var i LockPartyRoleRow
 	err := row.Scan(&i.PartyID, &i.Role, &i.RemovedAt)
 	return i, err
+}
+
+const projectHasHistoricalLedgerCosts = `-- name: ProjectHasHistoricalLedgerCosts :one
+SELECT EXISTS (
+    SELECT 1 FROM app.ledger_cost_allocations
+    WHERE tenant_id = $1 AND project_id = $2
+)
+`
+
+type ProjectHasHistoricalLedgerCostsParams struct {
+	TenantID  uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) ProjectHasHistoricalLedgerCosts(ctx context.Context, arg ProjectHasHistoricalLedgerCostsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, projectHasHistoricalLedgerCosts, arg.TenantID, arg.ProjectID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

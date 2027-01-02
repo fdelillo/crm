@@ -13,6 +13,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getCategoryByID = `-- name: GetCategoryByID :one
+SELECT id, tenant_id, name, type, system_key, archived_at, created_at, updated_at FROM app.categories
+WHERE tenant_id = $1 AND id = $2
+`
+
+type GetCategoryByIDParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) GetCategoryByID(ctx context.Context, arg GetCategoryByIDParams) (AppCategory, error) {
+	row := q.db.QueryRow(ctx, getCategoryByID, arg.TenantID, arg.ID)
+	var i AppCategory
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Type,
+		&i.SystemKey,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertCategory = `-- name: InsertCategory :exec
 INSERT INTO app.categories (id, tenant_id, name, type, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $5)

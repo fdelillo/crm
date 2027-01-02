@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/ledger/store"
@@ -23,6 +24,8 @@ import (
 var ErrInvalidPurchase = errors.New("ledger: invalid purchase")
 var ErrCostProjectArchived = errors.New("ledger: cost project is archived")
 var ErrMalformedPurchase = errors.New("ledger: malformed purchase")
+var ErrCostProjectUnavailable = errors.New("ledger: cost project unavailable")
+var ErrDuplicatePurchaseProject = errors.New("ledger: duplicate purchase project")
 
 type PurchaseAllocationInput struct {
 	ProjectID   uuid.UUID
@@ -137,13 +140,13 @@ func purchaseEffectiveDateAllowed(effectiveOn, latest string) bool {
 }
 
 func validatePurchase(input PurchaseCommand, latest string) error {
-	if input.RequestID == uuid.Nil || input.SupplierID == uuid.Nil || input.CategoryID == uuid.Nil || input.AmountCents < 1 || input.AmountCents > MaxSafeAmountCents || !validCurrency(input.Currency) || len(strings.TrimSpace(input.Description)) == 0 || len([]rune(input.Description)) > 2000 || len(input.Allocations) > 100 {
+	if input.RequestID == uuid.Nil || input.SupplierID == uuid.Nil || input.CategoryID == uuid.Nil || input.AmountCents < 1 || input.AmountCents > MaxSafeAmountCents || !validCurrency(input.Currency) || !utf8.ValidString(input.Description) || strings.ContainsRune(input.Description, '\x00') || len(strings.TrimSpace(input.Description)) == 0 || len([]rune(input.Description)) > 2000 || len(input.Allocations) > 100 {
 		return ErrInvalidPurchase
 	}
 	if !purchaseEffectiveDateAllowed(input.EffectiveOn, latest) {
 		return ErrInvalidPurchase
 	}
-	if input.ReceiptNumber != nil && len([]rune(*input.ReceiptNumber)) > 120 {
+	if input.ReceiptNumber != nil && (!utf8.ValidString(*input.ReceiptNumber) || strings.ContainsRune(*input.ReceiptNumber, '\x00') || len([]rune(*input.ReceiptNumber)) > 120) {
 		return ErrInvalidPurchase
 	}
 	if input.DueOn != nil {
@@ -221,6 +224,9 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 		}
 		costs, err := calculatePurchaseAllocations(input.AmountCents, input.Allocations)
 		if err != nil {
+			if errors.Is(err, ErrDuplicatePurchaseProject) {
+				return ErrDuplicatePurchaseProject
+			}
 			return party.FieldErrors{"purchase.allocations": "invalid_value"}
 		}
 		if len(costs) > 0 && s.costProjects == nil {
@@ -242,11 +248,14 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 			for _, id := range ids {
 				item, ok := byID[id]
 				if !ok {
-					return db.ErrNotFound
+					return ErrCostProjectUnavailable
 				}
 				if item.Archived {
 					return ErrCostProjectArchived
 				}
+			}
+			if err := validateProjectCostTotalsInTx(ctx, tx, p.TenantID, ids, costs, input.Currency); err != nil {
+				return err
 			}
 		}
 		date, _ := time.Parse("2006-01-02", input.EffectiveOn)
@@ -288,6 +297,12 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 		if _, err := store.New(tx).InsertEntry(ctx, store.InsertEntryParams{TenantID: p.TenantID, LedgerID: ledgerID, OperationID: draft.ID(), LineNumber: 1, Kind: string(operation.KindSupplierPurchase), SourceID: purchase.ID, SignedAmountCents: -input.AmountCents, Currency: input.Currency, EffectiveOn: pgtype.Date{Time: date, Valid: true}, Description: strings.TrimSpace(input.Description)}); err != nil {
 			return db.MapError(err)
 		}
+		if err := validateLedgerPrefixesInTx(ctx, tx, p.TenantID, ledgerID); err != nil {
+			if errors.Is(err, ErrInvalidLedger) {
+				return party.FieldErrors{"purchase.amount": "invalid_value"}
+			}
+			return err
+		}
 		costIDs := make([]uuid.UUID, len(costs))
 		for i, item := range costs {
 			var bp pgtype.Int4
@@ -308,18 +323,85 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 		if err := ops.RecordCommandInTx(ctx, tx, p.TenantID, operation.Command{RequestID: input.RequestID, ActorID: p.UserID, Kind: "supplier.purchase.create", TargetType: "purchase", TargetID: purchase.ID, OperationID: uuid.NullUUID{UUID: draft.ID(), Valid: true}, FingerprintVersion: fingerprint.Version, Fingerprint: fingerprint.Sum[:], Receipt: encoded}); err != nil {
 			return db.MapError(err)
 		}
-		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "supplier.purchase_created", "purchase", &purchase.ID
+		meta.TenantID, meta.ActorUserID, meta.Action, meta.TargetType, meta.TargetID = p.TenantID, &p.UserID, "supplier_purchase.created", "purchase", &purchase.ID
 		meta.Data = map[string]any{"operation_id": draft.ID(), "supplier_id": input.SupplierID}
 		return s.audit.Record(ctx, tx, meta)
 	})
 	if err != nil {
 		mapped := db.MapError(err)
-		if errors.Is(mapped, db.ErrUnavailable) || errors.Is(mapped, db.ErrNotFound) {
-			return PurchaseReceipt{}, mapped
+		if errors.Is(mapped, db.ErrUnavailable) || isRequestIDCollision(mapped) {
+			reconciled, found, reconcileErr := s.reconcilePurchaseCommand(context.WithoutCancel(ctx), p, input, fingerprint)
+			if reconcileErr != nil {
+				return PurchaseReceipt{}, reconcileErr
+			}
+			if found {
+				return reconciled, nil
+			}
 		}
-		return PurchaseReceipt{}, mapped
+		return PurchaseReceipt{}, err
 	}
 	return result, nil
+}
+
+func validateProjectCostTotalsInTx(ctx context.Context, tx db.Tx, tenantID uuid.UUID, projectIDs []uuid.UUID, proposed []PurchaseAllocation, currency string) error {
+	rows, err := store.New(tx).ListLedgerCostAllocationsForProjects(ctx, store.ListLedgerCostAllocationsForProjectsParams{TenantID: tenantID, ProjectIds: projectIDs})
+	if err != nil {
+		return db.MapError(err)
+	}
+	operationIDs := make([]uuid.UUID, len(rows))
+	for i := range rows {
+		operationIDs[i] = rows[i].OperationID
+	}
+	validity, err := (operation.Operations{}).ValidityInTx(ctx, tx, tenantID, operationIDs)
+	if err != nil {
+		return db.MapError(err)
+	}
+	voided := make(map[uuid.UUID]bool, len(validity))
+	for _, item := range validity {
+		voided[item.OperationID] = item.Voided
+	}
+	totals := make(map[uuid.UUID]int64, len(projectIDs))
+	for _, row := range rows {
+		if row.Currency != currency || voided[row.OperationID] {
+			continue
+		}
+		if row.AmountCents < 1 || row.AmountCents > MaxSafeAmountCents || totals[row.ProjectID] > MaxSafeAmountCents-row.AmountCents {
+			return party.FieldErrors{"purchase.allocations": "invalid_value"}
+		}
+		totals[row.ProjectID] += row.AmountCents
+	}
+	for _, allocation := range proposed {
+		if totals[allocation.ProjectID] > MaxSafeAmountCents-allocation.AmountCents {
+			return party.FieldErrors{"purchase.allocations": "invalid_value"}
+		}
+	}
+	return nil
+}
+
+func (s *Service) reconcilePurchaseCommand(ctx context.Context, p authz.Principal, input PurchaseCommand, fingerprint operation.CommandFingerprint) (PurchaseReceipt, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var receipt PurchaseReceipt
+	err := s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if _, err := s.roles.LockRoleReferenceInTx(ctx, tx, p.TenantID, input.SupplierID, party.RoleSupplier); err != nil {
+			return err
+		}
+		command, err := (operation.Operations{}).FindCommandInTx(ctx, tx, p.TenantID, input.RequestID)
+		if errors.Is(db.MapError(err), db.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return db.MapError(err)
+		}
+		if command.ActorID != p.UserID || command.Kind != "supplier.purchase.create" || command.TargetType != "purchase" || command.FingerprintVersion != fingerprint.Version || subtle.ConstantTimeCompare(command.Fingerprint, fingerprint.Sum[:]) != 1 {
+			return ErrCommandConflict
+		}
+		return json.Unmarshal(command.Receipt, &receipt)
+	})
+	if err != nil {
+		return PurchaseReceipt{}, false, db.MapError(err)
+	}
+	return receipt, receipt.RequestID != uuid.Nil, nil
 }
 
 func calculatePurchaseAllocations(total int64, inputs []PurchaseAllocationInput) ([]PurchaseAllocation, error) {
@@ -336,12 +418,24 @@ func calculatePurchaseAllocations(total int64, inputs []PurchaseAllocationInput)
 	seen := make(map[uuid.UUID]struct{}, len(inputs))
 	out := make([]PurchaseAllocation, 0, len(inputs))
 	var sum int64
+	var percentageTotal int64
+	if mode == "percentage" {
+		for _, item := range inputs {
+			if item.Mode != mode || item.BasisPoints < 1 || item.BasisPoints > 10000 {
+				return nil, ErrInvalidPurchase
+			}
+			percentageTotal += int64(item.BasisPoints)
+		}
+		if percentageTotal > 10000 {
+			return nil, ErrInvalidPurchase
+		}
+	}
 	for _, item := range inputs {
 		if item.ProjectID == uuid.Nil || item.Mode != mode {
 			return nil, ErrInvalidPurchase
 		}
 		if _, exists := seen[item.ProjectID]; exists {
-			return nil, ErrInvalidPurchase
+			return nil, ErrDuplicatePurchaseProject
 		}
 		seen[item.ProjectID] = struct{}{}
 		amount := item.AmountCents

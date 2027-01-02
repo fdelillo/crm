@@ -5,6 +5,7 @@ import (
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/ledger/store"
 	"github.com/fdelillo/crm/internal/operation"
+	"github.com/fdelillo/crm/internal/party"
 	"github.com/fdelillo/crm/internal/platform/db"
 	"github.com/fdelillo/crm/internal/platform/references"
 	"github.com/google/uuid"
@@ -104,12 +105,15 @@ func (s *Service) ListPurchases(ctx context.Context, p authz.Principal, supplier
 	}
 	page := PurchasePage{Items: []Purchase{}}
 	err := s.runner.InTenantTx(ctx, p.TenantID, func(ctx context.Context, tx db.Tx) error {
+		if _, err := s.roles.LockRoleReferenceInTx(ctx, tx, p.TenantID, supplierID, party.RoleSupplier); err != nil {
+			return db.MapError(err)
+		}
 		ledgerIDs, err := store.New(tx).ListSupplierLedgerIDs(ctx, store.ListSupplierLedgerIDsParams{TenantID: p.TenantID, SupplierID: supplierID})
 		if err != nil {
 			return db.MapError(err)
 		}
 		if len(ledgerIDs) == 0 {
-			return db.ErrNotFound
+			return nil
 		}
 		q := store.New(tx)
 		selected := make([]store.AppPurchase, 0, limit+1)
@@ -117,7 +121,7 @@ func (s *Service) ListPurchases(ctx context.Context, p authz.Principal, supplier
 			const batchSize = 200
 			candidateOffset := int32(0)
 			activeOffset := 0
-			for len(selected) < offset+limit+1 {
+			for len(selected) < limit+1 {
 				rows, err := q.ListPurchases(ctx, store.ListPurchasesParams{TenantID: p.TenantID, LedgerIds: ledgerIDs, Currency: currency, LimitRows: batchSize, OffsetRows: candidateOffset})
 				if err != nil {
 					return db.MapError(err)

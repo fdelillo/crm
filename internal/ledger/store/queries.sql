@@ -62,6 +62,18 @@ SELECT project_id FROM app.ledger_cost_allocations
 WHERE tenant_id = @tenant_id AND purchase_id = @purchase_id
 ORDER BY project_id;
 
+-- name: ProjectHasHistoricalLedgerCosts :one
+SELECT EXISTS (
+    SELECT 1 FROM app.ledger_cost_allocations
+    WHERE tenant_id = @tenant_id AND project_id = @project_id
+);
+
+-- name: ListLedgerCostAllocationsForProjects :many
+SELECT id, operation_id, project_id, amount_cents, currency
+FROM app.ledger_cost_allocations
+WHERE tenant_id = @tenant_id AND project_id = ANY(@project_ids::uuid[])
+ORDER BY project_id, currency, created_at, id;
+
 -- name: EnsureLedger :one
 INSERT INTO app.party_ledgers (tenant_id, party_id, role, currency)
 VALUES (@tenant_id, @party_id, @role, @currency)
@@ -180,4 +192,9 @@ UNION ALL
 SELECT pl.party_id, pl.role, cr.description, cr.id
 FROM app.customer_receipts cr
 JOIN app.party_ledgers pl ON pl.tenant_id = cr.tenant_id AND pl.id = cr.ledger_id
-WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id;
+WHERE cr.tenant_id = @tenant_id AND cr.operation_id = @operation_id
+UNION ALL
+SELECT pl.party_id, pl.role, p.description, p.id
+FROM app.purchases p
+JOIN app.party_ledgers pl ON pl.tenant_id = p.tenant_id AND pl.id = p.ledger_id
+WHERE p.tenant_id = @tenant_id AND p.operation_id = @operation_id;

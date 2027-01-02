@@ -653,7 +653,7 @@ func insertSupplierPaymentFixture(ctx context.Context, tx pgx.Tx, tenantID, user
 	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_payment',current_date,$2) RETURNING id`, tenantID, userID).Scan(&operationID); err != nil {
 		return uuid.Nil, err
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description) VALUES ($1,$2,$3,100,'ARS',$4,'explicit','automatic','Fixture payment') RETURNING id`, tenantID, operationID, ledgerID, categoryID).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description,effective_on) VALUES ($1,$2,$3,100,'ARS',$4,'explicit','automatic','Fixture payment',current_date) RETURNING id`, tenantID, operationID, ledgerID, categoryID).Scan(&id)
 	return id, err
 }
 
@@ -688,7 +688,7 @@ func insertPaymentApplicationFixture(ctx context.Context, tx pgx.Tx, tenantID, u
 	if err = tx.QueryRow(ctx, `INSERT INTO app.operations (tenant_id,owner,kind,effective_on,actor_user_id) VALUES ($1,'ledger','supplier_payment',current_date,$2) RETURNING id`, tenantID, userID).Scan(&paymentOperationID); err != nil {
 		return uuid.Nil, err
 	}
-	if err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description) VALUES ($1,$2,$3,50,'ARS',$4,'explicit','automatic','Fixture source payment') RETURNING id`, tenantID, paymentOperationID, ledgerID, categoryID).Scan(&paymentID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO app.supplier_payments (tenant_id,operation_id,ledger_id,total_cents,currency,category_id,category_mode,application_mode,description,effective_on) VALUES ($1,$2,$3,50,'ARS',$4,'explicit','automatic','Fixture source payment',current_date) RETURNING id`, tenantID, paymentOperationID, ledgerID, categoryID).Scan(&paymentID); err != nil {
 		return uuid.Nil, err
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO app.payment_applications (tenant_id,ledger_id,operation_id,source_payment_id,target_purchase_id,amount_cents,currency) VALUES ($1,$2,$3,$4,$5,50,'ARS') RETURNING id`, tenantID, ledgerID, paymentOperationID, paymentID, purchaseID).Scan(&id)

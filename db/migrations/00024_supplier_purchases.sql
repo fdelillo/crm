@@ -17,7 +17,7 @@ ALTER TABLE app.operation_commands ADD CONSTRAINT operation_commands_target_chk 
 );
 ALTER TABLE app.ledger_entries DROP CONSTRAINT ledger_entries_kind_chk;
 ALTER TABLE app.ledger_entries ADD CONSTRAINT ledger_entries_kind_chk CHECK (kind IN (
-    'party_opening', 'customer_receipt', 'supplier_purchase', 'cash_purchase', 'supplier_payment', 'employee_charge', 'employee_payment', 'partner_contribution', 'partner_withdrawal', 'project_base', 'project_previous_collection', 'project_adjustment'
+    'party_opening', 'customer_receipt', 'supplier_purchase', 'supplier_payment', 'employee_charge', 'employee_payment', 'partner_contribution', 'partner_withdrawal', 'project_base', 'project_previous_collection', 'project_adjustment'
 ));
 
 CREATE TABLE app.purchases (
@@ -46,7 +46,6 @@ CREATE TABLE app.purchases (
     CONSTRAINT purchases_description_chk CHECK (char_length(description) BETWEEN 1 AND 2000)
 );
 CREATE INDEX purchases_ledger_history_idx ON app.purchases (tenant_id, ledger_id, effective_on, created_at, id);
-CREATE INDEX purchases_operation_idx ON app.purchases (tenant_id, operation_id);
 
 -- The cost source table is schema-only in this tranche; the employee-charge route arrives later.
 CREATE TABLE app.employee_charges (
@@ -72,7 +71,6 @@ CREATE TABLE app.employee_charges (
     CONSTRAINT employee_charges_description_chk CHECK (char_length(description) BETWEEN 1 AND 2000)
 );
 CREATE INDEX employee_charges_ledger_history_idx ON app.employee_charges (tenant_id, ledger_id, effective_on, created_at, id);
-CREATE INDEX employee_charges_operation_idx ON app.employee_charges (tenant_id, operation_id);
 
 CREATE TABLE app.ledger_cost_allocations (
     id uuid NOT NULL DEFAULT uuidv7(),
@@ -117,6 +115,7 @@ CREATE TABLE app.supplier_payments (
     category_mode text NOT NULL,
     application_mode text NOT NULL,
     description text NOT NULL,
+    effective_on date NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT supplier_payments_pkey PRIMARY KEY (id),
     CONSTRAINT supplier_payments_tenant_fk FOREIGN KEY (tenant_id) REFERENCES app.tenants (id),
@@ -131,6 +130,7 @@ CREATE TABLE app.supplier_payments (
     CONSTRAINT supplier_payments_application_mode_chk CHECK (application_mode IN ('automatic', 'explicit', 'cash_purchase')),
     CONSTRAINT supplier_payments_description_chk CHECK (char_length(description) BETWEEN 1 AND 2000)
 );
+CREATE INDEX supplier_payments_ledger_history_idx ON app.supplier_payments (tenant_id, ledger_id, effective_on, created_at, id);
 CREATE TABLE app.supplier_credit_applications (
     id uuid NOT NULL DEFAULT uuidv7(),
     tenant_id uuid NOT NULL,

@@ -13,6 +13,10 @@ SELECT * FROM app.categories
 WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])
 ORDER BY id;
 
+-- name: GetCategoryByID :one
+SELECT * FROM app.categories
+WHERE tenant_id = @tenant_id AND id = @id;
+
 -- name: LockCategoriesByIDs :many
 SELECT * FROM app.categories
 WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[])

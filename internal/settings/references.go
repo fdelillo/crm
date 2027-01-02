@@ -21,16 +21,11 @@ func (s *Service) LockCategoryForPurchaseInTx(ctx context.Context, tx db.Tx, ten
 
 // CategoryForPurchaseInTx reads the current category label for a private purchase response.
 func (s *Service) CategoryForPurchaseInTx(ctx context.Context, tx db.Tx, tenantID, id uuid.UUID) (Category, error) {
-	rows, err := store.New(tx).ListCategories(ctx, store.ListCategoriesParams{TenantID: tenantID, IncludeArchived: true})
+	row, err := store.New(tx).GetCategoryByID(ctx, store.GetCategoryByIDParams{TenantID: tenantID, ID: id})
 	if err != nil {
 		return Category{}, db.MapError(err)
 	}
-	for _, row := range rows {
-		if row.ID == id {
-			return categoryFromRow(row), nil
-		}
-	}
-	return Category{}, db.ErrNotFound
+	return categoryFromRow(row), nil
 }
 
 // CategoriesForPurchaseInTx reads labels for a purchase page in one settings-owned query.

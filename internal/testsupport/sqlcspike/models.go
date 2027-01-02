@@ -578,6 +578,7 @@ type AppSupplierPayment struct {
 	CategoryMode    string
 	ApplicationMode string
 	Description     string
+	EffectiveOn     pgtype.Date
 	CreatedAt       time.Time
 }
 

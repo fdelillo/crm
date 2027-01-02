@@ -217,10 +217,14 @@ JOIN de negocio ajeno al ordenar FIFO. Índice (tenant_id, operation_id).
 
 **SupplierPayment**: id/tenant/operation/ledger UUID; total_cents positivo/currency,
 category_id, category_mode suggested/explicit, application_mode automatic/explicit/
-cash_purchase, description. UNIQUE operación; ledger supplier. 1…20 partes, entrada
+cash_purchase, description, effective_on date NOT NULL (fecha de negocio de la entrada y
+orden estable del historial junto con created_at/id). UNIQUE operación; ledger supplier. 1…20 partes, entrada
 +total, sin costo. Categoría se fija al confirmar, no cambia si se renombra o si
 posteriormente se anula una compra. En cash_purchase la categoría es la de la compra
 del atajo. Pago a cuenta puede tener 0 aplicaciones.
+
+**Nota de implementación (2027-01-02)**: `effective_on` se persiste en `supplier_payments`
+y el índice de historial usa `(tenant_id, ledger_id, effective_on, created_at, id)`.
 
 **SupplierCreditApplication** (decisión I-1 A): id/tenant/operation/ledger UUID;
 amount_cents positivo/currency (importe total aplicado), application_mode

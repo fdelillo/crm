@@ -76,6 +76,11 @@ func (p *purchaseRequest) UnmarshalJSON(data []byte) error {
 			var allocations []map[string]json.RawMessage
 			if json.Unmarshal(raw, &allocations) == nil {
 				for _, allocation := range allocations {
+					amountRaw, hasAmount := allocation["amount"]
+					basisPointsRaw, hasBasisPoints := allocation["basis_points"]
+					if hasAmount && hasBasisPoints && !bytes.Equal(bytes.TrimSpace(amountRaw), []byte("null")) && !bytes.Equal(bytes.TrimSpace(basisPointsRaw), []byte("null")) {
+						decoded.Malformed = true
+					}
 					if amountRaw, ok := allocation["amount"]; ok && !bytes.Equal(bytes.TrimSpace(amountRaw), []byte("null")) {
 						var amountFields map[string]json.RawMessage
 						if json.Unmarshal(amountRaw, &amountFields) == nil {
@@ -217,7 +222,7 @@ func writePurchaseError(w http.ResponseWriter, req *http.Request, logger *slog.L
 		httpx.ValidationError(w, req, map[string]string{"purchase": "invalid_value"})
 	case errors.Is(err, ErrMalformedPurchase):
 		httpx.WriteProblem(w, req, httpx.CodeMalformedRequest)
-	case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrRoleUnavailable), errors.Is(err, ErrCostProjectArchived):
+	case errors.Is(err, ErrCommandConflict), errors.Is(err, ErrRoleUnavailable), errors.Is(err, ErrCostProjectArchived), errors.Is(err, ErrCostProjectUnavailable), errors.Is(err, ErrDuplicatePurchaseProject):
 		httpx.WriteProblem(w, req, httpx.CodeInvalidState)
 	case errors.Is(err, db.ErrNotFound), errors.Is(err, party.ErrNotFound):
 		httpx.WriteProblem(w, req, httpx.CodeNotFound)

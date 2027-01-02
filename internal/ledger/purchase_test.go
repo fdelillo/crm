@@ -20,6 +20,10 @@ func TestCalculatePurchaseAllocations(t *testing.T) {
 		valid bool
 	}{
 		{name: "percentage rounding excess rejected", total: 101, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 5000}, {ProjectID: projectB, Mode: "percentage", BasisPoints: 5000}}, valid: false},
+		{name: "percentage total over one hundred rejected", total: 10000, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 6000}, {ProjectID: projectB, Mode: "percentage", BasisPoints: 5000}}, valid: false},
+		{name: "mixed amount and percentage mode rejected", total: 10000, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "amount", AmountCents: 4000}, {ProjectID: projectB, Mode: "percentage", BasisPoints: 5000}}, valid: false},
+		{name: "percentage zero rejected", total: 10000, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 0}}, valid: false},
+		{name: "percentage over one hundred rejected", total: 10000, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 10001}}, valid: false},
 		{name: "exact amounts", total: 101, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "amount", AmountCents: 51}, {ProjectID: projectB, Mode: "amount", AmountCents: 50}}, want: []int64{51, 50}, valid: true},
 		{name: "rounded zero rejected", total: 1, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 1}}, valid: false},
 		{name: "excess after rounding rejected", total: 101, items: []PurchaseAllocationInput{{ProjectID: projectA, Mode: "percentage", BasisPoints: 5000}, {ProjectID: projectB, Mode: "percentage", BasisPoints: 5000}, {ProjectID: uuid.New(), Mode: "amount", AmountCents: 1}}, valid: false},
@@ -60,6 +64,21 @@ func TestPurchaseQueriesUsePortsAndBulkPageReads(t *testing.T) {
 	if !strings.Contains(text, "-- name: ListPurchaseAllocationsByPurchaseIDs :many") {
 		t.Fatal("purchase pages need one grouped allocation query")
 	}
+	for _, name := range []string{"ProjectHasHistoricalLedgerCosts", "ListLedgerCostAllocationsForProjects"} {
+		if !strings.Contains(text, "-- name: "+name) {
+			t.Fatalf("ledger project-link query %s is missing", name)
+		}
+	}
+	for _, query := range []string{"ProjectHasHistoricalLedgerCosts", "ListLedgerCostAllocationsForProjects"} {
+		start := strings.Index(text, "-- name: "+query)
+		end := strings.Index(text[start+1:], "-- name:")
+		if end < 0 {
+			end = len(text) - start - 1
+		}
+		if !strings.Contains(text[start:start+1+end], "tenant_id = @tenant_id") {
+			t.Fatalf("query %s lacks tenant scope", query)
+		}
+	}
 }
 
 func TestPurchaseEffectiveDateRange(t *testing.T) {
@@ -76,6 +95,50 @@ func TestPurchaseEffectiveDateRange(t *testing.T) {
 		t.Run(tc.date, func(t *testing.T) {
 			if got := purchaseEffectiveDateAllowed(tc.date, "2027-01-02"); got != tc.want {
 				t.Fatalf("purchaseEffectiveDateAllowed(%q) = %v, want %v", tc.date, got, tc.want)
+			}
+		})
+	}
+}
+
+// T-007-B201 (S2): purchase cost input accepts up to one hundred unique projects only.
+func TestPurchaseAllocationCountAndDuplicateProjects(t *testing.T) {
+	items := make([]PurchaseAllocationInput, 100)
+	for i := range items {
+		items[i] = PurchaseAllocationInput{ProjectID: uuid.New(), Mode: "amount", AmountCents: 1}
+	}
+	if got, err := calculatePurchaseAllocations(100, items); err != nil || len(got) != 100 {
+		t.Fatalf("100 allocations = %d, %v; want accepted", len(got), err)
+	}
+	tooMany := append(append([]PurchaseAllocationInput{}, items...), PurchaseAllocationInput{ProjectID: uuid.New(), Mode: "amount", AmountCents: 1})
+	if _, err := calculatePurchaseAllocations(101, tooMany); err == nil {
+		t.Fatal("101 allocations were accepted")
+	}
+	duplicate := []PurchaseAllocationInput{{ProjectID: items[0].ProjectID, Mode: "amount", AmountCents: 1}, {ProjectID: items[0].ProjectID, Mode: "amount", AmountCents: 1}}
+	if _, err := calculatePurchaseAllocations(2, duplicate); err == nil {
+		t.Fatal("duplicate project allocations were accepted")
+	}
+}
+
+// T-007-B201 (S3/S4): purchase validation rejects invalid text and percentage totals before persistence.
+func TestValidatePurchaseRejectsInvalidTextAndPercentageTotals(t *testing.T) {
+	projectID := uuid.New()
+	base := PurchaseCommand{RequestID: uuid.New(), SupplierID: uuid.New(), EffectiveOn: "2027-01-01", AmountCents: 10000, Currency: "ARS", CategoryID: uuid.New(), Description: "Compra"}
+	cases := []struct {
+		name  string
+		input PurchaseCommand
+	}{
+		{name: "description contains nul", input: func() PurchaseCommand { v := base; v.Description = "Compra\x00invalida"; return v }()},
+		{name: "receipt number contains nul", input: func() PurchaseCommand { v := base; value := "A\x00B"; v.ReceiptNumber = &value; return v }()},
+		{name: "percentage total over one hundred", input: func() PurchaseCommand {
+			v := base
+			v.Allocations = []PurchaseAllocationInput{{ProjectID: projectID, Mode: "percentage", BasisPoints: 6000}, {ProjectID: uuid.New(), Mode: "percentage", BasisPoints: 5000}}
+			return v
+		}()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validatePurchase(tc.input, "2027-01-02"); err == nil {
+				t.Fatal("validatePurchase accepted invalid input")
 			}
 		})
 	}
