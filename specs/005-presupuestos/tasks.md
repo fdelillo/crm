@@ -6,7 +6,7 @@
 
 ### Puerta de entrada y estado
 
-B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Las fases 2 (B201–B206, PR #162), 3 (B301–B306, PR #165 y #166) y 4 (B401–B404, PR #169) también están ejecutadas y en main. Ninguna otra tarea está cerrada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
+B101–B106 están ejecutadas por el PR #155 (rama `feat/005-quote-drafts`); la fase 1 se cierra con B107/B108, agregadas el 2026-12-28 por la revisión de ese PR (plan DD-16 y ADR-048, aprobados). Las fases 2 (B201–B206, PR #162), 3 (B301–B306, PR #165 y #166) y 4 (B401–B404, PR #169) también están ejecutadas y en main. La fase 5 (B501–B506) está ejecutada en el PR #178. Ninguna otra tarea está cerrada. P-1 B exigía diseñar y aprobar primero 006/007 (aprobados el 2026-12-19) y volver después a revisar/aprobar todo 005 (también el núcleo autónomo). La revisión del 2026-12-27 alinea los puertos consumidores con los proveedores aprobados (plan §3): ApprovalLedger y ApprovalGuard de 007, Operation owner quote/kind quote_approval y tombstone de 006, reconciliación esperando el Project (INV-18) y deltas de 004 F 7/F 8. La precisión del 2026-12-28 suma el PUT de borrador al protocolo de recibos (B203/B204) y el orden de preparación de la anulación (plan DD-15, aprobación técnica AP-T1, B803). Antes del código se aprueban spec, plan, modelo, contrato, tasks y ADR, incluido el delta técnico de permisos de 001 y los deltas de 004. La prohibición de aprobación por Operador está confirmada; el resto de la matriz sigue propuesto. La integración de 004 del 2026-12-09 conserva su aprobación.
 
 Las fases 1–6 entregan borradores, ítems, cálculos, PDF, envío, enlaces, vencimiento, duplicación, descarte, cancelación y los adaptadores reales de 004. No crean deuda. La fase 7 de aprobación está **BLOQUEADA** por la implementación real de 006/007 y de 004 fases 7/8, (PA-1/PA-2 decididas el 2026-12-28). La fase 8 de anulación, con P-4 A decidida, también espera el delta InTx de retiro del plan de 004, aprobado e implementado, y la aprobación técnica AP-T1 (plan DD-15).
 
@@ -214,7 +214,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 **Objetivo**: emitir documento inmutable, fijar cliente, compartir y revocar, con guardas reales de 004.
 **Prueba independiente**: emitir, descargar sin sesión, revocar y cambiar moneda sin rehabilitar la propuesta.
 
-- [ ] **T-005-B501 [T]** — Red de publicación/replay/público. Trazabilidad: US-3.2–3.8, FR-005/006/014/018, P-2/5, ADR-036/038/039, INV-5/8/15/18.
+- [x] **T-005-B501 [T]** — Red de publicación/replay/público. Trazabilidad: US-3.2–3.8, FR-005/006/014/018, P-2/5, ADR-036/038/039, INV-5/8/15/18. Ejecutada en el PR #178.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -232,8 +232,8 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Objeto activo ausente, headers, If-None-Match/ranges/método no declarado | Ausencia 503 e integridad; no-store/attachment/nosniff/noindex/no-referrer, sin 304 ni bytes sin autorización; 405 en método ausente. |
 
 **Green**: publicación segura real sin fingir transacción distribuida. **Refactor**: solicitud primero, precondiciones nuevas después; reconciliación por intento.
-- [ ] **T-005-B502** — Implementar emisión, firma/versiones/keys, acceso público/privado, revocación y rate limits existentes. Conservar documento histórico y no agregarlo al barrido de adjuntos de 004 (mismas referencias).
-- [ ] **T-005-B503 [T]** — Red real de 004+005. Trazabilidad: obligación de 004, US-4.8/4.9, FR-010/015, ADR-034/035/048, INV-6/7/14/17/24.
+- [x] **T-005-B502** — Implementar emisión, firma/versiones/keys, acceso público/privado, revocación y rate limits existentes. Conservar documento histórico y no agregarlo al barrido de adjuntos de 004 (mismas referencias). Ejecutada en el PR #178.
+- [x] **T-005-B503 [T]** — Red real de 004+005. Trazabilidad: obligación de 004, US-4.8/4.9, FR-010/015, ADR-034/035/048, INV-6/7/14/17/24. Ejecutada en el PR #178.
 
 | Caso | Resultado esperado |
 |---|---|
@@ -247,9 +247,9 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Envío contra cambio de cliente/moneda o archivo | Mismo lock y resultado serial válido; ningún documento confirmado para identidad/moneda obsoleta. |
 
 **Green**: integración pendiente de T-004-B202/B502 sobre datos reales. **Refactor**: sin segunda tx, locks superiores tardíos ni guard vacío.
-- [ ] **T-005-B504** — Extender el proveedor de B108: HasEverSentQuote por EXISTS de quote_documents (también de presupuestos descartados o cancelados después de enviarse), invalidación irreversible de sent/expired y revocación de sus enlaces; quitar el rechazo de sent de CL-11 (approved sigue siendo error hasta B703). Evidenciar rollback. No marcar aprobada la fase financiera de 004 ni su integración real de aprobación (mismas referencias).
-- [ ] **T-005-B505 [T]** — Red de canales: teléfono principal de 003 derivable/no derivable/ausente, email ausente/presente, reservados y CRLF, contacto cambiado y enlace revocado. wa.me/mailto codificados correctamente; null si falta canal, mailto solo enlace y cero SMTP. Operador no cancela/revoca; precios comerciales permitidos sin datos sensibles. Abrir/cerrar la app no prueba entrega ni cambia emisión (FR-006/017/018, P-5, INV-9/16).
-- [ ] **T-005-B506** — Implementar share y proveedor de contacto de 003, sin suponer teléfono/email en CustomerReference de 004 y sin logs de destinatarios/tokens (mismas referencias).
+- [x] **T-005-B504** — Extender el proveedor de B108: HasEverSentQuote por EXISTS de quote_documents (también de presupuestos descartados o cancelados después de enviarse), invalidación irreversible de sent/expired y revocación de sus enlaces; quitar el rechazo de sent de CL-11 (approved sigue siendo error hasta B703). Evidenciar rollback. No marcar aprobada la fase financiera de 004 ni su integración real de aprobación (mismas referencias). Ejecutada en el PR #178.
+- [x] **T-005-B505 [T]** — Red de canales: teléfono principal de 003 derivable/no derivable/ausente, email ausente/presente, reservados y CRLF, contacto cambiado y enlace revocado. wa.me/mailto codificados correctamente; null si falta canal, mailto solo enlace y cero SMTP. Operador no cancela/revoca; precios comerciales permitidos sin datos sensibles. Abrir/cerrar la app no prueba entrega ni cambia emisión (FR-006/017/018, P-5, INV-9/16). Ejecutada en el PR #178.
+- [x] **T-005-B506** — Implementar share y proveedor de contacto de 003, sin suponer teléfono/email en CustomerReference de 004 y sin logs de destinatarios/tokens (mismas referencias). Ejecutada en el PR #178.
 
 **Checkpoint**: make check + Redocly + code-reviewer, PostgreSQL y MinIO/S3 reales, compensación/RLS/locks. Núcleo comercial operativo, finanzas todavía cerradas.
 
