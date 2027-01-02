@@ -454,9 +454,9 @@ func NewCompany(t testing.TB, pool *pgxpool.Pool) Company {
 	return newCompany(t, pool, true)
 }
 
-// NewCompanyWithoutLedgerData provisions a company with one row in each non-ledger table.
-// Migration tests use it when they need to roll schema 007 back without inventing cleanup
-// behavior for append-only ledger facts.
+// NewCompanyWithoutLedgerData provisions a company with one row in each table that is neither of the ledger nor of an emitted quote.
+// Migration tests use it when they need to roll schema 007 and the emissions of 005 back without inventing cleanup
+// behavior for append-only facts.
 func NewCompanyWithoutLedgerData(t testing.TB, pool *pgxpool.Pool) Company {
 	return newCompany(t, pool, false)
 }
@@ -479,7 +479,7 @@ func newCompany(t testing.TB, pool *pgxpool.Pool, includeLedgerData bool) Compan
 	// tenants and users anchor every row; cash facts follow their in-tenant parents.
 	var rest []string
 	for name := range CompanyInserters {
-		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings" || name == "customer_receipts" || name == "settlement_parts" || name == "purchases" || name == "employee_charges" || name == "ledger_cost_allocations" || name == "supplier_payments" || name == "supplier_credit_applications" || name == "payment_applications") {
+		if !includeLedgerData && (name == "party_ledgers" || name == "ledger_entries" || name == "party_openings" || name == "customer_receipts" || name == "settlement_parts" || name == "purchases" || name == "employee_charges" || name == "ledger_cost_allocations" || name == "supplier_payments" || name == "supplier_credit_applications" || name == "payment_applications" || name == "quote_documents" || name == "quote_links") {
 			continue
 		}
 		if name != "tenants" && name != "users" {

@@ -268,6 +268,7 @@ Estas filas pertenecen al [T] de la primera fase que exponga cada campo/ruta.
 | Service worker/CDN/cache/robots/referrer | No guardar PDF ni URL secreta; headers efectivos y sin recursos externos. |
 | Empresa/logo/contacto cambian y se cancela quote | Mismos bytes emitidos y lectura privada autorizada; sin finanzas sensibles. |
 | Key dedicada ausente, versiones distintas o rotación | Arranque cerrado o despliegue incompatible detectado; runbook y claves compartidas entre instancias. |
+| Descarga pública de un PDF de hasta 15 MiB por una conexión lenta (pendiente de la fase 5, revisión del PR #178) | Hoy `writeTimeout` (30 s, `internal/app/server.go`) corta la respuesta y el cliente recibe un PDF incompleto. Decidir un plazo propio para las descargas, sin aflojar el del resto de las rutas, y probarlo con un lector lento. |
 
 **Green**: evidencias reales o pendientes explícitos antes de producción. **Refactor**: eventos seguros y métricas sin alta cardinalidad.
 - [ ] **T-005-B602** — Implementar instrumentación/runbook y controles de despliegue; actualizar operacion-despliegue.md dentro del cambio aprobado (mismas referencias).

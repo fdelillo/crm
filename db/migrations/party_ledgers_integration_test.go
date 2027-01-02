@@ -75,6 +75,7 @@ func TestMigration00022_DownRefusesLedgerData(t *testing.T) {
 	if before == 0 {
 		t.Fatal("fixture seeded no ledger")
 	}
+	deleteEmissions(t, c.ID) // migration 00025 has its own guard
 	// Migration 00024 refuses to go down while there are supplier facts.
 	if _, err := provider.DownTo(ctx, 23); err == nil || !strings.Contains(err.Error(), "while supplier purchase facts exist") {
 		t.Fatalf("down to 23 = %v; want the supplier purchase guard", err)

@@ -4,7 +4,7 @@
 **Estado**: **Aprobado (2026-12-30).** Revisado por la sesión de orquestación y por Codex; la propuesta se trabajó en la rama `propuesta/ui-005-006-007` (último commit `162bc5a`). Ninguna tarea se considera implementada por estar escrita aquí.
 **Revisión 1** (sesión de la Mac, 2026-12-28): 30 cambios aplicados. Implica cambios de diseño de 004 que se escriben en `004/ui.md` con su regresión (§22, DD-F11).
 **Base del diseño**: `main` `68b8ede`; pasado a `specs/` sobre `main` `0858f82` (contratos aditivos 0.2.0, #157).
-**Contrato canónico**: [005 v0.2.1](contracts/openapi.yaml), aprobado el 2026-12-28 (0.2.1, del 2027-01-01, solo cambia descripciones), con referencias a 001 (Money/Problem) y a 004 (entradas de cuotas). Se consumen también 002 (catálogo, defaults), 003 (cliente) y 004 (proyecto, etapas, cuotas).
+**Contrato canónico**: [005 v0.2.2](contracts/openapi.yaml), aprobado el 2026-12-28 (0.2.1, del 2027-01-01, y 0.2.2, del 2027-01-02, solo cambian descripciones), con referencias a 001 (Money/Problem) y a 004 (entradas de cuotas). Se consumen también 002 (catálogo, defaults), 003 (cliente) y 004 (proyecto, etapas, cuotas).
 
 La spec (P-1 B, P-2 A, P-3 B, P-4 A, P-5 A, PA-1 A, PA-2 A), el plan, el contrato y ADR-038 a ADR-041 están aprobados. La matriz de permisos de ADR-041 (salvo “el Operador no aprueba”) y el delta de 001 siguen pendientes de aplicarse; esta UI no depende de esos nombres de permiso porque usa `capabilities` del servidor (§9). Las preguntas al usuario están en §24 y los huecos en §25.
 
@@ -349,7 +349,7 @@ Contextos nuevos: `quote`, `quoteCreate`, `quoteReplace`, `quoteDuplicate`, `quo
 | 413 del PUT | “El {presupuesto} tiene demasiado texto para guardarlo de una vez. Acortá descripciones o condiciones.” | Borrador intacto |
 | 409 guardar borrador | “No pudimos guardar. Puede que {el presupuesto} ya no sea un borrador, que lo haya cambiado otra persona o que {el proyecto} esté {archivado/archivada:proyecto}.” · Actualizar datos para revisar | Borrador intacto; comparar/descartar explícito (004 §11.4) |
 | 422 enviar o vista previa | “Para {enviar / ver la vista previa}, agregá al menos un ítem y que el total sea mayor que cero.” | Foco al resumen |
-| 422 vista previa con `logo` / `invalid_value` | “El logo de la empresa está dañado o no se puede usar en el PDF. Un Administrador tiene que reemplazarlo o quitarlo en los datos de la empresa.” | Sin “Reintentar”; sin descarga; foco al aviso |
+| 422 enviar o vista previa con `logo` / `invalid_value` | “El logo de la empresa está dañado o no se puede usar en el PDF. Un Administrador tiene que reemplazarlo o quitarlo en los datos de la empresa.” | Sin “Reintentar”; sin descarga; foco al aviso. Al enviar, {el presupuesto} sigue en borrador |
 | 503 vista previa | “No pudimos generar la vista previa. Probá de nuevo en un rato.” · Reintentar | Sin descarga |
 | 409 enviar | “No pudimos enviar {el presupuesto}. Revisá que {el proyecto} y {el cliente} sigan activos y que no haya cambiado nada desde que lo abriste.” · Actualizar | Sin reenvío |
 | 409 duplicar | “No pudimos duplicar {el presupuesto}. Revisá que {el proyecto} siga activo.” | Sin reenvío |

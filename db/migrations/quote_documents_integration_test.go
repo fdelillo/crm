@@ -9,7 +9,11 @@ import (
 	"testing"
 
 	"github.com/fdelillo/crm/db/migrations"
+	"github.com/fdelillo/crm/internal/party"
+	"github.com/fdelillo/crm/internal/project"
+	"github.com/fdelillo/crm/internal/quote"
 	"github.com/fdelillo/crm/internal/testsupport/fixture"
+	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/fdelillo/crm/internal/testsupport/pgtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -61,7 +65,7 @@ const insertQuoteDocument = `INSERT INTO app.quote_documents (tenant_id, quote_i
 func TestQuoteDocumentsConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a, b := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t)), fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	a, b := fixture.NewCompany(t, pgtest.AppPool(t)), fixture.NewCompany(t, pgtest.AppPool(t))
 	tx := beginAs(t, a)
 	link := a.Rows["quote_links"]
 	var document, quoteOfDocument, customer, free, project uuid.UUID
@@ -146,6 +150,7 @@ func TestMigration00025_OnAMigratedDatabase(t *testing.T) {
 		}
 	})
 	c := fixture.NewCompanyWithoutLedgerData(t, pgtest.AppPool(t))
+	t.Cleanup(func() { deleteEmissions(t, c.ID) })
 	quotesOf := func() string {
 		var s string
 		asCompany(t, c, func(ctx context.Context, tx pgx.Tx) {
@@ -184,4 +189,118 @@ func TestMigration00025_OnAMigratedDatabase(t *testing.T) {
 			t.Fatalf("a document for a quote that existed before the migration: %v", err)
 		}
 	})
+}
+
+// deleteEmissions takes back, as nobody can outside of a test, what stops migration 00025 from going down: the database is shared by the
+// package and other tests move it below that version.
+func deleteEmissions(t *testing.T, tenantID uuid.UUID) {
+	t.Helper()
+	super := pgtest.SuperuserPool(t)
+	for _, query := range []string{
+		`DELETE FROM app.quote_commands WHERE tenant_id = $1 AND command_kind = 'send'`,
+		`DELETE FROM app.quote_links WHERE tenant_id = $1`,
+		`DELETE FROM app.quote_documents WHERE tenant_id = $1`,
+	} {
+		if _, err := super.Exec(context.Background(), query, tenantID); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// T-005-B502 (005/data-model §8, INV-5): migration 00025 refuses to go down while any company has an emission, the same as 00022 and
+// 00023: the document, its link and its receipt are commercial evidence, and without the document of its receipt the migration could not
+// go up again. The refusal loses nothing and leaves RLS forced, and the quote is still answered, downloaded and replayed. It is sequential
+// on purpose: it moves the whole database.
+func TestMigration00025_DownRefusesEmissions(t *testing.T) {
+	ctx := context.Background()
+	migrationDB, err := sql.Open("pgx", pgtest.OwnerURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = migrationDB.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, migrationDB, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := provider.Up(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	f := e2e.New(t, pgtest.AppPool(t))
+	admin := f.A.Users["admin"].Principal
+	t.Cleanup(func() { deleteEmissions(t, f.A.ID) })
+	customer, err := f.Parties.Create(ctx, admin, party.NewParty{Name: "Migration guard emission", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := f.Projects.Create(ctx, admin, project.NewProject{RequestID: uuid.New(), Name: "Migration guard", CustomerID: customer.ID, Currency: "ARS"}, project.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.Quotes.Create(ctx, admin, quote.NewQuote{RequestID: uuid.New(), ProjectID: work.ID, Title: "Migration guard"}, quote.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Quotes.Replace(ctx, admin, draft.Quote.ID, quote.Replacement{RequestID: uuid.New(), ExpectedRevision: 1, Title: "Migration guard", ValidityDays: 15,
+		VAT: quote.VAT{Kind: "none"}, Items: []quote.ItemInput{{Description: "Portón", Unit: quote.UnitUnit, Quantity: "1",
+			UnitPrice: quote.Money{AmountCents: 1000, Currency: "ARS"}}}}, quote.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	send := quote.NewEmission{RequestID: uuid.New(), ExpectedRevision: 2, ExpectedProjectRevision: work.Revision}
+	sent, err := f.Quotes.Send(ctx, admin, draft.Quote.ID, send, quote.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	everything := func() string {
+		t.Helper()
+		var s string
+		if err := pgtest.SuperuserPool(t).QueryRow(ctx, `SELECT concat_ws('|',
+			(SELECT string_agg(to_jsonb(d)::text, ',' ORDER BY d.id) FROM app.quote_documents d),
+			(SELECT string_agg(to_jsonb(l)::text, ',' ORDER BY l.id) FROM app.quote_links l),
+			(SELECT string_agg(to_jsonb(c)::text, ',' ORDER BY c.id) FROM app.quote_commands c),
+			(SELECT string_agg(to_jsonb(q)::text, ',' ORDER BY q.id) FROM app.quotes q))`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := everything()
+	if !strings.Contains(before, sent.Quote.Document.ID.String()) || !strings.Contains(before, send.RequestID.String()) {
+		t.Fatal("the emission is not stored")
+	}
+	if _, err := provider.DownTo(ctx, 24); err == nil || !strings.Contains(err.Error(), "cannot roll back migration 00025 while emitted quotes exist") {
+		t.Fatalf("down with an emission = %v; want the guard", err)
+	}
+	if version, err := provider.GetDBVersion(ctx); err != nil || version < 25 {
+		t.Fatalf("version after the refusal = %d, %v", version, err)
+	}
+	if after := everything(); after != before {
+		t.Fatalf("the refusal lost something:\n%s\nwant\n%s", after, before)
+	}
+	for _, table := range []string{"app.quote_documents", "app.quote_links", "app.quote_commands"} {
+		if !forced(t, table) {
+			t.Errorf("%s: RLS is not enabled and forced after the refusal", table)
+		}
+	}
+	replay, err := f.Quotes.Send(ctx, admin, draft.Quote.ID, send, quote.RequestMeta{})
+	if err != nil || *replay.Receipt.DocumentID != sent.Quote.Document.ID {
+		t.Fatalf("replay after the refusal = %+v, %v", replay.Receipt, err)
+	}
+	pdf, err := f.Quotes.DownloadPDF(ctx, admin, draft.Quote.ID)
+	if err != nil {
+		t.Fatalf("download after the refusal: %v", err)
+	}
+	_ = pdf.Body.Close()
+
+	// Without emissions it goes down and up again.
+	deleteEmissions(t, f.A.ID)
+	if _, err := provider.DownTo(ctx, 24); err != nil {
+		t.Fatalf("down without emissions: %v", err)
+	}
+	if !forced(t, "app.quote_commands") {
+		t.Error("RLS of the receipts is not forced after going down")
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
 }

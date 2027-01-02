@@ -114,6 +114,21 @@ CREATE POLICY tenant_isolation ON app.quote_links FOR ALL TO PUBLIC
 GRANT UPDATE (revoked_at, revoked_by, revocation_code, revocation_reason) ON app.quote_links TO crm_tenant;
 
 -- +goose Down
+-- An emission is commercial evidence, and its receipt cannot go up again without its document: with any, this does not go down.
+-- The owner is subject to FORCE RLS: lift it so that the guard sees every company's rows. A refusal rolls this back too.
+ALTER TABLE app.quote_documents NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.quote_commands NO FORCE ROW LEVEL SECURITY;
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM app.quote_documents)
+       OR EXISTS (SELECT 1 FROM app.quote_commands WHERE command_kind = 'send') THEN
+        RAISE EXCEPTION 'cannot roll back migration 00025 while emitted quotes exist';
+    END IF;
+END;
+$$;
+-- +goose StatementEnd
+ALTER TABLE app.quote_commands FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.quote_commands DROP COLUMN document_id;
 DROP TABLE app.quote_links;
 DROP TABLE app.quote_documents;

@@ -15,6 +15,7 @@ import (
 
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/quote"
+	"github.com/fdelillo/crm/internal/testsupport/filefixture"
 	"github.com/fdelillo/crm/internal/testsupport/fixture/e2e"
 	"github.com/google/uuid"
 )
@@ -287,6 +288,48 @@ func TestQuotesHTTPMissingDocument(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem["code"] != "service_unavailable" || rec.Header().Get("Content-Disposition") != "" {
 			t.Errorf("%s: %s", path, rec.Body.String())
 		}
+	}
+}
+
+// T-005-B501 (005/US-3.6, INV-8, plan §4.3, contract 0.2.2): with a saved logo that cannot be used nobody sends: it is the 422 of the logo,
+// which says what an administrator has to do, for both roles. There is no document, link, receipt, object nor change of status, and the
+// same request sends the quote once the logo is replaced.
+func TestQuotesHTTPSendWithASavedLogoThatCannotBeUsed(t *testing.T) {
+	a := newProjectsAPI(t)
+	q := createQuoteAs(t, a.f, a.f.A, "Propuesta")
+	writeContent(t, a.f, a.f.A, q)
+	path, rid := "/api/v1/quotes/"+q.ID.String(), uuid.NewString()
+	for name, data := range map[string][]byte{"cut PNG": a.f.A.Logo[:len(a.f.A.Logo)-12], "JPEG with too many scans": filefixture.JPEGWithScans(64, 64, 101)} {
+		if err := a.f.Storage.Put(context.Background(), a.f.A.LogoKey, bytes.NewReader(data), int64(len(data)), "image/png"); err != nil {
+			t.Fatal(err)
+		}
+		before, objects := a.f.Snapshot(t, a.f.A.ID), strings.Join(a.f.Storage.Keys(), " ")
+		for _, who := range []string{"admin", "operator"} {
+			rec := a.json(who, "POST", path+"/send", sendBody(rid, 2, 1), 422)
+			if got := problemCode(t, rec); got != "validation_failed:logo/invalid_value" {
+				t.Errorf("%s, %s: %s", name, who, got)
+			}
+			if got := decodeInto[struct{ Detail string }](t, rec.Body.Bytes()).Detail; !strings.Contains(got, "Administrador") || !strings.Contains(got, "logo") || rec.Header().Get("Retry-After") != "" {
+				t.Errorf("%s, %s: detail = %q, Retry-After = %q", name, who, got, rec.Header().Get("Retry-After"))
+			}
+		}
+		assertUnchanged(t, a.f, a.f.A.ID, before)
+		if got := strings.Join(a.f.Storage.Keys(), " "); got != objects {
+			t.Errorf("%s: objects = %s, want %s", name, got, objects)
+		}
+		if sheet := decodeInto[struct {
+			Status   string           `json:"status"`
+			Revision int64            `json:"revision"`
+			Document *json.RawMessage `json:"document"`
+			Link     *json.RawMessage `json:"link"`
+		}](t, a.do("operator", "GET", path, "", "", 200).Body.Bytes()); sheet.Status != "draft" || sheet.Revision != 2 || sheet.Document != nil || sheet.Link != nil {
+			t.Errorf("%s: sheet = %+v", name, sheet)
+		}
+	}
+	body, ct := logoMultipart(t, filefixture.ProgressiveJPEG(), "file")
+	a.raw("admin", "PUT", "/api/v1/tenant/logo", ct, body, "", 200)
+	if got := decodeQuoteResult(t, a.json("operator", "POST", path+"/send", sendBody(rid, 2, 1), 200).Body.Bytes()); got.Quote.Status != "sent" {
+		t.Errorf("after replacing the logo: %+v", got.Quote)
 	}
 }
 
