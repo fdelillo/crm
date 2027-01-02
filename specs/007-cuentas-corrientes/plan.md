@@ -798,9 +798,14 @@ de sus dueños, no implementarse improvisadamente en un adaptador.
 
 OpenAPI manda sobre rutas/payload/límites; no duplicar `/operations/{id}/void` ni
 `/operations/{id}/attachments` de 006, ni las rutas project de 004: Documents rechaza
-duplicados. x-integration-contracts referencia esas rutas. 007 registra todas sus rutas
-desde slice inicial; rutas de fases posteriores 409 tras permiso/pertenencia sin éxito
-ficticio, activadas por fase.
+duplicados. x-integration-contracts referencia esas rutas. Cada fase registra las rutas
+que entrega; las de fases posteriores no se registran en el router y figuran en
+`pendingOperations` (`internal/app/route_contract_test.go`) hasta su fase.
+
+> **Cambio del 2027-01-02, decidido por el usuario**: reemplaza la regla anterior (todas las
+> rutas registradas desde el primer slice, con 409 en las de fases posteriores). Nada las
+> consume todavía y 005 ya sigue este criterio,
+> salvo aprobar y anular la aprobación, que se registraron con 409 (T-005-B105).
 
 | Capacidad | Permiso de matriz actual | Operador |
 |---|---|---|
