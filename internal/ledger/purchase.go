@@ -220,6 +220,9 @@ func (s *Service) CreatePurchase(ctx context.Context, p authz.Principal, input P
 		}
 		latest := s.clock.Now().In(location).AddDate(0, 0, 1).Format("2006-01-02")
 		if err := validatePurchase(input, latest); err != nil {
+			if errors.Is(err, ErrDuplicatePurchaseProject) {
+				return ErrDuplicatePurchaseProject
+			}
 			return party.FieldErrors{"purchase": "invalid_value"}
 		}
 		costs, err := calculatePurchaseAllocations(input.AmountCents, input.Allocations)

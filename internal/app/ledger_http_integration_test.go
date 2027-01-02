@@ -489,13 +489,19 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 		t.Fatalf("replay after category archive differs: first=%s replay=%s", created.Body.String(), replayAfterCategoryArchive.Body.String())
 	}
 
+	// The remaining cases need a usable category, or they would be rejected for the wrong reason.
+	if _, err := f.Settings.RestoreCategory(ctx, admin.Principal, category.ID, settings.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+
 	// Invalid basis-point totals and mixed allocation modes fail through HTTP without persisting a purchase.
 	for _, tc := range []struct {
 		name, allocation string
+		status           int
 	}{
-		{"zero_bps", `{"project_id":"` + costProject.ID.String() + `","basis_points":0}`},
-		{"over_10000_bps", `{"project_id":"` + costProject.ID.String() + `","basis_points":10001}`},
-		{"amount_and_bps", `{"project_id":"` + costProject.ID.String() + `","amount":{"amount_cents":1,"currency":"ARS"},"basis_points":5000}`},
+		{"zero_bps", `{"project_id":"` + costProject.ID.String() + `","basis_points":0}`, http.StatusUnprocessableEntity},
+		{"over_10000_bps", `{"project_id":"` + costProject.ID.String() + `","basis_points":10001}`, http.StatusUnprocessableEntity},
+		{"amount_and_bps", `{"project_id":"` + costProject.ID.String() + `","amount":{"amount_cents":1,"currency":"ARS"},"basis_points":5000}`, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var before int64
@@ -505,7 +511,7 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 				t.Fatal(err)
 			}
 			invalid := fmt.Sprintf(`{"request_id":"%s","supplier_id":"%s","effective_on":"%s","purchase":{"amount":{"amount_cents":10,"currency":"ARS"},"category_id":"%s","description":"Invalid allocation","allocations":[%s]}}`, uuid.New(), supplier.ID, today, category.ID, tc.allocation)
-			isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(invalid), "", http.StatusUnprocessableEntity)
+			isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(invalid), "", tc.status)
 			var after int64
 			if err := f.Runner.InTenantTx(ctx, admin.Principal.TenantID, func(ctx context.Context, tx db.Tx) error {
 				return tx.QueryRow(ctx, `SELECT count(*) FROM app.purchases WHERE tenant_id=$1`, admin.Principal.TenantID).Scan(&after)
@@ -617,6 +623,9 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.Settings.ArchiveCategory(ctx, admin.Principal, archivedCategory.ID, settings.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
 	incomeCategory, err := f.Settings.CreateCategory(ctx, admin.Principal, "Income check", "income", settings.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
@@ -633,14 +642,14 @@ func TestPurchaseRoutesAndVoidAreTenantScoped(t *testing.T) {
 		badCategoryBody := strings.Replace(string(body), category.ID.String(), categoryID.String(), 1)
 		badCategoryBody = strings.Replace(badCategoryBody, requestID.String(), uuid.NewString(), 1)
 		isolationRequest(t, root, ctx, admin.Cookie, http.MethodPost, "/api/v1/purchases", "application/json", []byte(badCategoryBody), "", http.StatusUnprocessableEntity)
-		_ = name
+		t.Log("rejected category:", name)
 	}
 	archivedCustomer := createPartyAs(t, f, f.A, "Archived cost customer", "11 4567-8904", party.RoleCustomer)
 	archivedProject := createProjectAs(t, f, f.A, archivedCustomer.ID, "Archived cost project")
 	if _, err := f.Projects.Archive(ctx, admin.Principal, archivedProject.ID, 1, project.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
-	archivedCostBody := []byte(fmt.Sprintf(`{"request_id":"%s","supplier_id":"%s","effective_on":"%s","purchase":{"amount":{"amount_cents":10,"currency":"ARS"},"category_id":"%s","description":"Archived project test","allocations":[{"project_id":"%s","amount":{"amount_cents":10,"currency":"ARS"}}]}}`, uuid.New(), supplier.ID, today, archivedCategory.ID, archivedProject.ID))
+	archivedCostBody := []byte(fmt.Sprintf(`{"request_id":"%s","supplier_id":"%s","effective_on":"%s","purchase":{"amount":{"amount_cents":10,"currency":"ARS"},"category_id":"%s","description":"Archived project test","allocations":[{"project_id":"%s","amount":{"amount_cents":10,"currency":"ARS"}}]}}`, uuid.New(), supplier.ID, today, category.ID, archivedProject.ID))
 	assertRejectedPurchaseDoesNotWrite("archived project", string(archivedCostBody), http.StatusConflict)
 	voidBody := []byte(fmt.Sprintf(`{"request_id":"%s","reason":"Duplicate invoice"}`, uuid.New()))
 	projectLocks.lockCalls.Store(0)
