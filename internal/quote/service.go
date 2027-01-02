@@ -147,7 +147,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in NewQuote, me
 			IP: meta.IP, UserAgent: meta.UserAgent}); err != nil {
 			return fmt.Errorf("quote: audit created: %w", err)
 		}
-		out = Result{Quote: s.quoteOf(p, row, nil, nil, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
+		out = Result{Quote: s.quoteOf(p, row, nil, nil, nil, false), Receipt: receiptOf(cmd), Warnings: warningsOf(cmd)}
 		completed = true
 		return nil
 	})
@@ -242,7 +242,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, projectID uuid.UU
 		if _, err := s.d.Projects.CommercialProjectInTx(ctx, tx, p, projectID); err != nil {
 			return projectError(err)
 		}
-		args := store.ListQuotesParams{TenantID: p.TenantID, ProjectID: projectID, RowLimit: int32(f.Limit + 1), RowOffset: int32(f.Offset)}
+		args := store.ListQuotesParams{TenantID: p.TenantID, ProjectID: projectID, Now: s.d.Clock.Now(), RowLimit: int32(f.Limit + 1), RowOffset: int32(f.Offset)}
 		if f.Status != nil {
 			args.HasStatus, args.Status = true, string(*f.Status)
 		}

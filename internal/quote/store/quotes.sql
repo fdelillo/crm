@@ -25,9 +25,9 @@ RETURNING *;
 
 -- name: InsertQuoteCommand :one
 INSERT INTO app.quote_commands (tenant_id, request_id, actor_user_id, command_kind, quote_id, project_id, fingerprint_version, fingerprint,
-                                result_quote_revision, result_project_revision, result_status, result_warning_code, created_at)
+                                result_quote_revision, result_project_revision, result_status, result_warning_code, document_id, created_at)
 VALUES (@tenant_id, @request_id, @actor_user_id, @command_kind, @quote_id, @project_id, @fingerprint_version, @fingerprint,
-        @result_quote_revision, @result_project_revision, @result_status, @result_warning_code, @now)
+        @result_quote_revision, @result_project_revision, @result_status, @result_warning_code, @document_id, @now)
 RETURNING *;
 
 -- name: FindQuoteCommand :one
@@ -43,29 +43,34 @@ SELECT * FROM app.quotes WHERE tenant_id = @tenant_id AND id = ANY(@quote_ids::u
 
 -- name: ListQuotes :many
 -- The quotes of one project, newest number first, with one row more than the page asks for to tell whether there is another
--- page (005/DD-5). The status is the observable one: until the documents of the emission exist no quote can be sent, so
--- 'sent' is the stored status and 'expired' matches nothing yet.
-SELECT q.* FROM app.quotes q
+-- page (005/DD-5). The status is the observable one (005/BR-03, INV-17): a sent quote is 'expired' from the day after its validity, in the
+-- zone its document froze, and only 'sent' until then.
+SELECT q.* FROM app.quotes AS q
+LEFT JOIN app.quote_documents AS d ON d.tenant_id = q.tenant_id AND d.quote_id = q.id AND d.tenant_id = @tenant_id
 WHERE q.tenant_id = @tenant_id
   AND q.project_id = @project_id
   AND (NOT @has_status::boolean
-       OR (@status::text IN ('draft', 'sent', 'approved', 'discarded', 'cancelled') AND q.stored_status = @status::text))
+       OR (@status::text IN ('draft', 'approved', 'discarded', 'cancelled') AND q.stored_status = @status::text)
+       OR (@status::text = 'expired' AND q.stored_status = 'sent' AND timezone(d.document_timezone, @now::timestamptz)::date > d.valid_until)
+       OR (@status::text = 'sent' AND q.stored_status = 'sent'
+           AND (d.id IS NULL OR timezone(d.document_timezone, @now::timestamptz)::date <= d.valid_until)))
 ORDER BY q.number DESC, q.id DESC
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: ProjectHasUnsupportedQuotes :one
--- T-005-B108, T-005-B304 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: sent and approved,
--- until phases 5 and 7 extend it. A discarded or cancelled quote is over: it follows no change.
+-- T-005-B108, T-005-B504 (005/DD-16): a quote of the project in a status the provider of links does not handle yet: approved, until phase
+-- 7 extends it.
 SELECT EXISTS (
     SELECT 1 FROM app.quotes
-    WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status NOT IN ('draft', 'discarded', 'cancelled')
+    WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status NOT IN ('draft', 'sent', 'discarded', 'cancelled')
 );
 
--- name: LockProjectDrafts :many
--- T-005-B108 (005/DD-16, ADR-043): the drafts of the project, locked in the order of their ids, after the project.
-SELECT id, currency, revision
+-- name: LockProjectOpenQuotes :many
+-- T-005-B108, T-005-B504 (005/DD-16, ADR-043): the drafts and the sent quotes of the project that a change of currency touches, locked in
+-- the order of their ids, after the project. A discarded or cancelled quote is over, and an invalidated one already was touched.
+SELECT id, currency, stored_status
 FROM app.quotes
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status = 'draft'
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND stored_status IN ('draft', 'sent') AND invalidated_at IS NULL
 ORDER BY id
 FOR NO KEY UPDATE;
 
@@ -110,3 +115,27 @@ UPDATE app.quotes
 SET stored_status = @to_status, revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
 WHERE tenant_id = @tenant_id AND id = @id AND stored_status IN ('draft', 'sent')
 RETURNING *;
+
+-- name: MarkQuoteSent :one
+-- T-005-B502 (005/plan §4.3, ADR-038): the emission of a draft, with the next revision. The service checked it under the lock; the WHERE
+-- makes a quote in another status change nothing.
+UPDATE app.quotes
+SET stored_status = 'sent', revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'draft'
+RETURNING *;
+
+-- name: TouchQuote :one
+-- T-005-B502 (005/plan §4.4): the next revision of a quote whose link was revoked: its status and its content stay.
+UPDATE app.quotes
+SET revision = revision + 1, updated_by = @actor_user_id, updated_at = @now
+WHERE tenant_id = @tenant_id AND id = @id
+RETURNING *;
+
+-- name: InvalidateSentQuote :one
+-- T-005-B504 (005/plan §4.5, INV-7): a sent quote whose project changed its currency can never be approved, not even if the currency comes
+-- back. Its status, its content and its currency stay.
+UPDATE app.quotes
+SET invalidated_at = @now::timestamptz, invalidation_code = 'currency_change', invalidated_by = @actor_user_id::uuid,
+    revision = revision + 1, updated_by = @actor_user_id::uuid, updated_at = @now::timestamptz
+WHERE tenant_id = @tenant_id AND id = @id AND stored_status = 'sent' AND invalidated_at IS NULL
+RETURNING revision;

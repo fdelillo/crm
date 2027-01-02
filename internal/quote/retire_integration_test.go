@@ -5,6 +5,7 @@ package quote_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,9 +19,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// markSent leaves a quote as phase 5 will after its emission: no route emits yet.
+// markSent leaves a quote as its emission does (sent, with its document and its link), whatever its content: also one with no lines, that
+// no command can send. The emission itself is tested with send.
 func (e *env) markSent(id uuid.UUID) {
 	e.t.Helper()
+	e.exec(`WITH document AS (
+			INSERT INTO app.quote_documents (tenant_id, quote_id, quote_revision, customer_id, currency, snapshot_version, snapshot, total_cents, total_currency,
+				object_key, content_type, byte_size, page_count, content_digest, issued_on, valid_until, document_timezone, sent_at, sent_by)
+			SELECT q.tenant_id, q.id, q.revision, p.customer_id, q.currency, 1,
+				'{"company":{},"customer":{},"project":{},"quote":{},"items":[],"totals":{},"payment_terms":[]}'::jsonb, 1000, q.currency,
+				'tenants/test/' || q.id::text, 'application/pdf', 10, 1, decode(repeat('00', 32), 'hex'), $2::date, $2::date + q.validity_days, 'UTC', $3, $4
+			FROM app.quotes q JOIN app.projects p ON p.id = q.project_id WHERE q.id = $1 RETURNING id, tenant_id, sent_by)
+		INSERT INTO app.quote_links (tenant_id, document_id, key_version, created_by) SELECT tenant_id, id, 'test', sent_by FROM document`,
+		id, e.clk.Now(), e.clk.Now(), e.co.Operator.UserID)
 	e.exec(`UPDATE app.quotes SET stored_status = 'sent', revision = revision + 1 WHERE id = $1`, id)
 }
 
@@ -369,8 +380,27 @@ func quoteCommands() []quoteCommand {
 					return e.svc.ReconcileCancel(ctx, e.co.Admin, q.ID, q.ProjectID, in)
 				}
 		}, "quote_events"},
+		// T-005-B501 (005/US-3.4, INV-18): the emission and the revocation of a link follow the same rules.
+		{"send", func(e *env, q quote.Quote) (uuid.UUID, func() (quote.Result, error), func() (quote.Result, error)) {
+			in := e.emission(q.ID)
+			return in.RequestID, func() (quote.Result, error) { return e.svc.Send(ctx, e.co.Operator, q.ID, in, e.meta) },
+				func() (quote.Result, error) {
+					return e.svc.ReconcileSend(ctx, e.co.Operator, q.ID, q.ProjectID, in)
+				}
+		}, "quote_documents"},
+		{"revoke link", func(e *env, q quote.Quote) (uuid.UUID, func() (quote.Result, error), func() (quote.Result, error)) {
+			e.send(q.ID)
+			in := e.retirement(q.ID, ptr("Se mandó a otra persona"))
+			return in.RequestID, func() (quote.Result, error) { return e.svc.RevokeLink(ctx, e.co.Admin, q.ID, in, e.meta) },
+				func() (quote.Result, error) {
+					return e.svc.ReconcileRevokeLink(ctx, e.co.Admin, q.ID, q.ProjectID, in)
+				}
+		}, "quote_events"},
 	}
 }
+
+// sameReceipt compares two receipts by what they say.
+func sameReceipt(a, b quote.Receipt) bool { return reflect.DeepEqual(a, b) }
 
 // T-005-B301 (005/US-1.9, DD-2, INV-18; 007/INV-20): the reconciliation of a copy, a discard or a cancellation that starts while its
 // transaction is stopped after all its writes and before its COMMIT waits for the project of the origin: after a COMMIT it is the
@@ -380,7 +410,7 @@ func TestReconcileQuoteCommands_WaitForTheProjectOfTheOrigin(t *testing.T) {
 	for _, cmd := range quoteCommands() {
 		for _, variant := range []string{"commit", "rollback", "held past the timeout"} {
 			if variant == "held past the timeout" && cmd.name != "duplicate" {
-				continue // the wait of five seconds is the one of the shared reconciliation, the same for the three commands
+				continue // the wait of five seconds is the one of the shared reconciliation, the same for every command
 			}
 			t.Run(cmd.name+"/"+variant, func(t *testing.T) {
 				var runner *barrierRunner
@@ -437,7 +467,7 @@ func TestReconcileQuoteCommands_WaitForTheProjectOfTheOrigin(t *testing.T) {
 				}
 				switch variant {
 				case "commit":
-					if err != nil || got.err != nil || got.res.Receipt != ran.Receipt || got.res.Quote.ID != ran.Quote.ID {
+					if err != nil || got.err != nil || !sameReceipt(got.res.Receipt, ran.Receipt) || got.res.Quote.ID != ran.Quote.ID {
 						t.Fatalf("command %v, reconciliation %+v %v; want its receipt", err, got.res.Receipt, got.err)
 					}
 				case "rollback":
@@ -454,8 +484,8 @@ func TestReconcileQuoteCommands_WaitForTheProjectOfTheOrigin(t *testing.T) {
 				}
 				resent, err := run()
 				again, againErr := run()
-				if err != nil || againErr != nil || again.Receipt != resent.Receipt || e.count(cmd.table) != rows+1 ||
-					(variant != "rollback" && resent.Receipt != ran.Receipt) {
+				if err != nil || againErr != nil || !sameReceipt(again.Receipt, resent.Receipt) || e.count(cmd.table) != rows+1 ||
+					(variant != "rollback" && !sameReceipt(resent.Receipt, ran.Receipt)) {
 					t.Fatalf("the resend = %+v %v, %+v %v; want the command applied once", resent.Receipt, err, again.Receipt, againErr)
 				}
 			})
@@ -492,7 +522,7 @@ func TestQuoteCommands_SameRequestAtTheSameTime(t *testing.T) {
 			if runner.armed.Load() || err != nil {
 				t.Fatalf("the first request = %v", err)
 			}
-			if got := <-second; got.err != nil || got.res.Receipt != first.Receipt || e.count(cmd.table) != rows+1 {
+			if got := <-second; got.err != nil || !sameReceipt(got.res.Receipt, first.Receipt) || e.count(cmd.table) != rows+1 {
 				t.Fatalf("the second request = %+v, %v; want the receipt of the first", got.res.Receipt, got.err)
 			}
 		})

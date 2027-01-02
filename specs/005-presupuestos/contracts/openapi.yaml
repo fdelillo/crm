@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM - API 005 Presupuestos
-  version: 0.2.1
+  version: 0.2.2
   summary: Propuesta comercial autónoma y aprobación financiera dependiente.
   description: >-
     DISEÑO APROBADO (sin implementación). Respuestas decididas P-1 B, P-2 A, P-3 B, P-4 A, P-5 A.
@@ -24,6 +24,7 @@ info:
     actor_user_id y approved_by se conservan y son iguales a actor.id y approver.id. 0.2.1 (2027-01-01, pedida
     por el usuario) es patch, solo descripciones, sin cambiar esquemas ni enums: la vista previa con un logo
     guardado que no se puede usar responde 422 con logo/invalid_value, en lugar de 503.
+    0.2.2 (2027-01-02, pedida por el usuario) es patch, solo una descripción: sendQuote responde ese mismo 422.
 servers:
   - url: /api/v1
     description: Mismo origen de la aplicación.
@@ -526,7 +527,10 @@ paths:
         Nueva emisión conserva snapshot/PDF/enlace/audit en una sola tx tras Put; primer envío fija cliente
         para siempre. No confirma entrega por WhatsApp/email ni reabre enlaces revocados. El lock de
         referencias devuelve su estado sin rechazar actividad antes del replay final; validar cliente activo
-        solo para emisión nueva.
+        solo para emisión nueva. 422 validation_failed con field logo y code invalid_value, como en la vista
+        previa: la empresa tiene un logo guardado que no se puede usar. No queda documento, enlace, recibo ni
+        cambio de estado; reintentar no lo resuelve hasta que un Administrador lo reemplace o lo quite. Si el
+        almacenamiento no entrega el logo, responde 503 service_unavailable, que sí se puede reintentar.
       parameters:
         - name: quoteId
           in: path

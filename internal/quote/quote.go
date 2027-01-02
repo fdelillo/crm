@@ -11,6 +11,7 @@ import (
 	"github.com/fdelillo/crm/internal/platform/audit"
 	"github.com/fdelillo/crm/internal/platform/clock"
 	"github.com/fdelillo/crm/internal/platform/db"
+	"github.com/fdelillo/crm/internal/platform/objectstore"
 	"github.com/fdelillo/crm/internal/project"
 	"github.com/fdelillo/crm/internal/settings"
 	"github.com/google/uuid"
@@ -86,7 +87,7 @@ const (
 const WarningDraftQuotesCurrencyChanged = string(project.WarningDraftQuotesCurrencyChanged)
 
 // RetirementKind is the closed vocabulary of the facts that retire a quote, its document or its link (005/data-model §3.8). The
-// discard and the cancellation are written now; the others arrive with their phases.
+// void of an approval arrives with its phase.
 type RetirementKind string
 
 const (
@@ -159,8 +160,28 @@ type Retirement struct {
 	Actor     Author
 }
 
-// Quote is the commercial aggregate as both roles see it: its own prices and nothing of costs, margins, cash or balances.
-// The document, the link and the approval arrive with the phases that write them; until then a quote has none.
+// Document is what both roles see of the emission of a quote: never the key of its object, its digest nor its snapshot. The dates are days
+// of the company in Timezone, which the emission froze, and ValidUntil is inclusive (005/data-model §3.5).
+type Document struct {
+	ID         uuid.UUID
+	CustomerID uuid.UUID
+	Currency   string
+	SentAt     time.Time
+	IssuedOn   string
+	ValidUntil string
+	Timezone   string
+	ByteSize   int64
+	PageCount  int
+}
+
+// Link says whether the public link of a document is open. Its address is a secret and only Share gives it.
+type Link struct {
+	ID        uuid.UUID
+	RevokedAt *time.Time
+}
+
+// Quote is the commercial aggregate as both roles see it: its own prices and nothing of costs, margins, cash or balances. Only a quote that
+// was sent has a document and a link. The approval arrives with its phase; until then a quote has none.
 type Quote struct {
 	ID               uuid.UUID
 	ProjectID        uuid.UUID
@@ -180,6 +201,8 @@ type Quote struct {
 	Totals           Totals
 	InvalidatedAt    *time.Time
 	InvalidationCode *string
+	Document         *Document
+	Link             *Link
 	LastRetirement   *Retirement
 	Capabilities     Capabilities
 	CreatedAt        time.Time
@@ -331,6 +354,8 @@ type Deps struct {
 	Customers        CustomerDocuments
 	Company          CompanyDocuments
 	Renderer         DocumentRenderer
+	Storage          objectstore.ObjectStorage
+	Links            *PublicLinks
 	Ledger           ApprovalLedger
 	ProjectApprovals ProjectApprovals
 }
@@ -343,7 +368,7 @@ type Service struct {
 // NewService panics on a missing dependency: a service wired without one is a bug of the startup, not a runtime condition.
 func NewService(d Deps) *Service {
 	if d.Runner == nil || d.Audit == nil || d.Clock == nil || d.Logger == nil || d.Projects == nil || d.Defaults == nil ||
-		d.Authors == nil || d.Customers == nil || d.Company == nil || d.Renderer == nil || d.Ledger == nil || d.ProjectApprovals == nil {
+		d.Authors == nil || d.Customers == nil || d.Company == nil || d.Renderer == nil || d.Storage == nil || d.Links == nil || d.Ledger == nil || d.ProjectApprovals == nil {
 		panic("quote: invalid service dependencies")
 	}
 	// T-005-B108 (005/DD-16, ADR-048, INV-23): drafts exist from the first quote, so the projects have to recode them in every

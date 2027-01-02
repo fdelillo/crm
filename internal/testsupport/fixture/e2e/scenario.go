@@ -71,6 +71,18 @@ type Scenario struct {
 	Clock     clock.Clock
 	Logger    *slog.Logger
 	Storage   *Storage
+	Links     *quote.PublicLinks
+}
+
+// PublicOrigin is the origin of the public links of the scenario.
+const PublicOrigin = "https://crm.example.test"
+
+// NewLinks signs the public links of the scenario with a key that is not a secret.
+func NewLinks(t testing.TB) *quote.PublicLinks {
+	t.Helper()
+	links, err := quote.NewPublicLinks(PublicOrigin, []quote.LinkKey{{Version: "test", Key: []byte("quote-link-test-only-not-a-secre")}})
+	require(t, err)
+	return links
 }
 
 // New uses Register, Invite, AcceptInvitation, Deactivate, Update, SetLogo and token services.
@@ -102,8 +114,10 @@ func NewWithSeeder(t testing.TB, pool *pgxpool.Pool, seeder industrytemplate.See
 	links := project.NewCompositeLinks(quote.NewProjectLinks(recorder, c), fixtureCashLinks{})
 	f.Projects = project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: f.Settings,
 		Customers: f.Parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: links, Storage: storage})
+	f.Links = NewLinks(t)
 	f.Quotes = quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: f.Projects, Defaults: f.Settings,
-		Authors: users, Customers: f.Parties, Company: companies, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
+		Authors: users, Customers: f.Parties, Company: companies, Renderer: pdf.New(),
+		Storage: storage, Links: f.Links, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	f.A = f.company(t, "A", color.NRGBA{R: 241, A: 255}, "30123456781", "America/Argentina/Buenos_Aires")
 	f.B = f.company(t, "B", color.NRGBA{B: 239, A: 255}, "20123456786", "America/Montevideo")
 	return f
@@ -319,7 +333,7 @@ func (f *Scenario) Snapshot(t testing.TB, id uuid.UUID) map[string]string {
 	t.Helper()
 	result := map[string]string{}
 	require(t, f.Runner.InTenantTx(context.Background(), id, func(ctx context.Context, tx db.Tx) error {
-		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events", "cash_books", "money_accounts", "cash_openings", "cash_movements", "cash_cost_allocations", "operations", "operation_voids", "operation_commands", "party_ledgers", "party_openings", "ledger_entries", "customer_receipts", "settlement_parts", "purchases", "employee_charges", "ledger_cost_allocations", "supplier_payments", "supplier_credit_applications", "payment_applications"} {
+		for _, table := range []string{"tenants", "users", "sessions", "user_tokens", "outbox_messages", "audit_log", "tenant_settings", "stages", "categories", "catalog_items", "parties", "party_roles", "party_phones", "project_counters", "projects", "project_stage_changes", "project_currency_changes", "project_notes", "project_attachments", "quote_counters", "quotes", "quote_commands", "quote_items", "quote_payment_terms", "quote_events", "quote_documents", "quote_links", "cash_books", "money_accounts", "cash_openings", "cash_movements", "cash_cost_allocations", "operations", "operation_voids", "operation_commands", "party_ledgers", "party_openings", "ledger_entries", "customer_receipts", "settlement_parts", "purchases", "employee_charges", "ledger_cost_allocations", "supplier_payments", "supplier_credit_applications", "payment_applications"} {
 			col := "tenant_id"
 			order := "id"
 			if table == "tenants" {

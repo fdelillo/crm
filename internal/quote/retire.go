@@ -88,7 +88,8 @@ func (s *Service) Cancel(ctx context.Context, p authz.Principal, quoteID uuid.UU
 // project and the revision (409) and the reason a sent quote needs (422). It writes the status with the next revision, one immutable
 // fact with the reason, the receipt and the audit. The content, the number and an invalidation stay as they are.
 //
-// No quote has a link yet; the phase that adds them revokes the link here, in this transaction (005/FR-015, INV-16).
+// The link of a quote that was sent is closed in the same transaction, unless an administrator had closed it before: that one keeps its own
+// reason. The document stays (005/FR-015, INV-16).
 func (s *Service) retire(ctx context.Context, p authz.Principal, quoteID uuid.UUID, in NewRetirement, meta RequestMeta, rule retirementRule) (Result, error) {
 	norm, fields := normalizeRetirement(in, rule)
 	if fields != nil {
@@ -135,6 +136,9 @@ func (s *Service) retire(ctx context.Context, p authz.Principal, quoteID uuid.UU
 		retired, err := q.RetireQuote(ctx, store.RetireQuoteParams{ToStatus: string(rule.status), ActorUserID: p.UserID, Now: now, TenantID: p.TenantID, ID: row.ID})
 		if err != nil {
 			return fmt.Errorf("quote: retire quote: %w", db.MapError(err))
+		}
+		if _, err := q.RevokeQuoteLink(ctx, store.RevokeQuoteLinkParams{Now: now, ActorUserID: p.UserID, Code: string(rule.status), TenantID: p.TenantID, QuoteID: row.ID}); err != nil {
+			return fmt.Errorf("quote: revoke link: %w", db.MapError(err))
 		}
 		if _, err := q.InsertQuoteEvent(ctx, store.InsertQuoteEventParams{TenantID: p.TenantID, QuoteID: row.ID, Kind: string(rule.kind),
 			FromStatus: row.StoredStatus, ToStatus: retired.StoredStatus, Reason: textColumn(norm.Reason), ActorUserID: p.UserID, Now: now}); err != nil {

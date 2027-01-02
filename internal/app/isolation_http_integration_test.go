@@ -153,6 +153,11 @@ var isolationCases = map[string]string{
 	"POST /api/v1/quotes/{quoteId}/preview":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/approve":                                   "foreign_quote_id",
 	"POST /api/v1/quotes/{quoteId}/void-approval":                             "foreign_quote_id",
+	"POST /api/v1/quotes/{quoteId}/send":                                      "foreign_quote_id",
+	"GET /api/v1/quotes/{quoteId}/pdf":                                        "foreign_quote_id",
+	"GET /api/v1/quotes/{quoteId}/share":                                      "foreign_quote_id",
+	"POST /api/v1/quotes/{quoteId}/revoke-link":                               "foreign_quote_id",
+	"GET /api/v1/public/quotes/{tenantId}/{linkId}/{signature}/pdf":           "public_quote_link",
 	"GET /api/v1/parties":                                                     "party_list",
 	"POST /api/v1/parties":                                                    "party_create",
 	"POST /api/v1/parties/possible-duplicates":                                "party_duplicates",
@@ -913,6 +918,9 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				// T-005-B101 (005/INV-1, INV-9): B's quote is the 404 of a quote that does not exist, byte for byte, and its title is in
 				// no answer; nothing of A or B changes.
 				foreign := createQuoteAs(t, f, f.B, "Propuesta ajena reservada")
+				if strings.HasSuffix(path, "/pdf") || strings.HasSuffix(path, "/share") || strings.HasSuffix(path, "/revoke-link") {
+					sendQuoteAs(t, f, f.B, foreign) // there is a PDF and a link to leak
+				}
 				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 				checkQuote := func(rec *httptest.ResponseRecorder) {
 					checkResponse(rec)
@@ -935,6 +943,42 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 					}
 				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+			case "public_quote_link":
+				// T-005-B501 (005/FR-014, ADR-039, INV-15): the signature ties the company and the link: with the session of A, no mix of an
+				// address of A and one of B opens anything, every refusal is the one of an address nobody made, and each link gives its own PDF.
+				own, foreign := createQuoteAs(t, f, f.A, "Propuesta propia"), createQuoteAs(t, f, f.B, "Propuesta ajena reservada")
+				sendQuoteAs(t, f, f.A, own)
+				sendQuoteAs(t, f, f.B, foreign)
+				a, b := strings.Split(publicPathAs(t, f, f.A, own.ID), "/"), strings.Split(publicPathAs(t, f, f.B, foreign.ID), "/")
+				aBefore, bBefore = f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
+				with := func(tenantID, linkID, signature string) string {
+					return strings.NewReplacer("{tenantId}", tenantID, "{linkId}", linkID, "{signature}", signature).Replace(path)
+				}
+				withIP := httpx.ClientIP(nil, f.Logger)(api)
+				httpx.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					get := func(path string, want int) *httptest.ResponseRecorder {
+						return isolationRequest(t, withIP, req.Context(), f.A.Users["admin"].Cookie, method, path, "", nil, "", want, checkResponse)
+					}
+					missing := get(with(uuid.NewString(), uuid.NewString(), "test.nobody"), 404)
+					for name, crossed := range map[string]string{
+						"the link of B with the signature of A": with(b[5], b[6], a[7]), "the link of B in A": with(a[5], b[6], b[7]),
+						"the link of B in A, signed for A": with(a[5], b[6], a[7]), "the link of A in B": with(b[5], a[6], a[7]),
+					} {
+						rec := get(crossed, 404)
+						counts.verify(t, bytes.Equal(missing.Body.Bytes(), rec.Body.Bytes()), "%s: the 404 differs byte for byte from an address nobody made: %s != %s", name, rec.Body.String(), missing.Body.String())
+						counts.verify(t, reflect.DeepEqual(missing.Header(), rec.Header()), "%s: the headers of the 404 differ: %v != %v", name, rec.Header(), missing.Header())
+					}
+					for _, c := range []struct {
+						address []string
+						company e2e.Company
+						quote   uuid.UUID
+					}{{a, f.A, own.ID}, {b, f.B, foreign.ID}} {
+						rec := get(strings.Join(c.address, "/"), 200)
+						counts.verify(t, bytes.Equal(rec.Body.Bytes(), emittedPDF(t, f, c.company, c.quote)), "the link of company %s gave another PDF", c.company.ID)
+					}
+				})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+				assertUnchanged(t, f, f.A.ID, aBefore, counts)
+				assertUnchanged(t, f, f.B.ID, bBefore, counts)
 			case "party_list":
 				// B has a party that matches every term A searches for; A needs one of its own to be told apart from it.
 				own := createPartyAs(t, f, f.A, "Perez propio", "11 4567-8901")
@@ -1368,7 +1412,16 @@ func TestIsolationHTTPMatrix(t *testing.T) {
 				}
 			}
 			if strings.Contains(path, "{quoteId}") {
-				path = strings.ReplaceAll(path, "{quoteId}", createQuoteAs(t, f, f.A, "Propuesta propia").ID.String())
+				own := createQuoteAs(t, f, f.A, "Propuesta propia")
+				if strings.HasSuffix(path, "/pdf") || strings.HasSuffix(path, "/share") {
+					sendQuoteAs(t, f, f.A, own)
+				}
+				path = strings.ReplaceAll(path, "{quoteId}", own.ID.String())
+			}
+			if strings.Contains(path, "{signature}") {
+				own := createQuoteAs(t, f, f.A, "Propuesta propia")
+				sendQuoteAs(t, f, f.A, own)
+				path = publicPathAs(t, f, f.A, own.ID)
 			}
 			beforeA, beforeB := f.Snapshot(t, f.A.ID), f.Snapshot(t, f.B.ID)
 			etag := ""

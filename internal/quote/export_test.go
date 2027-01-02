@@ -58,3 +58,17 @@ func (s *Service) reconcileRetirement(ctx context.Context, p authz.Principal, qu
 	}
 	return s.reconcile(ctx, p, projectID, norm.RequestID, retirementFingerprint(p, quoteID, norm, rule), ErrCommitAnswerLost)
 }
+
+// ReconcileSend and ReconcileRevokeLink run the reconciliation of their command as the service does after a COMMIT whose answer was lost.
+func (s *Service) ReconcileSend(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewEmission) (Result, error) {
+	return s.reconcile(ctx, p, projectID, in.RequestID, emissionFingerprint(p, quoteID, in), ErrCommitAnswerLost)
+}
+
+func (s *Service) ReconcileRevokeLink(ctx context.Context, p authz.Principal, quoteID, projectID uuid.UUID, in NewRetirement) (Result, error) {
+	return s.reconcileRetirement(ctx, p, quoteID, projectID, in, revokeRule)
+}
+
+// SignedLink is a link whose signature is right, whatever its company and its id, as the router gives it to the service.
+func SignedLink(tenantID, linkID uuid.UUID) PublicLink {
+	return PublicLink{tenantID: tenantID, linkID: linkID}
+}

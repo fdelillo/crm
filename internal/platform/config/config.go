@@ -1,23 +1,34 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const minHMACKeyBytes = 32
+const (
+	minHMACKeyBytes   = 32
+	quoteLinkKeyBytes = 32
+)
 
 // TLSFiles are the paths of the local development certificate (TLS_CERT_FILE, TLS_KEY_FILE).
 // Load does not read the files; `crm serve` checks them before listening (DD-24).
 type TLSFiles struct {
 	CertFile string // TLS_CERT_FILE
 	KeyFile  string // TLS_KEY_FILE
+}
+
+// QuoteLinkKey is a key that signs the public links to the PDFs of the quotes, with the version those links say (005/ADR-039).
+type QuoteLinkKey struct {
+	Version string
+	Key     []byte
 }
 
 // Config is the typed configuration of the binary (plan §10.5, §11.1).
@@ -28,25 +39,28 @@ type Config struct {
 	DatabaseURL          string // DATABASE_URL (role crm_app). Secret.
 	DatabaseMigrationURL string // DATABASE_MIGRATION_URL (role crm_owner); only `crm migrate` needs it. Secret.
 	AuthHMACKey          []byte // AUTH_HMAC_KEY, standard base64, at least 32 bytes decoded. Secret.
-	AppBaseURL           *url.URL
-	AppLinkReset         string
-	AppLinkVerify        string
-	AppLinkInvitation    string
-	SessionIdle          time.Duration
-	SessionAbsolute      time.Duration
-	SMTPHost             string
-	SMTPPort             int
-	SMTPUsername         string
-	SMTPPassword         string
-	SMTPFrom             string
-	S3Endpoint           string
-	S3Bucket             string
-	S3AccessKey          string
-	S3SecretKey          string
-	S3UseSSL             bool
-	HTTPAddr             string
-	MetricsAddr          string
-	TLS                  *TLSFiles // nil except in local mode with TLS_* set
+	// QuoteLinkKeys is QUOTE_LINK_KEYS: version:base64 items separated by commas, each key of 32 bytes. The first one signs the new public
+	// links of the quotes; the others only keep open the links they signed (005/plan §12.3 D-3, ADR-039). Secret.
+	QuoteLinkKeys     []QuoteLinkKey
+	AppBaseURL        *url.URL
+	AppLinkReset      string
+	AppLinkVerify     string
+	AppLinkInvitation string
+	SessionIdle       time.Duration
+	SessionAbsolute   time.Duration
+	SMTPHost          string
+	SMTPPort          int
+	SMTPUsername      string
+	SMTPPassword      string
+	SMTPFrom          string
+	S3Endpoint        string
+	S3Bucket          string
+	S3AccessKey       string
+	S3SecretKey       string
+	S3UseSSL          bool
+	HTTPAddr          string
+	MetricsAddr       string
+	TLS               *TLSFiles // nil except in local mode with TLS_* set
 	// TrustedProxies are the proxies whose X-Forwarded-For is believed (TRUSTED_PROXIES, DD-32).
 	// Empty (the default) trusts nobody: the client IP is then always RemoteAddr.
 	TrustedProxies []netip.Prefix
@@ -64,6 +78,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.DatabaseMigrationURL = getenv("DATABASE_MIGRATION_URL")
 	if c.AuthHMACKey, err = hmacKey(getenv("AUTH_HMAC_KEY")); err != nil {
+		return Config{}, err
+	}
+	if c.QuoteLinkKeys, err = quoteLinkKeys(getenv("QUOTE_LINK_KEYS"), c.AuthHMACKey); err != nil {
 		return Config{}, err
 	}
 	if c.AppBaseURL, err = baseURL(getenv("APP_BASE_URL")); err != nil {
@@ -174,6 +191,40 @@ func hmacKey(raw string) ([]byte, error) {
 		return nil, fmt.Errorf("config: AUTH_HMAC_KEY must decode to at least %d bytes", minHMACKeyBytes)
 	}
 	return key, nil
+}
+
+var quoteLinkVersion = regexp.MustCompile(`^[A-Za-z0-9_-]{1,16}$`)
+
+// quoteLinkKeys parses QUOTE_LINK_KEYS. There is no default, not even in local mode: a process that could not sign or verify the links
+// does not start. An error names the position of the item and never a value. The key of the sessions is refused, so that leaking or
+// rotating one never touches the other (ADR-039).
+func quoteLinkKeys(raw string, authKey []byte) ([]QuoteLinkKey, error) {
+	if raw == "" {
+		return nil, errors.New("config: QUOTE_LINK_KEYS is required")
+	}
+	var out []QuoteLinkKey
+	seen := map[string]bool{}
+	for i, item := range strings.Split(raw, ",") {
+		version, encoded, found := strings.Cut(strings.TrimSpace(item), ":")
+		if !found || !quoteLinkVersion.MatchString(version) {
+			return nil, fmt.Errorf("config: QUOTE_LINK_KEYS item #%d must be version:base64, with a version of 1 to 16 letters, digits, '_' or '-'", i+1)
+		}
+		key, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("config: QUOTE_LINK_KEYS item #%d must have its key in standard base64", i+1)
+		}
+		switch {
+		case len(key) != quoteLinkKeyBytes:
+			return nil, fmt.Errorf("config: QUOTE_LINK_KEYS item #%d must decode to exactly %d bytes", i+1, quoteLinkKeyBytes)
+		case seen[version]:
+			return nil, fmt.Errorf("config: QUOTE_LINK_KEYS item #%d repeats a version", i+1)
+		case bytes.Equal(key, authKey):
+			return nil, fmt.Errorf("config: QUOTE_LINK_KEYS item #%d is the AUTH_HMAC_KEY: it needs a key of its own", i+1)
+		}
+		seen[version] = true
+		out = append(out, QuoteLinkKey{Version: version, Key: key})
+	}
+	return out, nil
 }
 
 // baseURL validates APP_BASE_URL: always https (H-10, DD-24), origin only (email links are

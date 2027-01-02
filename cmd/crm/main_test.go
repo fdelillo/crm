@@ -41,11 +41,12 @@ func mapEnv(m map[string]string) func(string) string {
 
 func validEnv() map[string]string {
 	return map[string]string{
-		"DATABASE_URL":  "postgres://crm_app:x@localhost:5432/crm",
-		"AUTH_HMAC_KEY": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=", // 32 bytes of 'k'
-		"APP_BASE_URL":  "https://localhost:8443",
-		"HTTP_ADDR":     "127.0.0.1:0",
-		"METRICS_ADDR":  "127.0.0.1:0",
+		"DATABASE_URL":    "postgres://crm_app:x@localhost:5432/crm",
+		"AUTH_HMAC_KEY":   "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",    // 32 bytes of 'k'
+		"QUOTE_LINK_KEYS": "v1:cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=", // 32 bytes of 'q'
+		"APP_BASE_URL":    "https://localhost:8443",
+		"HTTP_ADDR":       "127.0.0.1:0",
+		"METRICS_ADDR":    "127.0.0.1:0",
 	}
 }
 

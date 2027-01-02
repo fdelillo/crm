@@ -75,6 +75,7 @@ func TestMigration00022_DownRefusesLedgerData(t *testing.T) {
 	if before == 0 {
 		t.Fatal("fixture seeded no ledger")
 	}
+	deleteEmissions(t, c.ID) // migration 00025 has its own guard
 	// Migration 00024 refuses to go down while there are supplier facts.
 	if _, err := provider.DownTo(ctx, 23); err == nil || !strings.Contains(err.Error(), "while supplier purchase facts exist") {
 		t.Fatalf("down to 23 = %v; want the supplier purchase guard", err)
@@ -128,6 +129,11 @@ func TestMigration00023_DownWithoutReceiptFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { // the tests that follow need every later migration too
+		if _, err := provider.Up(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	if _, err := provider.DownTo(ctx, 22); err != nil {
 		t.Fatalf("down to 22 without receipt facts: %v", err)
 	}
@@ -152,6 +158,11 @@ func TestMigration00023_DownRefusesReceiptFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { // the tests that follow need every later migration too
+		if _, err := provider.Up(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	f := e2e.NewWithSeeder(t, pgtest.AppPool(t), app.NewTemplateSeeder(settings.NewTemplateSeeder(clock.Real{}), cash.Seeder{}))
 	admin := f.A.Users["admin"]
 	customer, err := f.Parties.Create(ctx, admin.Principal, party.NewParty{Name: "Migration guard receipt", Email: receiptEmail(), Roles: []party.Role{party.RoleCustomer}}, party.RequestMeta{})

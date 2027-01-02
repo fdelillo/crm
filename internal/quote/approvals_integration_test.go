@@ -93,7 +93,7 @@ func TestApprovalActions_UnavailableWritesNothing(t *testing.T) {
 			}
 			got, err := e.svc.Get(context.Background(), e.co.Admin, q.ID)
 			// What an administrator does with a draft is on (T-005-B204, T-005-B302); approving and voiding stay off.
-			if err != nil || got.Status != quote.StatusDraft || got.Capabilities != (quote.Capabilities{Edit: true, Duplicate: true, Discard: true, Cancel: true, Preview: true}) {
+			if err != nil || got.Status != quote.StatusDraft || got.Capabilities != (quote.Capabilities{Edit: true, Duplicate: true, Discard: true, Cancel: true, Preview: true, Send: true}) {
 				t.Fatalf("the quote after %s = %+v, %v", a.name, got, err)
 			}
 		})

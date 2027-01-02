@@ -97,7 +97,8 @@ y [`mkcert`](https://github.com/FiloSottile/mkcert#installation) para HTTPS loca
 1. Instalar `mkcert`. En Linux instalar también `certutil` (paquete `libnss3-tools` o equivalente).
 2. `mkcert -install` (una vez por equipo: crea una CA local y la agrega a los navegadores).
 3. `make dev-certs` (genera el certificado de `localhost` y `127.0.0.1`; `.certs/` no se versiona).
-4. `cp .env.example .env` y reemplazar `AUTH_HMAC_KEY` (`openssl rand -base64 32`).
+4. `cp .env.example .env` y reemplazar `AUTH_HMAC_KEY` y la clave de `QUOTE_LINK_KEYS` (`v1:` seguido de la clave), con un
+   `openssl rand -base64 32` distinto para cada una.
 
 > **No compartas ni copies al repositorio `rootCA-key.pem`** (está en `mkcert -CAROOT`): con esa
 > clave se puede interceptar el HTTPS de tu equipo. La CA es de cada persona.

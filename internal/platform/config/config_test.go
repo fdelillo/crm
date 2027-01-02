@@ -23,6 +23,9 @@ const badKey = "!!invalid-key-value!!"
 
 var secretKey = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
 
+// secretLinkKey is a key of 32 bytes for the public links of the quotes.
+var secretLinkKey = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("q", 32)))
+
 // env builds a getenv from the minimal valid environment plus overrides.
 // An override with the empty string removes the variable.
 func env(overrides map[string]string) func(string) string {
@@ -30,6 +33,7 @@ func env(overrides map[string]string) func(string) string {
 		"DATABASE_URL":           secretDatabase,
 		"DATABASE_MIGRATION_URL": secretMigration,
 		"AUTH_HMAC_KEY":          secretKey,
+		"QUOTE_LINK_KEYS":        "v1:" + secretLinkKey,
 		"APP_BASE_URL":           "https://crm.example",
 	}
 	for k, v := range overrides {
@@ -114,6 +118,20 @@ func TestLoad_BaseURLIsNormalized(t *testing.T) {
 	}
 }
 
+// T-005-B501 (005/plan §12.3 D-3, ADR-039): the first key signs the new public links and the others keep the old ones open; blanks around
+// them are fine.
+func TestLoad_QuoteLinkKeysInOrder(t *testing.T) {
+	old := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("o", 32)))
+	cfg, err := config.Load(env(map[string]string{"QUOTE_LINK_KEYS": "2027:" + secretLinkKey + " , 2026:" + old}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []config.QuoteLinkKey{{Version: "2027", Key: []byte(strings.Repeat("q", 32))}, {Version: "2026", Key: []byte(strings.Repeat("o", 32))}}
+	if !reflect.DeepEqual(cfg.QuoteLinkKeys, want) {
+		t.Fatalf("QuoteLinkKeys has %d keys, not the two in their order", len(cfg.QuoteLinkKeys))
+	}
+}
+
 func TestLoad_MigrationURLIsOptional(t *testing.T) {
 	cfg, err := config.Load(env(map[string]string{"DATABASE_MIGRATION_URL": ""}))
 	if err != nil {
@@ -183,6 +201,16 @@ func TestLoad_Errors(t *testing.T) {
 		{"AUTH_HMAC_KEY of 31 bytes", map[string]string{
 			"AUTH_HMAC_KEY": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 31)))}, "AUTH_HMAC_KEY"},
 		{"AUTH_HMAC_KEY not base64", map[string]string{"AUTH_HMAC_KEY": badKey}, "AUTH_HMAC_KEY"},
+		// T-005-B501 (005/plan §12.3 D-3, ADR-039): the key of the public links is its own, and there is no default for it.
+		{"missing QUOTE_LINK_KEYS", map[string]string{"QUOTE_LINK_KEYS": ""}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS without a version", map[string]string{"QUOTE_LINK_KEYS": secretLinkKey}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS not base64", map[string]string{"QUOTE_LINK_KEYS": "v1:" + badKey}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS of 33 bytes", map[string]string{
+			"QUOTE_LINK_KEYS": "v1:" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("q", 33)))}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS with a long version", map[string]string{"QUOTE_LINK_KEYS": strings.Repeat("v", 17) + ":" + secretLinkKey}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS with a repeated version", map[string]string{"QUOTE_LINK_KEYS": "v1:" + secretLinkKey + ",v1:" + secretLinkKey}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS with an empty item", map[string]string{"QUOTE_LINK_KEYS": "v1:" + secretLinkKey + ","}, "QUOTE_LINK_KEYS"},
+		{"QUOTE_LINK_KEYS equal to AUTH_HMAC_KEY", map[string]string{"QUOTE_LINK_KEYS": "v1:" + secretKey}, "QUOTE_LINK_KEYS"},
 		{"TLS in production mode", map[string]string{"TLS_CERT_FILE": "c.pem", "TLS_KEY_FILE": "k.pem"}, "TLS"},
 		{"only TLS_CERT_FILE (local)", certOnly, "TLS_KEY_FILE"},
 		{"only TLS_KEY_FILE (local)", keyOnly, "TLS_CERT_FILE"},
@@ -208,7 +236,7 @@ func TestLoad_Errors(t *testing.T) {
 		{"SESSION_IDLE zero", map[string]string{"SESSION_IDLE": "0s"}, "SESSION_IDLE"},
 		{"SESSION_ABSOLUTE negative", map[string]string{"SESSION_ABSOLUTE": "-1h"}, "SESSION_ABSOLUTE"},
 	}
-	secrets := []string{"s3cr3t-userinfo", secretDBPassword, secretDatabase, secretMigration, secretKey, badKey}
+	secrets := []string{"s3cr3t-userinfo", secretDBPassword, secretDatabase, secretMigration, secretKey, secretLinkKey, badKey}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := config.Load(env(tt.env))

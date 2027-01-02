@@ -459,6 +459,7 @@ type AppQuoteCommand struct {
 	ResultStatus          string
 	ResultWarningCode     pgtype.Text
 	CreatedAt             time.Time
+	DocumentID            uuid.NullUUID
 }
 
 type AppQuoteCounter struct {
@@ -467,6 +468,30 @@ type AppQuoteCounter struct {
 	LastNumber int64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+}
+
+type AppQuoteDocument struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	QuoteID          uuid.UUID
+	QuoteRevision    int64
+	CustomerID       uuid.UUID
+	CustomerRole     string
+	Currency         string
+	SnapshotVersion  int32
+	Snapshot         []byte
+	TotalCents       int64
+	TotalCurrency    string
+	ObjectKey        string
+	ContentType      string
+	ByteSize         int64
+	PageCount        int32
+	ContentDigest    []byte
+	IssuedOn         pgtype.Date
+	ValidUntil       pgtype.Date
+	DocumentTimezone string
+	SentAt           time.Time
+	SentBy           uuid.UUID
 }
 
 type AppQuoteEvent struct {
@@ -499,6 +524,19 @@ type AppQuoteItem struct {
 	UnitPriceCurrency string
 	SubtotalCents     int64
 	SubtotalCurrency  string
+}
+
+type AppQuoteLink struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	DocumentID       uuid.UUID
+	KeyVersion       string
+	CreatedBy        uuid.UUID
+	CreatedAt        time.Time
+	RevokedAt        *time.Time
+	RevokedBy        uuid.NullUUID
+	RevocationCode   pgtype.Text
+	RevocationReason pgtype.Text
 }
 
 type AppQuotePaymentTerm struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/fdelillo/crm/internal/authz"
 	"github.com/fdelillo/crm/internal/platform/audit"
@@ -14,15 +15,15 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrUnsupportedQuoteState is the answer of the provider of links for a project with a quote in a status it cannot handle yet: a
-// sent (expired included) or approved quote before the phases that extend it. It is never "no links" (005/DD-16).
+// ErrUnsupportedQuoteState is the answer of the provider of links for a project with a quote in a status it cannot handle yet: an
+// approved quote before the phase that extends it. It is never "no links" (005/DD-16).
 var ErrUnsupportedQuoteState = errors.New("quote: the project has quotes whose links are not handled yet")
 
 // ProjectLinks is the provider of project.CommercialLinks for the quotes of 005 (005/DD-16, ADR-048). Both methods run in the
 // transaction of the caller, which already holds the lock of the project: they take only rows of app.quotes of that project,
-// in the order of their ids, never settings, the counter, parties or users, never call back into project and never open a
+// in the order of their ids, and the links of their documents, never settings, the counter, parties or users, never call back into project and never open a
 // transaction of their own (ADR-043). They leave no receipt: the command belongs to 004 (DD-2).
-// T-005-B108, T-005-B304 (005/DD-16, ADR-048, INV-7, INV-23, INV-24)
+// T-005-B108, T-005-B304, T-005-B504 (005/DD-16, ADR-048, INV-7, INV-23, INV-24)
 type ProjectLinks struct {
 	audit audit.Recorder
 	clock clock.Clock
@@ -41,30 +42,35 @@ func (*ProjectLinks) CoveredLinkSources() []project.LinkSource {
 	return []project.LinkSource{project.LinkSourceQuotes}
 }
 
-// CheckIdentityChangeInTx says what the quotes of a project fix. A draft, and a discarded or cancelled quote that was never sent, fix
-// neither the customer nor the currency; one that was sent before it was retired still fixes the customer, because the client had it
-// in their hands (INV-6). Its documents will prove it when they exist; until then its history does. A sent or approved quote is an
-// error until the phases that know what it fixes (DD-16): the customer or the currency of the project never change past it unseen.
+// CheckIdentityChangeInTx says what the quotes of a project fix. One that was ever sent fixes the customer for good, because the client had
+// it in their hands: its document proves it even if it expired, its link was revoked, or it was discarded, cancelled or invalidated since
+// (INV-6). A quote that was never sent fixes nothing, and no quote fixes the currency. An approved quote is an error until the phase that
+// knows what it fixes (DD-16): the customer or the currency of the project never change past it unseen.
 // HasCommittedLinks is never this provider's: the monetary links are the ledger's.
+// T-005-B504 (005/US-4.9, FR-010, INV-6)
 func (l *ProjectLinks) CheckIdentityChangeInTx(ctx context.Context, tx db.Tx, tenantID, projectID uuid.UUID) (project.IdentityChangeState, error) {
 	q := store.New(tx)
 	if err := requireSupportedQuotes(ctx, q, tenantID, projectID); err != nil {
 		return project.IdentityChangeState{}, err
 	}
-	sent, err := q.ProjectHasRetiredSentQuotes(ctx, store.ProjectHasRetiredSentQuotesParams{TenantID: tenantID, ProjectID: projectID})
+	sent, err := q.ProjectHasDocuments(ctx, store.ProjectHasDocumentsParams{TenantID: tenantID, ProjectID: projectID})
 	if err != nil {
 		return project.IdentityChangeState{}, fmt.Errorf("quote: look for quotes that were sent: %w", db.MapError(err))
 	}
 	return project.IdentityChangeState{HasEverSentQuote: sent}, nil
 }
 
-// ChangeProjectCurrencyInTx recodes every draft of the project to the new currency without converting any amount: currency,
-// revision + 1, updated_by and updated_at, the currency of every line (its unit price and its subtotal; the discount by amount has
-// the currency of the quote), and one audit quote.currency_recoded per draft with ids and currencies only (no reason, no amount).
-// The cents stay as they are, so the totals keep their cents in the new currency. A draft that already has the new currency is left
-// as it is, and so is a discarded or cancelled quote: it is over, and keeps the currency it had. Any failure is returned, and the
-// runner of 004 rolls back the change of the project too.
-// T-005-B204, T-005-B304 (005/DD-16, INV-7, INV-24): the lines follow their draft from phase 2 on.
+// ChangeProjectCurrencyInTx applies the new currency of the project to its quotes, without converting any amount:
+//   - a draft is recoded: currency, revision + 1, updated_by and updated_at, and the currency of every line (its unit price and its
+//     subtotal; the discount by amount has the currency of the quote). The cents stay as they are. One audit quote.currency_recoded per
+//     draft. One that already has the new currency is left as it is;
+//   - a sent quote, expired included, keeps its currency, its content and its PDF, and is invalidated for good: it can never be approved,
+//     not even if the currency comes back. Its link is closed, with one fact in its history and one audit quote.currency_invalidated;
+//   - a discarded, cancelled or already invalidated quote is over, and stays as it was.
+//
+// The audits have ids, currencies and the closed code: no reason (it lives in the history of 004) and no amount. Any failure is returned,
+// and the runner of 004 rolls back the change of the project too.
+// T-005-B204, T-005-B304, T-005-B504 (005/US-4.8, FR-010, DD-16, INV-7, INV-24): the lines follow their draft from phase 2 on.
 func (l *ProjectLinks) ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, p authz.Principal, projectID uuid.UUID, in project.CurrencyChangeInput) (project.CurrencyChangeResult, error) {
 	if !validCurrency(in.FromCurrency) || !validCurrency(in.ToCurrency) || in.FromCurrency == in.ToCurrency {
 		return project.CurrencyChangeResult{}, fmt.Errorf("quote: invalid change of currency %q to %q", in.FromCurrency, in.ToCurrency)
@@ -73,37 +79,78 @@ func (l *ProjectLinks) ChangeProjectCurrencyInTx(ctx context.Context, tx db.Tx, 
 	if err := requireSupportedQuotes(ctx, q, p.TenantID, projectID); err != nil {
 		return project.CurrencyChangeResult{}, err
 	}
-	drafts, err := q.LockProjectDrafts(ctx, store.LockProjectDraftsParams{TenantID: p.TenantID, ProjectID: projectID})
+	open, err := q.LockProjectOpenQuotes(ctx, store.LockProjectOpenQuotesParams{TenantID: p.TenantID, ProjectID: projectID})
 	if err != nil {
-		return project.CurrencyChangeResult{}, fmt.Errorf("quote: lock drafts: %w", db.MapError(err))
+		return project.CurrencyChangeResult{}, fmt.Errorf("quote: lock quotes: %w", db.MapError(err))
 	}
 	now := storedInstant(l.clock.Now())
-	changed := false
-	for _, d := range drafts {
-		if d.Currency == in.ToCurrency {
+	var out project.CurrencyChangeResult
+	for _, row := range open {
+		if row.Currency == in.ToCurrency {
 			continue
 		}
-		revision, err := q.RecodeDraft(ctx, store.RecodeDraftParams{Currency: in.ToCurrency, ActorUserID: p.UserID, Now: now, TenantID: p.TenantID, ID: d.ID})
+		change := quoteCurrencyChange{quoteID: row.ID, projectID: projectID, from: row.Currency, to: in.ToCurrency, now: now}
+		if row.StoredStatus == string(StatusDraft) {
+			err = l.recodeDraft(ctx, tx, p, change)
+			out.DraftsChanged = true
+		} else {
+			err = l.invalidateSent(ctx, tx, p, change)
+			out.SentQuotesInvalidated = true
+		}
 		if err != nil {
-			return project.CurrencyChangeResult{}, fmt.Errorf("quote: recode draft: %w", db.MapError(err))
+			return project.CurrencyChangeResult{}, err
 		}
-		if err := q.RecodeDraftItems(ctx, store.RecodeDraftItemsParams{Currency: in.ToCurrency, TenantID: p.TenantID, QuoteID: d.ID}); err != nil {
-			return project.CurrencyChangeResult{}, fmt.Errorf("quote: recode draft items: %w", db.MapError(err))
-		}
-		id := d.ID
-		if err := l.audit.Record(ctx, tx, audit.Entry{TenantID: p.TenantID, ActorUserID: &p.UserID, Action: "quote.currency_recoded", TargetType: "quote",
-			TargetID: &id, Data: map[string]any{"project_id": projectID.String(), "from_currency": d.Currency, "to_currency": in.ToCurrency,
-				"revision": revision}}); err != nil {
-			return project.CurrencyChangeResult{}, fmt.Errorf("quote: audit currency recoded: %w", err)
-		}
-		changed = true
 	}
-	return project.CurrencyChangeResult{DraftsChanged: changed}, nil
+	return out, nil
 }
 
-// requireSupportedQuotes is the one place that says which quotes the provider handles in this phase: drafts and the ones that are over,
-// discarded or cancelled. The sent ones arrive with the emission and the approved ones with the approval (005/DD-16).
-// T-005-B304 (005/DD-16, INV-6, INV-24)
+// quoteCurrencyChange is the change of the currency of a project as one of its quotes sees it.
+type quoteCurrencyChange struct {
+	quoteID, projectID uuid.UUID
+	from, to           string
+	now                time.Time
+}
+
+func (l *ProjectLinks) recodeDraft(ctx context.Context, tx db.Tx, p authz.Principal, c quoteCurrencyChange) error {
+	q := store.New(tx)
+	revision, err := q.RecodeDraft(ctx, store.RecodeDraftParams{Currency: c.to, ActorUserID: p.UserID, Now: c.now, TenantID: p.TenantID, ID: c.quoteID})
+	if err != nil {
+		return fmt.Errorf("quote: recode draft: %w", db.MapError(err))
+	}
+	if err := q.RecodeDraftItems(ctx, store.RecodeDraftItemsParams{Currency: c.to, TenantID: p.TenantID, QuoteID: c.quoteID}); err != nil {
+		return fmt.Errorf("quote: recode draft items: %w", db.MapError(err))
+	}
+	return l.record(ctx, tx, p, "quote.currency_recoded", c, map[string]any{"revision": revision})
+}
+
+func (l *ProjectLinks) invalidateSent(ctx context.Context, tx db.Tx, p authz.Principal, c quoteCurrencyChange) error {
+	q := store.New(tx)
+	revision, err := q.InvalidateSentQuote(ctx, store.InvalidateSentQuoteParams{Now: c.now, ActorUserID: p.UserID, TenantID: p.TenantID, ID: c.quoteID})
+	if err != nil {
+		return fmt.Errorf("quote: invalidate sent quote: %w", db.MapError(err))
+	}
+	if _, err := q.RevokeQuoteLink(ctx, store.RevokeQuoteLinkParams{Now: c.now, ActorUserID: p.UserID, Code: linkRevokedByCurrency, TenantID: p.TenantID, QuoteID: c.quoteID}); err != nil {
+		return fmt.Errorf("quote: revoke link: %w", db.MapError(err))
+	}
+	if _, err := q.InsertQuoteEvent(ctx, store.InsertQuoteEventParams{TenantID: p.TenantID, QuoteID: c.quoteID, Kind: string(RetirementCurrencyInvalidated),
+		FromStatus: string(StatusSent), ToStatus: string(StatusSent), ActorUserID: p.UserID, Now: c.now}); err != nil {
+		return fmt.Errorf("quote: insert event: %w", db.MapError(err))
+	}
+	return l.record(ctx, tx, p, "quote.currency_invalidated", c, map[string]any{"revision": revision, "code": linkRevokedByCurrency})
+}
+
+func (l *ProjectLinks) record(ctx context.Context, tx db.Tx, p authz.Principal, action string, c quoteCurrencyChange, data map[string]any) error {
+	data["project_id"], data["from_currency"], data["to_currency"] = c.projectID.String(), c.from, c.to
+	if err := l.audit.Record(ctx, tx, audit.Entry{TenantID: p.TenantID, ActorUserID: &p.UserID, Action: action, TargetType: "quote",
+		TargetID: &c.quoteID, Data: data}); err != nil {
+		return fmt.Errorf("quote: audit %s: %w", action, err)
+	}
+	return nil
+}
+
+// requireSupportedQuotes is the one place that says which quotes the provider handles in this phase: every one but the approved, which
+// arrive with the approval (005/DD-16).
+// T-005-B304, T-005-B504 (005/DD-16, INV-6, INV-24)
 func requireSupportedQuotes(ctx context.Context, q *store.Queries, tenantID, projectID uuid.UUID) error {
 	unsupported, err := q.ProjectHasUnsupportedQuotes(ctx, store.ProjectHasUnsupportedQuotesParams{TenantID: tenantID, ProjectID: projectID})
 	if err != nil {

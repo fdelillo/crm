@@ -102,11 +102,19 @@ func runServe(ctx context.Context, args []string, e env) error {
 	projectLinks := composeProjectLinks(quoteLinks, cash.NewProjectLinks(), ledgerService)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: projectLinks, Storage: storage})
+	linkKeys := make([]quote.LinkKey, len(cfg.QuoteLinkKeys))
+	for i, k := range cfg.QuoteLinkKeys {
+		linkKeys[i] = quote.LinkKey(k)
+	}
+	publicLinks, err := quote.NewPublicLinks(cfg.AppBaseURL.String(), linkKeys)
+	if err != nil {
+		return err
+	}
 	// The quotes of 005 read the projects, the customers and the configuration of the company in their own transaction, and its logo
-	// outside of it to render a PDF. Approving needs the ledger of 007
+	// outside of it to render a PDF, which an emission puts in the private store. Approving needs the ledger of 007
 	// and phases 7 and 8 of 004: until they exist their providers are the unavailable ones, and the routes answer 409 (005/DD-1).
 	quotes := quote.NewService(quote.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Projects: projects, Defaults: configuration,
-		Authors: users, Customers: parties, Company: companies, Renderer: pdf.New(), Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
+		Authors: users, Customers: parties, Company: companies, Renderer: pdf.New(), Storage: storage, Links: publicLinks, Ledger: quote.UnavailableApprovalLedger{}, ProjectApprovals: quote.UnavailableProjectApprovals{}})
 	dispatcher := outbox.NewDispatcher(runner, emailHandler, c, logger, app.PeriodicTasks(runner, c, logger, projects, companies)...)
 
 	cashService := cash.NewService(runner, recorder, companies, users, configuration, c, cash.LabelProviders{Parties: parties, Projects: projects})

@@ -118,6 +118,8 @@ jobs:
       DATABASE_URL: postgres://crm_app:crm_app_dev@localhost:5432/crm?sslmode=disable
       DATABASE_MIGRATION_URL: postgres://crm_owner:crm_owner_dev@localhost:5432/crm?sslmode=disable
       AUTH_HMAC_KEY: dGVzdC1vbmx5LW5vdC1hLXJlYWwtc2VjcmV0LWF0LWxlYXN0LTMyLWJ5dGVz
+      # Synthetic too: version:base64 of 32 bytes (005, ADR-039).
+      QUOTE_LINK_KEYS: e2e:cXVvdGUtbGluay10ZXN0LW9ubHktbm90LWEtc2VjcmU=
       APP_BASE_URL: https://localhost:8443
       HTTP_ADDR: :8443
       TLS_CERT_FILE: .certs/localhost.pem
