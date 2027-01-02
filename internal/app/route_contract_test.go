@@ -24,9 +24,6 @@ import (
 var pendingOperations = map[string]string{
 	"POST /api/v1/parties/{partyId}/ledgers/{role}/statement-query": "5",
 	"GET /api/v1/customer-receipts/{receiptId}/document":            "5",
-	"POST /api/v1/purchases":                                        "2",
-	"GET /api/v1/purchases":                                         "2",
-	"GET /api/v1/purchases/{purchaseId}":                            "2",
 	"GET /api/v1/purchases/{purchaseId}/payments":                   "2",
 	"POST /api/v1/cash-purchases":                                   "2",
 	"POST /api/v1/supplier-payments":                                "2",

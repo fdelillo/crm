@@ -123,6 +123,9 @@ var isolationPermissions = map[string][3]int{
 	"GET /api/v1/ledger-operations/{operationId}":                             {401, 403, 404},
 	"GET /api/v1/customer-receipts/{receiptId}":                               {401, 503, 503},
 	"POST /api/v1/customer-receipts":                                          {401, 503, 503},
+	"POST /api/v1/purchases":                                                  {401, 403, 503},
+	"GET /api/v1/purchases":                                                   {401, 403, 503},
+	"GET /api/v1/purchases/{purchaseId}":                                      {401, 403, 503},
 	"PUT /api/v1/parties/{partyId}/roles/{role}":                              {401, 200, 200},
 	"DELETE /api/v1/parties/{partyId}/roles/{role}":                           {401, 204, 204},
 	"GET /api/v1/money-account-options":                                       {401, 200, 200},
@@ -340,6 +343,12 @@ func permissionRequest(t *testing.T, f *e2e.Scenario, key string) (path, ct stri
 			OpeningBalance: cash.Money{AmountCents: 0, Currency: "ARS"}, OpeningDate: time.Now().UTC().Format("2006-01-02")})
 	case "cash_void":
 		body = jsonBody(cash.VoidCommand{RequestID: uuid.New(), Reason: "Permission matrix void"})
+	case "purchase_create":
+		body = []byte(`{"request_id":"` + uuid.NewString() + `","supplier_id":"` + uuid.NewString() + `","effective_on":"2027-01-01","purchase":{"amount":{"amount_cents":100,"currency":"ARS"},"category_id":"` + uuid.NewString() + `","description":"Permission matrix","allocations":[]}}`)
+	case "purchase_list":
+		path += "?supplier_id=" + uuid.NewString()
+	case "purchase_read":
+		path = strings.ReplaceAll(path, "{purchaseId}", uuid.NewString())
 	case "cash_account_guard":
 		switch {
 		case strings.HasPrefix(key, "PATCH "):

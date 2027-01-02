@@ -99,7 +99,7 @@ func runServe(ctx context.Context, args []string, e env) error {
 	// transaction, and quote does not start with a guard that does not read them (005/DD-16, ADR-048). It is built before the
 	// projects because it runs inside their transactions; it never calls them back.
 	quoteLinks := quote.NewProjectLinks(recorder, c)
-	projectLinks := app.NewProjectLinks(quoteLinks, cash.NewProjectLinks())
+	projectLinks := composeProjectLinks(quoteLinks, cash.NewProjectLinks(), ledgerService)
 	projects := project.NewService(project.Deps{Runner: runner, Audit: recorder, Clock: c, Logger: logger, Pipeline: configuration,
 		Customers: parties, Locations: companies, Finance: project.UnavailableFinance{}, Costs: project.UnavailableCosts{}, Links: projectLinks, Storage: storage})
 	linkKeys := make([]quote.LinkKey, len(cfg.QuoteLinkKeys))
@@ -174,4 +174,8 @@ func runServe(ctx context.Context, args []string, e env) error {
 		return fmt.Errorf("outbox worker did not stop within %s", app.ShutdownTimeout)
 	}
 	return serveErr
+}
+
+func composeProjectLinks(quoteLinks, cashLinks, ledgerLinks project.CommercialLinks) *app.ProjectLinks {
+	return app.NewProjectLinks(quoteLinks, cashLinks, ledgerLinks)
 }

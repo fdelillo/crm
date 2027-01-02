@@ -28,6 +28,12 @@ func BuildAPIRouter(users *identity.Service, companies *tenant.Service, configur
 		ledgerService.SetCashPoster(cashService)
 		ledgerService.SetCashVoidParticipant(cashService)
 	}
+	if ledgerService != nil && projects != nil {
+		ledgerService.SetCostProjects(projects)
+	}
+	if ledgerService != nil && configuration != nil {
+		ledgerService.SetPurchaseCategories(configuration)
+	}
 	api := NewAPIRouter()
 	industrytemplate.RegisterRoutes(api)
 	// DD-49: besides the quota per IP, signups share a global one (30 + 1 per minute).

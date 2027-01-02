@@ -43,6 +43,12 @@ func TestMigration00022_DownRefusesLedgerData(t *testing.T) {
 		// The database is shared by the package: leave no ledger facts behind for the other rollbacks.
 		super := pgtest.SuperuserPool(t)
 		for _, query := range []string{
+			`DELETE FROM app.payment_applications WHERE tenant_id=$1`,
+			`DELETE FROM app.supplier_credit_applications WHERE tenant_id=$1`,
+			`DELETE FROM app.supplier_payments WHERE tenant_id=$1`,
+			`DELETE FROM app.ledger_cost_allocations WHERE tenant_id=$1`,
+			`DELETE FROM app.employee_charges WHERE tenant_id=$1`,
+			`DELETE FROM app.purchases WHERE tenant_id=$1`,
 			`DELETE FROM app.settlement_parts WHERE tenant_id=$1`,
 			`DELETE FROM app.customer_receipts WHERE tenant_id=$1`,
 			`DELETE FROM app.party_openings WHERE tenant_id=$1`,
@@ -69,9 +75,22 @@ func TestMigration00022_DownRefusesLedgerData(t *testing.T) {
 	if before == 0 {
 		t.Fatal("fixture seeded no ledger")
 	}
+	// Migration 00024 refuses to go down while there are supplier facts.
+	if _, err := provider.DownTo(ctx, 23); err == nil || !strings.Contains(err.Error(), "while supplier purchase facts exist") {
+		t.Fatalf("down to 23 = %v; want the supplier purchase guard", err)
+	}
 	// Migration 00023 has its own guard: drop the receipt facts so that the rollback reaches 00022.
 	super := pgtest.SuperuserPool(t)
 	for _, query := range []string{
+		`DELETE FROM app.payment_applications WHERE tenant_id=$1`,
+		`DELETE FROM app.supplier_credit_applications WHERE tenant_id=$1`,
+		`DELETE FROM app.supplier_payments WHERE tenant_id=$1`,
+		`DELETE FROM app.ledger_cost_allocations WHERE tenant_id=$1`,
+		`DELETE FROM app.employee_charges WHERE tenant_id=$1`,
+		`DELETE FROM app.purchases WHERE tenant_id=$1`,
+		`DELETE FROM app.ledger_entries WHERE tenant_id=$1 AND kind NOT IN ('party_opening','customer_receipt')`,
+		`DELETE FROM app.operation_commands WHERE tenant_id=$1 AND (command_kind LIKE 'supplier.%' OR command_kind LIKE 'employee.%' OR command_kind LIKE 'partner.%' OR operation_id IN (SELECT id FROM app.operations WHERE tenant_id=$1 AND kind NOT IN ('party_opening','customer_receipt') AND owner='ledger'))`,
+		`DELETE FROM app.operations WHERE tenant_id=$1 AND owner='ledger' AND kind NOT IN ('party_opening','customer_receipt') AND owner='ledger'`,
 		`DELETE FROM app.settlement_parts WHERE tenant_id=$1`,
 		`DELETE FROM app.cash_movements WHERE tenant_id=$1 AND classification='customer_receipt'`,
 		`DELETE FROM app.ledger_entries WHERE tenant_id=$1 AND kind='customer_receipt'`,

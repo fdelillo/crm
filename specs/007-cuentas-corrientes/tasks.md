@@ -200,7 +200,9 @@ pagar. El pendiente de opening_payables sale del mismo cálculo de pendiente por
 - [ ] **T-007-B204** — Componer vínculos históricos 007+006 y frontera costos para 004
   F 9, validar total completo por moneda y privacidades; publicar SupplierPayables
   para 009; registrar deltas, sin habilitar costos/margen 004 antes de su fase
-  (mismas referencias).
+  (mismas referencias). La cobertura ledger de vínculos de proyecto por ahora solo
+  lee costos; falta ampliarla a cobros y ajustes. `pending` debe descontar
+  `payment_applications`, también en `pending_only`, junto con el primer escritor de pagos.
 
 **Checkpoint**: make check+Redocly+diff+code-reviewer. FIFO/atajos/aplicación de
 saldo/void/costos con BD/caja/Project reales; ni pagos ni anulaciones reimputan costos
